@@ -1,0 +1,507 @@
+"""Pipeline orchestrator: coordinates the full 5-stage processing pipeline."""
+
+import logging
+import traceback
+from typing import Any, Callable, Dict, List, Optional
+
+import numpy as np
+
+from backend.config import QUALITY_PRESETS, DEFAULT_CLIP_PROMPTS
+from backend.core.video_io import extract_frames, get_video_info
+from backend.core.job_manager import job_manager, Job
+from backend.pipeline.classifier import classify_frames, format_classification_summary
+from backend.pipeline.perturbation_engine import create_attack, perturb_frames_batch
+from backend.pipeline.video_reconstructor import reconstruct_from_frames, reconstruct_streaming
+
+logger = logging.getLogger(__name__)
+
+
+def run_pipeline(
+    job: Job,
+    video_path: str,
+    progress_callback: Optional[Callable] = None,
+) -> Dict[str, Any]:
+    """Execute the full adversarial perturbation pipeline.
+
+    Stages:
+    1. Frame extraction (0-10%)
+    2. Original classification (10-30%)
+    3. Adversarial perturbation (30-80%)
+    4. Verification classification (80-90%)
+    5. Video reconstruction (90-100%)
+
+    Args:
+        job: Job object with config.
+        video_path: Path to the input video.
+        progress_callback: fn(percent, message) for progress updates.
+
+    Returns:
+        Results dict with original/perturbed classifications and output path.
+    """
+    config = job.config
+
+    def progress(pct, msg):
+        if progress_callback:
+            progress_callback(pct, msg)
+        job_manager.update_progress(
+            job.job_id,
+            percent=pct,
+            stage=msg,
+        )
+
+    try:
+        hide_mode = config.get("hide_mode", "hide_video_1")
+
+        # Resolve quality preset
+        quality = config.get("quality", "standard")
+        preset = QUALITY_PRESETS.get(quality, QUALITY_PRESETS["standard"])
+        method = config.get("method", preset["method"])
+        keyframe_interval = config.get("keyframe_interval", preset["keyframe_interval"])
+        steps = config.get("steps", preset["pgd_steps"])
+
+        # Build attack config
+        attack_config = {
+            "hide_mode": hide_mode,
+            "target_model": config.get("target_model", "both"),
+            "method": method,
+            "eps": config.get("eps", 4 / 255),
+            "alpha": config.get("alpha", 1 / 255),
+            "steps": steps,
+            "yolo_mode": config.get("yolo_mode", "suppress"),
+            "yolo_target_class": config.get("yolo_target_class"),
+            "clip_target_text": config.get("clip_target_text", "an empty room"),
+            "clip_original_text": config.get("clip_original_text"),
+            "lambda_yolo": config.get("lambda_yolo", 0.5),
+            "lambda_clip": config.get("lambda_clip", 0.5),
+            # LSB settings
+            "lsb_mode": config.get("lsb_mode", "cloak"),
+            "lsb_intensity": config.get("lsb_intensity", 0.8),
+            "lsb_affect_bits": config.get("lsb_affect_bits", 1),
+        }
+
+        # Robustness features
+        attack_config["compression_robust"] = config.get("compression_robust", False)
+        attack_config["hash_attack"] = config.get("hash_attack", False)
+        attack_config["lambda_hash"] = config.get("lambda_hash", 0.3)
+        attack_config["embedding_diversity"] = config.get("embedding_diversity", False)
+        attack_config["lambda_diversity"] = config.get("lambda_diversity", 0.3)
+
+        # Ensemble attack config
+        if config.get("ensemble_enabled"):
+            attack_config["ensemble_models"] = config.get(
+                "ensemble_models", ["yolov8n", "ViT-B/32", "resnet50"]
+            )
+
+        # Audio perturbation config
+        audio_perturb_config = None
+        if config.get("audio_perturb"):
+            audio_perturb_config = {
+                "enabled": True,
+                "intensity": config.get("audio_intensity", 0.5),
+                "mode": config.get("audio_mode", "combined"),
+            }
+
+        text_prompts = config.get("text_prompts", DEFAULT_CLIP_PROMPTS)
+        # Ensure target text is in prompts
+        target_text = attack_config["clip_target_text"]
+        if target_text not in text_prompts:
+            text_prompts = [target_text] + text_prompts
+
+        batch_size = config.get("batch_size", 8)
+
+        # Check for UAP mode
+        uap_mode = config.get("uap_mode", False) or preset.get("uap_mode", False)
+        if uap_mode and hide_mode == "hide_video_1":
+            attack_config["uap_mode"] = True
+            attack_config["uap_epochs"] = config.get(
+                "uap_epochs", preset.get("uap_epochs", 5)
+            )
+            attack_config["uap_sample_size"] = config.get(
+                "uap_sample_size", preset.get("uap_sample_size", 15)
+            )
+            return _run_uap_pipeline(
+                job, video_path, attack_config, text_prompts,
+                batch_size, progress, audio_perturb_config,
+            )
+
+        # For Hide Video 2 (LSB), process every frame (fast, no GPU)
+        if hide_mode == "hide_video_2":
+            keyframe_interval = 1
+
+        # ── Stage 1: Frame extraction ──
+        progress(0, "Extracting frames...")
+        video_info = get_video_info(video_path)
+        logger.info(f"Video info: {video_info}")
+
+        frames = []
+        frame_indices = []
+        total_frames = video_info["total_frames"]
+
+        for idx, frame in extract_frames(video_path):
+            frames.append(frame)
+            frame_indices.append(idx)
+
+            if len(frames) % 100 == 0:
+                progress(
+                    10 * (len(frames) / total_frames),
+                    f"Extracting frame {len(frames)}/{total_frames}",
+                )
+
+        progress(10, f"Extracted {len(frames)} frames")
+        logger.info(f"Extracted {len(frames)} frames")
+
+        # ── Sample frames for classification (much faster than classifying all) ──
+        max_classify_frames = config.get("max_classify_frames", 30)
+        if len(frames) > max_classify_frames:
+            step = len(frames) // max_classify_frames
+            classify_indices = list(range(0, len(frames), step))[:max_classify_frames]
+        else:
+            classify_indices = list(range(len(frames)))
+        classify_sample = [frames[i] for i in classify_indices]
+        logger.info(f"Classifying {len(classify_sample)} sampled frames (out of {len(frames)})")
+
+        # ── Stage 2: Original classification (sampled) ──
+        progress(10, f"Classifying {len(classify_sample)} sampled frames...")
+        original_results = classify_frames(
+            classify_sample,
+            text_prompts=text_prompts,
+            batch_size=batch_size * 2,
+            progress_callback=lambda p, m: progress(p, m),
+            progress_base=10,
+            progress_range=15,
+        )
+        original_summary = format_classification_summary(original_results)
+        progress(25, "Original classification complete")
+
+        # ── Stage 3: Perturbation ──
+        if hide_mode == "hide_video_2":
+            progress(25, "Applying LSB steganography (Hide Video 2)...")
+        else:
+            progress(25, "Generating adversarial perturbations (Hide Video 1)...")
+
+        attack = create_attack(attack_config)
+
+        perturbed_frames = perturb_frames_batch(
+            frames,
+            attack=attack,
+            batch_size=batch_size if hide_mode == "hide_video_1" else 64,
+            keyframe_interval=keyframe_interval,
+            progress_callback=lambda p, m: progress(p, m),
+            progress_base=25,
+            progress_range=55,
+        )
+        progress(80, "Perturbations generated")
+
+        # ── Stage 4: Verification classification (sampled, skip for fast modes) ──
+        skip_verify = quality in ("preview", "fast") or hide_mode == "hide_video_2"
+        robustness_metrics = {}
+        if skip_verify:
+            progress(90, "Skipping verification (fast mode)")
+            perturbed_summary = {"note": "Verification skipped for speed"}
+            perturbed_results = {"yolo": [], "clip": []}
+        else:
+            progress(80, f"Verifying {len(classify_sample)} sampled frames...")
+            perturbed_sample = [perturbed_frames[i] for i in classify_indices]
+            perturbed_results = classify_frames(
+                perturbed_sample,
+                text_prompts=text_prompts,
+                batch_size=batch_size * 2,
+                progress_callback=lambda p, m: progress(p, m),
+                progress_base=80,
+                progress_range=8,
+            )
+            perturbed_summary = format_classification_summary(perturbed_results)
+
+            # Compute robustness metrics (hash + embedding)
+            robustness_metrics = _compute_robustness_metrics(
+                classify_sample, perturbed_sample, attack_config,
+            )
+
+            progress(90, "Verification complete")
+
+        # ── Stage 5: Video reconstruction ──
+        progress(90, "Reconstructing video...")
+        output_path = str(job.output_video_path)
+        reconstruct_from_frames(
+            perturbed_frames,
+            output_path=output_path,
+            fps=video_info["fps"],
+            original_video_path=video_path,
+            progress_callback=lambda p, m: progress(p, m),
+            progress_base=90,
+            progress_range=10,
+            audio_perturb_config=audio_perturb_config,
+        )
+
+        progress(100, "Complete!")
+
+        # Build results
+        results = {
+            "video_info": video_info,
+            "hide_mode": hide_mode,
+            "original": {
+                "summary": original_summary,
+                "per_frame": _sample_results(original_results, max_frames=100),
+            },
+            "perturbed": {
+                "summary": perturbed_summary,
+                "per_frame": _sample_results(perturbed_results, max_frames=100),
+            },
+            "attack_config": attack_config,
+            "output_video": output_path,
+        }
+        if robustness_metrics:
+            results["robustness_metrics"] = robustness_metrics
+
+        job_manager.mark_completed(job.job_id, results)
+        return results
+
+    except Exception as e:
+        error_msg = f"{type(e).__name__}: {str(e)}\n{traceback.format_exc()}"
+        logger.error(f"Pipeline failed: {error_msg}")
+        job_manager.mark_failed(job.job_id, error_msg)
+        raise
+
+
+def _run_uap_pipeline(
+    job: "Job",
+    video_path: str,
+    attack_config: dict,
+    text_prompts: list,
+    batch_size: int,
+    progress,
+    audio_perturb_config: dict = None,
+) -> dict:
+    """Run the UAP (Universal Adversarial Perturbation) pipeline.
+
+    This pipeline is optimized for low memory and CPU usage:
+    1. Sample a small number of frames from the video
+    2. Classify the sample
+    3. Compute a universal perturbation from the sample
+    4. Stream-apply the perturbation to all frames + reconstruct video
+    5. Verify on collected samples
+    """
+    from backend.config import DEFAULT_UAP_SAMPLE_SIZE
+
+    video_info = get_video_info(video_path)
+    total_frames = video_info["total_frames"]
+    uap_sample_size = attack_config.get("uap_sample_size", DEFAULT_UAP_SAMPLE_SIZE)
+
+    logger.info(
+        f"UAP pipeline: {total_frames} frames, sampling {uap_sample_size} frames"
+    )
+
+    # ── Stage 1: Sample frame extraction (0-10%) ──
+    progress(0, "Sampling frames for UAP...")
+
+    # Compute evenly spaced sample indices
+    if total_frames > uap_sample_size:
+        step = total_frames // uap_sample_size
+        sample_indices_set = set(
+            range(0, total_frames, step)
+        )
+        # Trim to exact sample size
+        sample_indices_list = sorted(sample_indices_set)[:uap_sample_size]
+        sample_indices_set = set(sample_indices_list)
+    else:
+        sample_indices_set = set(range(total_frames))
+
+    sample_frames = []
+    for idx, frame in extract_frames(video_path):
+        if idx in sample_indices_set:
+            sample_frames.append(frame)
+        if len(sample_frames) >= len(sample_indices_set):
+            break  # Got all samples, stop early
+
+    progress(10, f"Sampled {len(sample_frames)} frames")
+    logger.info(f"Sampled {len(sample_frames)} frames for UAP")
+
+    # ── Stage 2: Original classification (10-25%) ──
+    progress(10, f"Classifying {len(sample_frames)} sampled frames...")
+    original_results = classify_frames(
+        sample_frames,
+        text_prompts=text_prompts,
+        batch_size=batch_size * 2,
+        progress_callback=lambda p, m: progress(p, m),
+        progress_base=10,
+        progress_range=15,
+    )
+    original_summary = format_classification_summary(original_results)
+    progress(25, "Original classification complete")
+
+    # ── Stage 3: UAP computation (25-70%) ──
+    progress(25, "Computing universal adversarial perturbation...")
+    attack = create_attack(attack_config)
+    attack.compute_universal_perturbation(
+        sample_frames,
+        progress_callback=lambda p, m: progress(p, m),
+        progress_base=25,
+        progress_range=45,
+    )
+    progress(70, "UAP computed")
+
+    # Free sample frames from memory
+    del sample_frames
+
+    # ── Stage 4+5: Streaming apply + reconstruct (70-95%) ──
+    progress(70, "Streaming perturbation + reconstruction...")
+    output_path = str(job.output_video_path)
+
+    # Collect a few frames for verification
+    verify_indices = set(sorted(sample_indices_set)[:min(10, len(sample_indices_set))])
+
+    _, verify_frames = reconstruct_streaming(
+        video_path=video_path,
+        output_path=output_path,
+        fps=video_info["fps"],
+        apply_fn=attack.apply_perturbation,
+        original_video_path=video_path,
+        progress_callback=lambda p, m: progress(p, m),
+        progress_base=70,
+        progress_range=25,
+        sample_indices=verify_indices,
+        audio_perturb_config=audio_perturb_config,
+    )
+    progress(95, "Video reconstructed")
+
+    # ── Stage 6: Verification (95-100%) ──
+    robustness_metrics = {}
+    if verify_frames:
+        progress(95, f"Verifying {len(verify_frames)} perturbed frames...")
+        perturbed_results = classify_frames(
+            verify_frames,
+            text_prompts=text_prompts,
+            batch_size=batch_size * 2,
+            progress_callback=lambda p, m: progress(p, m),
+            progress_base=95,
+            progress_range=3,
+        )
+        perturbed_summary = format_classification_summary(perturbed_results)
+
+        # Compute robustness metrics using original sample frames
+        # Re-extract original sample frames for metric comparison
+        orig_verify = []
+        for idx, frame in extract_frames(video_path):
+            if idx in verify_indices:
+                orig_verify.append(frame)
+            if len(orig_verify) >= len(verify_indices):
+                break
+        if orig_verify:
+            robustness_metrics = _compute_robustness_metrics(
+                orig_verify, verify_frames, attack_config,
+            )
+    else:
+        perturbed_results = {"yolo": [], "clip": []}
+        perturbed_summary = {"note": "No verification frames collected"}
+
+    progress(100, "Complete!")
+
+    results = {
+        "video_info": video_info,
+        "hide_mode": "hide_video_1",
+        "uap_mode": True,
+        "original": {
+            "summary": original_summary,
+            "per_frame": _sample_results(original_results, max_frames=100),
+        },
+        "perturbed": {
+            "summary": perturbed_summary,
+            "per_frame": _sample_results(perturbed_results, max_frames=100),
+        },
+        "attack_config": attack_config,
+        "output_video": output_path,
+    }
+    if robustness_metrics:
+        results["robustness_metrics"] = robustness_metrics
+
+    job_manager.mark_completed(job.job_id, results)
+    return results
+
+
+def _compute_robustness_metrics(
+    original_frames: List[np.ndarray],
+    perturbed_frames: List[np.ndarray],
+    attack_config: dict,
+) -> dict:
+    """Compute hash and embedding distance metrics for verification.
+
+    Only computes metrics that are relevant to the enabled features.
+    """
+    metrics = {}
+
+    try:
+        # Always compute hash metrics (cheap, useful for understanding)
+        from backend.attacks.hash_attack import compute_hash_metrics
+        hash_metrics = compute_hash_metrics(original_frames, perturbed_frames)
+        if hash_metrics:
+            metrics["hash"] = hash_metrics
+    except Exception as e:
+        logger.warning(f"Failed to compute hash metrics: {e}")
+
+    try:
+        # Compute embedding distance metrics
+        import torch
+        import torch.nn.functional as F
+        from backend.config import CLIP_INPUT_SIZE
+        from backend.attacks.frame_utils import frames_to_tensor
+        from backend.models.clip_wrapper import clip_forward_with_grad
+        from backend.attacks.embedding_diversity import compute_embedding_distance_metrics
+        from backend.core.device import get_device
+
+        device = get_device()
+        clip_mean = torch.tensor([0.48145466, 0.4578275, 0.40821073]).view(1, 3, 1, 1).to(device)
+        clip_std = torch.tensor([0.26862954, 0.26130258, 0.27577711]).view(1, 3, 1, 1).to(device)
+
+        with torch.no_grad():
+            # Encode original frames
+            orig_tensor = frames_to_tensor(original_frames, device)
+            orig_clip = F.interpolate(
+                orig_tensor, size=(CLIP_INPUT_SIZE, CLIP_INPUT_SIZE),
+                mode="bilinear", align_corners=False,
+            )
+            orig_clip = (orig_clip - clip_mean) / clip_std
+            orig_features = clip_forward_with_grad(orig_clip)
+
+            # Encode perturbed frames
+            pert_tensor = frames_to_tensor(perturbed_frames, device)
+            pert_clip = F.interpolate(
+                pert_tensor, size=(CLIP_INPUT_SIZE, CLIP_INPUT_SIZE),
+                mode="bilinear", align_corners=False,
+            )
+            pert_clip = (pert_clip - clip_mean) / clip_std
+            pert_features = clip_forward_with_grad(pert_clip)
+
+            embedding_metrics = compute_embedding_distance_metrics(
+                orig_features, pert_features,
+            )
+            metrics["embedding"] = embedding_metrics
+    except Exception as e:
+        logger.warning(f"Failed to compute embedding metrics: {e}")
+
+    return metrics
+
+
+def _sample_results(
+    results: Dict[str, List[Dict]],
+    max_frames: int = 100,
+) -> Dict[str, List[Dict]]:
+    """Sample per-frame results to keep response size manageable.
+
+    For videos with many frames, return evenly spaced samples.
+    """
+    yolo = results["yolo"]
+    clip = results["clip"]
+    total = len(yolo)
+
+    if total <= max_frames:
+        return results
+
+    step = total // max_frames
+    indices = list(range(0, total, step))[:max_frames]
+
+    return {
+        "yolo": [yolo[i] for i in indices],
+        "clip": [clip[i] for i in indices],
+        "sampled": True,
+        "sample_indices": indices,
+    }

@@ -1,0 +1,111 @@
+"""Processing endpoint: start adversarial perturbation job."""
+
+import asyncio
+from concurrent.futures import ProcessPoolExecutor
+from typing import List, Optional
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+from backend.core.job_manager import job_manager, JobStatus
+from backend.storage.file_store import file_store
+
+router = APIRouter()
+
+
+class ProcessRequest(BaseModel):
+    video_id: str
+    hide_mode: str = Field(default="hide_video_1", pattern="^(hide_video_1|hide_video_2)$")
+    # Hide Video 1 (adversarial perturbation) settings
+    target_model: str = Field(default="both", pattern="^(yolo|clip|both)$")
+    method: str = Field(default="pgd", pattern="^(fgsm|pgd)$")
+    quality: str = Field(default="standard", pattern="^(preview|fast|standard|high|vps_cpu)$")
+    eps: float = Field(default=4 / 255, ge=0, le=32 / 255)
+    yolo_mode: str = Field(default="suppress", pattern="^(suppress|misclassify)$")
+    yolo_target_class: Optional[int] = None
+    clip_target_text: str = Field(default="an empty room")
+    clip_original_text: Optional[str] = None
+    lambda_yolo: float = Field(default=0.5, ge=0, le=1)
+    lambda_clip: float = Field(default=0.5, ge=0, le=1)
+    batch_size: int = Field(default=8, ge=1, le=64)
+    # UAP mode (Universal Adversarial Perturbation)
+    uap_mode: bool = Field(default=False)
+    uap_sample_size: int = Field(default=15, ge=5, le=50)
+    uap_epochs: int = Field(default=5, ge=1, le=20)
+    # Ensemble attack (better transferability)
+    ensemble_enabled: bool = Field(default=False)
+    ensemble_models: List[str] = Field(default=["yolov8n", "ViT-B/32", "resnet50"])
+    # Audio perturbation
+    audio_perturb: bool = Field(default=False)
+    audio_intensity: float = Field(default=0.5, ge=0.1, le=1.0)
+    audio_mode: str = Field(default="combined", pattern="^(noise|jitter|combined)$")
+    # Robustness features
+    compression_robust: bool = Field(default=False)
+    hash_attack: bool = Field(default=False)
+    lambda_hash: float = Field(default=0.3, ge=0, le=1)
+    embedding_diversity: bool = Field(default=False)
+    lambda_diversity: float = Field(default=0.3, ge=0, le=1)
+    # Hide Video 2 (LSB steganography) settings
+    lsb_mode: str = Field(default="cloak", pattern="^(cloak|embed)$")
+    lsb_intensity: float = Field(default=0.8, ge=0, le=1)
+    lsb_affect_bits: int = Field(default=1, ge=1, le=3)
+
+
+def _run_pipeline_sync(job_id: str, video_path: str, config: dict):
+    """Run pipeline in a separate process (sync wrapper)."""
+    import sys
+    import os
+    # Ensure the project root is in path
+    project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    if project_root not in sys.path:
+        sys.path.insert(0, project_root)
+
+    from backend.core.job_manager import job_manager, Job
+    from backend.pipeline.orchestrator import run_pipeline
+
+    job = job_manager.get_job(job_id)
+    if job is None:
+        # Recreate job in this process (since it's in-process, state is shared)
+        return
+
+    try:
+        run_pipeline(job, video_path)
+    except Exception as e:
+        job_manager.mark_failed(job_id, str(e))
+
+
+@router.post("/api/process")
+async def start_processing(request: ProcessRequest):
+    """Start an adversarial perturbation job.
+
+    Returns job_id for tracking progress.
+    """
+    # Validate video exists
+    video_meta = file_store.get_file(request.video_id)
+    if not video_meta:
+        raise HTTPException(status_code=404, detail=f"Video {request.video_id} not found")
+
+    video_path = video_meta["path"]
+
+    # Create job config
+    config = request.model_dump()
+
+    # Create job
+    job = job_manager.create_job(request.video_id, config)
+    job_manager.mark_processing(job.job_id)
+
+    # Run pipeline in background thread (not separate process, to share state)
+    loop = asyncio.get_event_loop()
+    loop.run_in_executor(
+        None,  # Default thread pool
+        _run_pipeline_sync,
+        job.job_id,
+        video_path,
+        config,
+    )
+
+    return {
+        "job_id": job.job_id,
+        "status": job.status.value,
+        "message": "Processing started",
+    }

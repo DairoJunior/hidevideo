@@ -1,0 +1,298 @@
+"""Video I/O: frame extraction, video reconstruction, and audio muxing."""
+
+import logging
+import subprocess
+import tempfile
+from pathlib import Path
+from typing import Generator, Optional, Tuple
+
+import cv2
+import numpy as np
+
+logger = logging.getLogger(__name__)
+
+
+def get_video_info(video_path: str) -> dict:
+    """Extract video metadata."""
+    cap = cv2.VideoCapture(video_path)
+    if not cap.isOpened():
+        raise ValueError(f"Cannot open video: {video_path}")
+
+    info = {
+        "fps": cap.get(cv2.CAP_PROP_FPS),
+        "width": int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
+        "height": int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)),
+        "total_frames": int(cap.get(cv2.CAP_PROP_FRAME_COUNT)),
+        "duration_sec": cap.get(cv2.CAP_PROP_FRAME_COUNT) / cap.get(cv2.CAP_PROP_FPS),
+        "codec": int(cap.get(cv2.CAP_PROP_FOURCC)),
+    }
+    cap.release()
+    return info
+
+
+def extract_frames(
+    video_path: str,
+    sample_rate: int = 1,
+) -> Generator[Tuple[int, np.ndarray], None, None]:
+    """Lazily extract frames from a video file.
+
+    Args:
+        video_path: Path to the video file.
+        sample_rate: Process every Nth frame (1 = every frame).
+
+    Yields:
+        (frame_index, frame_bgr) tuples.
+    """
+    cap = cv2.VideoCapture(video_path)
+    if not cap.isOpened():
+        raise ValueError(f"Cannot open video: {video_path}")
+
+    frame_idx = 0
+    try:
+        while True:
+            ret, frame = cap.read()
+            if not ret:
+                break
+            if frame_idx % sample_rate == 0:
+                yield frame_idx, frame
+            frame_idx += 1
+    finally:
+        cap.release()
+
+
+def save_frames_to_disk(
+    video_path: str,
+    output_dir: str,
+    sample_rate: int = 1,
+) -> Tuple[int, dict]:
+    """Extract frames from video and save to disk as PNG files.
+
+    Returns:
+        (total_extracted, video_info) tuple.
+    """
+    output_path = Path(output_dir)
+    output_path.mkdir(parents=True, exist_ok=True)
+
+    info = get_video_info(video_path)
+    count = 0
+
+    for frame_idx, frame in extract_frames(video_path, sample_rate):
+        filename = output_path / f"frame_{frame_idx:06d}.png"
+        cv2.imwrite(str(filename), frame)
+        count += 1
+
+    logger.info(f"Extracted {count} frames to {output_dir}")
+    return count, info
+
+
+def reconstruct_video(
+    frames_dir: str,
+    output_path: str,
+    fps: float,
+    width: int,
+    height: int,
+) -> str:
+    """Reconstruct video from numbered frame files.
+
+    Args:
+        frames_dir: Directory containing frame_XXXXXX.png files.
+        output_path: Output video file path.
+        fps: Target frames per second.
+        width: Frame width.
+        height: Frame height.
+
+    Returns:
+        Path to the output video.
+    """
+    frames_path = Path(frames_dir)
+    frame_files = sorted(frames_path.glob("frame_*.png"))
+
+    if not frame_files:
+        raise ValueError(f"No frame files found in {frames_dir}")
+
+    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+    writer = cv2.VideoWriter(output_path, fourcc, fps, (width, height))
+
+    try:
+        for frame_file in frame_files:
+            frame = cv2.imread(str(frame_file))
+            if frame is not None:
+                if frame.shape[1] != width or frame.shape[0] != height:
+                    frame = cv2.resize(frame, (width, height))
+                writer.write(frame)
+    finally:
+        writer.release()
+
+    logger.info(f"Reconstructed video: {output_path} ({len(frame_files)} frames)")
+    return output_path
+
+
+def extract_audio(video_path: str, audio_path: str) -> bool:
+    """Extract audio track from video using ffmpeg.
+
+    Returns:
+        True if audio was extracted, False if video has no audio.
+    """
+    try:
+        result = subprocess.run(
+            [
+                "ffmpeg",
+                "-i", video_path,
+                "-vn",
+                "-acodec", "copy",
+                "-y",
+                audio_path,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        if result.returncode == 0 and Path(audio_path).exists():
+            logger.info(f"Audio extracted to {audio_path}")
+            return True
+        else:
+            logger.info("No audio track found or extraction failed")
+            return False
+    except (subprocess.TimeoutExpired, FileNotFoundError) as e:
+        logger.warning(f"Audio extraction failed: {e}")
+        return False
+
+
+def extract_audio_wav(video_path: str, wav_path: str) -> bool:
+    """Extract audio track from video as WAV PCM 16-bit.
+
+    Returns:
+        True if audio was extracted, False if video has no audio.
+    """
+    try:
+        result = subprocess.run(
+            [
+                "ffmpeg",
+                "-i", video_path,
+                "-vn",
+                "-acodec", "pcm_s16le",
+                "-ar", "44100",
+                "-y",
+                wav_path,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        if result.returncode == 0 and Path(wav_path).exists():
+            logger.info(f"Audio extracted as WAV to {wav_path}")
+            return True
+        else:
+            logger.info("No audio track found or WAV extraction failed")
+            return False
+    except (subprocess.TimeoutExpired, FileNotFoundError) as e:
+        logger.warning(f"WAV audio extraction failed: {e}")
+        return False
+
+
+def reencode_to_h264(input_path: str, output_path: str) -> str:
+    """Re-encode video to H.264 for browser compatibility.
+
+    OpenCV's mp4v codec is MPEG-4 Part 2 which browsers don't support.
+    This re-encodes to H.264 with faststart for streaming.
+
+    Returns:
+        Path to the output file.
+    """
+    try:
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-i", input_path,
+                "-c:v", "libx264",
+                "-preset", "ultrafast",
+                "-crf", "23",
+                "-pix_fmt", "yuv420p",
+                "-movflags", "+faststart",
+                "-map_metadata", "-1",
+                "-an",
+                "-y",
+                output_path,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        logger.info(f"Re-encoded to H.264: {output_path}")
+        return output_path
+    except (subprocess.TimeoutExpired, FileNotFoundError) as e:
+        logger.warning(f"H.264 re-encode failed: {e}, using original")
+        import shutil
+        shutil.copy2(input_path, output_path)
+        return output_path
+
+
+def mux_audio_video(
+    video_path: str,
+    audio_path: str,
+    output_path: str,
+) -> str:
+    """Combine video with audio, re-encoding to H.264 for browser playback.
+
+    Returns:
+        Path to the final output file.
+    """
+    try:
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-i", video_path,
+                "-i", audio_path,
+                "-c:v", "libx264",
+                "-preset", "ultrafast",
+                "-crf", "23",
+                "-pix_fmt", "yuv420p",
+                "-c:a", "aac",
+                "-shortest",
+                "-movflags", "+faststart",
+                "-map_metadata", "-1",
+                "-y",
+                output_path,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        logger.info(f"Audio muxed (H.264): {output_path}")
+        return output_path
+    except (subprocess.TimeoutExpired, FileNotFoundError) as e:
+        logger.warning(f"Audio muxing failed: {e}, returning video without audio")
+        return video_path
+
+
+def create_final_video(
+    frames_dir: str,
+    original_video_path: str,
+    output_path: str,
+    fps: float,
+    width: int,
+    height: int,
+) -> str:
+    """Full pipeline: reconstruct video from frames and add original audio.
+
+    Returns:
+        Path to the final output video with audio.
+    """
+    temp_dir = Path(tempfile.mkdtemp())
+    video_only = str(temp_dir / "video_only.mp4")
+    audio_file = str(temp_dir / "audio.aac")
+
+    # Step 1: Reconstruct video from frames
+    reconstruct_video(frames_dir, video_only, fps, width, height)
+
+    # Step 2: Extract audio from original
+    has_audio = extract_audio(original_video_path, audio_file)
+
+    if has_audio:
+        # Step 3: Mux video + audio
+        return mux_audio_video(video_only, audio_file, output_path)
+    else:
+        # No audio — just copy the video
+        import shutil
+        shutil.copy2(video_only, output_path)
+        return output_path

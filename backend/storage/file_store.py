@@ -1,0 +1,75 @@
+"""File storage management for uploads and processing artifacts."""
+
+import logging
+import shutil
+import uuid
+from pathlib import Path
+from typing import Optional
+
+from backend.config import UPLOAD_DIR
+
+logger = logging.getLogger(__name__)
+
+
+class FileStore:
+    """Manages uploaded video files."""
+
+    def __init__(self):
+        self._files = {}
+
+    def save_upload(self, filename: str, content: bytes) -> dict:
+        """Save an uploaded file and return metadata.
+
+        Args:
+            filename: Original filename.
+            content: File bytes.
+
+        Returns:
+            Dict with video_id, path, filename, size.
+        """
+        video_id = str(uuid.uuid4())[:8]
+        ext = Path(filename).suffix or ".mp4"
+        safe_name = f"{video_id}{ext}"
+        file_path = UPLOAD_DIR / safe_name
+
+        file_path.write_bytes(content)
+
+        metadata = {
+            "video_id": video_id,
+            "path": str(file_path),
+            "filename": filename,
+            "size": len(content),
+            "size_mb": round(len(content) / (1024 * 1024), 2),
+        }
+
+        self._files[video_id] = metadata
+        logger.info(f"Saved upload: {filename} -> {safe_name} ({metadata['size_mb']} MB)")
+        return metadata
+
+    def get_file(self, video_id: str) -> Optional[dict]:
+        return self._files.get(video_id)
+
+    def get_path(self, video_id: str) -> Optional[str]:
+        meta = self._files.get(video_id)
+        return meta["path"] if meta else None
+
+    def delete_file(self, video_id: str):
+        meta = self._files.pop(video_id, None)
+        if meta:
+            path = Path(meta["path"])
+            if path.exists():
+                path.unlink()
+            logger.info(f"Deleted file: {video_id}")
+
+    def cleanup_all(self):
+        """Remove all uploaded files."""
+        for video_id in list(self._files.keys()):
+            self.delete_file(video_id)
+        # Also clean orphaned files
+        if UPLOAD_DIR.exists():
+            for f in UPLOAD_DIR.iterdir():
+                f.unlink(missing_ok=True)
+
+
+# Global singleton
+file_store = FileStore()

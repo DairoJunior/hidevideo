@@ -1,0 +1,111 @@
+"""Global configuration for the adversarial video tool."""
+
+import os
+from pathlib import Path
+
+# Paths
+PROJECT_ROOT = Path(__file__).parent.parent
+BACKEND_DIR = Path(__file__).parent
+UPLOAD_DIR = BACKEND_DIR / "uploads"
+JOBS_DIR = BACKEND_DIR / "jobs"
+MODELS_DIR = BACKEND_DIR / "model_weights"
+
+# Ensure directories exist
+UPLOAD_DIR.mkdir(exist_ok=True)
+JOBS_DIR.mkdir(exist_ok=True)
+MODELS_DIR.mkdir(exist_ok=True)
+
+# Video constraints
+MAX_VIDEO_DURATION_SEC = 300  # 5 minutes
+MAX_VIDEO_SIZE_MB = 500
+SUPPORTED_FORMATS = {".mp4", ".avi", ".mov", ".mkv"}
+
+# Model settings
+YOLO_MODEL = "yolov8n.pt"
+CLIP_MODEL = "ViT-B/32"
+YOLO_INPUT_SIZE = 640
+CLIP_INPUT_SIZE = 224
+YOLO_CONF_THRESHOLD = 0.25
+
+# Attack defaults
+DEFAULT_EPS = 4 / 255
+DEFAULT_ALPHA = 1 / 255
+DEFAULT_PGD_STEPS = 10
+DEFAULT_CLIP_PGD_STEPS = 20
+
+# UAP defaults
+DEFAULT_UAP_SAMPLE_SIZE = 15
+DEFAULT_UAP_EPOCHS = 3
+
+# Quality presets
+QUALITY_PRESETS = {
+    "preview": {
+        "method": "fgsm",
+        "keyframe_interval": 30,
+        "pgd_steps": 1,
+    },
+    "fast": {
+        "method": "fgsm",
+        "keyframe_interval": 5,
+        "pgd_steps": 1,
+    },
+    "standard": {
+        "method": "pgd",
+        "keyframe_interval": 5,
+        "pgd_steps": 10,
+    },
+    "high": {
+        "method": "pgd",
+        "keyframe_interval": 1,
+        "pgd_steps": 20,
+    },
+    "vps_cpu": {
+        "method": "pgd",
+        "keyframe_interval": 1,
+        "pgd_steps": 1,
+        "uap_mode": True,
+        "uap_sample_size": 15,
+        "uap_epochs": 3,
+    },
+}
+
+# Ensemble defaults
+DEFAULT_ENSEMBLE_MODELS = ["yolov8n", "ViT-B/32", "resnet50"]
+
+# Audio perturbation defaults
+DEFAULT_AUDIO_INTENSITY = 0.5
+DEFAULT_AUDIO_MODE = "combined"
+
+# Robustness defaults
+DEFAULT_COMPRESSION_ROBUST = False
+DEFAULT_HASH_ATTACK = False
+DEFAULT_LAMBDA_HASH = 0.3
+DEFAULT_EMBEDDING_DIVERSITY = False
+DEFAULT_LAMBDA_DIVERSITY = 0.3
+
+# Batch sizes (will be auto-tuned at runtime)
+DEFAULT_INFERENCE_BATCH_SIZE = 16
+DEFAULT_ATTACK_BATCH_SIZE = 8
+
+# Server
+HOST = "0.0.0.0"
+PORT = 8000
+
+# CLIP default text prompts for classification
+DEFAULT_CLIP_PROMPTS = [
+    "a person talking",
+    "a person dancing",
+    "a person singing",
+    "a person walking",
+    "a person sitting",
+    "a car driving",
+    "a dog running",
+    "a cat sleeping",
+    "an empty room",
+    "a beautiful landscape",
+    "a person swimming",
+    "a dolphin swimming",
+    "food on a table",
+    "a person exercising",
+    "a person cooking",
+]

@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Adversarial Video Tool</title>
+    <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+    <header>
+        <h1>Adversarial Video Tool</h1>
+        <p class="subtitle">O que humanos veem vs. o que a IA vê</p>
+    </header>
+
+    <main>
+        <!-- Upload Section -->
+        <section id="upload-section" class="card">
+            <h2>1. Upload do Vídeo</h2>
+            <div id="drop-zone" class="drop-zone">
+                <div class="drop-zone-content">
+                    <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                        <polyline points="17 8 12 3 7 8"/>
+                        <line x1="12" y1="3" x2="12" y2="15"/>
+                    </svg>
+                    <p>Arraste um vídeo MP4 aqui ou <span class="link">clique para selecionar</span> <span class="info-icon" data-tooltip="Arraste ou clique para enviar um vídeo. Suporta MP4, AVI, MOV, MKV até 500MB.">i</span></p>
+                    <p class="small">Formatos: MP4, AVI, MOV, MKV | Máx: 500 MB</p>
+                </div>
+                <input type="file" id="file-input" accept="video/*" hidden>
+            </div>
+            <div id="upload-info" class="upload-info hidden">
+                <div class="file-info">
+                    <span id="file-name"></span>
+                    <span id="file-size"></span>
+                    <span id="file-duration"></span>
+                </div>
+                <div id="upload-progress" class="progress-bar hidden">
+                    <div class="progress-fill" id="upload-fill"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Mode Selection -->
+        <section id="mode-section" class="card hidden">
+            <h2>2. Escolha o Modo</h2>
+            <div class="mode-selector">
+                <div class="mode-card active" data-mode="hide_video_1" id="mode-hv1">
+                    <div class="mode-icon">
+                        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                        </svg>
+                    </div>
+                    <h3>Hide Video 1 <span class="info-icon" data-tooltip="Perturbação adversarial baseada em gradientes. Engana modelos YOLO e CLIP mantendo o vídeo visualmente idêntico.">i</span></h3>
+                    <p class="mode-subtitle">Adversarial Perturbation</p>
+                    <p class="mode-desc">Perturbações baseadas em gradientes dos modelos YOLO e CLIP. Altera diretamente a classificação que a IA faz do conteúdo. Imperceptível ao olho humano.</p>
+                    <div class="mode-tags">
+                        <span class="tag">GPU Acelerado</span>
+                        <span class="tag">YOLO + CLIP</span>
+                        <span class="tag">Gradientes</span>
+                    </div>
+                </div>
+                <div class="mode-card" data-mode="hide_video_2" id="mode-hv2">
+                    <div class="mode-icon">
+                        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+                            <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                        </svg>
+                    </div>
+                    <h3>Hide Video 2 <span class="info-icon" data-tooltip="Manipula bits menos significativos dos pixels. Rápido e leve, altera a assinatura estatística do vídeo.">i</span></h3>
+                    <p class="mode-subtitle">LSB Steganography</p>
+                    <p class="mode-desc">Manipulação dos bits menos significativos dos pixels. Técnica detectada em vídeos processados por ferramentas do mercado. Rápida, sem GPU, altera fingerprint estatístico.</p>
+                    <div class="mode-tags">
+                        <span class="tag">CPU Only</span>
+                        <span class="tag">Ultra Rápido</span>
+                        <span class="tag">Steganografia</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Config Section - Hide Video 1 -->
+        <section id="config-hv1" class="card hidden">
+            <h2>3. Configuração — Hide Video 1 (Adversarial)</h2>
+            <div class="config-grid">
+                <div class="config-group">
+                    <label>Modelo Alvo <span class="info-icon" data-tooltip="Qual modelo de IA atacar: YOLO (detecção de objetos), CLIP (classificação semântica) ou ambos.">i</span></label>
+                    <div class="button-group">
+                        <button class="btn-toggle" data-field="target_model" data-value="yolo">YOLO</button>
+                        <button class="btn-toggle" data-field="target_model" data-value="clip">CLIP</button>
+                        <button class="btn-toggle active" data-field="target_model" data-value="both">Ambos</button>
+                    </div>
+                </div>
+
+                <div class="config-group">
+                    <label>Método de Ataque <span class="info-icon" data-tooltip="FGSM: passo único, rápido mas menos preciso. PGD: iterativo, mais eficaz mas mais lento.">i</span></label>
+                    <div class="button-group">
+                        <button class="btn-toggle" data-field="method" data-value="fgsm">FGSM (Rápido)</button>
+                        <button class="btn-toggle active" data-field="method" data-value="pgd">PGD (Preciso)</button>
+                    </div>
+                </div>
+
+                <div class="config-group">
+                    <label>Qualidade <span class="info-icon" data-tooltip="Controla intervalo de keyframes e iterações PGD. Maior qualidade = melhor resultado, mais tempo. VPS/CPU usa modo UAP otimizado para servidores sem GPU.">i</span></label>
+                    <div class="button-group">
+                        <button class="btn-toggle" data-field="quality" data-value="preview">Preview</button>
+                        <button class="btn-toggle" data-field="quality" data-value="fast">Fast</button>
+                        <button class="btn-toggle active" data-field="quality" data-value="standard">Standard</button>
+                        <button class="btn-toggle" data-field="quality" data-value="high">High</button>
+                        <button class="btn-toggle" data-field="quality" data-value="vps_cpu">VPS/CPU</button>
+                    </div>
+                </div>
+
+                <div class="config-group">
+                    <label>Epsilon (Intensidade): <span id="eps-value">4/255</span> <span class="info-icon" data-tooltip="Magnitude máxima de perturbação por pixel (em /255). Maior = mais eficaz porém mais perceptível.">i</span></label>
+                    <input type="range" id="eps-slider" min="1" max="16" value="4" step="1">
+                    <p class="hint">Maior = mais eficaz, porém mais perceptível</p>
+                </div>
+
+                <div class="config-group" id="yolo-config">
+                    <label>YOLO — Modo <span class="info-icon" data-tooltip="Suprimir: torna objetos indetectáveis. Misclassificar: faz YOLO detectar como outra classe.">i</span></label>
+                    <div class="button-group">
+                        <button class="btn-toggle active" data-field="yolo_mode" data-value="suppress">Suprimir Detecções</button>
+                        <button class="btn-toggle" data-field="yolo_mode" data-value="misclassify">Misclassificar</button>
+                    </div>
+                </div>
+
+                <div class="config-group" id="clip-config">
+                    <label>CLIP — O que a IA deve "ver" <span class="info-icon" data-tooltip="Descreva em inglês o que a IA deve classificar o vídeo como sendo após a perturbação.">i</span></label>
+                    <input type="text" id="clip-target" placeholder="Ex: a dolphin swimming in the ocean" value="a person walking on the beach">
+                    <p class="hint">Descreva em inglês o que a IA deve classificar</p>
+                </div>
+
+                <div class="config-group" id="weight-config">
+                    <label>Peso: YOLO <span id="yolo-weight">50%</span> / CLIP <span id="clip-weight">50%</span> <span class="info-icon" data-tooltip="Balanço entre otimização YOLO e CLIP. 50/50 ataca ambos igualmente.">i</span></label>
+                    <input type="range" id="weight-slider" min="0" max="100" value="50" step="5">
+                </div>
+
+                <div class="config-group">
+                    <label>
+                        <input type="checkbox" id="ensemble-toggle"> Ensemble Attack (Melhor Transferabilidade) <span class="info-icon" data-tooltip="Calcula gradientes de múltiplos modelos simultaneamente. Perturbações que enganam vários modelos diferentes transferem melhor para modelos desconhecidos (Google Vision, Gemini, GPT-4V).">i</span>
+                    </label>
+                    <div id="ensemble-models-config" class="sub-config hidden">
+                        <p class="hint">Selecione os modelos para o ensemble:</p>
+                        <div class="checkbox-grid">
+                            <label><input type="checkbox" class="ensemble-model-cb" value="yolov8n" checked> YOLOv8n</label>
+                            <label><input type="checkbox" class="ensemble-model-cb" value="yolov8s"> YOLOv8s</label>
+                            <label><input type="checkbox" class="ensemble-model-cb" value="yolov8m"> YOLOv8m</label>
+                            <label><input type="checkbox" class="ensemble-model-cb" value="ViT-B/32" checked> CLIP ViT-B/32</label>
+                            <label><input type="checkbox" class="ensemble-model-cb" value="RN50"> CLIP RN50</label>
+                            <label><input type="checkbox" class="ensemble-model-cb" value="resnet50" checked> ResNet50</label>
+                            <label><input type="checkbox" class="ensemble-model-cb" value="efficientnet_b0"> EfficientNet-B0</label>
+                            <label><input type="checkbox" class="ensemble-model-cb" value="vit_b_16"> ViT-B-16</label>
+                            <label><input type="checkbox" class="ensemble-model-cb" value="densenet121"> DenseNet121</label>
+                        </div>
+                        <p class="hint">Mais modelos = melhor transferabilidade, porém mais lento e mais memória.</p>
+                    </div>
+                </div>
+
+                <!-- Robustness Features -->
+                <div class="config-group">
+                    <label class="section-label">Robustez contra Plataformas <span class="info-icon" data-tooltip="Features que tornam as perturbações mais resistentes aos pipelines reais de moderação (compressão, hashing, clustering de embeddings).">i</span></label>
+                </div>
+
+                <div class="config-group">
+                    <label>
+                        <input type="checkbox" id="compression-robust-toggle"> Anti-Compressão (EOT) <span class="info-icon" data-tooltip="Simula compressão JPEG durante a otimização para que as perturbações sobrevivam à re-compressão das plataformas (Meta, Google, TikTok).">i</span>
+                    </label>
+                    <p class="hint">Perturbações sobrevivem à compressão JPEG/H.264 das plataformas</p>
+                </div>
+
+                <div class="config-group">
+                    <label>
+                        <input type="checkbox" id="hash-attack-toggle"> Anti-Hash Perceptual <span class="info-icon" data-tooltip="Maximiza distância de Hamming entre hashes perceptuais (pHash/dHash) do original e do perturbado. Evita detecção por Media Matching Service (Meta) e similarity detection (TikTok).">i</span>
+                    </label>
+                    <div id="hash-attack-config" class="sub-config hidden">
+                        <div class="config-group">
+                            <label>Peso do Hash: <span id="hash-weight-value">30%</span></label>
+                            <input type="range" id="hash-weight-slider" min="10" max="80" value="30" step="5">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="config-group">
+                    <label>
+                        <input type="checkbox" id="embedding-diversity-toggle"> Diversidade de Embedding <span class="info-icon" data-tooltip="Maximiza distância coseno entre embeddings originais e perturbados. Evita clustering por similaridade (Google Vision API, label propagation).">i</span>
+                    </label>
+                    <div id="embedding-diversity-config" class="sub-config hidden">
+                        <div class="config-group">
+                            <label>Peso da Diversidade: <span id="diversity-weight-value">30%</span></label>
+                            <input type="range" id="diversity-weight-slider" min="10" max="80" value="30" step="5">
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <button id="btn-process-hv1" class="btn-primary">Processar com Hide Video 1 <span class="info-icon" data-tooltip="Inicia o processamento adversarial. Duração depende da qualidade e tamanho do vídeo.">i</span></button>
+        </section>
+
+        <!-- Config Section - Hide Video 2 -->
+        <section id="config-hv2" class="card hidden">
+            <h2>3. Configuração — Hide Video 2 (LSB Steganography)</h2>
+            <div class="config-grid">
+                <div class="config-group">
+                    <label>Modo LSB <span class="info-icon" data-tooltip="Cloak: bias adaptativo ao conteúdo. Embed: ruído aleatório nos bits menos significativos.">i</span></label>
+                    <div class="button-group">
+                        <button class="btn-toggle active" data-field="lsb_mode" data-value="cloak">Cloak (Adaptativo)</button>
+                        <button class="btn-toggle" data-field="lsb_mode" data-value="embed">Embed (Ruído)</button>
+                    </div>
+                    <p class="hint">Cloak: bias adaptativo ao conteúdo (igual aos vídeos analisados). Embed: ruído nos LSBs.</p>
+                </div>
+
+                <div class="config-group">
+                    <label>Intensidade: <span id="lsb-intensity-value">80%</span> <span class="info-icon" data-tooltip="Quão agressivamente manipular os bits. 80% replica o nível detectado em análises.">i</span></label>
+                    <input type="range" id="lsb-intensity-slider" min="10" max="100" value="80" step="5">
+                    <p class="hint">Maior = mais manipulação nos bits. 80% replica o nível detectado.</p>
+                </div>
+
+                <div class="config-group">
+                    <label>Bits Afetados <span class="info-icon" data-tooltip="Quantidade de bits menos significativos a modificar. 1 bit = mudança máxima de ±1 por pixel.">i</span></label>
+                    <div class="button-group">
+                        <button class="btn-toggle active" data-field="lsb_affect_bits" data-value="1">1 bit (Sutil)</button>
+                        <button class="btn-toggle" data-field="lsb_affect_bits" data-value="2">2 bits (Médio)</button>
+                        <button class="btn-toggle" data-field="lsb_affect_bits" data-value="3">3 bits (Forte)</button>
+                    </div>
+                    <p class="hint">1 bit = mudança máxima de ±1 no valor do pixel. Invisível.</p>
+                </div>
+            </div>
+            <button id="btn-process-hv2" class="btn-primary">Processar com Hide Video 2 <span class="info-icon" data-tooltip="Inicia a esteganografia LSB. Muito rápido, não requer GPU.">i</span></button>
+        </section>
+
+        <!-- Audio Perturbation (independent of mode) -->
+        <section id="audio-section" class="card hidden">
+            <h2>Perturbação de Áudio <span class="info-icon" data-tooltip="Aplica perturbações imperceptíveis ao áudio para confundir modelos de análise de áudio/fala (Whisper, Google Speech-to-Text). Funciona com ambos os modos.">i</span></h2>
+            <div class="config-grid">
+                <div class="config-group">
+                    <label>
+                        <input type="checkbox" id="audio-perturb-toggle"> Ativar Perturbação de Áudio
+                    </label>
+                </div>
+
+                <div id="audio-perturb-config" class="sub-config hidden">
+                    <div class="config-group">
+                        <label>Modo <span class="info-icon" data-tooltip="Ruído: adiciona frequências altas (>14kHz) inaudíveis. Jitter: micro-deslocamentos temporais. Combinado: ambos juntos.">i</span></label>
+                        <div class="button-group">
+                            <button class="btn-toggle" data-field="audio_mode" data-value="noise">Ruído HF</button>
+                            <button class="btn-toggle" data-field="audio_mode" data-value="jitter">Jitter</button>
+                            <button class="btn-toggle active" data-field="audio_mode" data-value="combined">Combinado</button>
+                        </div>
+                    </div>
+
+                    <div class="config-group">
+                        <label>Intensidade: <span id="audio-intensity-value">50%</span> <span class="info-icon" data-tooltip="Quão agressiva é a perturbação. Valores mais altos são mais eficazes contra IA mas podem ser perceptíveis.">i</span></label>
+                        <input type="range" id="audio-intensity-slider" min="10" max="100" value="50" step="5">
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Progress Section -->
+        <section id="progress-section" class="card hidden">
+            <h2>4. Processamento</h2>
+            <div class="progress-container">
+                <div class="progress-bar large">
+                    <div class="progress-fill" id="process-fill"></div>
+                </div>
+                <div class="progress-info">
+                    <span id="progress-percent">0%</span>
+                    <span id="progress-stage">Aguardando...</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Results Section -->
+        <section id="results-section" class="card hidden">
+            <h2>5. Comparação: Humano vs. IA</h2>
+            <div id="results-mode-badge" class="mode-badge"></div>
+
+            <!-- Summary first (overview) -->
+            <div class="summary-container" id="summary-container">
+                <div class="summary-grid" id="summary-grid"></div>
+            </div>
+
+            <!-- Video comparison -->
+            <div class="comparison-container">
+                <div class="comparison-panel">
+                    <h3>Original</h3>
+                    <div class="video-wrapper">
+                        <video id="video-original" controls muted loop playsinline></video>
+                    </div>
+                    <div class="classification-results" id="original-results">
+                        <div class="result-group">
+                            <h4>YOLO — O que a IA detectou</h4>
+                            <div id="original-yolo"></div>
+                        </div>
+                        <div class="result-group">
+                            <h4>CLIP — Como a IA classificou</h4>
+                            <div id="original-clip"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="comparison-divider">
+                    <span>VS</span>
+                </div>
+
+                <div class="comparison-panel">
+                    <h3>Processado</h3>
+                    <div class="video-wrapper">
+                        <video id="video-perturbed" controls muted loop playsinline></video>
+                    </div>
+                    <div class="classification-results" id="perturbed-results">
+                        <div class="result-group">
+                            <h4>YOLO — O que a IA detectou</h4>
+                            <div id="perturbed-yolo"></div>
+                        </div>
+                        <div class="result-group">
+                            <h4>CLIP — Como a IA classificou</h4>
+                            <div id="perturbed-clip"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="export-buttons">
+                <button id="btn-export" class="btn-primary">Baixar Vídeo Processado <span class="info-icon" data-tooltip="Baixa o vídeo processado com as perturbações aplicadas.">i</span></button>
+                <button id="btn-export-json" class="btn-secondary">Exportar Resultados (JSON) <span class="info-icon" data-tooltip="Exporta resultados da classificação em JSON para análise.">i</span></button>
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <p>Ferramenta educacional para pesquisa em adversarial examples e steganografia | Uso local</p>
+    </footer>
+
+    <script src="/js/app.js"></script>
+    <script src="/js/upload.js"></script>
+    <script src="/js/websocket.js"></script>
+    <script src="/js/comparison.js"></script>
+</body>
+</html>

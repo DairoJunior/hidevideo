@@ -1,0 +1,25 @@
+# Web framework
+fastapi==0.115.0
+uvicorn[standard]==0.32.0
+python-multipart==0.0.17
+websockets==13.1
+
+# Video processing
+opencv-python-headless==4.10.0.84
+
+# Deep learning
+torch==2.5.1
+torchvision==0.20.1
+
+# Models
+ultralytics==8.3.0
+git+https://github.com/openai/CLIP.git
+ftfy
+regex
+
+# Utilities
+numpy>=1.26.0
+Pillow>=10.0.0
+aiofiles==24.1.0
+tqdm==4.66.0
+pydantic==2.9.0

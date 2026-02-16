@@ -1,0 +1,247 @@
+"""Combined multi-objective adversarial attack (YOLO + CLIP)."""
+
+import logging
+from typing import List
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+
+from backend.attacks.frame_utils import frames_to_tensor, tensor_to_frames
+from backend.config import YOLO_INPUT_SIZE, CLIP_INPUT_SIZE
+from backend.core.device import get_device, empty_cache, supports_amp
+from backend.models.yolo_wrapper import (
+    yolo_forward_with_grad,
+    compute_yolo_suppression_loss,
+    compute_yolo_misclass_loss,
+)
+from backend.models.clip_wrapper import (
+    clip_forward_with_grad,
+    compute_clip_targeted_loss,
+    encode_target_text,
+)
+
+logger = logging.getLogger(__name__)
+
+CLIP_MEAN = torch.tensor([0.48145466, 0.4578275, 0.40821073]).view(1, 3, 1, 1)
+CLIP_STD = torch.tensor([0.26862954, 0.26130258, 0.27577711]).view(1, 3, 1, 1)
+
+
+class CombinedAttack:
+    """Multi-objective PGD attack targeting both YOLO and CLIP."""
+
+    def __init__(
+        self,
+        target_text: str,
+        original_text: str = None,
+        yolo_mode: str = "suppress",
+        yolo_target_class: int = None,
+        eps: float = 4 / 255,
+        alpha: float = 1 / 255,
+        steps: int = 10,
+        lambda_yolo: float = 0.5,
+        lambda_clip: float = 0.5,
+        ensemble_models: List[str] = None,
+        compression_robust: bool = False,
+        hash_attack: bool = False,
+        lambda_hash: float = 0.3,
+        embedding_diversity: bool = False,
+        lambda_diversity: float = 0.3,
+        device: torch.device = None,
+    ):
+        self.eps = eps
+        self.alpha = alpha
+        self.steps = steps
+        self.lambda_yolo = lambda_yolo
+        self.lambda_clip = lambda_clip
+        self.yolo_mode = yolo_mode
+        self.yolo_target_class = yolo_target_class if yolo_target_class is not None else 0
+        self.ensemble_models = ensemble_models
+        self.compression_robust = compression_robust
+        self.hash_attack = hash_attack
+        self.lambda_hash = lambda_hash
+        self.embedding_diversity = embedding_diversity
+        self.lambda_diversity = lambda_diversity
+
+        if device is None:
+            device = get_device()
+        self.device = device
+
+        self._clip_mean = CLIP_MEAN.to(self.device)
+        self._clip_std = CLIP_STD.to(self.device)
+
+        self.target_features = encode_target_text(target_text)
+        self.original_features = (
+            encode_target_text(original_text) if original_text else None
+        )
+
+    def _compute_yolo_gradient(self, images_01: torch.Tensor) -> torch.Tensor:
+        B, C, H, W = images_01.shape
+
+        yolo_input = F.interpolate(
+            images_01, size=(YOLO_INPUT_SIZE, YOLO_INPUT_SIZE),
+            mode="bilinear", align_corners=False,
+        )
+        yolo_input = yolo_input.detach().requires_grad_(True)
+
+        use_amp = supports_amp() and self.device.type != "cpu"
+        with torch.autocast(device_type=self.device.type, enabled=use_amp):
+            raw_outputs = yolo_forward_with_grad(yolo_input)
+            if self.yolo_mode == "suppress":
+                loss = compute_yolo_suppression_loss(raw_outputs)
+            else:
+                loss = compute_yolo_misclass_loss(raw_outputs, self.yolo_target_class)
+
+        loss.backward()
+        grad = yolo_input.grad.data.clone()
+
+        return F.interpolate(grad, size=(H, W), mode="bilinear", align_corners=False)
+
+    def _compute_clip_gradient(self, images_01: torch.Tensor) -> torch.Tensor:
+        B, C, H, W = images_01.shape
+        mean = self._clip_mean
+        std = self._clip_std
+
+        clip_raw = F.interpolate(
+            images_01, size=(CLIP_INPUT_SIZE, CLIP_INPUT_SIZE),
+            mode="bilinear", align_corners=False,
+        )
+        clip_input = ((clip_raw - mean) / std).detach().requires_grad_(True)
+
+        use_amp = supports_amp() and self.device.type != "cpu"
+        with torch.autocast(device_type=self.device.type, enabled=use_amp):
+            image_features = clip_forward_with_grad(clip_input)
+            loss = compute_clip_targeted_loss(
+                image_features, self.target_features, self.original_features
+            )
+
+        loss.backward()
+        grad = clip_input.grad.data.clone() / std
+
+        return F.interpolate(grad, size=(H, W), mode="bilinear", align_corners=False)
+
+    def _compute_ensemble_gradient(self, images_01: torch.Tensor) -> torch.Tensor:
+        """Compute gradient using the ensemble of models."""
+        from backend.attacks.ensemble_gradient import compute_ensemble_gradient
+
+        return compute_ensemble_gradient(
+            images_01=images_01,
+            model_names=self.ensemble_models,
+            device=self.device,
+            yolo_mode=self.yolo_mode,
+            yolo_target_class=self.yolo_target_class,
+            clip_target_features=self.target_features,
+            clip_original_features=self.original_features,
+            keep_loaded=True,  # Keep loaded during PGD steps
+        )
+
+    def _compute_hash_gradient(
+        self, perturbed: torch.Tensor, original: torch.Tensor,
+    ) -> torch.Tensor:
+        """Compute gradient for hash divergence loss."""
+        from backend.attacks.hash_attack import compute_hash_divergence_loss
+
+        perturbed_input = perturbed.detach().requires_grad_(True)
+        loss = compute_hash_divergence_loss(perturbed_input, original)
+        loss.backward()
+        return perturbed_input.grad.data.clone()
+
+    def _compute_diversity_gradient(
+        self, perturbed: torch.Tensor, original_features: torch.Tensor,
+    ) -> torch.Tensor:
+        """Compute gradient for embedding diversity loss."""
+        from backend.attacks.embedding_diversity import compute_combined_diversity_loss
+
+        B, C, H, W = perturbed.shape
+        mean = self._clip_mean
+        std = self._clip_std
+
+        clip_raw = F.interpolate(
+            perturbed, size=(CLIP_INPUT_SIZE, CLIP_INPUT_SIZE),
+            mode="bilinear", align_corners=False,
+        )
+        clip_input = ((clip_raw - mean) / std).detach().requires_grad_(True)
+
+        use_amp = supports_amp() and self.device.type != "cpu"
+        with torch.autocast(device_type=self.device.type, enabled=use_amp):
+            perturbed_features = clip_forward_with_grad(clip_input)
+            loss = compute_combined_diversity_loss(
+                perturbed_features, original_features,
+            )
+
+        loss.backward()
+        grad = clip_input.grad.data.clone() / std
+
+        return F.interpolate(grad, size=(H, W), mode="bilinear", align_corners=False)
+
+    def perturb_frames(self, frames_bgr: List[np.ndarray]) -> List[np.ndarray]:
+        if not frames_bgr:
+            return []
+
+        original = frames_to_tensor(frames_bgr, self.device)
+
+        # Initialize perturbation
+        delta = torch.empty_like(original).uniform_(-self.eps, self.eps)
+        delta = torch.clamp(original + delta, 0.0, 1.0) - original
+
+        use_ensemble = self.ensemble_models and len(self.ensemble_models) > 0
+
+        # Cache original CLIP embeddings for diversity loss
+        original_clip_features = None
+        if self.embedding_diversity:
+            with torch.no_grad():
+                mean = self._clip_mean
+                std = self._clip_std
+                clip_raw = F.interpolate(
+                    original, size=(CLIP_INPUT_SIZE, CLIP_INPUT_SIZE),
+                    mode="bilinear", align_corners=False,
+                )
+                clip_input = (clip_raw - mean) / std
+                original_clip_features = clip_forward_with_grad(clip_input)
+                original_clip_features = original_clip_features.detach()
+
+        for step in range(self.steps):
+            perturbed = original + delta
+
+            # Apply compression simulation for EOT (if enabled)
+            grad_input = perturbed
+            if self.compression_robust:
+                from backend.attacks.compression_robust import apply_compression_transform
+                grad_input = apply_compression_transform(perturbed)
+
+            # Compute main gradients (model-based)
+            if use_ensemble:
+                combined_grad = self._compute_ensemble_gradient(grad_input)
+            else:
+                yolo_grad = self._compute_yolo_gradient(grad_input)
+                clip_grad = self._compute_clip_gradient(grad_input)
+
+                # Normalize and combine
+                yolo_grad = yolo_grad / (yolo_grad.norm(p=2) + 1e-8)
+                clip_grad = clip_grad / (clip_grad.norm(p=2) + 1e-8)
+                combined_grad = self.lambda_yolo * yolo_grad + self.lambda_clip * clip_grad
+
+            # Add hash divergence gradient (if enabled)
+            if self.hash_attack:
+                hash_grad = self._compute_hash_gradient(perturbed, original)
+                hash_grad = hash_grad / (hash_grad.norm(p=2) + 1e-8)
+                combined_grad = combined_grad + self.lambda_hash * hash_grad
+
+            # Add embedding diversity gradient (if enabled)
+            if self.embedding_diversity and original_clip_features is not None:
+                div_grad = self._compute_diversity_gradient(perturbed, original_clip_features)
+                div_grad = div_grad / (div_grad.norm(p=2) + 1e-8)
+                combined_grad = combined_grad + self.lambda_diversity * div_grad
+
+            delta = delta + self.alpha * combined_grad.sign()
+            delta = torch.clamp(delta, -self.eps, self.eps)
+            delta = torch.clamp(original + delta, 0.0, 1.0) - original
+
+        # Cleanup ensemble models after all steps
+        if use_ensemble:
+            from backend.models.ensemble_registry import unload_all_ensemble_models
+            unload_all_ensemble_models()
+
+        result = tensor_to_frames(original + delta)
+        empty_cache()
+        return result
