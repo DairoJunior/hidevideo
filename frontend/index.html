@@ -56,7 +56,7 @@
                     <div class="mode-tags">
                         <span class="tag">GPU Acelerado</span>
                         <span class="tag">YOLO + CLIP</span>
-                        <span class="tag">Gradientes</span>
+                        <span class="tag tag-pass">TikTok Aprovado</span>
                     </div>
                 </div>
                 <div class="mode-card" data-mode="hide_video_2" id="mode-hv2">
@@ -68,11 +68,11 @@
                     </div>
                     <h3>Hide Video 2 <span class="info-icon" data-tooltip="Manipula bits menos significativos dos pixels. Rápido e leve, altera a assinatura estatística do vídeo.">i</span></h3>
                     <p class="mode-subtitle">LSB Steganography</p>
-                    <p class="mode-desc">Manipulação dos bits menos significativos dos pixels. Técnica detectada em vídeos processados por ferramentas do mercado. Rápida, sem GPU, altera fingerprint estatístico.</p>
+                    <p class="mode-desc">Manipulação dos bits menos significativos dos pixels. Altera o fingerprint estatístico do vídeo. Rápida, sem GPU. Testada e aprovada no Meta Ads.</p>
                     <div class="mode-tags">
                         <span class="tag">CPU Only</span>
                         <span class="tag">Ultra Rápido</span>
-                        <span class="tag">Steganografia</span>
+                        <span class="tag tag-pass">Meta Aprovado</span>
                     </div>
                 </div>
             </div>
@@ -88,17 +88,17 @@
                 <div class="platform-card active" data-platform="meta">
                     <div class="platform-card-icon">META</div>
                     <div class="platform-card-name">Meta Ads</div>
-                    <div class="platform-card-desc">Facebook e Instagram Ads. Testado e funcional.</div>
+                    <div class="platform-card-desc">Facebook e Instagram Ads. Use HV1 + HV2 para melhor resultado.</div>
                 </div>
                 <div class="platform-card" data-platform="tiktok">
                     <div class="platform-card-icon">TT</div>
-                    <div class="platform-card-name">TikTok Ads</div>
-                    <div class="platform-card-desc">TikTok Ads Manager. Compressão agressiva.</div>
+                    <div class="platform-card-name">TikTok Ads <span class="platform-badge-verified">Testado</span></div>
+                    <div class="platform-card-desc">TikTok Ads Manager. HV1 aprovado em teste real.</div>
                 </div>
                 <div class="platform-card" data-platform="google">
                     <div class="platform-card-icon">G</div>
-                    <div class="platform-card-name">Google / YouTube</div>
-                    <div class="platform-card-desc">Google Ads e YouTube. Análise semântica forte.</div>
+                    <div class="platform-card-name">Google / YouTube <span class="platform-badge-beta">Beta</span></div>
+                    <div class="platform-card-desc">Google Ads e YouTube. Ainda sem teste em produção.</div>
                 </div>
                 <div class="platform-card" data-platform="custom">
                     <div class="platform-card-icon">+</div>
@@ -407,12 +407,21 @@
 
             <div class="guide-modes-summary">
                 <div class="guide-mode-box">
-                    <strong>Hide Video 1 (Recomendado)</strong>
-                    <p>Engana diretamente os modelos de IA. Testado e funcional no Meta Ads e TikTok Ads.</p>
+                    <strong>Hide Video 1 — Adversarial</strong>
+                    <p>Engana diretamente os modelos de IA. Testado e aprovado no TikTok Ads. Para Meta Ads, use junto com HV2.</p>
                 </div>
-                <div class="guide-mode-box guide-mode-secondary">
-                    <strong>Hide Video 2</strong>
-                    <p>Altera o fingerprint do arquivo. Mais rápido, mas menos eficaz sozinho. Use como complemento.</p>
+                <div class="guide-mode-box">
+                    <strong>Hide Video 2 — LSB</strong>
+                    <p>Altera o fingerprint do arquivo. Testado e aprovado no Meta Ads (Facebook/Instagram). Rápido e sem GPU.</p>
+                </div>
+            </div>
+            <div class="guide-test-results">
+                <strong>Resultados de testes reais:</strong>
+                <div class="guide-test-grid">
+                    <div class="guide-test-item test-pass">TikTok Ads — HV1 aprovado</div>
+                    <div class="guide-test-item test-pass">Meta Ads — HV2 aprovado</div>
+                    <div class="guide-test-item test-warn">Meta Ads — HV1 sozinho detectado (use HV1+HV2)</div>
+                    <div class="guide-test-item test-beta">Google Ads — Ainda sem teste</div>
                 </div>
             </div>
         </section>
