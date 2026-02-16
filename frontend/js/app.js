@@ -549,6 +549,12 @@ async function startProcessing(hideMode) {
         return;
     }
 
+    // Check if batch mode
+    if (BATCH_STATE.isBatch) {
+        startBatchProcessing(hideMode);
+        return;
+    }
+
     // Get CLIP target text
     const clipInput = document.getElementById('clip-target');
     if (clipInput) {
@@ -599,6 +605,212 @@ async function startProcessing(hideMode) {
                 : 'Processar com Hide Video 2';
         }
     }
+}
+
+// === Batch Processing ===
+async function startBatchProcessing(hideMode) {
+    const clipInput = document.getElementById('clip-target');
+    if (clipInput) {
+        APP_STATE.config.clip_target_text = clipInput.value.trim() || 'an empty room';
+    }
+
+    const btn = hideMode === 'hide_video_1'
+        ? document.getElementById('btn-process-hv1')
+        : document.getElementById('btn-process-hv2');
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Processando lote...';
+    }
+
+    const uploaded = BATCH_STATE.files.filter(f => f.status === 'uploaded');
+    const total = uploaded.length;
+
+    // Show progress section with batch overview
+    showSection('progress-section');
+    const batchOverview = document.getElementById('batch-progress-overview');
+    if (batchOverview) batchOverview.classList.remove('hidden');
+
+    const batchTotal = document.getElementById('batch-total-count');
+    if (batchTotal) batchTotal.textContent = total;
+
+    const batchResults = [];
+
+    for (let i = 0; i < uploaded.length; i++) {
+        const entry = uploaded[i];
+        entry.status = 'processing';
+        renderBatchList();
+
+        // Update batch overview
+        const batchIdx = document.getElementById('batch-current-index');
+        const batchName = document.getElementById('batch-current-name');
+        const batchFill = document.getElementById('batch-overall-fill');
+        if (batchIdx) batchIdx.textContent = i + 1;
+        if (batchName) batchName.textContent = entry.name;
+        if (batchFill) batchFill.style.width = `${(i / total) * 100}%`;
+
+        // Reset single progress
+        const progressFill = document.getElementById('process-fill');
+        const progressPercent = document.getElementById('progress-percent');
+        const progressStage = document.getElementById('progress-stage');
+        if (progressFill) progressFill.style.width = '0%';
+        if (progressPercent) progressPercent.textContent = '0%';
+        if (progressStage) progressStage.textContent = `Processando ${entry.name}...`;
+
+        try {
+            const jobId = await processSingleVideo(entry.videoId, hideMode);
+            entry.jobId = jobId;
+            await waitForJobCompletion(jobId);
+            entry.status = 'done';
+            batchResults.push({ name: entry.name, jobId, status: 'completed' });
+        } catch (err) {
+            entry.status = 'failed';
+            batchResults.push({ name: entry.name, jobId: entry.jobId, status: 'failed', error: err.message });
+        }
+        renderBatchList();
+    }
+
+    // Update overall fill to 100%
+    const batchFill = document.getElementById('batch-overall-fill');
+    if (batchFill) batchFill.style.width = '100%';
+
+    // Re-enable buttons
+    if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Processar Vídeo(s)';
+    }
+
+    // Show batch results
+    displayBatchResults(batchResults);
+}
+
+function processSingleVideo(videoId, hideMode) {
+    return new Promise(async (resolve, reject) => {
+        try {
+            const body = {
+                video_id: videoId,
+                hide_mode: hideMode,
+                ...APP_STATE.config,
+            };
+
+            const response = await fetch('/api/process', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body),
+            });
+
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.detail || 'Erro');
+            resolve(data.job_id);
+        } catch (err) {
+            reject(err);
+        }
+    });
+}
+
+function waitForJobCompletion(jobId) {
+    return new Promise((resolve, reject) => {
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsUrl = `${protocol}//${window.location.host}/ws/progress/${jobId}`;
+        const wsConn = new WebSocket(wsUrl);
+
+        const progressFill = document.getElementById('process-fill');
+        const progressPercent = document.getElementById('progress-percent');
+        const progressStage = document.getElementById('progress-stage');
+
+        wsConn.onmessage = (event) => {
+            try {
+                const data = JSON.parse(event.data);
+                const percent = Math.round(data.percent || 0);
+                if (progressFill) progressFill.style.width = `${percent}%`;
+                if (progressPercent) progressPercent.textContent = `${percent}%`;
+                if (progressStage) progressStage.textContent = data.stage || data.message || '';
+
+                if (data.status === 'completed') {
+                    wsConn.close();
+                    resolve();
+                } else if (data.status === 'failed') {
+                    wsConn.close();
+                    reject(new Error(data.error || 'Processamento falhou'));
+                }
+            } catch (err) {
+                // ignore parse errors
+            }
+        };
+
+        wsConn.onerror = () => {
+            // Fall back to polling
+            wsConn.close();
+            pollForCompletion(jobId).then(resolve).catch(reject);
+        };
+    });
+}
+
+function pollForCompletion(jobId) {
+    return new Promise((resolve, reject) => {
+        const interval = setInterval(async () => {
+            try {
+                const response = await fetch(`/api/status/${jobId}`);
+                const data = await response.json();
+
+                const progressFill = document.getElementById('process-fill');
+                const progressPercent = document.getElementById('progress-percent');
+                const progressStage = document.getElementById('progress-stage');
+                const percent = Math.round(data.progress?.percent || 0);
+                if (progressFill) progressFill.style.width = `${percent}%`;
+                if (progressPercent) progressPercent.textContent = `${percent}%`;
+                if (progressStage) progressStage.textContent = data.progress?.stage || '';
+
+                if (data.status === 'completed') {
+                    clearInterval(interval);
+                    resolve();
+                } else if (data.status === 'failed') {
+                    clearInterval(interval);
+                    reject(new Error(data.error || 'Falhou'));
+                }
+            } catch (err) {
+                // keep polling
+            }
+        }, 1500);
+    });
+}
+
+function displayBatchResults(results) {
+    const section = document.getElementById('batch-results-section');
+    const list = document.getElementById('batch-results-list');
+    if (!section || !list) return;
+
+    showSection('batch-results-section');
+
+    const completed = results.filter(r => r.status === 'completed');
+    const failed = results.filter(r => r.status === 'failed');
+
+    list.innerHTML = `
+        <div class="batch-results-summary">
+            <span class="batch-results-pass">${completed.length} concluído(s)</span>
+            ${failed.length > 0 ? `<span class="batch-results-fail">${failed.length} falhou(aram)</span>` : ''}
+        </div>
+        ${results.map(r => `
+            <div class="batch-result-item ${r.status === 'completed' ? 'batch-result-ok' : 'batch-result-err'}">
+                <span class="batch-result-name">${r.name}</span>
+                <span class="batch-result-status">${r.status === 'completed' ? '\u2713 Concluído' : '\u2717 ' + (r.error || 'Falhou')}</span>
+                ${r.status === 'completed' ? `<a class="batch-result-download" href="/api/export/${r.jobId}" target="_blank">Baixar</a>` : ''}
+            </div>
+        `).join('')}
+    `;
+}
+
+function downloadAllBatch() {
+    const doneFiles = BATCH_STATE.files.filter(f => f.status === 'done' && f.jobId);
+    if (doneFiles.length === 0) {
+        alert('Nenhum vídeo processado para baixar.');
+        return;
+    }
+    // Open each download in sequence (slight delay to avoid browser blocking)
+    doneFiles.forEach((f, i) => {
+        setTimeout(() => {
+            window.open(`/api/export/${f.jobId}`, '_blank');
+        }, i * 500);
+    });
 }
 
 // === Export Buttons ===

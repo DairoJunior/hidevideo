@@ -15,7 +15,7 @@
     <main>
         <!-- Upload Section -->
         <section id="upload-section" class="card">
-            <h2>1. Upload do Vídeo</h2>
+            <h2>1. Upload de Vídeos</h2>
             <div id="drop-zone" class="drop-zone">
                 <div class="drop-zone-content">
                     <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -23,11 +23,12 @@
                         <polyline points="17 8 12 3 7 8"/>
                         <line x1="12" y1="3" x2="12" y2="15"/>
                     </svg>
-                    <p>Arraste um vídeo MP4 aqui ou <span class="link">clique para selecionar</span> <span class="info-icon" data-tooltip="Arraste ou clique para enviar um vídeo. Suporta MP4, AVI, MOV, MKV até 500MB.">i</span></p>
-                    <p class="small">Formatos: MP4, AVI, MOV, MKV | Máx: 500 MB</p>
+                    <p>Arraste vídeos aqui ou <span class="link">clique para selecionar</span> <span class="info-icon" data-tooltip="Arraste ou clique para enviar vídeos. Suporta até 20 vídeos simultâneos. Formatos: MP4, AVI, MOV, MKV até 500MB cada.">i</span></p>
+                    <p class="small">Até 20 vídeos | MP4, AVI, MOV, MKV | Máx: 500 MB cada</p>
                 </div>
-                <input type="file" id="file-input" accept="video/*" hidden>
+                <input type="file" id="file-input" accept="video/*" multiple hidden>
             </div>
+            <!-- Single upload info (used when 1 file) -->
             <div id="upload-info" class="upload-info hidden">
                 <div class="file-info">
                     <span id="file-name"></span>
@@ -37,6 +38,14 @@
                 <div id="upload-progress" class="progress-bar hidden">
                     <div class="progress-fill" id="upload-fill"></div>
                 </div>
+            </div>
+            <!-- Batch file list (used when 2+ files) -->
+            <div id="batch-file-list" class="batch-file-list hidden">
+                <div class="batch-header">
+                    <span id="batch-count">0 vídeos selecionados</span>
+                    <button class="btn-small" id="btn-clear-batch" onclick="clearBatch()">Limpar</button>
+                </div>
+                <div id="batch-items" class="batch-items"></div>
             </div>
         </section>
 
@@ -240,7 +249,7 @@
             </div>
 
             <div class="process-buttons-row">
-                <button id="btn-process-hv1" class="btn-primary">Processar Vídeo</button>
+                <button id="btn-process-hv1" class="btn-primary">Processar Vídeo(s)</button>
                 <button id="btn-voltar" class="btn-secondary" onclick="restoreConfig()">Resetar Config</button>
             </div>
         </section>
@@ -308,6 +317,16 @@
         <!-- Progress Section -->
         <section id="progress-section" class="card hidden">
             <h2>4. Processamento</h2>
+            <!-- Batch overall progress (hidden for single) -->
+            <div id="batch-progress-overview" class="batch-progress-overview hidden">
+                <div class="batch-progress-label">
+                    Vídeo <span id="batch-current-index">1</span> de <span id="batch-total-count">1</span>
+                    — <span id="batch-current-name">video.mp4</span>
+                </div>
+                <div class="batch-progress-bar">
+                    <div class="batch-progress-fill" id="batch-overall-fill"></div>
+                </div>
+            </div>
             <div class="progress-container">
                 <div class="progress-bar large">
                     <div class="progress-fill" id="process-fill"></div>
@@ -316,6 +335,15 @@
                     <span id="progress-percent">0%</span>
                     <span id="progress-stage">Aguardando...</span>
                 </div>
+            </div>
+        </section>
+
+        <!-- Batch Results Section -->
+        <section id="batch-results-section" class="card hidden">
+            <h2>5. Resultados do Lote</h2>
+            <div id="batch-results-list" class="batch-results-list"></div>
+            <div class="export-buttons" style="margin-top: 1rem;">
+                <button id="btn-download-all" class="btn-primary" onclick="downloadAllBatch()">Baixar Todos os Vídeos</button>
             </div>
         </section>
 
