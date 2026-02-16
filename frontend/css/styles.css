@@ -864,6 +864,225 @@ input[type="checkbox"] {
     color: var(--text-primary);
 }
 
+/* === Process Buttons Row === */
+.process-buttons-row {
+    display: flex;
+    gap: 1rem;
+    margin-top: 1rem;
+}
+
+.process-buttons-row .btn-primary {
+    flex: 1;
+    margin-top: 0;
+}
+
+.process-buttons-row .btn-secondary {
+    margin-top: 0;
+    white-space: nowrap;
+}
+
+/* === Platform Selector === */
+.platform-selector {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+}
+
+.platform-card {
+    background: var(--bg-secondary);
+    border: 2px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 1rem 0.75rem;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-align: center;
+}
+
+.platform-card:hover {
+    border-color: var(--accent);
+    background: var(--bg-hover);
+}
+
+.platform-card.active {
+    border-color: var(--accent);
+    background: var(--accent-glow);
+}
+
+.platform-card-icon {
+    font-size: 1.2rem;
+    font-weight: 800;
+    color: var(--text-muted);
+    margin-bottom: 0.4rem;
+}
+
+.platform-card.active .platform-card-icon {
+    color: var(--accent);
+}
+
+.platform-card-name {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin-bottom: 0.2rem;
+}
+
+.platform-card-desc {
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    line-height: 1.3;
+}
+
+/* === Platform Summary === */
+.platform-summary {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 1rem;
+    margin-bottom: 0.5rem;
+}
+
+.platform-summary-title {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--accent);
+    margin-bottom: 0.6rem;
+}
+
+.platform-summary-items {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+
+.platform-summary-item {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    padding-left: 1rem;
+    position: relative;
+}
+
+.platform-summary-item::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0.45em;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--success);
+}
+
+/* === Advanced Toggle === */
+.advanced-toggle {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.75rem 1rem;
+    margin-top: 1rem;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    user-select: none;
+    font-size: 0.85rem;
+    font-weight: 500;
+    color: var(--text-secondary);
+    transition: all 0.2s;
+}
+
+.advanced-toggle:hover {
+    border-color: var(--accent);
+    color: var(--text-primary);
+}
+
+.advanced-toggle-icon {
+    font-size: 1.2rem;
+    font-weight: 300;
+    color: var(--text-muted);
+}
+
+.advanced-config {
+    margin-top: 0.75rem;
+    padding: 1rem;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+}
+
+/* === Guide Section (Como Funciona) === */
+.guide-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    margin-bottom: 1.25rem;
+}
+
+.guide-step {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+}
+
+.guide-step-number {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.8rem;
+    font-weight: 700;
+    flex-shrink: 0;
+}
+
+.guide-step-content {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    line-height: 1.5;
+    padding-top: 0.2rem;
+}
+
+.guide-step-content strong {
+    color: var(--text-primary);
+}
+
+.guide-modes-summary {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+}
+
+.guide-mode-box {
+    background: var(--bg-secondary);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-sm);
+    padding: 1rem;
+}
+
+.guide-mode-box strong {
+    display: block;
+    font-size: 0.85rem;
+    color: var(--accent);
+    margin-bottom: 0.3rem;
+}
+
+.guide-mode-box p {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    line-height: 1.4;
+}
+
+.guide-mode-secondary {
+    border-color: var(--border);
+}
+
+.guide-mode-secondary strong {
+    color: var(--text-secondary);
+}
+
 /* === Responsive === */
 @media (max-width: 768px) {
     .mode-selector {
@@ -893,6 +1112,18 @@ input[type="checkbox"] {
 
     .export-buttons {
         flex-direction: column;
+    }
+
+    .process-buttons-row {
+        flex-direction: column;
+    }
+
+    .platform-selector {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .guide-modes-summary {
+        grid-template-columns: 1fr;
     }
 
     header h1 {

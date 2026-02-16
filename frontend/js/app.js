@@ -3,23 +3,52 @@
  * Supports two modes: Hide Video 1 (adversarial) and Hide Video 2 (LSB stego).
  */
 
+// Configuração anterior (backup para "voltar")
+const PREVIOUS_CONFIG = {
+    target_model: 'both',
+    method: 'pgd',
+    quality: 'standard',
+    eps: 4 / 255,
+    yolo_mode: 'suppress',
+    clip_target_text: 'a person walking on the beach',
+    lambda_yolo: 0.5,
+    lambda_clip: 0.5,
+    batch_size: 8,
+    uap_mode: false,
+    uap_sample_size: 15,
+    uap_epochs: 5,
+    ensemble_enabled: false,
+    ensemble_models: ['yolov8n', 'ViT-B/32', 'resnet50'],
+    audio_perturb: false,
+    audio_intensity: 0.5,
+    audio_mode: 'combined',
+    compression_robust: false,
+    hash_attack: false,
+    lambda_hash: 0.3,
+    embedding_diversity: false,
+    lambda_diversity: 0.3,
+    lsb_mode: 'cloak',
+    lsb_intensity: 0.8,
+    lsb_affect_bits: 1,
+};
+
 const APP_STATE = {
     videoId: null,
     jobId: null,
     hideMode: 'hide_video_1',
     config: {
-        // Hide Video 1
+        // Hide Video 1 — VPS/CPU mode (rápido, UAP)
         target_model: 'both',
         method: 'pgd',
-        quality: 'standard',
+        quality: 'vps_cpu',
         eps: 4 / 255,
         yolo_mode: 'suppress',
         clip_target_text: 'a person walking on the beach',
         lambda_yolo: 0.5,
         lambda_clip: 0.5,
         batch_size: 8,
-        // UAP mode
-        uap_mode: false,
+        // UAP mode (ativo por padrão com vps_cpu)
+        uap_mode: true,
         uap_sample_size: 15,
         uap_epochs: 5,
         // Ensemble
@@ -42,9 +71,252 @@ const APP_STATE = {
     },
 };
 
+// Restaurar configuração anterior
+function restoreConfig() {
+    Object.assign(APP_STATE.config, JSON.parse(JSON.stringify(PREVIOUS_CONFIG)));
+    // Atualizar UI para refletir config restaurada
+    syncUIFromConfig();
+    alert('Configuração anterior restaurada (Standard, PGD, sem UAP).');
+}
+
+function syncUIFromConfig() {
+    const cfg = APP_STATE.config;
+
+    // Quality buttons
+    document.querySelectorAll('[data-field="quality"]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.value === cfg.quality);
+    });
+
+    // Method buttons
+    document.querySelectorAll('[data-field="method"]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.value === cfg.method);
+    });
+
+    // Target model buttons
+    document.querySelectorAll('[data-field="target_model"]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.value === cfg.target_model);
+    });
+
+    // Epsilon slider
+    const epsSlider = document.getElementById('eps-slider');
+    const epsValue = document.getElementById('eps-value');
+    if (epsSlider) {
+        const epsInt = Math.round(cfg.eps * 255);
+        epsSlider.value = epsInt;
+        if (epsValue) epsValue.textContent = `${epsInt}/255`;
+    }
+
+    // Weight slider
+    const weightSlider = document.getElementById('weight-slider');
+    const yoloW = document.getElementById('yolo-weight');
+    const clipW = document.getElementById('clip-weight');
+    if (weightSlider) {
+        const yoloPct = Math.round(cfg.lambda_yolo * 100);
+        weightSlider.value = yoloPct;
+        if (yoloW) yoloW.textContent = `${yoloPct}%`;
+        if (clipW) clipW.textContent = `${100 - yoloPct}%`;
+    }
+
+    // Audio controls
+    const audioIntSlider = document.getElementById('audio-intensity-slider');
+    const audioIntVal = document.getElementById('audio-intensity-value');
+    if (audioIntSlider && cfg.audio_intensity !== undefined) {
+        audioIntSlider.value = Math.round(cfg.audio_intensity * 100);
+        if (audioIntVal) audioIntVal.textContent = `${Math.round(cfg.audio_intensity * 100)}%`;
+    }
+    document.querySelectorAll('[data-field="audio_mode"]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.value === cfg.audio_mode);
+    });
+
+    // Checkboxes
+    const compToggle = document.getElementById('compression-robust-toggle');
+    if (compToggle) compToggle.checked = cfg.compression_robust;
+
+    const hashToggle = document.getElementById('hash-attack-toggle');
+    if (hashToggle) {
+        hashToggle.checked = cfg.hash_attack;
+        document.getElementById('hash-attack-config')?.classList.toggle('hidden', !cfg.hash_attack);
+    }
+
+    const divToggle = document.getElementById('embedding-diversity-toggle');
+    if (divToggle) {
+        divToggle.checked = cfg.embedding_diversity;
+        document.getElementById('embedding-diversity-config')?.classList.toggle('hidden', !cfg.embedding_diversity);
+    }
+
+    const ensToggle = document.getElementById('ensemble-toggle');
+    if (ensToggle) {
+        ensToggle.checked = cfg.ensemble_enabled;
+        document.getElementById('ensemble-models-config')?.classList.toggle('hidden', !cfg.ensemble_enabled);
+    }
+
+    const audioToggle = document.getElementById('audio-perturb-toggle');
+    if (audioToggle) {
+        audioToggle.checked = cfg.audio_perturb;
+        document.getElementById('audio-perturb-config')?.classList.toggle('hidden', !cfg.audio_perturb);
+    }
+
+    updateConfigVisibility();
+}
+
+// === Platform Presets ===
+const PLATFORM_PRESETS = {
+    meta: {
+        name: 'Meta Ads',
+        target_model: 'both',
+        method: 'pgd',
+        quality: 'vps_cpu',
+        eps: 4 / 255,
+        lambda_yolo: 0.6,
+        lambda_clip: 0.4,
+        uap_mode: true,
+        compression_robust: true,
+        hash_attack: true,
+        lambda_hash: 0.3,
+        embedding_diversity: false,
+        ensemble_enabled: false,
+        audio_perturb: false,
+        summary: [
+            'Anti-Compressão ativada (Meta recomprime a ~70%)',
+            'Anti-Hash ativado (contra Media Matching Service)',
+            'YOLO 60% / CLIP 40% (Meta foca mais em detecção visual)',
+            'Modo CPU/UAP (rápido, ~5-10 min)',
+        ],
+    },
+    tiktok: {
+        name: 'TikTok Ads',
+        target_model: 'both',
+        method: 'pgd',
+        quality: 'vps_cpu',
+        eps: 6 / 255,
+        lambda_yolo: 0.5,
+        lambda_clip: 0.5,
+        uap_mode: true,
+        compression_robust: true,
+        hash_attack: true,
+        lambda_hash: 0.4,
+        embedding_diversity: false,
+        ensemble_enabled: false,
+        audio_perturb: true,
+        audio_intensity: 0.5,
+        audio_mode: 'combined',
+        summary: [
+            'Anti-Compressão ativada (TikTok comprime agressivamente)',
+            'Anti-Hash ativado com peso maior (similarity detection)',
+            'Epsilon 6/255 (mais forte, TikTok degrada mais)',
+            'Perturbação de áudio ativada (detecção de música/fala)',
+        ],
+    },
+    google: {
+        name: 'Google / YouTube',
+        target_model: 'both',
+        method: 'pgd',
+        quality: 'vps_cpu',
+        eps: 4 / 255,
+        lambda_yolo: 0.3,
+        lambda_clip: 0.7,
+        uap_mode: true,
+        compression_robust: true,
+        hash_attack: false,
+        embedding_diversity: true,
+        lambda_diversity: 0.3,
+        ensemble_enabled: false,
+        audio_perturb: true,
+        audio_intensity: 0.5,
+        audio_mode: 'combined',
+        summary: [
+            'Anti-Compressão ativada (YouTube recodifica H.264)',
+            'Anti-Similaridade ativada (contra clustering de embeddings)',
+            'CLIP peso maior 70% (Google foca em análise semântica)',
+            'Perturbação de áudio ativada (Content ID)',
+        ],
+    },
+    custom: {
+        name: 'Personalizado',
+        summary: [
+            'Configure manualmente cada opção nas Opções Avançadas abaixo.',
+            'Use se nenhum preset atende sua necessidade.',
+        ],
+    },
+};
+
+let currentPlatform = 'meta';
+
+function applyPlatformPreset(platform) {
+    currentPlatform = platform;
+    const preset = PLATFORM_PRESETS[platform];
+
+    // Update platform cards
+    document.querySelectorAll('.platform-card').forEach(card => {
+        card.classList.toggle('active', card.dataset.platform === platform);
+    });
+
+    // Update display name
+    const nameEl = document.getElementById('platform-name-display');
+    if (nameEl) nameEl.textContent = preset.name;
+
+    // Update summary
+    const itemsEl = document.getElementById('platform-summary-items');
+    if (itemsEl) {
+        itemsEl.innerHTML = preset.summary
+            .map(s => `<div class="platform-summary-item">${s}</div>`)
+            .join('');
+    }
+
+    // Apply config (skip for custom)
+    if (platform !== 'custom') {
+        const cfg = APP_STATE.config;
+        cfg.target_model = preset.target_model;
+        cfg.method = preset.method;
+        cfg.quality = preset.quality;
+        cfg.eps = preset.eps;
+        cfg.lambda_yolo = preset.lambda_yolo;
+        cfg.lambda_clip = preset.lambda_clip;
+        cfg.uap_mode = preset.uap_mode;
+        cfg.compression_robust = preset.compression_robust;
+        cfg.hash_attack = preset.hash_attack;
+        if (preset.lambda_hash !== undefined) cfg.lambda_hash = preset.lambda_hash;
+        cfg.embedding_diversity = preset.embedding_diversity;
+        if (preset.lambda_diversity !== undefined) cfg.lambda_diversity = preset.lambda_diversity;
+        cfg.ensemble_enabled = preset.ensemble_enabled;
+        cfg.audio_perturb = preset.audio_perturb || false;
+        if (preset.audio_intensity !== undefined) cfg.audio_intensity = preset.audio_intensity;
+        if (preset.audio_mode !== undefined) cfg.audio_mode = preset.audio_mode;
+
+        syncUIFromConfig();
+    }
+
+    // Auto-open advanced for custom
+    const advEl = document.getElementById('advanced-config');
+    if (platform === 'custom' && advEl && advEl.classList.contains('hidden')) {
+        toggleAdvanced();
+    }
+}
+
+function initPlatformSelector() {
+    document.querySelectorAll('.platform-card').forEach(card => {
+        card.addEventListener('click', () => {
+            applyPlatformPreset(card.dataset.platform);
+        });
+    });
+    // Apply default preset on load
+    applyPlatformPreset('meta');
+}
+
+// === Advanced Toggle ===
+function toggleAdvanced() {
+    const content = document.getElementById('advanced-config');
+    const icon = document.getElementById('advanced-toggle-icon');
+    if (content && icon) {
+        content.classList.toggle('hidden');
+        icon.textContent = content.classList.contains('hidden') ? '+' : '−';
+    }
+}
+
 // === Initialize ===
 document.addEventListener('DOMContentLoaded', () => {
     initModeSelector();
+    initPlatformSelector();
     initToggleButtons();
     initSliders();
     initEnsembleControls();

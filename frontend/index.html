@@ -80,119 +80,169 @@
 
         <!-- Config Section - Hide Video 1 -->
         <section id="config-hv1" class="card hidden">
-            <h2>3. Configuração — Hide Video 1 (Adversarial)</h2>
-            <div class="config-grid">
-                <div class="config-group">
-                    <label>Modelo Alvo <span class="info-icon" data-tooltip="Qual modelo de IA atacar: YOLO (detecção de objetos), CLIP (classificação semântica) ou ambos.">i</span></label>
-                    <div class="button-group">
-                        <button class="btn-toggle" data-field="target_model" data-value="yolo">YOLO</button>
-                        <button class="btn-toggle" data-field="target_model" data-value="clip">CLIP</button>
-                        <button class="btn-toggle active" data-field="target_model" data-value="both">Ambos</button>
-                    </div>
-                </div>
+            <h2>3. Onde vai publicar o vídeo?</h2>
+            <p class="hint" style="margin-bottom: 1rem;">Selecione a plataforma e configuramos tudo automaticamente para ter o melhor resultado.</p>
 
-                <div class="config-group">
-                    <label>Método de Ataque <span class="info-icon" data-tooltip="FGSM: passo único, rápido mas menos preciso. PGD: iterativo, mais eficaz mas mais lento.">i</span></label>
-                    <div class="button-group">
-                        <button class="btn-toggle" data-field="method" data-value="fgsm">FGSM (Rápido)</button>
-                        <button class="btn-toggle active" data-field="method" data-value="pgd">PGD (Preciso)</button>
-                    </div>
+            <!-- Seletor de Plataforma -->
+            <div class="platform-selector">
+                <div class="platform-card active" data-platform="meta">
+                    <div class="platform-card-icon">META</div>
+                    <div class="platform-card-name">Meta Ads</div>
+                    <div class="platform-card-desc">Facebook e Instagram Ads. Testado e funcional.</div>
                 </div>
-
-                <div class="config-group">
-                    <label>Qualidade <span class="info-icon" data-tooltip="Controla intervalo de keyframes e iterações PGD. Maior qualidade = melhor resultado, mais tempo. VPS/CPU usa modo UAP otimizado para servidores sem GPU.">i</span></label>
-                    <div class="button-group">
-                        <button class="btn-toggle" data-field="quality" data-value="preview">Preview</button>
-                        <button class="btn-toggle" data-field="quality" data-value="fast">Fast</button>
-                        <button class="btn-toggle active" data-field="quality" data-value="standard">Standard</button>
-                        <button class="btn-toggle" data-field="quality" data-value="high">High</button>
-                        <button class="btn-toggle" data-field="quality" data-value="vps_cpu">VPS/CPU</button>
-                    </div>
+                <div class="platform-card" data-platform="tiktok">
+                    <div class="platform-card-icon">TT</div>
+                    <div class="platform-card-name">TikTok Ads</div>
+                    <div class="platform-card-desc">TikTok Ads Manager. Compressão agressiva.</div>
                 </div>
-
-                <div class="config-group">
-                    <label>Epsilon (Intensidade): <span id="eps-value">4/255</span> <span class="info-icon" data-tooltip="Magnitude máxima de perturbação por pixel (em /255). Maior = mais eficaz porém mais perceptível.">i</span></label>
-                    <input type="range" id="eps-slider" min="1" max="16" value="4" step="1">
-                    <p class="hint">Maior = mais eficaz, porém mais perceptível</p>
+                <div class="platform-card" data-platform="google">
+                    <div class="platform-card-icon">G</div>
+                    <div class="platform-card-name">Google / YouTube</div>
+                    <div class="platform-card-desc">Google Ads e YouTube. Análise semântica forte.</div>
                 </div>
-
-                <div class="config-group" id="yolo-config">
-                    <label>YOLO — Modo <span class="info-icon" data-tooltip="Suprimir: torna objetos indetectáveis. Misclassificar: faz YOLO detectar como outra classe.">i</span></label>
-                    <div class="button-group">
-                        <button class="btn-toggle active" data-field="yolo_mode" data-value="suppress">Suprimir Detecções</button>
-                        <button class="btn-toggle" data-field="yolo_mode" data-value="misclassify">Misclassificar</button>
-                    </div>
+                <div class="platform-card" data-platform="custom">
+                    <div class="platform-card-icon">+</div>
+                    <div class="platform-card-name">Personalizado</div>
+                    <div class="platform-card-desc">Configure manualmente cada opção.</div>
                 </div>
+            </div>
 
+            <!-- Resumo da configuração ativa -->
+            <div id="platform-summary" class="platform-summary">
+                <div class="platform-summary-title">Configuração para <span id="platform-name-display">Meta Ads</span>:</div>
+                <div id="platform-summary-items" class="platform-summary-items">
+                    <!-- Preenchido por JS -->
+                </div>
+            </div>
+
+            <!-- CLIP target (sempre visível) -->
+            <div class="config-grid" style="margin-top: 1rem;">
                 <div class="config-group" id="clip-config">
-                    <label>CLIP — O que a IA deve "ver" <span class="info-icon" data-tooltip="Descreva em inglês o que a IA deve classificar o vídeo como sendo após a perturbação.">i</span></label>
+                    <label>O que a IA deve "ver" no vídeo <span class="info-icon" data-tooltip="Descreva em inglês o que a IA deve classificar o vídeo como sendo. Ex: 'a person walking on the beach' faz a IA pensar que é alguém na praia.">i</span></label>
                     <input type="text" id="clip-target" placeholder="Ex: a dolphin swimming in the ocean" value="a person walking on the beach">
-                    <p class="hint">Descreva em inglês o que a IA deve classificar</p>
+                    <p class="hint">Descreva em inglês algo inofensivo. A IA vai "acreditar" que o vídeo mostra isso.</p>
                 </div>
+            </div>
 
-                <div class="config-group" id="weight-config">
-                    <label>Peso: YOLO <span id="yolo-weight">50%</span> / CLIP <span id="clip-weight">50%</span> <span class="info-icon" data-tooltip="Balanço entre otimização YOLO e CLIP. 50/50 ataca ambos igualmente.">i</span></label>
-                    <input type="range" id="weight-slider" min="0" max="100" value="50" step="5">
-                </div>
-
-                <div class="config-group">
-                    <label>
-                        <input type="checkbox" id="ensemble-toggle"> Ensemble Attack (Melhor Transferabilidade) <span class="info-icon" data-tooltip="Calcula gradientes de múltiplos modelos simultaneamente. Perturbações que enganam vários modelos diferentes transferem melhor para modelos desconhecidos (Google Vision, Gemini, GPT-4V).">i</span>
-                    </label>
-                    <div id="ensemble-models-config" class="sub-config hidden">
-                        <p class="hint">Selecione os modelos para o ensemble:</p>
-                        <div class="checkbox-grid">
-                            <label><input type="checkbox" class="ensemble-model-cb" value="yolov8n" checked> YOLOv8n</label>
-                            <label><input type="checkbox" class="ensemble-model-cb" value="yolov8s"> YOLOv8s</label>
-                            <label><input type="checkbox" class="ensemble-model-cb" value="yolov8m"> YOLOv8m</label>
-                            <label><input type="checkbox" class="ensemble-model-cb" value="ViT-B/32" checked> CLIP ViT-B/32</label>
-                            <label><input type="checkbox" class="ensemble-model-cb" value="RN50"> CLIP RN50</label>
-                            <label><input type="checkbox" class="ensemble-model-cb" value="resnet50" checked> ResNet50</label>
-                            <label><input type="checkbox" class="ensemble-model-cb" value="efficientnet_b0"> EfficientNet-B0</label>
-                            <label><input type="checkbox" class="ensemble-model-cb" value="vit_b_16"> ViT-B-16</label>
-                            <label><input type="checkbox" class="ensemble-model-cb" value="densenet121"> DenseNet121</label>
+            <!-- Opções Avançadas (colapsável) -->
+            <div class="advanced-toggle" onclick="toggleAdvanced()">
+                <span>Opções Avançadas</span>
+                <span class="advanced-toggle-icon" id="advanced-toggle-icon">+</span>
+            </div>
+            <div id="advanced-config" class="advanced-config hidden">
+                <div class="config-grid">
+                    <div class="config-group">
+                        <label>Modelo Alvo <span class="info-icon" data-tooltip="YOLO detecta objetos (pessoas, produtos). CLIP classifica o significado. Ambos é o mais seguro.">i</span></label>
+                        <div class="button-group">
+                            <button class="btn-toggle" data-field="target_model" data-value="yolo">YOLO</button>
+                            <button class="btn-toggle" data-field="target_model" data-value="clip">CLIP</button>
+                            <button class="btn-toggle active" data-field="target_model" data-value="both">Ambos</button>
                         </div>
-                        <p class="hint">Mais modelos = melhor transferabilidade, porém mais lento e mais memória.</p>
+                        <p class="hint">Ambos = ataca detecção de objetos + classificação semântica ao mesmo tempo</p>
                     </div>
-                </div>
 
-                <!-- Robustness Features -->
-                <div class="config-group">
-                    <label class="section-label">Robustez contra Plataformas <span class="info-icon" data-tooltip="Features que tornam as perturbações mais resistentes aos pipelines reais de moderação (compressão, hashing, clustering de embeddings).">i</span></label>
-                </div>
-
-                <div class="config-group">
-                    <label>
-                        <input type="checkbox" id="compression-robust-toggle"> Anti-Compressão (EOT) <span class="info-icon" data-tooltip="Simula compressão JPEG durante a otimização para que as perturbações sobrevivam à re-compressão das plataformas (Meta, Google, TikTok).">i</span>
-                    </label>
-                    <p class="hint">Perturbações sobrevivem à compressão JPEG/H.264 das plataformas</p>
-                </div>
-
-                <div class="config-group">
-                    <label>
-                        <input type="checkbox" id="hash-attack-toggle"> Anti-Hash Perceptual <span class="info-icon" data-tooltip="Maximiza distância de Hamming entre hashes perceptuais (pHash/dHash) do original e do perturbado. Evita detecção por Media Matching Service (Meta) e similarity detection (TikTok).">i</span>
-                    </label>
-                    <div id="hash-attack-config" class="sub-config hidden">
-                        <div class="config-group">
-                            <label>Peso do Hash: <span id="hash-weight-value">30%</span></label>
-                            <input type="range" id="hash-weight-slider" min="10" max="80" value="30" step="5">
+                    <div class="config-group">
+                        <label>Velocidade vs. Qualidade <span class="info-icon" data-tooltip="VPS/CPU: rápido (~5-10 min). Standard: melhor resultado mas lento (~40-60 min no CPU). Preview: teste rápido.">i</span></label>
+                        <div class="button-group">
+                            <button class="btn-toggle" data-field="quality" data-value="preview">Teste Rápido</button>
+                            <button class="btn-toggle" data-field="quality" data-value="fast">Fast</button>
+                            <button class="btn-toggle active" data-field="quality" data-value="vps_cpu">Normal (CPU)</button>
+                            <button class="btn-toggle" data-field="quality" data-value="standard">Alta (GPU)</button>
+                            <button class="btn-toggle" data-field="quality" data-value="high">Máxima (GPU)</button>
                         </div>
                     </div>
-                </div>
 
-                <div class="config-group">
-                    <label>
-                        <input type="checkbox" id="embedding-diversity-toggle"> Diversidade de Embedding <span class="info-icon" data-tooltip="Maximiza distância coseno entre embeddings originais e perturbados. Evita clustering por similaridade (Google Vision API, label propagation).">i</span>
-                    </label>
-                    <div id="embedding-diversity-config" class="sub-config hidden">
-                        <div class="config-group">
-                            <label>Peso da Diversidade: <span id="diversity-weight-value">30%</span></label>
-                            <input type="range" id="diversity-weight-slider" min="10" max="80" value="30" step="5">
+                    <div class="config-group">
+                        <label>Intensidade: <span id="eps-value">4/255</span> <span class="info-icon" data-tooltip="Quão forte é a perturbação. 4 = sutil e invisível. 8 = mais forte. Acima de 12 pode ficar visível.">i</span></label>
+                        <input type="range" id="eps-slider" min="1" max="16" value="4" step="1">
+                        <p class="hint">4 = invisível | 8 = forte | 12+ = pode ficar visível</p>
+                    </div>
+
+                    <div class="config-group">
+                        <label>Método <span class="info-icon" data-tooltip="PGD é mais preciso (iterativo). FGSM é mais rápido (passo único).">i</span></label>
+                        <div class="button-group">
+                            <button class="btn-toggle" data-field="method" data-value="fgsm">FGSM (Rápido)</button>
+                            <button class="btn-toggle active" data-field="method" data-value="pgd">PGD (Preciso)</button>
+                        </div>
+                    </div>
+
+                    <div class="config-group" id="yolo-config">
+                        <label>YOLO — Modo <span class="info-icon" data-tooltip="Suprimir: torna objetos invisíveis para a IA. Misclassificar: faz a IA confundir com outro objeto.">i</span></label>
+                        <div class="button-group">
+                            <button class="btn-toggle active" data-field="yolo_mode" data-value="suppress">Suprimir Detecções</button>
+                            <button class="btn-toggle" data-field="yolo_mode" data-value="misclassify">Misclassificar</button>
+                        </div>
+                    </div>
+
+                    <div class="config-group" id="weight-config">
+                        <label>Peso: YOLO <span id="yolo-weight">50%</span> / CLIP <span id="clip-weight">50%</span></label>
+                        <input type="range" id="weight-slider" min="0" max="100" value="50" step="5">
+                        <p class="hint">Ajuste o balanço entre detecção de objetos (YOLO) e classificação semântica (CLIP)</p>
+                    </div>
+
+                    <div class="config-group">
+                        <label class="section-label">Proteções contra a plataforma</label>
+                    </div>
+
+                    <div class="config-group">
+                        <label>
+                            <input type="checkbox" id="compression-robust-toggle"> Anti-Compressão <span class="info-icon" data-tooltip="Faz a perturbação sobreviver quando a plataforma recomprime o vídeo no upload. Essencial para uso real.">i</span>
+                        </label>
+                        <p class="hint">Essencial: protege contra recompressão no upload</p>
+                    </div>
+
+                    <div class="config-group">
+                        <label>
+                            <input type="checkbox" id="hash-attack-toggle"> Anti-Hash <span class="info-icon" data-tooltip="Evita que a plataforma reconheça seu vídeo por comparação de hash (fingerprint). Útil se o vídeo original já foi bloqueado.">i</span>
+                        </label>
+                        <p class="hint">Útil se o vídeo original já foi bloqueado antes</p>
+                        <div id="hash-attack-config" class="sub-config hidden">
+                            <div class="config-group">
+                                <label>Peso do Hash: <span id="hash-weight-value">30%</span></label>
+                                <input type="range" id="hash-weight-slider" min="10" max="80" value="30" step="5">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="config-group">
+                        <label>
+                            <input type="checkbox" id="embedding-diversity-toggle"> Anti-Similaridade <span class="info-icon" data-tooltip="Impede que a plataforma agrupe seu vídeo com outros similares que já foram flaggados.">i</span>
+                        </label>
+                        <p class="hint">Impede agrupamento com vídeos similares já flaggados</p>
+                        <div id="embedding-diversity-config" class="sub-config hidden">
+                            <div class="config-group">
+                                <label>Peso: <span id="diversity-weight-value">30%</span></label>
+                                <input type="range" id="diversity-weight-slider" min="10" max="80" value="30" step="5">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="config-group">
+                        <label>
+                            <input type="checkbox" id="ensemble-toggle"> Multi-Modelo <span class="info-icon" data-tooltip="Ataca vários modelos de IA ao mesmo tempo. Mais chances de funcionar em plataformas que usam modelos diferentes dos nossos. Mais lento.">i</span>
+                        </label>
+                        <p class="hint">Ataca múltiplos modelos para melhor compatibilidade. Mais lento.</p>
+                        <div id="ensemble-models-config" class="sub-config hidden">
+                            <div class="checkbox-grid">
+                                <label><input type="checkbox" class="ensemble-model-cb" value="yolov8n" checked> YOLOv8n</label>
+                                <label><input type="checkbox" class="ensemble-model-cb" value="yolov8s"> YOLOv8s</label>
+                                <label><input type="checkbox" class="ensemble-model-cb" value="yolov8m"> YOLOv8m</label>
+                                <label><input type="checkbox" class="ensemble-model-cb" value="ViT-B/32" checked> CLIP ViT-B/32</label>
+                                <label><input type="checkbox" class="ensemble-model-cb" value="RN50"> CLIP RN50</label>
+                                <label><input type="checkbox" class="ensemble-model-cb" value="resnet50" checked> ResNet50</label>
+                                <label><input type="checkbox" class="ensemble-model-cb" value="efficientnet_b0"> EfficientNet-B0</label>
+                                <label><input type="checkbox" class="ensemble-model-cb" value="vit_b_16"> ViT-B-16</label>
+                                <label><input type="checkbox" class="ensemble-model-cb" value="densenet121"> DenseNet121</label>
+                            </div>
                         </div>
                     </div>
                 </div>
             </div>
-            <button id="btn-process-hv1" class="btn-primary">Processar com Hide Video 1 <span class="info-icon" data-tooltip="Inicia o processamento adversarial. Duração depende da qualidade e tamanho do vídeo.">i</span></button>
+
+            <div class="process-buttons-row">
+                <button id="btn-process-hv1" class="btn-primary">Processar Vídeo</button>
+                <button id="btn-voltar" class="btn-secondary" onclick="restoreConfig()">Resetar Config</button>
+            </div>
         </section>
 
         <!-- Config Section - Hide Video 2 -->
@@ -323,6 +373,47 @@
             <div class="export-buttons">
                 <button id="btn-export" class="btn-primary">Baixar Vídeo Processado <span class="info-icon" data-tooltip="Baixa o vídeo processado com as perturbações aplicadas.">i</span></button>
                 <button id="btn-export-json" class="btn-secondary">Exportar Resultados (JSON) <span class="info-icon" data-tooltip="Exporta resultados da classificação em JSON para análise.">i</span></button>
+            </div>
+        </section>
+        <!-- Como Funciona -->
+        <section id="guide-section" class="card">
+            <h2>Como Funciona</h2>
+            <div class="guide-steps">
+                <div class="guide-step">
+                    <div class="guide-step-number">1</div>
+                    <div class="guide-step-content">
+                        <strong>Envie o vídeo</strong> — Faça upload do vídeo que deseja processar.
+                    </div>
+                </div>
+                <div class="guide-step">
+                    <div class="guide-step-number">2</div>
+                    <div class="guide-step-content">
+                        <strong>Escolha a plataforma</strong> — Selecione onde vai publicar (Meta, TikTok, Google). A ferramenta configura as melhores opções automaticamente.
+                    </div>
+                </div>
+                <div class="guide-step">
+                    <div class="guide-step-number">3</div>
+                    <div class="guide-step-content">
+                        <strong>Processe</strong> — O sistema aplica perturbações invisíveis ao olho humano que confundem a IA de moderação da plataforma.
+                    </div>
+                </div>
+                <div class="guide-step">
+                    <div class="guide-step-number">4</div>
+                    <div class="guide-step-content">
+                        <strong>Baixe e publique</strong> — O vídeo processado parece idêntico ao original para qualquer pessoa, mas a IA da plataforma o classifica de forma diferente.
+                    </div>
+                </div>
+            </div>
+
+            <div class="guide-modes-summary">
+                <div class="guide-mode-box">
+                    <strong>Hide Video 1 (Recomendado)</strong>
+                    <p>Engana diretamente os modelos de IA. Testado e funcional no Meta Ads e TikTok Ads.</p>
+                </div>
+                <div class="guide-mode-box guide-mode-secondary">
+                    <strong>Hide Video 2</strong>
+                    <p>Altera o fingerprint do arquivo. Mais rápido, mas menos eficaz sozinho. Use como complemento.</p>
+                </div>
             </div>
         </section>
     </main>
