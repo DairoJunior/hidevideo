@@ -1269,8 +1269,8 @@ input[type="checkbox"] {
 }
 .batch-item-processing .batch-item-status { color: var(--accent); }
 
-/* Batch progress overview */
-.batch-progress-overview {
+/* Batch overall progress */
+.batch-overall {
     margin-bottom: 1rem;
     padding: 0.75rem 1rem;
     background: var(--bg-secondary);
@@ -1278,30 +1278,139 @@ input[type="checkbox"] {
     border-radius: var(--radius-sm);
 }
 
-.batch-progress-label {
-    font-size: 0.85rem;
-    color: var(--text-secondary);
+.batch-overall-info {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
     margin-bottom: 0.5rem;
+    font-size: 0.85rem;
 }
 
-.batch-progress-label span {
+#batch-overall-label {
+    color: var(--text-secondary);
+}
+
+#batch-overall-percent {
     color: var(--accent);
     font-weight: 600;
 }
 
-.batch-progress-bar {
-    height: 4px;
-    background: var(--bg-hover);
-    border-radius: 2px;
-    overflow: hidden;
+/* Batch grid of individual cards */
+.batch-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.75rem;
 }
 
-.batch-progress-fill {
-    height: 100%;
+.batch-card {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 0.75rem;
+    transition: border-color 0.3s, opacity 0.3s;
+}
+
+.batch-card.waiting {
+    opacity: 0.5;
+}
+
+.batch-card.processing {
+    border-color: var(--accent);
+    opacity: 1;
+    animation: batchPulse 2s ease-in-out infinite;
+}
+
+.batch-card.completed {
+    border-color: var(--success);
+    opacity: 1;
+}
+
+.batch-card.failed {
+    border-color: var(--danger);
+    opacity: 1;
+}
+
+@keyframes batchPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0); }
+    50% { box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15); }
+}
+
+.batch-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 0.5rem;
+    gap: 0.5rem;
+}
+
+.batch-card-name {
+    font-size: 0.75rem;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+}
+
+.batch-card-status {
+    font-size: 0.7rem;
+    font-weight: 600;
+    flex-shrink: 0;
+    color: var(--text-muted);
+}
+
+.batch-card.processing .batch-card-status { color: var(--accent); }
+.batch-card.completed .batch-card-status { color: var(--success); }
+.batch-card.failed .batch-card-status { color: var(--danger); }
+
+.batch-card-progress {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.batch-card-progress .progress-bar {
+    flex: 1;
+    height: 4px;
+}
+
+.batch-card.completed .progress-fill {
+    background: var(--success);
+}
+
+.batch-card.failed .progress-fill {
+    background: var(--danger);
+}
+
+.batch-card-percent {
+    font-size: 0.65rem;
+    color: var(--text-muted);
+    min-width: 2rem;
+    text-align: right;
+}
+
+.batch-card-stage {
+    font-size: 0.65rem;
+    color: var(--text-muted);
+    margin-top: 0.35rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.batch-card-download {
+    display: inline-block;
+    padding: 0.15rem 0.4rem;
+    font-size: 0.65rem;
     background: var(--accent);
-    transition: width 0.3s;
-    border-radius: 2px;
-    width: 0%;
+    color: #fff;
+    border-radius: 3px;
+    text-decoration: none;
+    transition: opacity 0.2s;
+}
+
+.batch-card-download:hover {
+    opacity: 0.8;
 }
 
 /* Batch results */
@@ -1407,6 +1516,10 @@ input[type="checkbox"] {
         grid-template-columns: 1fr 1fr;
     }
 
+    .batch-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
     .guide-modes-summary {
         grid-template-columns: 1fr;
     }
@@ -1420,5 +1533,11 @@ input[type="checkbox"] {
         right: -8px;
         transform: none;
         max-width: 220px;
+    }
+}
+
+@media (max-width: 480px) {
+    .batch-grid {
+        grid-template-columns: 1fr;
     }
 }

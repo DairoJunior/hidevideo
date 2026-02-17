@@ -94,6 +94,9 @@ def create_attack(config: Dict):
             lambda_hash=config.get("lambda_hash", 0.3),
             embedding_diversity=config.get("embedding_diversity", False),
             lambda_diversity=config.get("lambda_diversity", 0.3),
+            nsfw_attack=config.get("nsfw_attack", False),
+            lambda_nsfw=config.get("lambda_nsfw", 0.4),
+            nsfw_feature_weight=config.get("nsfw_feature_weight", 0.5),
         )
 
 
@@ -229,4 +232,7 @@ def create_uap_attack(config: Dict) -> UAPAttack:
         lambda_hash=config.get("lambda_hash", 0.3),
         embedding_diversity=config.get("embedding_diversity", False),
         lambda_diversity=config.get("lambda_diversity", 0.3),
+        nsfw_attack=config.get("nsfw_attack", False),
+        lambda_nsfw=config.get("lambda_nsfw", 0.4),
+        nsfw_feature_weight=config.get("nsfw_feature_weight", 0.5),
     )

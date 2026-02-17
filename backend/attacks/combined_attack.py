@@ -1,4 +1,4 @@
-"""Combined multi-objective adversarial attack (YOLO + CLIP)."""
+"""Combined multi-objective adversarial attack (YOLO + CLIP + NSFW)."""
 
 import logging
 from typing import List
@@ -20,6 +20,15 @@ from backend.models.clip_wrapper import (
     compute_clip_targeted_loss,
     encode_target_text,
 )
+from backend.models.nsfw_wrapper import (
+    NSFW_INPUT_SIZE,
+    NSFW_MEAN,
+    NSFW_STD,
+    nsfw_forward_with_grad,
+    compute_nsfw_suppression_loss,
+    nsfw_extract_features,
+    compute_nsfw_feature_loss,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +37,7 @@ CLIP_STD = torch.tensor([0.26862954, 0.26130258, 0.27577711]).view(1, 3, 1, 1)
 
 
 class CombinedAttack:
-    """Multi-objective PGD attack targeting both YOLO and CLIP."""
+    """Multi-objective PGD attack targeting YOLO, CLIP, and optionally NSFW."""
 
     def __init__(
         self,
@@ -47,6 +56,9 @@ class CombinedAttack:
         lambda_hash: float = 0.3,
         embedding_diversity: bool = False,
         lambda_diversity: float = 0.3,
+        nsfw_attack: bool = False,
+        lambda_nsfw: float = 0.4,
+        nsfw_feature_weight: float = 0.5,
         device: torch.device = None,
     ):
         self.eps = eps
@@ -62,6 +74,9 @@ class CombinedAttack:
         self.lambda_hash = lambda_hash
         self.embedding_diversity = embedding_diversity
         self.lambda_diversity = lambda_diversity
+        self.nsfw_attack = nsfw_attack
+        self.lambda_nsfw = lambda_nsfw
+        self.nsfw_feature_weight = nsfw_feature_weight
 
         if device is None:
             device = get_device()
@@ -69,6 +84,8 @@ class CombinedAttack:
 
         self._clip_mean = CLIP_MEAN.to(self.device)
         self._clip_std = CLIP_STD.to(self.device)
+        self._nsfw_mean = NSFW_MEAN.to(self.device)
+        self._nsfw_std = NSFW_STD.to(self.device)
 
         self.target_features = encode_target_text(target_text)
         self.original_features = (
@@ -146,6 +163,44 @@ class CombinedAttack:
         loss.backward()
         return perturbed_input.grad.data.clone()
 
+    def _compute_nsfw_gradient(
+        self, images_01: torch.Tensor, original_nsfw_features: torch.Tensor = None,
+    ) -> torch.Tensor:
+        """Compute gradient for NSFW suppression loss."""
+        B, C, H, W = images_01.shape
+        mean = self._nsfw_mean
+        std = self._nsfw_std
+
+        nsfw_raw = F.interpolate(
+            images_01, size=(NSFW_INPUT_SIZE, NSFW_INPUT_SIZE),
+            mode="bilinear", align_corners=False,
+        )
+        nsfw_input = ((nsfw_raw - mean) / std).detach().requires_grad_(True)
+
+        use_amp = supports_amp() and self.device.type != "cpu"
+        with torch.autocast(device_type=self.device.type, enabled=use_amp):
+            # Logit-level suppression
+            logits = nsfw_forward_with_grad(nsfw_input)
+            logit_loss = compute_nsfw_suppression_loss(logits)
+
+            # Feature-level divergence (if we have original features)
+            if original_nsfw_features is not None and self.nsfw_feature_weight > 0:
+                perturbed_features = nsfw_extract_features(nsfw_input)
+                feature_loss = compute_nsfw_feature_loss(
+                    perturbed_features, original_nsfw_features,
+                )
+                total_loss = (
+                    (1 - self.nsfw_feature_weight) * logit_loss
+                    + self.nsfw_feature_weight * feature_loss
+                )
+            else:
+                total_loss = logit_loss
+
+        total_loss.backward()
+        grad = nsfw_input.grad.data.clone() / std
+
+        return F.interpolate(grad, size=(H, W), mode="bilinear", align_corners=False)
+
     def _compute_diversity_gradient(
         self, perturbed: torch.Tensor, original_features: torch.Tensor,
     ) -> torch.Tensor:
@@ -200,6 +255,20 @@ class CombinedAttack:
                 original_clip_features = clip_forward_with_grad(clip_input)
                 original_clip_features = original_clip_features.detach()
 
+        # Cache original NSFW features for feature-level attack
+        original_nsfw_features = None
+        if self.nsfw_attack:
+            with torch.no_grad():
+                nsfw_mean = self._nsfw_mean
+                nsfw_std = self._nsfw_std
+                nsfw_raw = F.interpolate(
+                    original, size=(NSFW_INPUT_SIZE, NSFW_INPUT_SIZE),
+                    mode="bilinear", align_corners=False,
+                )
+                nsfw_input = (nsfw_raw - nsfw_mean) / nsfw_std
+                original_nsfw_features = nsfw_extract_features(nsfw_input)
+                original_nsfw_features = original_nsfw_features.detach()
+
         for step in range(self.steps):
             perturbed = original + delta
 
@@ -232,6 +301,12 @@ class CombinedAttack:
                 div_grad = self._compute_diversity_gradient(perturbed, original_clip_features)
                 div_grad = div_grad / (div_grad.norm(p=2) + 1e-8)
                 combined_grad = combined_grad + self.lambda_diversity * div_grad
+
+            # Add NSFW suppression gradient (if enabled)
+            if self.nsfw_attack:
+                nsfw_grad = self._compute_nsfw_gradient(perturbed, original_nsfw_features)
+                nsfw_grad = nsfw_grad / (nsfw_grad.norm(p=2) + 1e-8)
+                combined_grad = combined_grad + self.lambda_nsfw * nsfw_grad
 
             delta = delta + self.alpha * combined_grad.sign()
             delta = torch.clamp(delta, -self.eps, self.eps)

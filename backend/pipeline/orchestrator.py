@@ -86,6 +86,11 @@ def run_pipeline(
         attack_config["embedding_diversity"] = config.get("embedding_diversity", False)
         attack_config["lambda_diversity"] = config.get("lambda_diversity", 0.3)
 
+        # NSFW suppression attack
+        attack_config["nsfw_attack"] = config.get("nsfw_attack", False)
+        attack_config["lambda_nsfw"] = config.get("lambda_nsfw", 0.4)
+        attack_config["nsfw_feature_weight"] = config.get("nsfw_feature_weight", 0.5)
+
         # Ensemble attack config
         if config.get("ensemble_enabled"):
             attack_config["ensemble_models"] = config.get(

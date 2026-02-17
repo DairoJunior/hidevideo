@@ -27,6 +27,9 @@ const PREVIOUS_CONFIG = {
     lambda_hash: 0.3,
     embedding_diversity: false,
     lambda_diversity: 0.3,
+    nsfw_attack: false,
+    lambda_nsfw: 0.4,
+    nsfw_feature_weight: 0.5,
     lsb_mode: 'cloak',
     lsb_intensity: 0.8,
     lsb_affect_bits: 1,
@@ -64,6 +67,10 @@ const APP_STATE = {
         lambda_hash: 0.3,
         embedding_diversity: false,
         lambda_diversity: 0.3,
+        // NSFW attack
+        nsfw_attack: false,
+        lambda_nsfw: 0.4,
+        nsfw_feature_weight: 0.5,
         // Hide Video 2
         lsb_mode: 'cloak',
         lsb_intensity: 0.8,
@@ -144,6 +151,19 @@ function syncUIFromConfig() {
         document.getElementById('embedding-diversity-config')?.classList.toggle('hidden', !cfg.embedding_diversity);
     }
 
+    const nsfwToggle = document.getElementById('nsfw-attack-toggle');
+    if (nsfwToggle) {
+        nsfwToggle.checked = cfg.nsfw_attack;
+        document.getElementById('nsfw-attack-config')?.classList.toggle('hidden', !cfg.nsfw_attack);
+    }
+
+    const nsfwSlider = document.getElementById('nsfw-weight-slider');
+    const nsfwValue = document.getElementById('nsfw-weight-value');
+    if (nsfwSlider && cfg.lambda_nsfw !== undefined) {
+        nsfwSlider.value = Math.round(cfg.lambda_nsfw * 100);
+        if (nsfwValue) nsfwValue.textContent = `${Math.round(cfg.lambda_nsfw * 100)}%`;
+    }
+
     const ensToggle = document.getElementById('ensemble-toggle');
     if (ensToggle) {
         ensToggle.checked = cfg.ensemble_enabled;
@@ -175,15 +195,16 @@ const PLATFORM_PRESETS = {
         lambda_hash: 0.5,
         embedding_diversity: true,
         lambda_diversity: 0.3,
+        nsfw_attack: false,
         ensemble_enabled: false,
         audio_perturb: false,
         summary: [
-            'Anti-Compressão ativada (Meta recomprime a ~70%)',
+            'Anti-Compressao ativada (Meta recomprime a ~70%)',
             'Anti-Hash ativado com peso alto (contra Media Matching)',
             'Anti-Similaridade ativada (contra clustering)',
             'Epsilon 8/255 (mais forte para sobreviver ao pipeline Meta)',
             'YOLO 60% / CLIP 40%',
-            'Dica: Processe também com Hide Video 2 depois para melhor resultado',
+            'Dica: Processe tambem com Hide Video 2 depois para melhor resultado',
         ],
     },
     tiktok: {
@@ -191,24 +212,28 @@ const PLATFORM_PRESETS = {
         target_model: 'both',
         method: 'pgd',
         quality: 'vps_cpu',
-        eps: 6 / 255,
-        lambda_yolo: 0.5,
-        lambda_clip: 0.5,
+        eps: 8 / 255,
+        lambda_yolo: 0.3,
+        lambda_clip: 0.7,
         uap_mode: true,
         compression_robust: true,
         hash_attack: true,
         lambda_hash: 0.4,
-        embedding_diversity: false,
+        embedding_diversity: true,
+        lambda_diversity: 0.3,
+        nsfw_attack: true,
+        lambda_nsfw: 0.5,
+        nsfw_feature_weight: 0.5,
         ensemble_enabled: false,
         audio_perturb: true,
         audio_intensity: 0.5,
         audio_mode: 'combined',
         summary: [
-            'Testado e aprovado — HV1 passou no TikTok Ads',
-            'Anti-Compressão ativada (TikTok comprime agressivamente)',
-            'Anti-Hash ativado com peso maior (similarity detection)',
-            'Epsilon 6/255 (mais forte, TikTok degrada mais)',
-            'Perturbação de áudio ativada (detecção de música/fala)',
+            'Anti-NSFW ativado (ataque dedicado contra classificador de conteúdo adulto)',
+            'CLIP 70% / YOLO 30% + NSFW 50% (multi-objetivo)',
+            'Anti-Compressão + Anti-Hash + Anti-Similaridade ativados',
+            'Epsilon 8/255 (mais agressivo contra pipeline TikTok)',
+            'Dica: Processe tambem com Hide Video 2 depois',
         ],
     },
     google: {
@@ -225,16 +250,19 @@ const PLATFORM_PRESETS = {
         hash_attack: false,
         embedding_diversity: true,
         lambda_diversity: 0.3,
+        nsfw_attack: true,
+        lambda_nsfw: 0.3,
+        nsfw_feature_weight: 0.5,
         ensemble_enabled: false,
         audio_perturb: true,
         audio_intensity: 0.5,
         audio_mode: 'combined',
         summary: [
-            'BETA — Ainda não testado em produção',
-            'Anti-Compressão ativada (YouTube recodifica H.264)',
-            'Anti-Similaridade ativada (contra clustering de embeddings)',
-            'CLIP peso maior 70% (Google foca em análise semântica)',
-            'Perturbação de áudio ativada (Content ID)',
+            'BETA — Ainda nao testado em producao',
+            'Anti-Compressao ativada (YouTube recodifica H.264)',
+            'Anti-Similaridade + Anti-NSFW ativados',
+            'CLIP peso maior 70% (Google foca em analise semantica)',
+            'Perturbacao de audio ativada (Content ID)',
         ],
     },
     custom: {
@@ -285,6 +313,9 @@ function applyPlatformPreset(platform) {
         cfg.embedding_diversity = preset.embedding_diversity;
         if (preset.lambda_diversity !== undefined) cfg.lambda_diversity = preset.lambda_diversity;
         cfg.ensemble_enabled = preset.ensemble_enabled;
+        cfg.nsfw_attack = preset.nsfw_attack || false;
+        if (preset.lambda_nsfw !== undefined) cfg.lambda_nsfw = preset.lambda_nsfw;
+        if (preset.nsfw_feature_weight !== undefined) cfg.nsfw_feature_weight = preset.nsfw_feature_weight;
         cfg.audio_perturb = preset.audio_perturb || false;
         if (preset.audio_intensity !== undefined) cfg.audio_intensity = preset.audio_intensity;
         if (preset.audio_mode !== undefined) cfg.audio_mode = preset.audio_mode;
@@ -503,6 +534,26 @@ function initRobustnessControls() {
             APP_STATE.config.lambda_diversity = val / 100;
         });
     }
+
+    // NSFW attack toggle + slider
+    const nsfwToggle = document.getElementById('nsfw-attack-toggle');
+    const nsfwConfig = document.getElementById('nsfw-attack-config');
+    if (nsfwToggle && nsfwConfig) {
+        nsfwToggle.addEventListener('change', () => {
+            APP_STATE.config.nsfw_attack = nsfwToggle.checked;
+            nsfwConfig.classList.toggle('hidden', !nsfwToggle.checked);
+        });
+    }
+
+    const nsfwSlider = document.getElementById('nsfw-weight-slider');
+    const nsfwValue = document.getElementById('nsfw-weight-value');
+    if (nsfwSlider) {
+        nsfwSlider.addEventListener('input', () => {
+            const val = parseInt(nsfwSlider.value);
+            nsfwValue.textContent = `${val}%`;
+            APP_STATE.config.lambda_nsfw = val / 100;
+        });
+    }
 }
 
 // === Audio Controls ===
@@ -533,50 +584,72 @@ function initProcessButtons() {
     // Hide Video 1 button
     const btnHV1 = document.getElementById('btn-process-hv1');
     if (btnHV1) {
-        btnHV1.addEventListener('click', () => startProcessing('hide_video_1'));
+        console.log('[init] btn-process-hv1 found, attaching listener');
+        btnHV1.addEventListener('click', () => {
+            console.log('[click] btn-process-hv1 clicked');
+            startProcessing('hide_video_1');
+        });
+    } else {
+        console.warn('[init] btn-process-hv1 NOT found');
     }
 
     // Hide Video 2 button
     const btnHV2 = document.getElementById('btn-process-hv2');
     if (btnHV2) {
-        btnHV2.addEventListener('click', () => startProcessing('hide_video_2'));
+        console.log('[init] btn-process-hv2 found, attaching listener');
+        btnHV2.addEventListener('click', () => {
+            console.log('[click] btn-process-hv2 clicked');
+            startProcessing('hide_video_2');
+        });
+    } else {
+        console.warn('[init] btn-process-hv2 NOT found');
     }
 }
 
 async function startProcessing(hideMode) {
-    if (!APP_STATE.videoId) {
-        alert('Faça upload de um vídeo primeiro.');
-        return;
-    }
-
-    // Check if batch mode
-    if (BATCH_STATE.isBatch) {
-        startBatchProcessing(hideMode);
-        return;
-    }
-
-    // Get CLIP target text
-    const clipInput = document.getElementById('clip-target');
-    if (clipInput) {
-        APP_STATE.config.clip_target_text = clipInput.value.trim() || 'an empty room';
-    }
-
-    // Disable buttons
-    const btn = hideMode === 'hide_video_1'
-        ? document.getElementById('btn-process-hv1')
-        : document.getElementById('btn-process-hv2');
-
-    if (btn) {
-        btn.disabled = true;
-        btn.textContent = 'Processando...';
-    }
-
     try {
+        console.log('[startProcessing] called with', hideMode, 'videoId:', APP_STATE.videoId, 'isBatch:', typeof BATCH_STATE !== 'undefined' ? BATCH_STATE.isBatch : 'BATCH_STATE undefined');
+
+        if (!APP_STATE.videoId) {
+            alert('Faça upload de um vídeo primeiro.');
+            return;
+        }
+
+        // Check if batch mode
+        if (typeof BATCH_STATE !== 'undefined' && BATCH_STATE.isBatch) {
+            const uploaded = BATCH_STATE.files.filter(f => f.status === 'uploaded');
+            console.log('[startProcessing] batch mode, uploaded count:', uploaded.length);
+            if (uploaded.length === 0) {
+                alert('Nenhum vídeo pendente no lote. Faça upload novamente.');
+                return;
+            }
+            await startBatchProcessing(hideMode);
+            return;
+        }
+
+        // Get CLIP target text
+        const clipInput = document.getElementById('clip-target');
+        if (clipInput) {
+            APP_STATE.config.clip_target_text = clipInput.value.trim() || 'an empty room';
+        }
+
+        // Disable buttons
+        const btn = hideMode === 'hide_video_1'
+            ? document.getElementById('btn-process-hv1')
+            : document.getElementById('btn-process-hv2');
+
+        if (btn) {
+            btn.disabled = true;
+            btn.textContent = 'Processando...';
+        }
+
         const body = {
             video_id: APP_STATE.videoId,
             hide_mode: hideMode,
             ...APP_STATE.config,
         };
+
+        console.log('[startProcessing] sending request:', JSON.stringify(body).substring(0, 200));
 
         const response = await fetch('/api/process', {
             method: 'POST',
@@ -590,25 +663,40 @@ async function startProcessing(hideMode) {
             throw new Error(data.detail || 'Erro ao iniciar processamento');
         }
 
+        console.log('[startProcessing] job started:', data.job_id);
         APP_STATE.jobId = data.job_id;
         APP_STATE.hideMode = hideMode;
 
+        // Show single progress, hide batch
         showSection('progress-section');
+        document.getElementById('single-progress')?.classList.remove('hidden');
+        document.getElementById('batch-progress-container')?.classList.add('hidden');
         connectProgress(data.job_id);
 
     } catch (err) {
+        console.error('[startProcessing] ERROR:', err);
         alert(`Erro: ${err.message}`);
+        const btn = hideMode === 'hide_video_1'
+            ? document.getElementById('btn-process-hv1')
+            : document.getElementById('btn-process-hv2');
         if (btn) {
             btn.disabled = false;
             btn.textContent = hideMode === 'hide_video_1'
-                ? 'Processar com Hide Video 1'
+                ? 'Processar Vídeo(s)'
                 : 'Processar com Hide Video 2';
         }
     }
 }
 
-// === Batch Processing ===
+// === Batch Processing (Parallel) ===
+const MAX_CONCURRENT = 3;
+let batchCompletedCount = 0;
+let batchTotalCount = 0;
+const batchResults = [];
+
 async function startBatchProcessing(hideMode) {
+    console.log('[startBatchProcessing] called with', hideMode);
+
     const clipInput = document.getElementById('clip-target');
     if (clipInput) {
         APP_STATE.config.clip_target_text = clipInput.value.trim() || 'an empty room';
@@ -623,55 +711,55 @@ async function startBatchProcessing(hideMode) {
     }
 
     const uploaded = BATCH_STATE.files.filter(f => f.status === 'uploaded');
-    const total = uploaded.length;
+    batchTotalCount = uploaded.length;
+    batchCompletedCount = 0;
+    batchResults.length = 0;
 
-    // Show progress section with batch overview
+    // Show batch progress UI
     showSection('progress-section');
-    const batchOverview = document.getElementById('batch-progress-overview');
-    if (batchOverview) batchOverview.classList.remove('hidden');
+    document.getElementById('single-progress')?.classList.add('hidden');
+    const batchContainer = document.getElementById('batch-progress-container');
+    if (batchContainer) batchContainer.classList.remove('hidden');
 
-    const batchTotal = document.getElementById('batch-total-count');
-    if (batchTotal) batchTotal.textContent = total;
+    // Render grid of cards
+    renderBatchProgressGrid(uploaded);
+    updateBatchOverall();
 
-    const batchResults = [];
+    // Parallel processing with concurrency limit
+    let nextIndex = 0;
 
-    for (let i = 0; i < uploaded.length; i++) {
-        const entry = uploaded[i];
-        entry.status = 'processing';
-        renderBatchList();
+    async function runWorker() {
+        while (nextIndex < uploaded.length) {
+            const idx = nextIndex++;
+            const entry = uploaded[idx];
 
-        // Update batch overview
-        const batchIdx = document.getElementById('batch-current-index');
-        const batchName = document.getElementById('batch-current-name');
-        const batchFill = document.getElementById('batch-overall-fill');
-        if (batchIdx) batchIdx.textContent = i + 1;
-        if (batchName) batchName.textContent = entry.name;
-        if (batchFill) batchFill.style.width = `${(i / total) * 100}%`;
+            updateBatchCard(idx, { status: 'processing', percent: 0, stage: 'Iniciando...' });
 
-        // Reset single progress
-        const progressFill = document.getElementById('process-fill');
-        const progressPercent = document.getElementById('progress-percent');
-        const progressStage = document.getElementById('progress-stage');
-        if (progressFill) progressFill.style.width = '0%';
-        if (progressPercent) progressPercent.textContent = '0%';
-        if (progressStage) progressStage.textContent = `Processando ${entry.name}...`;
+            try {
+                const jobId = await processSingleVideo(entry.videoId, hideMode);
+                entry.jobId = jobId;
+                await watchJobProgress(jobId, idx);
+                entry.status = 'done';
+                updateBatchCard(idx, { status: 'completed', percent: 100, jobId });
+                batchResults.push({ name: entry.name, jobId, status: 'completed' });
+            } catch (err) {
+                entry.status = 'failed';
+                updateBatchCard(idx, { status: 'failed', error: err.message });
+                batchResults.push({ name: entry.name, jobId: entry.jobId, status: 'failed', error: err.message });
+            }
 
-        try {
-            const jobId = await processSingleVideo(entry.videoId, hideMode);
-            entry.jobId = jobId;
-            await waitForJobCompletion(jobId);
-            entry.status = 'done';
-            batchResults.push({ name: entry.name, jobId, status: 'completed' });
-        } catch (err) {
-            entry.status = 'failed';
-            batchResults.push({ name: entry.name, jobId: entry.jobId, status: 'failed', error: err.message });
+            batchCompletedCount++;
+            updateBatchOverall();
         }
-        renderBatchList();
     }
 
-    // Update overall fill to 100%
-    const batchFill = document.getElementById('batch-overall-fill');
-    if (batchFill) batchFill.style.width = '100%';
+    // Launch workers (up to MAX_CONCURRENT)
+    const workerCount = Math.min(MAX_CONCURRENT, uploaded.length);
+    const workers = [];
+    for (let i = 0; i < workerCount; i++) {
+        workers.push(runWorker());
+    }
+    await Promise.all(workers);
 
     // Re-enable buttons
     if (btn) {
@@ -683,47 +771,40 @@ async function startBatchProcessing(hideMode) {
     displayBatchResults(batchResults);
 }
 
-function processSingleVideo(videoId, hideMode) {
-    return new Promise(async (resolve, reject) => {
-        try {
-            const body = {
-                video_id: videoId,
-                hide_mode: hideMode,
-                ...APP_STATE.config,
-            };
+async function processSingleVideo(videoId, hideMode) {
+    const body = {
+        video_id: videoId,
+        hide_mode: hideMode,
+        ...APP_STATE.config,
+    };
 
-            const response = await fetch('/api/process', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(body),
-            });
-
-            const data = await response.json();
-            if (!response.ok) throw new Error(data.detail || 'Erro');
-            resolve(data.job_id);
-        } catch (err) {
-            reject(err);
-        }
+    const response = await fetch('/api/process', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
     });
+
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || 'Erro ao processar');
+    return data.job_id;
 }
 
-function waitForJobCompletion(jobId) {
+// Watch progress for a specific job, updating its card
+function watchJobProgress(jobId, cardIndex) {
     return new Promise((resolve, reject) => {
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const wsUrl = `${protocol}//${window.location.host}/ws/progress/${jobId}`;
         const wsConn = new WebSocket(wsUrl);
 
-        const progressFill = document.getElementById('process-fill');
-        const progressPercent = document.getElementById('progress-percent');
-        const progressStage = document.getElementById('progress-stage');
-
         wsConn.onmessage = (event) => {
             try {
                 const data = JSON.parse(event.data);
                 const percent = Math.round(data.percent || 0);
-                if (progressFill) progressFill.style.width = `${percent}%`;
-                if (progressPercent) progressPercent.textContent = `${percent}%`;
-                if (progressStage) progressStage.textContent = data.stage || data.message || '';
+                updateBatchCard(cardIndex, {
+                    status: 'processing',
+                    percent,
+                    stage: data.stage || data.message || '',
+                });
 
                 if (data.status === 'completed') {
                     wsConn.close();
@@ -738,27 +819,26 @@ function waitForJobCompletion(jobId) {
         };
 
         wsConn.onerror = () => {
-            // Fall back to polling
             wsConn.close();
-            pollForCompletion(jobId).then(resolve).catch(reject);
+            pollJobProgress(jobId, cardIndex).then(resolve).catch(reject);
         };
     });
 }
 
-function pollForCompletion(jobId) {
+// Polling fallback for a specific job
+function pollJobProgress(jobId, cardIndex) {
     return new Promise((resolve, reject) => {
         const interval = setInterval(async () => {
             try {
                 const response = await fetch(`/api/status/${jobId}`);
                 const data = await response.json();
-
-                const progressFill = document.getElementById('process-fill');
-                const progressPercent = document.getElementById('progress-percent');
-                const progressStage = document.getElementById('progress-stage');
                 const percent = Math.round(data.progress?.percent || 0);
-                if (progressFill) progressFill.style.width = `${percent}%`;
-                if (progressPercent) progressPercent.textContent = `${percent}%`;
-                if (progressStage) progressStage.textContent = data.progress?.stage || '';
+
+                updateBatchCard(cardIndex, {
+                    status: 'processing',
+                    percent,
+                    stage: data.progress?.stage || '',
+                });
 
                 if (data.status === 'completed') {
                     clearInterval(interval);
@@ -772,6 +852,76 @@ function pollForCompletion(jobId) {
             }
         }, 1500);
     });
+}
+
+// === Batch UI Functions ===
+
+function renderBatchProgressGrid(files) {
+    const grid = document.getElementById('batch-grid');
+    if (!grid) return;
+
+    grid.innerHTML = files.map((entry, i) => `
+        <div class="batch-card waiting" id="batch-card-${i}">
+            <div class="batch-card-header">
+                <span class="batch-card-name" title="${entry.name}">${entry.name}</span>
+                <span class="batch-card-status" id="batch-card-status-${i}">Aguardando</span>
+            </div>
+            <div class="batch-card-progress">
+                <div class="progress-bar">
+                    <div class="progress-fill" id="batch-card-fill-${i}"></div>
+                </div>
+                <span class="batch-card-percent" id="batch-card-percent-${i}">0%</span>
+            </div>
+            <div class="batch-card-stage" id="batch-card-stage-${i}"></div>
+        </div>
+    `).join('');
+}
+
+function updateBatchCard(index, { status, percent, stage, jobId, error }) {
+    const card = document.getElementById(`batch-card-${index}`);
+    if (!card) return;
+
+    // Remove all state classes
+    card.classList.remove('waiting', 'processing', 'completed', 'failed');
+    card.classList.add(status);
+
+    const statusEl = document.getElementById(`batch-card-status-${index}`);
+    const fillEl = document.getElementById(`batch-card-fill-${index}`);
+    const percentEl = document.getElementById(`batch-card-percent-${index}`);
+    const stageEl = document.getElementById(`batch-card-stage-${index}`);
+
+    if (status === 'processing') {
+        if (statusEl) statusEl.textContent = `${percent}%`;
+        if (fillEl) fillEl.style.width = `${percent}%`;
+        if (percentEl) percentEl.textContent = `${percent}%`;
+        if (stageEl) stageEl.textContent = stage || '';
+    } else if (status === 'completed') {
+        if (statusEl) statusEl.textContent = 'Concluído';
+        if (fillEl) fillEl.style.width = '100%';
+        if (percentEl) percentEl.textContent = '100%';
+        if (stageEl) {
+            stageEl.innerHTML = jobId
+                ? `<a class="batch-card-download" href="/api/export/${jobId}" target="_blank">Baixar</a>`
+                : '';
+        }
+    } else if (status === 'failed') {
+        if (statusEl) statusEl.textContent = 'Falhou';
+        if (fillEl) fillEl.style.width = '0%';
+        if (percentEl) percentEl.textContent = '';
+        if (stageEl) stageEl.textContent = error || 'Erro no processamento';
+    }
+}
+
+function updateBatchOverall() {
+    const label = document.getElementById('batch-overall-label');
+    const percentEl = document.getElementById('batch-overall-percent');
+    const fill = document.getElementById('batch-overall-fill');
+
+    const pct = batchTotalCount > 0 ? Math.round((batchCompletedCount / batchTotalCount) * 100) : 0;
+
+    if (label) label.textContent = `${batchCompletedCount} de ${batchTotalCount} concluídos`;
+    if (percentEl) percentEl.textContent = `${pct}%`;
+    if (fill) fill.style.width = `${pct}%`;
 }
 
 function displayBatchResults(results) {
@@ -800,15 +950,14 @@ function displayBatchResults(results) {
 }
 
 function downloadAllBatch() {
-    const doneFiles = BATCH_STATE.files.filter(f => f.status === 'done' && f.jobId);
-    if (doneFiles.length === 0) {
+    const completed = batchResults.filter(r => r.status === 'completed' && r.jobId);
+    if (completed.length === 0) {
         alert('Nenhum vídeo processado para baixar.');
         return;
     }
-    // Open each download in sequence (slight delay to avoid browser blocking)
-    doneFiles.forEach((f, i) => {
+    completed.forEach((r, i) => {
         setTimeout(() => {
-            window.open(`/api/export/${f.jobId}`, '_blank');
+            window.open(`/api/export/${r.jobId}`, '_blank');
         }, i * 500);
     });
 }
@@ -856,6 +1005,7 @@ function hideSection(sectionId) {
 
 // Called when upload completes
 function onUploadComplete(videoId, videoInfo) {
+    console.log('[onUploadComplete] videoId:', videoId, 'isBatch:', typeof BATCH_STATE !== 'undefined' ? BATCH_STATE.isBatch : 'N/A');
     APP_STATE.videoId = videoId;
     showSection('mode-section');
 

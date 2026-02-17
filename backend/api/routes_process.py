@@ -45,6 +45,10 @@ class ProcessRequest(BaseModel):
     lambda_hash: float = Field(default=0.3, ge=0, le=1)
     embedding_diversity: bool = Field(default=False)
     lambda_diversity: float = Field(default=0.3, ge=0, le=1)
+    # NSFW suppression attack
+    nsfw_attack: bool = Field(default=False)
+    lambda_nsfw: float = Field(default=0.4, ge=0, le=1)
+    nsfw_feature_weight: float = Field(default=0.5, ge=0, le=1)
     # Hide Video 2 (LSB steganography) settings
     lsb_mode: str = Field(default="cloak", pattern="^(cloak|embed)$")
     lsb_intensity: float = Field(default=0.8, ge=0, le=1)

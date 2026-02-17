@@ -65,7 +65,7 @@
                     <div class="mode-tags">
                         <span class="tag">GPU Acelerado</span>
                         <span class="tag">YOLO + CLIP</span>
-                        <span class="tag tag-pass">TikTok Aprovado</span>
+                        <span class="tag">Em Teste</span>
                     </div>
                 </div>
                 <div class="mode-card" data-mode="hide_video_2" id="mode-hv2">
@@ -101,8 +101,8 @@
                 </div>
                 <div class="platform-card" data-platform="tiktok">
                     <div class="platform-card-icon">TT</div>
-                    <div class="platform-card-name">TikTok Ads <span class="platform-badge-verified">Testado</span></div>
-                    <div class="platform-card-desc">TikTok Ads Manager. HV1 aprovado em teste real.</div>
+                    <div class="platform-card-name">TikTok Ads <span class="platform-badge-beta">Em teste</span></div>
+                    <div class="platform-card-desc">TikTok Ads Manager. Anti-NSFW + CLIP reforçado.</div>
                 </div>
                 <div class="platform-card" data-platform="google">
                     <div class="platform-card-icon">G</div>
@@ -228,6 +228,20 @@
 
                     <div class="config-group">
                         <label>
+                            <input type="checkbox" id="nsfw-attack-toggle"> Anti-NSFW <span class="info-icon" data-tooltip="Ataque dedicado contra classificadores de conteúdo adulto/NSFW. Essencial para TikTok e plataformas com moderação de conteúdo. Usa MobileNetV2 para gerar gradientes que empurram a classificação para 'safe'.">i</span>
+                        </label>
+                        <p class="hint">Engana classificadores de conteúdo adulto/NSFW. Essencial para TikTok.</p>
+                        <div id="nsfw-attack-config" class="sub-config hidden">
+                            <div class="config-group">
+                                <label>Peso NSFW: <span id="nsfw-weight-value">40%</span></label>
+                                <input type="range" id="nsfw-weight-slider" min="10" max="80" value="40" step="5">
+                                <p class="hint">Quanto priorizar a supressão NSFW no gradiente combinado</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="config-group">
+                        <label>
                             <input type="checkbox" id="ensemble-toggle"> Multi-Modelo <span class="info-icon" data-tooltip="Ataca vários modelos de IA ao mesmo tempo. Mais chances de funcionar em plataformas que usam modelos diferentes dos nossos. Mais lento.">i</span>
                         </label>
                         <p class="hint">Ataca múltiplos modelos para melhor compatibilidade. Mais lento.</p>
@@ -317,17 +331,9 @@
         <!-- Progress Section -->
         <section id="progress-section" class="card hidden">
             <h2>4. Processamento</h2>
-            <!-- Batch overall progress (hidden for single) -->
-            <div id="batch-progress-overview" class="batch-progress-overview hidden">
-                <div class="batch-progress-label">
-                    Vídeo <span id="batch-current-index">1</span> de <span id="batch-total-count">1</span>
-                    — <span id="batch-current-name">video.mp4</span>
-                </div>
-                <div class="batch-progress-bar">
-                    <div class="batch-progress-fill" id="batch-overall-fill"></div>
-                </div>
-            </div>
-            <div class="progress-container">
+
+            <!-- Single video progress (shown for 1 video) -->
+            <div id="single-progress" class="progress-container">
                 <div class="progress-bar large">
                     <div class="progress-fill" id="process-fill"></div>
                 </div>
@@ -335,6 +341,22 @@
                     <span id="progress-percent">0%</span>
                     <span id="progress-stage">Aguardando...</span>
                 </div>
+            </div>
+
+            <!-- Batch progress (shown for multiple videos) -->
+            <div id="batch-progress-container" class="hidden">
+                <!-- Overall progress bar -->
+                <div class="batch-overall">
+                    <div class="batch-overall-info">
+                        <span id="batch-overall-label">0 de 0 concluídos</span>
+                        <span id="batch-overall-percent">0%</span>
+                    </div>
+                    <div class="progress-bar">
+                        <div class="progress-fill" id="batch-overall-fill"></div>
+                    </div>
+                </div>
+                <!-- Grid of individual video cards -->
+                <div id="batch-grid" class="batch-grid"></div>
             </div>
         </section>
 
@@ -436,7 +458,7 @@
             <div class="guide-modes-summary">
                 <div class="guide-mode-box">
                     <strong>Hide Video 1 — Adversarial</strong>
-                    <p>Engana diretamente os modelos de IA. Testado e aprovado no TikTok Ads. Para Meta Ads, use junto com HV2.</p>
+                    <p>Engana diretamente os modelos de IA. Para melhor resultado, use junto com HV2 em todas as plataformas.</p>
                 </div>
                 <div class="guide-mode-box">
                     <strong>Hide Video 2 — LSB</strong>
@@ -446,7 +468,7 @@
             <div class="guide-test-results">
                 <strong>Resultados de testes reais:</strong>
                 <div class="guide-test-grid">
-                    <div class="guide-test-item test-pass">TikTok Ads — HV1 aprovado</div>
+                    <div class="guide-test-item test-warn">TikTok Ads — HV1 detectado por NSFW (Anti-NSFW adicionado, testar)</div>
                     <div class="guide-test-item test-pass">Meta Ads — HV2 aprovado</div>
                     <div class="guide-test-item test-warn">Meta Ads — HV1 sozinho detectado (use HV1+HV2)</div>
                     <div class="guide-test-item test-beta">Google Ads — Ainda sem teste</div>
@@ -459,9 +481,18 @@
         <p>Ferramenta educacional para pesquisa em adversarial examples e steganografia | Uso local</p>
     </footer>
 
-    <script src="/js/app.js"></script>
-    <script src="/js/upload.js"></script>
-    <script src="/js/websocket.js"></script>
-    <script src="/js/comparison.js"></script>
+    <script>
+        // Global error handler for debugging
+        window.addEventListener('error', (e) => {
+            console.error('[GLOBAL ERROR]', e.message, 'at', e.filename, ':', e.lineno);
+        });
+        window.addEventListener('unhandledrejection', (e) => {
+            console.error('[UNHANDLED PROMISE]', e.reason);
+        });
+    </script>
+    <script src="/js/app.js?v=6"></script>
+    <script src="/js/upload.js?v=6"></script>
+    <script src="/js/websocket.js?v=6"></script>
+    <script src="/js/comparison.js?v=6"></script>
 </body>
 </html>

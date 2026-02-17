@@ -25,6 +25,15 @@ from backend.models.clip_wrapper import (
     compute_clip_targeted_loss,
     encode_target_text,
 )
+from backend.models.nsfw_wrapper import (
+    NSFW_INPUT_SIZE,
+    NSFW_MEAN,
+    NSFW_STD,
+    nsfw_forward_with_grad,
+    compute_nsfw_suppression_loss,
+    nsfw_extract_features,
+    compute_nsfw_feature_loss,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +66,9 @@ class UAPAttack:
         lambda_hash: float = 0.3,
         embedding_diversity: bool = False,
         lambda_diversity: float = 0.3,
+        nsfw_attack: bool = False,
+        lambda_nsfw: float = 0.4,
+        nsfw_feature_weight: float = 0.5,
         device: torch.device = None,
     ):
         self.target_model = target_model
@@ -73,6 +85,9 @@ class UAPAttack:
         self.lambda_hash = lambda_hash
         self.embedding_diversity = embedding_diversity
         self.lambda_diversity = lambda_diversity
+        self.nsfw_attack = nsfw_attack
+        self.lambda_nsfw = lambda_nsfw
+        self.nsfw_feature_weight = nsfw_feature_weight
 
         if device is None:
             device = get_device()
@@ -80,6 +95,8 @@ class UAPAttack:
 
         self._clip_mean = CLIP_MEAN.to(self.device)
         self._clip_std = CLIP_STD.to(self.device)
+        self._nsfw_mean = NSFW_MEAN.to(self.device)
+        self._nsfw_std = NSFW_STD.to(self.device)
 
         self.target_features = None
         self.original_features = None
@@ -169,6 +186,44 @@ class UAPAttack:
             mode="bilinear", align_corners=False,
         )
 
+    def _nsfw_gradient(
+        self, perturbed: torch.Tensor, original_nsfw_features: torch.Tensor = None,
+    ) -> torch.Tensor:
+        """Compute gradient for NSFW suppression loss."""
+        nsfw_mean = self._nsfw_mean
+        nsfw_std = self._nsfw_std
+
+        nsfw_raw = F.interpolate(
+            perturbed, size=(NSFW_INPUT_SIZE, NSFW_INPUT_SIZE),
+            mode="bilinear", align_corners=False,
+        )
+        nsfw_input = ((nsfw_raw - nsfw_mean) / nsfw_std).detach().requires_grad_(True)
+
+        use_amp = supports_amp() and self.device.type != "cpu"
+        with torch.autocast(device_type=self.device.type, enabled=use_amp):
+            logits = nsfw_forward_with_grad(nsfw_input)
+            logit_loss = compute_nsfw_suppression_loss(logits)
+
+            if original_nsfw_features is not None and self.nsfw_feature_weight > 0:
+                perturbed_features = nsfw_extract_features(nsfw_input)
+                feature_loss = compute_nsfw_feature_loss(
+                    perturbed_features, original_nsfw_features,
+                )
+                total_loss = (
+                    (1 - self.nsfw_feature_weight) * logit_loss
+                    + self.nsfw_feature_weight * feature_loss
+                )
+            else:
+                total_loss = logit_loss
+
+        total_loss.backward()
+        grad = nsfw_input.grad.data.clone() / nsfw_std
+
+        return F.interpolate(
+            grad, size=perturbed.shape[2:],
+            mode="bilinear", align_corners=False,
+        )
+
     def _ensemble_gradient(self, images_01: torch.Tensor) -> torch.Tensor:
         """Compute gradient using the ensemble of models."""
         from backend.attacks.ensemble_gradient import compute_ensemble_gradient
@@ -234,6 +289,21 @@ class UAPAttack:
                 original_clip_features = clip_forward_with_grad(clip_input)
                 original_clip_features = original_clip_features.detach()
 
+        # Cache original NSFW features for feature-level attack
+        original_nsfw_features = None
+        if self.nsfw_attack:
+            with torch.no_grad():
+                nsfw_mean = self._nsfw_mean
+                nsfw_std = self._nsfw_std
+                ref = work_samples[0]
+                nsfw_raw = F.interpolate(
+                    ref, size=(NSFW_INPUT_SIZE, NSFW_INPUT_SIZE),
+                    mode="bilinear", align_corners=False,
+                )
+                nsfw_input = (nsfw_raw - nsfw_mean) / nsfw_std
+                original_nsfw_features = nsfw_extract_features(nsfw_input)
+                original_nsfw_features = original_nsfw_features.detach()
+
         mode_str = "ensemble" if use_ensemble else self.target_model
         logger.info(
             f"Computing UAP ({mode_str}): {self.epochs} epochs x {n_samples} samples = "
@@ -289,6 +359,12 @@ class UAPAttack:
                     div_grad = self._diversity_gradient(perturbed, original_clip_features)
                     div_grad = div_grad / (div_grad.norm(p=2) + 1e-8)
                     grad = grad + self.lambda_diversity * div_grad
+
+                # Add NSFW suppression gradient (if enabled)
+                if self.nsfw_attack:
+                    nsfw_grad = self._nsfw_gradient(perturbed, original_nsfw_features)
+                    nsfw_grad = nsfw_grad / (nsfw_grad.norm(p=2) + 1e-8)
+                    grad = grad + self.lambda_nsfw * nsfw_grad
 
                 grad_mean = grad.mean(dim=0, keepdim=True)
                 delta = delta + self.alpha * grad_mean.sign()
