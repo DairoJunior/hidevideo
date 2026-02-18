@@ -63,9 +63,10 @@
                     <p class="mode-subtitle">Adversarial Perturbation</p>
                     <p class="mode-desc">Perturbações baseadas em gradientes dos modelos YOLO e CLIP. Altera diretamente a classificação que a IA faz do conteúdo. Imperceptível ao olho humano.</p>
                     <div class="mode-tags">
-                        <span class="tag">GPU Acelerado</span>
-                        <span class="tag">YOLO + CLIP</span>
-                        <span class="tag">Em Teste</span>
+                        <span class="tag tag-warn">Em Teste</span>
+                        <span class="tag">Meta</span>
+                        <span class="tag">TikTok</span>
+                        <span class="tag">Google</span>
                     </div>
                 </div>
                 <div class="mode-card" data-mode="hide_video_2" id="mode-hv2">
@@ -79,7 +80,6 @@
                     <p class="mode-subtitle">LSB Steganography</p>
                     <p class="mode-desc">Manipulação dos bits menos significativos dos pixels. Altera o fingerprint estatístico do vídeo. Rápida, sem GPU. Testada e aprovada no Meta Ads.</p>
                     <div class="mode-tags">
-                        <span class="tag">CPU Only</span>
                         <span class="tag">Ultra Rápido</span>
                         <span class="tag tag-pass">Meta Aprovado</span>
                     </div>
@@ -102,7 +102,7 @@
                 <div class="platform-card" data-platform="tiktok">
                     <div class="platform-card-icon">TT</div>
                     <div class="platform-card-name">TikTok Ads <span class="platform-badge-beta">Em teste</span></div>
-                    <div class="platform-card-desc">TikTok Ads Manager. Anti-NSFW + CLIP reforçado.</div>
+                    <div class="platform-card-desc">TikTok Ads Manager.</div>
                 </div>
                 <div class="platform-card" data-platform="google">
                     <div class="platform-card-icon">G</div>
@@ -242,6 +242,34 @@
 
                     <div class="config-group">
                         <label>
+                            <input type="checkbox" id="ocr-attack-toggle"> Anti-OCR <span class="info-icon" data-tooltip="Ataque contra detectores de texto (OCR). Perturba pixels na região de texto para que modelos de OCR não consigam ler legendas/textos no vídeo, mas humanos ainda consigam. Usa DBNet (ResNet18) como modelo proxy.">i</span>
+                        </label>
+                        <p class="hint">Engana detectores de texto/OCR. Útil para vídeos com legendas ou texto sobreposto.</p>
+                        <div id="ocr-attack-config" class="sub-config hidden">
+                            <div class="config-group">
+                                <label>Peso OCR: <span id="ocr-weight-value">30%</span></label>
+                                <input type="range" id="ocr-weight-slider" min="10" max="80" value="30" step="5">
+                                <p class="hint">Quanto priorizar a supressão de OCR no gradiente combinado</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="config-group">
+                        <label>
+                            <input type="checkbox" id="face-attack-toggle"> Anti-Face <span class="info-icon" data-tooltip="Ataque contra modelos de reconhecimento facial. Perturba pixels na região do rosto para que o sistema não consiga identificar a pessoa, mas o rosto continue visualmente normal. Usa ArcFace (ResNet50) como modelo proxy.">i</span>
+                        </label>
+                        <p class="hint">Engana reconhecimento facial. Útil para vídeos com figuras públicas.</p>
+                        <div id="face-attack-config" class="sub-config hidden">
+                            <div class="config-group">
+                                <label>Peso Face: <span id="face-weight-value">30%</span></label>
+                                <input type="range" id="face-weight-slider" min="10" max="80" value="30" step="5">
+                                <p class="hint">Quanto priorizar a disrupção de identidade facial no gradiente combinado</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="config-group">
+                        <label>
                             <input type="checkbox" id="ensemble-toggle"> Multi-Modelo <span class="info-icon" data-tooltip="Ataca vários modelos de IA ao mesmo tempo. Mais chances de funcionar em plataformas que usam modelos diferentes dos nossos. Mais lento.">i</span>
                         </label>
                         <p class="hint">Ataca múltiplos modelos para melhor compatibilidade. Mais lento.</p>
@@ -297,6 +325,47 @@
                     <p class="hint">1 bit = mudança máxima de ±1 no valor do pixel. Invisível.</p>
                 </div>
             </div>
+
+            <!-- Opções Avançadas HV2 -->
+            <div class="advanced-toggle" onclick="toggleHV2Advanced()">
+                <span>Opções Avançadas</span>
+                <span class="advanced-toggle-icon" id="hv2-advanced-toggle-icon">+</span>
+            </div>
+            <div id="hv2-advanced-config" class="advanced-config hidden">
+                <div class="config-grid">
+                    <div class="config-group">
+                        <label class="section-label">Proteções semânticas (requer GPU)</label>
+                        <p class="hint">Aplica perturbação adversarial antes do LSB para enganar camadas de análise de conteúdo.</p>
+                    </div>
+
+                    <div class="config-group">
+                        <label>
+                            <input type="checkbox" id="hv2-ocr-attack-toggle"> Anti-OCR <span class="info-icon" data-tooltip="Ataque contra detectores de texto (OCR). Perturba pixels na região de texto para que modelos de OCR não consigam ler legendas/textos no vídeo, mas humanos ainda consigam. Aplicado antes do LSB.">i</span>
+                        </label>
+                        <p class="hint">Engana detectores de texto/OCR. Útil para vídeos com legendas ou texto sobreposto.</p>
+                        <div id="hv2-ocr-attack-config" class="sub-config hidden">
+                            <div class="config-group">
+                                <label>Peso OCR: <span id="hv2-ocr-weight-value">30%</span></label>
+                                <input type="range" id="hv2-ocr-weight-slider" min="10" max="80" value="30" step="5">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="config-group">
+                        <label>
+                            <input type="checkbox" id="hv2-face-attack-toggle"> Anti-Face <span class="info-icon" data-tooltip="Ataque contra modelos de reconhecimento facial. Perturba pixels na região do rosto para que o sistema não consiga identificar a pessoa. Aplicado antes do LSB.">i</span>
+                        </label>
+                        <p class="hint">Engana reconhecimento facial. Útil para vídeos com figuras públicas.</p>
+                        <div id="hv2-face-attack-config" class="sub-config hidden">
+                            <div class="config-group">
+                                <label>Peso Face: <span id="hv2-face-weight-value">30%</span></label>
+                                <input type="range" id="hv2-face-weight-slider" min="10" max="80" value="30" step="5">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <button id="btn-process-hv2" class="btn-primary">Processar com Hide Video 2 <span class="info-icon" data-tooltip="Inicia a esteganografia LSB. Muito rápido, não requer GPU.">i</span></button>
         </section>
 
@@ -323,6 +392,30 @@
                     <div class="config-group">
                         <label>Intensidade: <span id="audio-intensity-value">50%</span> <span class="info-icon" data-tooltip="Quão agressiva é a perturbação. Valores mais altos são mais eficazes contra IA mas podem ser perceptíveis.">i</span></label>
                         <input type="range" id="audio-intensity-slider" min="10" max="100" value="50" step="5">
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Metadata Cleaner (independent of mode) -->
+        <section id="metadata-section" class="card hidden">
+            <h2>Metadados <span class="info-icon" data-tooltip="Vídeos contêm metadados que podem identificar dispositivo, localização e software usado. Limpar ou falsificar esses dados ajuda a evitar detecção por análise de metadados.">i</span></h2>
+            <div class="config-grid">
+                <div class="config-group">
+                    <label>
+                        <input type="checkbox" id="metadata-clean-toggle" checked> Limpar Metadados
+                    </label>
+                    <p class="hint">Remove ou falsifica GPS, data, câmera, software, copyright e outros dados embutidos.</p>
+                </div>
+
+                <div id="metadata-config">
+                    <div class="config-group">
+                        <label>Modo <span class="info-icon" data-tooltip="Limpar: remove todos os metadados. Falsificar: substitui por dados realistas de dispositivos comuns e cidades movimentadas (NY, SP, Londres, Tokyo...).">i</span></label>
+                        <div class="button-group">
+                            <button class="btn-toggle active" data-field="metadata_mode" data-value="strip">Limpar Tudo</button>
+                            <button class="btn-toggle" data-field="metadata_mode" data-value="spoof">Falsificar</button>
+                        </div>
+                        <p class="hint" id="metadata-mode-hint">Remove todos os metadados do vídeo (GPS, câmera, data, software).</p>
                     </div>
                 </div>
             </div>
@@ -490,7 +583,7 @@
             console.error('[UNHANDLED PROMISE]', e.reason);
         });
     </script>
-    <script src="/js/app.js?v=6"></script>
+    <script src="/js/app.js?v=10"></script>
     <script src="/js/upload.js?v=6"></script>
     <script src="/js/websocket.js?v=6"></script>
     <script src="/js/comparison.js?v=6"></script>

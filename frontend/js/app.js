@@ -30,9 +30,18 @@ const PREVIOUS_CONFIG = {
     nsfw_attack: false,
     lambda_nsfw: 0.4,
     nsfw_feature_weight: 0.5,
+    ocr_attack: false,
+    lambda_ocr: 0.3,
+    ocr_feature_weight: 0.5,
+    face_attack: false,
+    lambda_face: 0.3,
+    face_feature_weight: 0.5,
     lsb_mode: 'cloak',
     lsb_intensity: 0.8,
     lsb_affect_bits: 1,
+    // Metadata
+    metadata_clean: true,
+    metadata_mode: 'strip',
 };
 
 const APP_STATE = {
@@ -71,10 +80,21 @@ const APP_STATE = {
         nsfw_attack: false,
         lambda_nsfw: 0.4,
         nsfw_feature_weight: 0.5,
+        // OCR attack
+        ocr_attack: false,
+        lambda_ocr: 0.3,
+        ocr_feature_weight: 0.5,
+        // Face attack
+        face_attack: false,
+        lambda_face: 0.3,
+        face_feature_weight: 0.5,
         // Hide Video 2
         lsb_mode: 'cloak',
         lsb_intensity: 0.8,
         lsb_affect_bits: 1,
+        // Metadata
+        metadata_clean: true,
+        metadata_mode: 'strip',
     },
 };
 
@@ -164,6 +184,59 @@ function syncUIFromConfig() {
         if (nsfwValue) nsfwValue.textContent = `${Math.round(cfg.lambda_nsfw * 100)}%`;
     }
 
+    // OCR attack
+    const ocrToggle = document.getElementById('ocr-attack-toggle');
+    if (ocrToggle) {
+        ocrToggle.checked = cfg.ocr_attack;
+        document.getElementById('ocr-attack-config')?.classList.toggle('hidden', !cfg.ocr_attack);
+    }
+
+    const ocrSlider = document.getElementById('ocr-weight-slider');
+    const ocrValue = document.getElementById('ocr-weight-value');
+    if (ocrSlider && cfg.lambda_ocr !== undefined) {
+        ocrSlider.value = Math.round(cfg.lambda_ocr * 100);
+        if (ocrValue) ocrValue.textContent = `${Math.round(cfg.lambda_ocr * 100)}%`;
+    }
+
+    // Face attack
+    const faceToggle = document.getElementById('face-attack-toggle');
+    if (faceToggle) {
+        faceToggle.checked = cfg.face_attack;
+        document.getElementById('face-attack-config')?.classList.toggle('hidden', !cfg.face_attack);
+    }
+
+    const faceSlider = document.getElementById('face-weight-slider');
+    const faceValue = document.getElementById('face-weight-value');
+    if (faceSlider && cfg.lambda_face !== undefined) {
+        faceSlider.value = Math.round(cfg.lambda_face * 100);
+        if (faceValue) faceValue.textContent = `${Math.round(cfg.lambda_face * 100)}%`;
+    }
+
+    // HV2 OCR/Face toggles (mirror same config)
+    const hv2OcrToggle = document.getElementById('hv2-ocr-attack-toggle');
+    if (hv2OcrToggle) {
+        hv2OcrToggle.checked = cfg.ocr_attack;
+        document.getElementById('hv2-ocr-attack-config')?.classList.toggle('hidden', !cfg.ocr_attack);
+    }
+    const hv2OcrSlider = document.getElementById('hv2-ocr-weight-slider');
+    const hv2OcrValue = document.getElementById('hv2-ocr-weight-value');
+    if (hv2OcrSlider && cfg.lambda_ocr !== undefined) {
+        hv2OcrSlider.value = Math.round(cfg.lambda_ocr * 100);
+        if (hv2OcrValue) hv2OcrValue.textContent = `${Math.round(cfg.lambda_ocr * 100)}%`;
+    }
+
+    const hv2FaceToggle = document.getElementById('hv2-face-attack-toggle');
+    if (hv2FaceToggle) {
+        hv2FaceToggle.checked = cfg.face_attack;
+        document.getElementById('hv2-face-attack-config')?.classList.toggle('hidden', !cfg.face_attack);
+    }
+    const hv2FaceSlider = document.getElementById('hv2-face-weight-slider');
+    const hv2FaceValue = document.getElementById('hv2-face-weight-value');
+    if (hv2FaceSlider && cfg.lambda_face !== undefined) {
+        hv2FaceSlider.value = Math.round(cfg.lambda_face * 100);
+        if (hv2FaceValue) hv2FaceValue.textContent = `${Math.round(cfg.lambda_face * 100)}%`;
+    }
+
     const ensToggle = document.getElementById('ensemble-toggle');
     if (ensToggle) {
         ensToggle.checked = cfg.ensemble_enabled;
@@ -174,6 +247,14 @@ function syncUIFromConfig() {
     if (audioToggle) {
         audioToggle.checked = cfg.audio_perturb;
         document.getElementById('audio-perturb-config')?.classList.toggle('hidden', !cfg.audio_perturb);
+    }
+
+    // Metadata sync
+    const metaToggle = document.getElementById('metadata-clean-toggle');
+    if (metaToggle) {
+        metaToggle.checked = cfg.metadata_clean;
+        const metaConfig = document.getElementById('metadata-config');
+        if (metaConfig) metaConfig.classList.toggle('hidden', !cfg.metadata_clean);
     }
 
     updateConfigVisibility();
@@ -194,17 +275,25 @@ const PLATFORM_PRESETS = {
         hash_attack: true,
         lambda_hash: 0.5,
         embedding_diversity: true,
-        lambda_diversity: 0.3,
+        lambda_diversity: 0.4,
         nsfw_attack: false,
-        ensemble_enabled: false,
+        ocr_attack: false,
+        face_attack: false,
+        ensemble_enabled: true,
+        ensemble_models: ['yolov8n', 'ViT-B/32', 'resnet50'],
         audio_perturb: false,
+        metadata_clean: true,
+        metadata_mode: 'spoof',
         summary: [
             'Anti-Compressao ativada (Meta recomprime a ~70%)',
-            'Anti-Hash ativado com peso alto (contra Media Matching)',
-            'Anti-Similaridade ativada (contra clustering)',
+            'Anti-Hash ativado com peso alto (contra ObjectDNA / Media Matching)',
+            'Anti-Similaridade ativada (contra SimSearchNet++ / clustering)',
+            'Ensemble ativado (YOLOv8 + CLIP + ResNet50 — ataque multi-modelo)',
             'Epsilon 8/255 (mais forte para sobreviver ao pipeline Meta)',
-            'YOLO 60% / CLIP 40%',
-            'Dica: Processe tambem com Hide Video 2 depois para melhor resultado',
+            'YOLO 60% / CLIP 40% | Diversidade 0.4',
+            'Metadados falsificados (dispositivo + GPS + data aleatorios)',
+            'Suavizacao temporal automatica (anti-analise de ruido)',
+            'Dica: Ative Anti-OCR se tiver texto, Anti-Face se tiver rostos',
         ],
     },
     tiktok: {
@@ -224,16 +313,21 @@ const PLATFORM_PRESETS = {
         nsfw_attack: true,
         lambda_nsfw: 0.5,
         nsfw_feature_weight: 0.5,
+        ocr_attack: false,
+        face_attack: false,
         ensemble_enabled: false,
         audio_perturb: true,
         audio_intensity: 0.5,
         audio_mode: 'combined',
+        metadata_clean: true,
+        metadata_mode: 'spoof',
         summary: [
-            'Anti-NSFW ativado (ataque dedicado contra classificador de conteúdo adulto)',
+            'Anti-NSFW ativado (ataque dedicado contra classificador de conteudo adulto)',
             'CLIP 70% / YOLO 30% + NSFW 50% (multi-objetivo)',
-            'Anti-Compressão + Anti-Hash + Anti-Similaridade ativados',
+            'Anti-Compressao + Anti-Hash + Anti-Similaridade ativados',
             'Epsilon 8/255 (mais agressivo contra pipeline TikTok)',
-            'Dica: Processe tambem com Hide Video 2 depois',
+            'Metadados falsificados (dispositivo + GPS + data aleatorios)',
+            'Dica: Ative Anti-OCR/Anti-Face se o video tiver texto ou rostos',
         ],
     },
     google: {
@@ -253,16 +347,23 @@ const PLATFORM_PRESETS = {
         nsfw_attack: true,
         lambda_nsfw: 0.3,
         nsfw_feature_weight: 0.5,
-        ensemble_enabled: false,
+        ocr_attack: false,
+        face_attack: false,
+        ensemble_enabled: true,
+        ensemble_models: ['yolov8n', 'ViT-B/32', 'resnet50'],
         audio_perturb: true,
         audio_intensity: 0.5,
         audio_mode: 'combined',
+        metadata_clean: true,
+        metadata_mode: 'spoof',
         summary: [
             'BETA — Ainda nao testado em producao',
+            'Ensemble ativado (YOLOv8 + CLIP + ResNet50) para transferibilidade',
             'Anti-Compressao ativada (YouTube recodifica H.264)',
             'Anti-Similaridade + Anti-NSFW ativados',
             'CLIP peso maior 70% (Google foca em analise semantica)',
             'Perturbacao de audio ativada (Content ID)',
+            'Metadados falsificados (dispositivo + GPS + data aleatorios)',
         ],
     },
     custom: {
@@ -313,12 +414,21 @@ function applyPlatformPreset(platform) {
         cfg.embedding_diversity = preset.embedding_diversity;
         if (preset.lambda_diversity !== undefined) cfg.lambda_diversity = preset.lambda_diversity;
         cfg.ensemble_enabled = preset.ensemble_enabled;
+        if (preset.ensemble_models) cfg.ensemble_models = preset.ensemble_models;
         cfg.nsfw_attack = preset.nsfw_attack || false;
         if (preset.lambda_nsfw !== undefined) cfg.lambda_nsfw = preset.lambda_nsfw;
         if (preset.nsfw_feature_weight !== undefined) cfg.nsfw_feature_weight = preset.nsfw_feature_weight;
+        cfg.ocr_attack = preset.ocr_attack || false;
+        if (preset.lambda_ocr !== undefined) cfg.lambda_ocr = preset.lambda_ocr;
+        if (preset.ocr_feature_weight !== undefined) cfg.ocr_feature_weight = preset.ocr_feature_weight;
+        cfg.face_attack = preset.face_attack || false;
+        if (preset.lambda_face !== undefined) cfg.lambda_face = preset.lambda_face;
+        if (preset.face_feature_weight !== undefined) cfg.face_feature_weight = preset.face_feature_weight;
         cfg.audio_perturb = preset.audio_perturb || false;
         if (preset.audio_intensity !== undefined) cfg.audio_intensity = preset.audio_intensity;
         if (preset.audio_mode !== undefined) cfg.audio_mode = preset.audio_mode;
+        cfg.metadata_clean = preset.metadata_clean !== undefined ? preset.metadata_clean : true;
+        cfg.metadata_mode = preset.metadata_mode || 'strip';
 
         syncUIFromConfig();
     }
@@ -350,6 +460,15 @@ function toggleAdvanced() {
     }
 }
 
+function toggleHV2Advanced() {
+    const content = document.getElementById('hv2-advanced-config');
+    const icon = document.getElementById('hv2-advanced-toggle-icon');
+    if (content && icon) {
+        content.classList.toggle('hidden');
+        icon.textContent = content.classList.contains('hidden') ? '+' : '−';
+    }
+}
+
 // === Initialize ===
 document.addEventListener('DOMContentLoaded', () => {
     initModeSelector();
@@ -359,6 +478,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initEnsembleControls();
     initRobustnessControls();
     initAudioControls();
+    initMetadataControls();
     initProcessButtons();
     initExportButtons();
 });
@@ -377,9 +497,10 @@ function initModeSelector() {
             document.getElementById('config-hv1')?.classList.toggle('hidden', !isHV1);
             document.getElementById('config-hv2')?.classList.toggle('hidden', isHV1);
 
-            // Audio section stays visible for both modes
+            // Audio and metadata sections stay visible for both modes
             if (APP_STATE.videoId) {
                 showSection('audio-section');
+                showSection('metadata-section');
             }
         });
     });
@@ -554,6 +675,126 @@ function initRobustnessControls() {
             APP_STATE.config.lambda_nsfw = val / 100;
         });
     }
+
+    // OCR attack toggle + slider
+    const ocrToggle = document.getElementById('ocr-attack-toggle');
+    const ocrConfig = document.getElementById('ocr-attack-config');
+    if (ocrToggle && ocrConfig) {
+        ocrToggle.addEventListener('change', () => {
+            APP_STATE.config.ocr_attack = ocrToggle.checked;
+            ocrConfig.classList.toggle('hidden', !ocrToggle.checked);
+            // Sync HV2 toggle
+            const hv2Toggle = document.getElementById('hv2-ocr-attack-toggle');
+            if (hv2Toggle) hv2Toggle.checked = ocrToggle.checked;
+            const hv2Config = document.getElementById('hv2-ocr-attack-config');
+            if (hv2Config) hv2Config.classList.toggle('hidden', !ocrToggle.checked);
+        });
+    }
+
+    const ocrSlider = document.getElementById('ocr-weight-slider');
+    const ocrWeightValue = document.getElementById('ocr-weight-value');
+    if (ocrSlider) {
+        ocrSlider.addEventListener('input', () => {
+            const val = parseInt(ocrSlider.value);
+            ocrWeightValue.textContent = `${val}%`;
+            APP_STATE.config.lambda_ocr = val / 100;
+            // Sync HV2 slider
+            const hv2Slider = document.getElementById('hv2-ocr-weight-slider');
+            const hv2Value = document.getElementById('hv2-ocr-weight-value');
+            if (hv2Slider) hv2Slider.value = val;
+            if (hv2Value) hv2Value.textContent = `${val}%`;
+        });
+    }
+
+    // Face attack toggle + slider
+    const faceToggle = document.getElementById('face-attack-toggle');
+    const faceConfig = document.getElementById('face-attack-config');
+    if (faceToggle && faceConfig) {
+        faceToggle.addEventListener('change', () => {
+            APP_STATE.config.face_attack = faceToggle.checked;
+            faceConfig.classList.toggle('hidden', !faceToggle.checked);
+            // Sync HV2 toggle
+            const hv2Toggle = document.getElementById('hv2-face-attack-toggle');
+            if (hv2Toggle) hv2Toggle.checked = faceToggle.checked;
+            const hv2Config = document.getElementById('hv2-face-attack-config');
+            if (hv2Config) hv2Config.classList.toggle('hidden', !faceToggle.checked);
+        });
+    }
+
+    const faceSlider = document.getElementById('face-weight-slider');
+    const faceWeightValue = document.getElementById('face-weight-value');
+    if (faceSlider) {
+        faceSlider.addEventListener('input', () => {
+            const val = parseInt(faceSlider.value);
+            faceWeightValue.textContent = `${val}%`;
+            APP_STATE.config.lambda_face = val / 100;
+            // Sync HV2 slider
+            const hv2Slider = document.getElementById('hv2-face-weight-slider');
+            const hv2Value = document.getElementById('hv2-face-weight-value');
+            if (hv2Slider) hv2Slider.value = val;
+            if (hv2Value) hv2Value.textContent = `${val}%`;
+        });
+    }
+
+    // === HV2 Anti-OCR toggle and slider ===
+    const hv2OcrToggle = document.getElementById('hv2-ocr-attack-toggle');
+    const hv2OcrConfig = document.getElementById('hv2-ocr-attack-config');
+    if (hv2OcrToggle && hv2OcrConfig) {
+        hv2OcrToggle.addEventListener('change', () => {
+            APP_STATE.config.ocr_attack = hv2OcrToggle.checked;
+            hv2OcrConfig.classList.toggle('hidden', !hv2OcrToggle.checked);
+            // Sync HV1 toggle too
+            const hv1Toggle = document.getElementById('ocr-attack-toggle');
+            if (hv1Toggle) hv1Toggle.checked = hv2OcrToggle.checked;
+            const hv1Config = document.getElementById('ocr-attack-config');
+            if (hv1Config) hv1Config.classList.toggle('hidden', !hv2OcrToggle.checked);
+        });
+    }
+
+    const hv2OcrSlider = document.getElementById('hv2-ocr-weight-slider');
+    const hv2OcrWeightValue = document.getElementById('hv2-ocr-weight-value');
+    if (hv2OcrSlider) {
+        hv2OcrSlider.addEventListener('input', () => {
+            const val = parseInt(hv2OcrSlider.value);
+            hv2OcrWeightValue.textContent = `${val}%`;
+            APP_STATE.config.lambda_ocr = val / 100;
+            // Sync HV1 slider too
+            const hv1Slider = document.getElementById('ocr-weight-slider');
+            const hv1Value = document.getElementById('ocr-weight-value');
+            if (hv1Slider) hv1Slider.value = val;
+            if (hv1Value) hv1Value.textContent = `${val}%`;
+        });
+    }
+
+    // === HV2 Anti-Face toggle and slider ===
+    const hv2FaceToggle = document.getElementById('hv2-face-attack-toggle');
+    const hv2FaceConfig = document.getElementById('hv2-face-attack-config');
+    if (hv2FaceToggle && hv2FaceConfig) {
+        hv2FaceToggle.addEventListener('change', () => {
+            APP_STATE.config.face_attack = hv2FaceToggle.checked;
+            hv2FaceConfig.classList.toggle('hidden', !hv2FaceToggle.checked);
+            // Sync HV1 toggle too
+            const hv1Toggle = document.getElementById('face-attack-toggle');
+            if (hv1Toggle) hv1Toggle.checked = hv2FaceToggle.checked;
+            const hv1Config = document.getElementById('face-attack-config');
+            if (hv1Config) hv1Config.classList.toggle('hidden', !hv2FaceToggle.checked);
+        });
+    }
+
+    const hv2FaceSlider = document.getElementById('hv2-face-weight-slider');
+    const hv2FaceWeightValue = document.getElementById('hv2-face-weight-value');
+    if (hv2FaceSlider) {
+        hv2FaceSlider.addEventListener('input', () => {
+            const val = parseInt(hv2FaceSlider.value);
+            hv2FaceWeightValue.textContent = `${val}%`;
+            APP_STATE.config.lambda_face = val / 100;
+            // Sync HV1 slider too
+            const hv1Slider = document.getElementById('face-weight-slider');
+            const hv1Value = document.getElementById('face-weight-value');
+            if (hv1Slider) hv1Slider.value = val;
+            if (hv1Value) hv1Value.textContent = `${val}%`;
+        });
+    }
 }
 
 // === Audio Controls ===
@@ -577,6 +818,33 @@ function initAudioControls() {
             APP_STATE.config.audio_intensity = val / 100;
         });
     }
+}
+
+// === Metadata Controls ===
+function initMetadataControls() {
+    const toggle = document.getElementById('metadata-clean-toggle');
+    const metaConfig = document.getElementById('metadata-config');
+    if (!toggle || !metaConfig) return;
+
+    toggle.addEventListener('change', () => {
+        APP_STATE.config.metadata_clean = toggle.checked;
+        metaConfig.classList.toggle('hidden', !toggle.checked);
+    });
+
+    // Mode hint update
+    const modeHint = document.getElementById('metadata-mode-hint');
+    const modeHints = {
+        strip: 'Remove todos os metadados do vídeo (GPS, câmera, data, software).',
+        spoof: 'Substitui metadados por dados falsos: dispositivo comum (iPhone, Samsung, Pixel), cidade movimentada e data recente.',
+    };
+
+    // Listen to metadata mode button group
+    document.querySelectorAll('[data-field="metadata_mode"]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            APP_STATE.config.metadata_mode = btn.dataset.value;
+            if (modeHint) modeHint.textContent = modeHints[btn.dataset.value] || '';
+        });
+    });
 }
 
 // === Process Buttons ===
@@ -643,13 +911,27 @@ async function startProcessing(hideMode) {
             btn.textContent = 'Processando...';
         }
 
+        // For HV2, sync toggle states from DOM right before sending
+        // (covers case where .checked was set programmatically without firing change event)
+        if (hideMode === 'hide_video_2') {
+            const hv2Ocr = document.getElementById('hv2-ocr-attack-toggle');
+            const hv2Face = document.getElementById('hv2-face-attack-toggle');
+            if (hv2Ocr) APP_STATE.config.ocr_attack = hv2Ocr.checked;
+            if (hv2Face) APP_STATE.config.face_attack = hv2Face.checked;
+            const hv2OcrSlider = document.getElementById('hv2-ocr-weight-slider');
+            const hv2FaceSlider = document.getElementById('hv2-face-weight-slider');
+            if (hv2OcrSlider && hv2Ocr?.checked) APP_STATE.config.lambda_ocr = parseInt(hv2OcrSlider.value) / 100;
+            if (hv2FaceSlider && hv2Face?.checked) APP_STATE.config.lambda_face = parseInt(hv2FaceSlider.value) / 100;
+        }
+
         const body = {
             video_id: APP_STATE.videoId,
             hide_mode: hideMode,
             ...APP_STATE.config,
         };
 
-        console.log('[startProcessing] sending request:', JSON.stringify(body).substring(0, 200));
+        console.log('[startProcessing] sending request:', JSON.stringify(body).substring(0, 500));
+        console.log('[startProcessing] ocr_attack:', body.ocr_attack, 'face_attack:', body.face_attack);
 
         const response = await fetch('/api/process', {
             method: 'POST',
@@ -899,11 +1181,7 @@ function updateBatchCard(index, { status, percent, stage, jobId, error }) {
         if (statusEl) statusEl.textContent = 'Concluído';
         if (fillEl) fillEl.style.width = '100%';
         if (percentEl) percentEl.textContent = '100%';
-        if (stageEl) {
-            stageEl.innerHTML = jobId
-                ? `<a class="batch-card-download" href="/api/export/${jobId}" target="_blank">Baixar</a>`
-                : '';
-        }
+        if (stageEl) stageEl.textContent = '';
     } else if (status === 'failed') {
         if (statusEl) statusEl.textContent = 'Falhou';
         if (fillEl) fillEl.style.width = '0%';
@@ -943,10 +1221,15 @@ function displayBatchResults(results) {
             <div class="batch-result-item ${r.status === 'completed' ? 'batch-result-ok' : 'batch-result-err'}">
                 <span class="batch-result-name">${r.name}</span>
                 <span class="batch-result-status">${r.status === 'completed' ? '\u2713 Concluído' : '\u2717 ' + (r.error || 'Falhou')}</span>
-                ${r.status === 'completed' ? `<a class="batch-result-download" href="/api/export/${r.jobId}" target="_blank">Baixar</a>` : ''}
+                ${r.status === 'completed' ? `<a class="batch-result-download" href="/api/export/${r.jobId}" target="_blank" onclick="markDownloaded(this)">Baixar</a>` : ''}
             </div>
         `).join('')}
     `;
+}
+
+function markDownloaded(el) {
+    el.classList.add('downloaded');
+    el.textContent = 'Video Baixado com Sucesso';
 }
 
 function downloadAllBatch() {
@@ -960,6 +1243,18 @@ function downloadAllBatch() {
             window.open(`/api/export/${r.jobId}`, '_blank');
         }, i * 500);
     });
+
+    // Mark all individual download links as downloaded
+    document.querySelectorAll('.batch-result-download').forEach(el => {
+        markDownloaded(el);
+    });
+
+    // Mark the "Baixar Todos" button as downloaded
+    const btnAll = document.getElementById('btn-download-all');
+    if (btnAll) {
+        btnAll.classList.add('downloaded');
+        btnAll.textContent = 'Videos Baixados com Sucesso';
+    }
 }
 
 // === Export Buttons ===
@@ -969,6 +1264,8 @@ function initExportButtons() {
         btnExport.addEventListener('click', () => {
             if (APP_STATE.jobId) {
                 window.open(`/api/export/${APP_STATE.jobId}`, '_blank');
+                btnExport.classList.add('downloaded');
+                btnExport.innerHTML = 'Video Baixado com Sucesso';
             }
         });
     }
@@ -1014,8 +1311,9 @@ function onUploadComplete(videoId, videoInfo) {
     document.getElementById('config-hv1')?.classList.toggle('hidden', !isHV1);
     document.getElementById('config-hv2')?.classList.toggle('hidden', isHV1);
 
-    // Show audio section (works with both modes)
+    // Show audio and metadata sections (works with both modes)
     showSection('audio-section');
+    showSection('metadata-section');
 }
 
 // Called when processing completes

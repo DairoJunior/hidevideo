@@ -9,6 +9,8 @@ from typing import Generator, Optional, Tuple
 import cv2
 import numpy as np
 
+from backend.core.ffmpeg_path import get_ffmpeg
+
 logger = logging.getLogger(__name__)
 
 
@@ -136,7 +138,7 @@ def extract_audio(video_path: str, audio_path: str) -> bool:
     try:
         result = subprocess.run(
             [
-                "ffmpeg",
+                get_ffmpeg(),
                 "-i", video_path,
                 "-vn",
                 "-acodec", "copy",
@@ -167,7 +169,7 @@ def extract_audio_wav(video_path: str, wav_path: str) -> bool:
     try:
         result = subprocess.run(
             [
-                "ffmpeg",
+                get_ffmpeg(),
                 "-i", video_path,
                 "-vn",
                 "-acodec", "pcm_s16le",
@@ -202,7 +204,7 @@ def reencode_to_h264(input_path: str, output_path: str) -> str:
     try:
         subprocess.run(
             [
-                "ffmpeg",
+                get_ffmpeg(),
                 "-i", input_path,
                 "-c:v", "libx264",
                 "-preset", "ultrafast",
@@ -240,7 +242,7 @@ def mux_audio_video(
     try:
         subprocess.run(
             [
-                "ffmpeg",
+                get_ffmpeg(),
                 "-i", video_path,
                 "-i", audio_path,
                 "-c:v", "libx264",

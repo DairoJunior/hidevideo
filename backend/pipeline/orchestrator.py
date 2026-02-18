@@ -8,6 +8,7 @@ import numpy as np
 
 from backend.config import QUALITY_PRESETS, DEFAULT_CLIP_PROMPTS
 from backend.core.video_io import extract_frames, get_video_info
+from backend.core.metadata_cleaner import process_metadata
 from backend.core.job_manager import job_manager, Job
 from backend.pipeline.classifier import classify_frames, format_classification_summary
 from backend.pipeline.perturbation_engine import create_attack, perturb_frames_batch
@@ -91,6 +92,16 @@ def run_pipeline(
         attack_config["lambda_nsfw"] = config.get("lambda_nsfw", 0.4)
         attack_config["nsfw_feature_weight"] = config.get("nsfw_feature_weight", 0.5)
 
+        # OCR text suppression attack
+        attack_config["ocr_attack"] = config.get("ocr_attack", False)
+        attack_config["lambda_ocr"] = config.get("lambda_ocr", 0.3)
+        attack_config["ocr_feature_weight"] = config.get("ocr_feature_weight", 0.5)
+
+        # Face identity disruption attack
+        attack_config["face_attack"] = config.get("face_attack", False)
+        attack_config["lambda_face"] = config.get("lambda_face", 0.3)
+        attack_config["face_feature_weight"] = config.get("face_feature_weight", 0.5)
+
         # Ensemble attack config
         if config.get("ensemble_enabled"):
             attack_config["ensemble_models"] = config.get(
@@ -124,9 +135,14 @@ def run_pipeline(
             attack_config["uap_sample_size"] = config.get(
                 "uap_sample_size", preset.get("uap_sample_size", 15)
             )
+            metadata_config = {
+                "metadata_clean": config.get("metadata_clean", True),
+                "metadata_mode": config.get("metadata_mode", "strip"),
+            }
             return _run_uap_pipeline(
                 job, video_path, attack_config, text_prompts,
                 batch_size, progress, audio_perturb_config,
+                metadata_config=metadata_config,
             )
 
         # For Hide Video 2 (LSB), process every frame (fast, no GPU)
@@ -179,22 +195,83 @@ def run_pipeline(
         progress(25, "Original classification complete")
 
         # ── Stage 3: Perturbation ──
-        if hide_mode == "hide_video_2":
+        hv2_needs_adversarial = (
+            hide_mode == "hide_video_2"
+            and (attack_config.get("ocr_attack") or attack_config.get("face_attack"))
+        )
+
+        if hv2_needs_adversarial:
+            # Two-pass pipeline: adversarial (OCR/Face only) → LSB
+            progress(25, "Pass 1/2: Adversarial perturbation (Anti-OCR/Face)...")
+            adv_config = {
+                "hide_mode": "hide_video_1",
+                "target_model": "both",
+                "method": attack_config.get("method", "pgd"),
+                "eps": attack_config.get("eps", 4 / 255),
+                "alpha": attack_config.get("alpha", 1 / 255),
+                "steps": attack_config.get("steps", 5),
+                "lambda_yolo": 0.0,
+                "lambda_clip": 0.0,
+                "yolo_mode": "suppress",
+                "clip_target_text": "an empty room",
+                "ocr_attack": attack_config.get("ocr_attack", False),
+                "lambda_ocr": attack_config.get("lambda_ocr", 0.3),
+                "ocr_feature_weight": attack_config.get("ocr_feature_weight", 0.5),
+                "face_attack": attack_config.get("face_attack", False),
+                "lambda_face": attack_config.get("lambda_face", 0.3),
+                "face_feature_weight": attack_config.get("face_feature_weight", 0.5),
+                "compression_robust": False,
+                "hash_attack": False,
+                "embedding_diversity": False,
+                "nsfw_attack": False,
+            }
+            adv_attack = create_attack(adv_config)
+            frames = perturb_frames_batch(
+                frames,
+                attack=adv_attack,
+                batch_size=batch_size,
+                keyframe_interval=attack_config.get("keyframe_interval", 5),
+                progress_callback=lambda p, m: progress(p, m),
+                progress_base=25,
+                progress_range=27,
+            )
+            progress(52, "Pass 1 complete. Pass 2/2: LSB steganography...")
+            logger.info("HV2 two-pass: adversarial perturbation applied, now applying LSB")
+
+            attack = create_attack(attack_config)
+            perturbed_frames = perturb_frames_batch(
+                frames,
+                attack=attack,
+                batch_size=64,
+                keyframe_interval=1,
+                progress_callback=lambda p, m: progress(p, m),
+                progress_base=52,
+                progress_range=28,
+            )
+        elif hide_mode == "hide_video_2":
             progress(25, "Applying LSB steganography (Hide Video 2)...")
+            attack = create_attack(attack_config)
+            perturbed_frames = perturb_frames_batch(
+                frames,
+                attack=attack,
+                batch_size=64,
+                keyframe_interval=keyframe_interval,
+                progress_callback=lambda p, m: progress(p, m),
+                progress_base=25,
+                progress_range=55,
+            )
         else:
             progress(25, "Generating adversarial perturbations (Hide Video 1)...")
-
-        attack = create_attack(attack_config)
-
-        perturbed_frames = perturb_frames_batch(
-            frames,
-            attack=attack,
-            batch_size=batch_size if hide_mode == "hide_video_1" else 64,
-            keyframe_interval=keyframe_interval,
-            progress_callback=lambda p, m: progress(p, m),
-            progress_base=25,
-            progress_range=55,
-        )
+            attack = create_attack(attack_config)
+            perturbed_frames = perturb_frames_batch(
+                frames,
+                attack=attack,
+                batch_size=batch_size,
+                keyframe_interval=keyframe_interval,
+                progress_callback=lambda p, m: progress(p, m),
+                progress_base=25,
+                progress_range=55,
+            )
         progress(80, "Perturbations generated")
 
         # ── Stage 4: Verification classification (sampled, skip for fast modes) ──
@@ -234,9 +311,30 @@ def run_pipeline(
             original_video_path=video_path,
             progress_callback=lambda p, m: progress(p, m),
             progress_base=90,
-            progress_range=10,
+            progress_range=8,
             audio_perturb_config=audio_perturb_config,
         )
+
+        # ── Stage 6: Metadata processing ──
+        metadata_result = {"enabled": False}
+        if config.get("metadata_clean", True):
+            metadata_mode = config.get("metadata_mode", "strip")
+            progress(98, f"Processing metadata ({metadata_mode})...")
+            import tempfile
+            temp_meta = output_path + ".meta_tmp.mp4"
+            success = process_metadata(output_path, temp_meta, mode=metadata_mode)
+            if success:
+                import shutil
+                shutil.move(temp_meta, output_path)
+                logger.info(f"Metadata {metadata_mode} applied to {output_path}")
+                metadata_result = {"enabled": True, "mode": metadata_mode, "success": True}
+            else:
+                # Clean up temp file if it exists
+                import os
+                if os.path.exists(temp_meta):
+                    os.remove(temp_meta)
+                logger.warning("Metadata processing failed, keeping original")
+                metadata_result = {"enabled": True, "mode": metadata_mode, "success": False}
 
         progress(100, "Complete!")
 
@@ -253,6 +351,7 @@ def run_pipeline(
                 "per_frame": _sample_results(perturbed_results, max_frames=100),
             },
             "attack_config": attack_config,
+            "metadata": metadata_result,
             "output_video": output_path,
         }
         if robustness_metrics:
@@ -276,6 +375,7 @@ def _run_uap_pipeline(
     batch_size: int,
     progress,
     audio_perturb_config: dict = None,
+    metadata_config: dict = None,
 ) -> dict:
     """Run the UAP (Universal Adversarial Perturbation) pipeline.
 
@@ -399,6 +499,24 @@ def _run_uap_pipeline(
         perturbed_results = {"yolo": [], "clip": []}
         perturbed_summary = {"note": "No verification frames collected"}
 
+    # ── Metadata processing ──
+    metadata_result = {"enabled": False}
+    if metadata_config and metadata_config.get("metadata_clean", True):
+        metadata_mode = metadata_config.get("metadata_mode", "strip")
+        progress(99, f"Processing metadata ({metadata_mode})...")
+        import tempfile, shutil, os
+        temp_meta = output_path + ".meta_tmp.mp4"
+        success = process_metadata(output_path, temp_meta, mode=metadata_mode)
+        if success:
+            shutil.move(temp_meta, output_path)
+            logger.info(f"Metadata {metadata_mode} applied to {output_path}")
+            metadata_result = {"enabled": True, "mode": metadata_mode, "success": True}
+        else:
+            if os.path.exists(temp_meta):
+                os.remove(temp_meta)
+            logger.warning("Metadata processing failed, keeping original")
+            metadata_result = {"enabled": True, "mode": metadata_mode, "success": False}
+
     progress(100, "Complete!")
 
     results = {
@@ -414,6 +532,7 @@ def _run_uap_pipeline(
             "per_frame": _sample_results(perturbed_results, max_frames=100),
         },
         "attack_config": attack_config,
+        "metadata": metadata_result,
         "output_video": output_path,
     }
     if robustness_metrics:

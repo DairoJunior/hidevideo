@@ -1119,6 +1119,13 @@ input[type="checkbox"] {
     border: 1px solid rgba(34, 197, 94, 0.3);
 }
 
+/* === Mode Tag — Warn (yellow) === */
+.tag.tag-warn {
+    background: rgba(234, 179, 8, 0.15);
+    color: #eab308;
+    border: 1px solid rgba(234, 179, 8, 0.3);
+}
+
 /* === Guide Test Results === */
 .guide-test-results {
     margin-top: 1.25rem;
@@ -1475,6 +1482,24 @@ input[type="checkbox"] {
 
 .batch-result-download:hover {
     opacity: 0.8;
+}
+
+/* === Downloaded state (Claude orange) === */
+.downloaded,
+.btn-primary.downloaded,
+.batch-result-download.downloaded,
+.batch-card-download.downloaded {
+    background: #E8733A !important;
+    border-color: #E8733A !important;
+    color: #fff !important;
+    cursor: default;
+}
+
+.downloaded:hover,
+.btn-primary.downloaded:hover,
+.batch-result-download.downloaded:hover {
+    background: #d4682f !important;
+    opacity: 1;
 }
 
 /* === Responsive === */

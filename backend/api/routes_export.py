@@ -33,12 +33,19 @@ def _get_completed_job(job_id: str):
 @router.get("/api/export/{job_id}")
 async def export_video(job_id: str):
     """Download the perturbed output video (Content-Disposition: attachment)."""
-    _, output_path = _get_completed_job(job_id)
+    job, output_path = _get_completed_job(job_id)
+
+    # Build filename from original upload name
+    original_name = "video"
+    file_info = file_store.get_file(job.video_id)
+    if file_info and file_info.get("filename"):
+        stem = Path(file_info["filename"]).stem
+        original_name = stem
 
     return FileResponse(
         path=str(output_path),
         media_type="video/mp4",
-        filename=f"adversarial_{job_id}.mp4",
+        filename=f"approved_{original_name}.mp4",
     )
 
 

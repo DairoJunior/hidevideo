@@ -97,6 +97,12 @@ def create_attack(config: Dict):
             nsfw_attack=config.get("nsfw_attack", False),
             lambda_nsfw=config.get("lambda_nsfw", 0.4),
             nsfw_feature_weight=config.get("nsfw_feature_weight", 0.5),
+            ocr_attack=config.get("ocr_attack", False),
+            lambda_ocr=config.get("lambda_ocr", 0.3),
+            ocr_feature_weight=config.get("ocr_feature_weight", 0.5),
+            face_attack=config.get("face_attack", False),
+            lambda_face=config.get("lambda_face", 0.3),
+            face_feature_weight=config.get("face_feature_weight", 0.5),
         )
 
 
@@ -170,6 +176,10 @@ def perturb_frames_batch(
         if perturbed[i] is None:
             perturbed[i] = frames[i]
 
+    # Apply temporal noise smoothing to reduce inter-frame variance
+    if total > 2:
+        _temporal_smooth_perturbations(frames, perturbed)
+
     return perturbed
 
 
@@ -211,6 +221,42 @@ def _interpolate_perturbations(
                     perturbed[i] = np.clip(interpolated, 0, 255).astype(np.uint8)
 
 
+def _temporal_smooth_perturbations(
+    originals: List[np.ndarray],
+    perturbed: List[np.ndarray],
+    kernel_size: int = 3,
+):
+    """Apply Gaussian temporal smoothing to perturbation deltas.
+
+    This reduces inter-frame noise variance, making the perturbation pattern
+    more temporally consistent and harder to detect via temporal analysis.
+    Uses a sliding window of 3 frames to avoid storing all deltas in memory.
+
+    Modifies `perturbed` list in place.
+    """
+    total = len(perturbed)
+    if total < kernel_size:
+        return
+
+    # Sliding window: keep only 3 deltas in memory at a time
+    # Gaussian weights: [0.25, 0.5, 0.25]
+    delta_prev = perturbed[0].astype(np.float32) - originals[0].astype(np.float32)
+    delta_curr = perturbed[1].astype(np.float32) - originals[1].astype(np.float32)
+
+    for i in range(1, total - 1):
+        delta_next = perturbed[i + 1].astype(np.float32) - originals[i + 1].astype(np.float32)
+
+        smoothed_delta = 0.25 * delta_prev + 0.5 * delta_curr + 0.25 * delta_next
+        smoothed = originals[i].astype(np.float32) + smoothed_delta
+        perturbed[i] = np.clip(smoothed, 0, 255).astype(np.uint8)
+
+        # Slide window forward
+        delta_prev = delta_curr
+        delta_curr = delta_next
+
+    logger.debug(f"Applied temporal smoothing to {total - 2} frames")
+
+
 def create_uap_attack(config: Dict) -> UAPAttack:
     """Create a UAP attack instance from config."""
     from backend.config import DEFAULT_UAP_EPOCHS, DEFAULT_UAP_SAMPLE_SIZE
@@ -235,4 +281,10 @@ def create_uap_attack(config: Dict) -> UAPAttack:
         nsfw_attack=config.get("nsfw_attack", False),
         lambda_nsfw=config.get("lambda_nsfw", 0.4),
         nsfw_feature_weight=config.get("nsfw_feature_weight", 0.5),
+        ocr_attack=config.get("ocr_attack", False),
+        lambda_ocr=config.get("lambda_ocr", 0.3),
+        ocr_feature_weight=config.get("ocr_feature_weight", 0.5),
+        face_attack=config.get("face_attack", False),
+        lambda_face=config.get("lambda_face", 0.3),
+        face_feature_weight=config.get("face_feature_weight", 0.5),
     )

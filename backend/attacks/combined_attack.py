@@ -29,6 +29,22 @@ from backend.models.nsfw_wrapper import (
     nsfw_extract_features,
     compute_nsfw_feature_loss,
 )
+from backend.models.ocr_wrapper import (
+    OCR_INPUT_SIZE,
+    OCR_MEAN,
+    OCR_STD,
+    ocr_forward_with_grad,
+    compute_ocr_suppression_loss,
+    ocr_extract_features,
+    compute_ocr_feature_loss,
+)
+from backend.models.face_wrapper import (
+    FACE_INPUT_SIZE,
+    FACE_MEAN,
+    FACE_STD,
+    compute_face_gradient_for_frame,
+    face_extract_features,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +75,12 @@ class CombinedAttack:
         nsfw_attack: bool = False,
         lambda_nsfw: float = 0.4,
         nsfw_feature_weight: float = 0.5,
+        ocr_attack: bool = False,
+        lambda_ocr: float = 0.3,
+        ocr_feature_weight: float = 0.5,
+        face_attack: bool = False,
+        lambda_face: float = 0.3,
+        face_feature_weight: float = 0.5,
         device: torch.device = None,
     ):
         self.eps = eps
@@ -77,6 +99,12 @@ class CombinedAttack:
         self.nsfw_attack = nsfw_attack
         self.lambda_nsfw = lambda_nsfw
         self.nsfw_feature_weight = nsfw_feature_weight
+        self.ocr_attack = ocr_attack
+        self.lambda_ocr = lambda_ocr
+        self.ocr_feature_weight = ocr_feature_weight
+        self.face_attack = face_attack
+        self.lambda_face = lambda_face
+        self.face_feature_weight = face_feature_weight
 
         if device is None:
             device = get_device()
@@ -86,6 +114,10 @@ class CombinedAttack:
         self._clip_std = CLIP_STD.to(self.device)
         self._nsfw_mean = NSFW_MEAN.to(self.device)
         self._nsfw_std = NSFW_STD.to(self.device)
+        self._ocr_mean = OCR_MEAN.to(self.device)
+        self._ocr_std = OCR_STD.to(self.device)
+        self._face_mean = FACE_MEAN.to(self.device)
+        self._face_std = FACE_STD.to(self.device)
 
         self.target_features = encode_target_text(target_text)
         self.original_features = (
@@ -229,6 +261,56 @@ class CombinedAttack:
 
         return F.interpolate(grad, size=(H, W), mode="bilinear", align_corners=False)
 
+    def _compute_ocr_gradient(
+        self, images_01: torch.Tensor, original_ocr_features: torch.Tensor = None,
+    ) -> torch.Tensor:
+        """Compute gradient for OCR text suppression loss."""
+        B, C, H, W = images_01.shape
+        mean = self._ocr_mean
+        std = self._ocr_std
+
+        ocr_raw = F.interpolate(
+            images_01, size=(OCR_INPUT_SIZE, OCR_INPUT_SIZE),
+            mode="bilinear", align_corners=False,
+        )
+        ocr_input = ((ocr_raw - mean) / std).detach().requires_grad_(True)
+
+        use_amp = supports_amp() and self.device.type != "cpu"
+        with torch.autocast(device_type=self.device.type, enabled=use_amp):
+            prob_map = ocr_forward_with_grad(ocr_input)
+            logit_loss = compute_ocr_suppression_loss(prob_map)
+
+            if original_ocr_features is not None and self.ocr_feature_weight > 0:
+                perturbed_features = ocr_extract_features(ocr_input)
+                feature_loss = compute_ocr_feature_loss(
+                    perturbed_features, original_ocr_features,
+                )
+                total_loss = (
+                    (1 - self.ocr_feature_weight) * logit_loss
+                    + self.ocr_feature_weight * feature_loss
+                )
+            else:
+                total_loss = logit_loss
+
+        total_loss.backward()
+        grad = ocr_input.grad.data.clone() / std
+
+        return F.interpolate(grad, size=(H, W), mode="bilinear", align_corners=False)
+
+    def _compute_face_gradient(
+        self, images_01: torch.Tensor, frames_bgr: List[np.ndarray],
+        original_face_features: torch.Tensor = None,
+    ) -> torch.Tensor:
+        """Compute gradient for face identity disruption loss."""
+        grad = compute_face_gradient_for_frame(
+            images_01=images_01,
+            frames_bgr=frames_bgr,
+            original_face_features=original_face_features,
+            device=self.device,
+            feature_weight=self.face_feature_weight,
+        )
+        return grad
+
     def perturb_frames(self, frames_bgr: List[np.ndarray]) -> List[np.ndarray]:
         if not frames_bgr:
             return []
@@ -269,6 +351,55 @@ class CombinedAttack:
                 original_nsfw_features = nsfw_extract_features(nsfw_input)
                 original_nsfw_features = original_nsfw_features.detach()
 
+        # Cache original OCR features for feature-level attack
+        original_ocr_features = None
+        if self.ocr_attack:
+            with torch.no_grad():
+                ocr_mean = self._ocr_mean
+                ocr_std = self._ocr_std
+                ocr_raw = F.interpolate(
+                    original, size=(OCR_INPUT_SIZE, OCR_INPUT_SIZE),
+                    mode="bilinear", align_corners=False,
+                )
+                ocr_input = (ocr_raw - ocr_mean) / ocr_std
+                original_ocr_features = ocr_extract_features(ocr_input)
+                original_ocr_features = original_ocr_features.detach()
+
+        # Cache original face embeddings for identity disruption
+        original_face_features = None
+        if self.face_attack:
+            with torch.no_grad():
+                from backend.models.face_wrapper import (
+                    detect_faces_cv, face_forward_with_grad as face_fwd,
+                )
+                fm = self._face_mean
+                fs = self._face_std
+                face_embs = []
+                for frame_bgr in frames_bgr:
+                    boxes = detect_faces_cv(frame_bgr)
+                    if not boxes:
+                        continue
+                    h_orig, w_orig = frame_bgr.shape[:2]
+                    for (x1, y1, x2, y2) in boxes:
+                        nx1, ny1 = max(0, x1 / w_orig), max(0, y1 / h_orig)
+                        nx2, ny2 = min(1, x2 / w_orig), min(1, y2 / h_orig)
+                        B, C, H, W = original.shape
+                        cx1, cy1 = int(nx1 * W), int(ny1 * H)
+                        cx2, cy2 = int(nx2 * W), int(ny2 * H)
+                        if cx2 > cx1 and cy2 > cy1:
+                            crop = original[:1, :, cy1:cy2, cx1:cx2]
+                            crop = F.interpolate(
+                                crop, size=(FACE_INPUT_SIZE, FACE_INPUT_SIZE),
+                                mode="bilinear", align_corners=False,
+                            )
+                            crop = (crop - fm) / fs
+                            emb = face_fwd(crop)
+                            face_embs.append(emb.detach())
+                        break  # One face per frame for caching
+                    break  # One frame for initial caching
+                if face_embs:
+                    original_face_features = torch.cat(face_embs, dim=0)
+
         for step in range(self.steps):
             perturbed = original + delta
 
@@ -307,6 +438,22 @@ class CombinedAttack:
                 nsfw_grad = self._compute_nsfw_gradient(perturbed, original_nsfw_features)
                 nsfw_grad = nsfw_grad / (nsfw_grad.norm(p=2) + 1e-8)
                 combined_grad = combined_grad + self.lambda_nsfw * nsfw_grad
+
+            # Add OCR text suppression gradient (if enabled)
+            if self.ocr_attack:
+                ocr_grad = self._compute_ocr_gradient(perturbed, original_ocr_features)
+                ocr_grad = ocr_grad / (ocr_grad.norm(p=2) + 1e-8)
+                combined_grad = combined_grad + self.lambda_ocr * ocr_grad
+
+            # Add face identity disruption gradient (if enabled)
+            if self.face_attack:
+                face_grad = self._compute_face_gradient(
+                    perturbed, frames_bgr, original_face_features,
+                )
+                face_norm = face_grad.norm(p=2)
+                if face_norm > 1e-8:
+                    face_grad = face_grad / face_norm
+                    combined_grad = combined_grad + self.lambda_face * face_grad
 
             delta = delta + self.alpha * combined_grad.sign()
             delta = torch.clamp(delta, -self.eps, self.eps)
