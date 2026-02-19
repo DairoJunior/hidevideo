@@ -638,11 +638,162 @@ input[type="range"]::-webkit-slider-thumb {
     margin-top: 0.5rem;
 }
 
+/* === Processing Time Info === */
+.processing-time-info {
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    padding: 0.75rem 1rem;
+    margin: 0.75rem 0;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+}
+
+.processing-time-info span {
+    white-space: nowrap;
+}
+
+.processing-time-elapsed {
+    font-weight: 700;
+    color: var(--accent);
+}
+
+/* === Face Reference Upload === */
+.face-reference-hint {
+    font-size: 0.72rem;
+    line-height: 1.4;
+    color: var(--text-secondary);
+    margin-bottom: 0.5rem;
+}
+
+.face-reference-upload {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.face-reference-upload input[type="file"] {
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+}
+
+.face-reference-preview {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+}
+
+.face-reference-preview img {
+    max-width: 90px;
+    max-height: 90px;
+    border-radius: 6px;
+    object-fit: cover;
+}
+
+.face-reference-status {
+    font-size: 0.75rem;
+    min-height: 1.2em;
+}
+
+.face-reference-status.uploading {
+    color: var(--text-secondary);
+}
+
+.face-reference-status.success {
+    color: var(--success);
+}
+
+.face-reference-status.error {
+    color: var(--danger);
+}
+
+.config-select {
+    width: 100%;
+    padding: 0.4rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-size: 0.8rem;
+    cursor: pointer;
+}
+
+.btn-small {
+    padding: 0.25rem 0.6rem;
+    font-size: 0.72rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    cursor: pointer;
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+}
+
+.btn-danger {
+    border-color: var(--danger);
+    color: var(--danger);
+}
+
+.btn-danger:hover {
+    background: var(--danger);
+    color: white;
+}
+
 /* === Export === */
+.export-resolution-section {
+    margin-top: 1.5rem;
+    margin-bottom: 0.5rem;
+}
+
+.export-resolution-label {
+    display: block;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 0.5rem;
+}
+
+.export-resolution-select {
+    width: 100%;
+    padding: 0.6rem 1rem;
+    background: var(--bg-secondary);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 0.9rem;
+    font-family: inherit;
+    cursor: pointer;
+    appearance: auto;
+}
+
+.export-resolution-select:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.15);
+}
+
+.export-resolution-select optgroup {
+    font-weight: 700;
+    color: var(--text);
+}
+
+.export-resolution-select option {
+    font-weight: 400;
+    padding: 0.3rem;
+}
+
 .export-buttons {
     display: flex;
     gap: 1rem;
-    margin-top: 1.5rem;
+    margin-top: 1rem;
 }
 
 .export-buttons .btn-primary,
@@ -1574,6 +1725,11 @@ input[type="checkbox"] {
 
     .clip-arrow {
         transform: rotate(90deg);
+    }
+
+    .processing-time-info {
+        flex-direction: column;
+        gap: 0.5rem;
     }
 
     .export-buttons {

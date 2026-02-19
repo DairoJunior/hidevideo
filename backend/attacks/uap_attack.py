@@ -91,6 +91,8 @@ class UAPAttack:
         face_attack: bool = False,
         lambda_face: float = 0.3,
         face_feature_weight: float = 0.5,
+        face_mode: str = "disrupt",
+        face_reference_id: str = None,
         device: torch.device = None,
     ):
         self.target_model = target_model
@@ -116,6 +118,9 @@ class UAPAttack:
         self.face_attack = face_attack
         self.lambda_face = lambda_face
         self.face_feature_weight = face_feature_weight
+        self.face_mode = face_mode
+        self.face_reference_id = face_reference_id
+        self._face_targeted = False
 
         if device is None:
             device = get_device()
@@ -298,7 +303,7 @@ class UAPAttack:
         self, perturbed: torch.Tensor, sample_frames_bgr: list,
         original_face_features: torch.Tensor = None,
     ) -> torch.Tensor:
-        """Compute gradient for face identity disruption loss.
+        """Compute gradient for face identity disruption/impersonation loss.
 
         Uses face detection to locate faces, then computes gradient
         only in face regions for efficiency.
@@ -309,6 +314,7 @@ class UAPAttack:
             original_face_features=original_face_features,
             device=self.device,
             feature_weight=self.face_feature_weight,
+            targeted=self._face_targeted,
         )
         return grad
 
@@ -407,42 +413,67 @@ class UAPAttack:
                 original_ocr_features = ocr_extract_features(ocr_input)
                 original_ocr_features = original_ocr_features.detach()
 
-        # Cache original face features for identity disruption
+        # Cache face features for identity disruption/impersonation
         original_face_features = None
+        self._face_targeted = False
         if self.face_attack:
-            with torch.no_grad():
-                from backend.models.face_wrapper import (
-                    detect_faces_cv, FACE_MEAN as FM, FACE_STD as FS,
-                    face_forward_with_grad as face_fwd,
-                )
-                fm = FM.to(self.device)
-                fs = FS.to(self.device)
-                ref_frame = sample_frames_bgr[0]
-                boxes = detect_faces_cv(ref_frame)
-                if boxes:
-                    ref_tensor = work_samples[0]
-                    h_ref, w_ref = ref_frame.shape[:2]
-                    face_embs = []
-                    for (x1, y1, x2, y2) in boxes:
-                        nx1, ny1 = max(0, x1 / w_ref), max(0, y1 / h_ref)
-                        nx2, ny2 = min(1, x2 / w_ref), min(1, y2 / h_ref)
-                        th, tw = ref_tensor.shape[2], ref_tensor.shape[3]
-                        cx1, cy1 = int(nx1 * tw), int(ny1 * th)
-                        cx2, cy2 = int(nx2 * tw), int(ny2 * th)
-                        if cx2 > cx1 and cy2 > cy1:
-                            crop = ref_tensor[:, :, cy1:cy2, cx1:cx2]
-                            crop = F.interpolate(
-                                crop, size=(FACE_INPUT_SIZE, FACE_INPUT_SIZE),
-                                mode="bilinear", align_corners=False,
-                            )
-                            crop = (crop - fm) / fs
-                            emb = face_fwd(crop)
-                            face_embs.append(emb.detach())
-                    if face_embs:
-                        original_face_features = torch.cat(face_embs, dim=0)
-                    logger.info(f"Cached {len(face_embs)} face embeddings for UAP")
-                else:
-                    logger.info("No faces detected in reference frame for UAP")
+            # Targeted mode: load pre-computed reference embedding
+            if self.face_mode == "impersonate" and self.face_reference_id:
+                from backend.storage.file_store import file_store
+                from pathlib import Path
+                ref_info = file_store.get_file(self.face_reference_id)
+                if ref_info:
+                    emb_path = Path(ref_info["path"]).with_suffix(".pt")
+                    if emb_path.exists():
+                        original_face_features = torch.load(
+                            str(emb_path), map_location=self.device,
+                        )
+                        self._face_targeted = True
+                        logger.info(
+                            f"UAP targeted face attack: loaded reference embedding "
+                            f"from {emb_path} (shape={original_face_features.shape})"
+                        )
+                if original_face_features is None:
+                    logger.warning(
+                        "UAP targeted face attack requested but reference not found, "
+                        "falling back to untargeted"
+                    )
+
+            # Untargeted mode (or fallback): extract from video's own face
+            if original_face_features is None:
+                with torch.no_grad():
+                    from backend.models.face_wrapper import (
+                        detect_faces_cv, FACE_MEAN as FM, FACE_STD as FS,
+                        face_forward_with_grad as face_fwd,
+                    )
+                    fm = FM.to(self.device)
+                    fs = FS.to(self.device)
+                    ref_frame = sample_frames_bgr[0]
+                    boxes = detect_faces_cv(ref_frame)
+                    if boxes:
+                        ref_tensor = work_samples[0]
+                        h_ref, w_ref = ref_frame.shape[:2]
+                        face_embs = []
+                        for (x1, y1, x2, y2) in boxes:
+                            nx1, ny1 = max(0, x1 / w_ref), max(0, y1 / h_ref)
+                            nx2, ny2 = min(1, x2 / w_ref), min(1, y2 / h_ref)
+                            th, tw = ref_tensor.shape[2], ref_tensor.shape[3]
+                            cx1, cy1 = int(nx1 * tw), int(ny1 * th)
+                            cx2, cy2 = int(nx2 * tw), int(ny2 * th)
+                            if cx2 > cx1 and cy2 > cy1:
+                                crop = ref_tensor[:, :, cy1:cy2, cx1:cx2]
+                                crop = F.interpolate(
+                                    crop, size=(FACE_INPUT_SIZE, FACE_INPUT_SIZE),
+                                    mode="bilinear", align_corners=False,
+                                )
+                                crop = (crop - fm) / fs
+                                emb = face_fwd(crop)
+                                face_embs.append(emb.detach())
+                        if face_embs:
+                            original_face_features = torch.cat(face_embs, dim=0)
+                        logger.info(f"Cached {len(face_embs)} face embeddings for UAP")
+                    else:
+                        logger.info("No faces detected in reference frame for UAP")
 
         mode_str = "ensemble" if use_ensemble else self.target_model
         logger.info(

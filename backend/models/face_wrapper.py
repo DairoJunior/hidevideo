@@ -406,8 +406,9 @@ def compute_face_gradient_for_frame(
     original_face_features: Optional[torch.Tensor],
     device: torch.device,
     feature_weight: float = 0.5,
+    targeted: bool = False,
 ) -> torch.Tensor:
-    """Compute face identity disruption gradient for full frames.
+    """Compute face identity disruption/impersonation gradient for full frames.
 
     Detects faces, computes identity loss on face crops, and maps the
     gradient back to the full frame resolution. Only the face regions
@@ -416,9 +417,11 @@ def compute_face_gradient_for_frame(
     Args:
         images_01: (B, 3, H, W) tensor in [0, 1] range.
         frames_bgr: corresponding BGR frames for face detection.
-        original_face_features: cached original face features or None.
+        original_face_features: cached face features (original or target reference).
         device: torch device.
         feature_weight: weight for feature-level vs embedding-level loss.
+        targeted: if True, push toward the reference (impersonation) instead
+                  of away from it (disruption).
 
     Returns:
         (B, 3, H, W) gradient tensor (zero outside face regions).
@@ -438,6 +441,16 @@ def compute_face_gradient_for_frame(
         h_orig, w_orig = frame_bgr.shape[:2]
 
         for box_idx, (x1, y1, x2, y2) in enumerate(boxes):
+            # Expand bbox by 25% margin for face context (hair, neck, ears)
+            bw = x2 - x1
+            bh = y2 - y1
+            margin_x = int(bw * 0.25)
+            margin_y = int(bh * 0.25)
+            x1 = max(0, x1 - margin_x)
+            y1 = max(0, y1 - margin_y)
+            x2 = min(w_orig, x2 + margin_x)
+            y2 = min(h_orig, y2 + margin_y)
+
             # Normalize coords
             nx1 = max(0, x1 / w_orig)
             ny1 = max(0, y1 / h_orig)
@@ -467,26 +480,29 @@ def compute_face_gradient_for_frame(
             with torch.autocast(device_type=device.type, enabled=use_amp):
                 emb = face_forward_with_grad(crop_norm)
 
-                # Embedding-level loss (identity disruption)
+                # Embedding-level loss
+                # Untargeted: cos_sim(perturbed, original) → minimize → push apart
+                # Targeted:  -cos_sim(perturbed, target) → minimize → pull toward target
                 if original_face_features is not None and box_idx < original_face_features.size(0):
-                    orig_emb = original_face_features[box_idx:box_idx + 1]
-                    emb_loss = compute_face_identity_loss(emb, orig_emb)
+                    ref_emb = original_face_features[box_idx:box_idx + 1]
+                    emb_loss = compute_face_identity_loss(emb, ref_emb)
+                    if targeted:
+                        emb_loss = -emb_loss  # Negate: maximize similarity to target
                 else:
-                    # Without original features, maximize embedding norm change
+                    # Without reference features, maximize embedding norm change
                     emb_loss = -emb.norm(dim=-1).mean()
 
-                # Feature-level loss
-                if feature_weight > 0 and original_face_features is not None:
+                # Feature-level loss (skip in targeted mode — reference is 512-dim
+                # embedding, not 2048-dim feature vector, so dimensions mismatch)
+                if feature_weight > 0 and original_face_features is not None and not targeted:
                     perturbed_feat = face_extract_features(crop_norm)
                     if box_idx < original_face_features.size(0):
-                        # Use features from the original (re-extract if needed)
-                        orig_feat = original_face_features[box_idx:box_idx + 1]
-                        # Match dimensions
-                        if orig_feat.shape[-1] != perturbed_feat.shape[-1]:
+                        ref_feat = original_face_features[box_idx:box_idx + 1]
+                        if ref_feat.shape[-1] != perturbed_feat.shape[-1]:
                             feat_loss = -perturbed_feat.norm(dim=-1).mean()
                         else:
                             feat_loss = compute_face_feature_loss(
-                                perturbed_feat, orig_feat,
+                                perturbed_feat, ref_feat,
                             )
                     else:
                         feat_loss = -perturbed_feat.norm(dim=-1).mean()

@@ -1,10 +1,15 @@
 """Upload endpoint."""
 
+import logging
+from pathlib import Path
+
 from fastapi import APIRouter, File, UploadFile, HTTPException
 
 from backend.config import MAX_VIDEO_SIZE_MB, SUPPORTED_FORMATS
 from backend.core.video_io import get_video_info
 from backend.storage.file_store import file_store
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -45,3 +50,118 @@ async def upload_video(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail=f"Invalid video file: {e}")
 
     return metadata
+
+
+_SUPPORTED_IMAGE_FORMATS = {".jpg", ".jpeg", ".png"}
+
+
+@router.post("/api/upload-reference-face")
+async def upload_reference_face(file: UploadFile = File(...)):
+    """Upload a reference face image for targeted face attack.
+
+    Extracts face embedding and saves it for later use during processing.
+    Returns reference_id and face detection info.
+    """
+    ext = "." + file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else ""
+    if ext not in _SUPPORTED_IMAGE_FORMATS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Formato nao suportado '{ext}'. Use: {sorted(_SUPPORTED_IMAGE_FORMATS)}",
+        )
+
+    content = await file.read()
+    size_mb = len(content) / (1024 * 1024)
+    if size_mb > 20:
+        raise HTTPException(status_code=400, detail="Imagem muito grande. Max: 20 MB")
+
+    # Save the image file
+    metadata = file_store.save_upload(file.filename, content)
+    ref_id = metadata["video_id"]  # reuse video_id as reference_id
+    image_path = metadata["path"]
+
+    # Extract face embedding
+    try:
+        import cv2
+        import numpy as np
+        img_bgr = cv2.imdecode(
+            np.frombuffer(Path(image_path).read_bytes(), np.uint8),
+            cv2.IMREAD_COLOR,
+        )
+        if img_bgr is None:
+            file_store.delete_file(ref_id)
+            raise HTTPException(status_code=400, detail="Nao foi possivel ler a imagem")
+
+        from backend.models.face_wrapper import detect_faces_cv
+        boxes = detect_faces_cv(img_bgr)
+        if not boxes:
+            file_store.delete_file(ref_id)
+            raise HTTPException(
+                status_code=400,
+                detail="Nenhum rosto detectado na imagem. Envie uma foto frontal com rosto visivel.",
+            )
+
+        # Use the largest detected face
+        largest_box = max(boxes, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+        x1, y1, x2, y2 = largest_box
+
+        # Expand bbox by 25% margin (same as attack pipeline)
+        bw, bh = x2 - x1, y2 - y1
+        mx, my = int(bw * 0.25), int(bh * 0.25)
+        h_img, w_img = img_bgr.shape[:2]
+        x1 = max(0, x1 - mx)
+        y1 = max(0, y1 - my)
+        x2 = min(w_img, x2 + mx)
+        y2 = min(h_img, y2 + my)
+
+        # Crop, resize, normalize, extract embedding
+        import torch
+        import torch.nn.functional as F
+        from backend.models.face_wrapper import (
+            face_forward_with_grad,
+            FACE_MEAN, FACE_STD, FACE_INPUT_SIZE,
+        )
+        from backend.core.device import get_device
+
+        face_crop = img_bgr[y1:y2, x1:x2]
+        face_rgb = cv2.cvtColor(face_crop, cv2.COLOR_BGR2RGB)
+        face_tensor = torch.from_numpy(face_rgb).float().permute(2, 0, 1).unsqueeze(0) / 255.0
+
+        device = get_device()
+        face_tensor = face_tensor.to(device)
+        face_tensor = F.interpolate(
+            face_tensor, size=(FACE_INPUT_SIZE, FACE_INPUT_SIZE),
+            mode="bilinear", align_corners=False,
+        )
+        mean = FACE_MEAN.to(device)
+        std = FACE_STD.to(device)
+        face_norm = (face_tensor - mean) / std
+
+        with torch.no_grad():
+            embedding = face_forward_with_grad(face_norm)
+
+        # Save embedding as .pt file alongside the image
+        emb_path = Path(image_path).with_suffix(".pt")
+        torch.save(embedding.cpu(), str(emb_path))
+
+        logger.info(
+            f"Reference face uploaded: {file.filename}, "
+            f"{len(boxes)} face(s) detected, embedding saved to {emb_path}"
+        )
+
+        return {
+            "reference_id": ref_id,
+            "filename": file.filename,
+            "faces_detected": len(boxes),
+            "embedding_dim": embedding.shape[-1],
+            "size_mb": metadata["size_mb"],
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        file_store.delete_file(ref_id)
+        logger.error(f"Failed to extract face from reference image: {e}")
+        raise HTTPException(
+            status_code=400,
+            detail=f"Erro ao processar imagem de referencia: {e}",
+        )

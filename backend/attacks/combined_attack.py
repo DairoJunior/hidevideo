@@ -81,6 +81,8 @@ class CombinedAttack:
         face_attack: bool = False,
         lambda_face: float = 0.3,
         face_feature_weight: float = 0.5,
+        face_mode: str = "disrupt",
+        face_reference_id: str = None,
         device: torch.device = None,
     ):
         self.eps = eps
@@ -105,6 +107,9 @@ class CombinedAttack:
         self.face_attack = face_attack
         self.lambda_face = lambda_face
         self.face_feature_weight = face_feature_weight
+        self.face_mode = face_mode
+        self.face_reference_id = face_reference_id
+        self._face_targeted = False
 
         if device is None:
             device = get_device()
@@ -301,13 +306,14 @@ class CombinedAttack:
         self, images_01: torch.Tensor, frames_bgr: List[np.ndarray],
         original_face_features: torch.Tensor = None,
     ) -> torch.Tensor:
-        """Compute gradient for face identity disruption loss."""
+        """Compute gradient for face identity disruption/impersonation loss."""
         grad = compute_face_gradient_for_frame(
             images_01=images_01,
             frames_bgr=frames_bgr,
             original_face_features=original_face_features,
             device=self.device,
             feature_weight=self.face_feature_weight,
+            targeted=self._face_targeted,
         )
         return grad
 
@@ -365,40 +371,65 @@ class CombinedAttack:
                 original_ocr_features = ocr_extract_features(ocr_input)
                 original_ocr_features = original_ocr_features.detach()
 
-        # Cache original face embeddings for identity disruption
+        # Cache face embeddings for identity attack
         original_face_features = None
+        self._face_targeted = False
         if self.face_attack:
-            with torch.no_grad():
-                from backend.models.face_wrapper import (
-                    detect_faces_cv, face_forward_with_grad as face_fwd,
-                )
-                fm = self._face_mean
-                fs = self._face_std
-                face_embs = []
-                for frame_bgr in frames_bgr:
-                    boxes = detect_faces_cv(frame_bgr)
-                    if not boxes:
-                        continue
-                    h_orig, w_orig = frame_bgr.shape[:2]
-                    for (x1, y1, x2, y2) in boxes:
-                        nx1, ny1 = max(0, x1 / w_orig), max(0, y1 / h_orig)
-                        nx2, ny2 = min(1, x2 / w_orig), min(1, y2 / h_orig)
-                        B, C, H, W = original.shape
-                        cx1, cy1 = int(nx1 * W), int(ny1 * H)
-                        cx2, cy2 = int(nx2 * W), int(ny2 * H)
-                        if cx2 > cx1 and cy2 > cy1:
-                            crop = original[:1, :, cy1:cy2, cx1:cx2]
-                            crop = F.interpolate(
-                                crop, size=(FACE_INPUT_SIZE, FACE_INPUT_SIZE),
-                                mode="bilinear", align_corners=False,
-                            )
-                            crop = (crop - fm) / fs
-                            emb = face_fwd(crop)
-                            face_embs.append(emb.detach())
-                        break  # One face per frame for caching
-                    break  # One frame for initial caching
-                if face_embs:
-                    original_face_features = torch.cat(face_embs, dim=0)
+            # Targeted mode: load pre-computed reference embedding
+            if self.face_mode == "impersonate" and self.face_reference_id:
+                from backend.storage.file_store import file_store
+                from pathlib import Path
+                ref_info = file_store.get_file(self.face_reference_id)
+                if ref_info:
+                    emb_path = Path(ref_info["path"]).with_suffix(".pt")
+                    if emb_path.exists():
+                        original_face_features = torch.load(
+                            str(emb_path), map_location=self.device,
+                        )
+                        self._face_targeted = True
+                        logger.info(
+                            f"Targeted face attack: loaded reference embedding "
+                            f"from {emb_path} (shape={original_face_features.shape})"
+                        )
+                if original_face_features is None:
+                    logger.warning(
+                        "Targeted face attack requested but reference not found, "
+                        "falling back to untargeted"
+                    )
+
+            # Untargeted mode (or fallback): extract from video's own face
+            if original_face_features is None:
+                with torch.no_grad():
+                    from backend.models.face_wrapper import (
+                        detect_faces_cv, face_forward_with_grad as face_fwd,
+                    )
+                    fm = self._face_mean
+                    fs = self._face_std
+                    face_embs = []
+                    for frame_bgr in frames_bgr:
+                        boxes = detect_faces_cv(frame_bgr)
+                        if not boxes:
+                            continue
+                        h_orig, w_orig = frame_bgr.shape[:2]
+                        for (x1, y1, x2, y2) in boxes:
+                            nx1, ny1 = max(0, x1 / w_orig), max(0, y1 / h_orig)
+                            nx2, ny2 = min(1, x2 / w_orig), min(1, y2 / h_orig)
+                            B, C, H, W = original.shape
+                            cx1, cy1 = int(nx1 * W), int(ny1 * H)
+                            cx2, cy2 = int(nx2 * W), int(ny2 * H)
+                            if cx2 > cx1 and cy2 > cy1:
+                                crop = original[:1, :, cy1:cy2, cx1:cx2]
+                                crop = F.interpolate(
+                                    crop, size=(FACE_INPUT_SIZE, FACE_INPUT_SIZE),
+                                    mode="bilinear", align_corners=False,
+                                )
+                                crop = (crop - fm) / fs
+                                emb = face_fwd(crop)
+                                face_embs.append(emb.detach())
+                            break  # One face per frame for caching
+                        break  # One frame for initial caching
+                    if face_embs:
+                        original_face_features = torch.cat(face_embs, dim=0)
 
         for step in range(self.steps):
             perturbed = original + delta

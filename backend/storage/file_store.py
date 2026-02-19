@@ -59,6 +59,10 @@ class FileStore:
             path = Path(meta["path"])
             if path.exists():
                 path.unlink()
+            # Also clean up associated .pt embedding file (face reference)
+            pt_path = path.with_suffix(".pt")
+            if pt_path.exists():
+                pt_path.unlink()
             logger.info(f"Deleted file: {video_id}")
 
     def cleanup_all(self):

@@ -36,6 +36,8 @@ const PREVIOUS_CONFIG = {
     face_attack: false,
     lambda_face: 0.3,
     face_feature_weight: 0.5,
+    face_mode: 'disrupt',
+    face_reference_id: null,
     lsb_mode: 'cloak',
     lsb_intensity: 0.8,
     lsb_affect_bits: 1,
@@ -88,6 +90,8 @@ const APP_STATE = {
         face_attack: false,
         lambda_face: 0.3,
         face_feature_weight: 0.5,
+        face_mode: 'disrupt',
+        face_reference_id: null,
         // Hide Video 2
         lsb_mode: 'cloak',
         lsb_intensity: 0.8,
@@ -117,26 +121,43 @@ function estimateProcessingTime() {
     const preset = QUALITY_PRESETS[cfg.quality] || QUALITY_PRESETS.vps_cpu;
     const isHV2 = APP_STATE.hideMode === 'hide_video_2';
 
-    // Cost per PGD step (seconds) — approximate, CPU-biased
-    const stepCost = 1.2;
-    const streamCostPerFrame = 0.008;
-    const interpolateCostPerFrame = 0.003;
+    // Cost per PGD step per keyframe (seconds) — accounts for batch processing (8 frames/batch)
+    // Real cost: ~0.5-0.7s per keyframe total for 10 steps = ~0.06s per step per keyframe
+    const stepCostPerKeyframe = 0.06;
+    const streamCostPerFrame = 0.005;
+    const interpolateCostPerFrame = 0.001;
     const lsbCostPerFrame = 0.002;
+
+    // Fixed costs (extraction, classification, verification, ffmpeg re-encode)
+    const extractionTime = 3;
+    const classificationTime = 15;
+    const verificationTime = 12;
+    const durationSec = (info.duration_sec && isFinite(info.duration_sec)) ? info.duration_sec : totalFrames / 30;
+    const ffmpegReencodeTime = Math.max(20, durationSec * 0.6);
 
     let perturbTime = 0;
     let audioTime = 0;
-    let reconstructTime = totalFrames * 0.004;
+    let reconstructTime = ffmpegReencodeTime;
     let metadataTime = cfg.metadata_clean ? 1 : 0;
+    let overheadTime = extractionTime + classificationTime + verificationTime;
 
     if (isHV2) {
-        // LSB base: very fast
+        // LSB base: very fast (bitwise op, 64 frames/batch)
         perturbTime = totalFrames * lsbCostPerFrame;
+        overheadTime = extractionTime + 5; // minimal classification for HV2
 
-        // If OCR or Face attack is on, add adversarial two-pass
+        // If OCR or Face attack is on, add adversarial two-pass (UAP-like)
         if (cfg.ocr_attack || cfg.face_attack) {
-            const uapSteps = (cfg.uap_sample_size || 15) * (cfg.uap_epochs || 5) * stepCost;
+            const sampleSize = cfg.uap_sample_size || 15;
+            const epochs = cfg.uap_epochs || 5;
+            // Aggressive params: face uses 15 steps, ocr uses 10
+            const faceOnly = cfg.face_attack && !cfg.ocr_attack;
+            const ocrOnly = cfg.ocr_attack && !cfg.face_attack;
+            const twoPassSteps = faceOnly ? 15 : (ocrOnly ? 10 : 10);
+            // UAP: sample_size frames × epochs × steps per epoch
+            const uapTime = sampleSize * epochs * twoPassSteps * stepCostPerKeyframe;
             const streaming = totalFrames * streamCostPerFrame;
-            perturbTime += uapSteps + streaming;
+            perturbTime += uapTime + streaming;
         }
     } else {
         // HV1
@@ -145,13 +166,14 @@ function estimateProcessingTime() {
         if (isUAP) {
             const sampleSize = cfg.uap_sample_size || 15;
             const epochs = cfg.uap_epochs || 5;
-            perturbTime = sampleSize * epochs * stepCost + totalFrames * streamCostPerFrame;
+            // UAP: compute on sample frames, then stream-apply to all
+            perturbTime = sampleSize * epochs * 10 * stepCostPerKeyframe + totalFrames * streamCostPerFrame;
         } else {
             const kfInterval = preset.keyframe_interval;
             const steps = preset.pgd_steps;
             const keyframes = Math.ceil(totalFrames / kfInterval);
             const interpolated = totalFrames - keyframes;
-            perturbTime = keyframes * steps * stepCost + interpolated * interpolateCostPerFrame;
+            perturbTime = keyframes * steps * stepCostPerKeyframe + interpolated * interpolateCostPerFrame;
         }
 
         // Multipliers
@@ -176,13 +198,14 @@ function estimateProcessingTime() {
         batchCount = BATCH_STATE.files.filter(f => f.status === 'uploaded').length || 1;
     }
 
-    const totalSec = (perturbTime + audioTime + reconstructTime + metadataTime) * batchCount;
+    const perVideoCost = perturbTime + audioTime + reconstructTime + metadataTime + overheadTime;
+    const totalSec = perVideoCost * batchCount;
 
-    // Range: min = 0.6x (optimistic), max = 1.5x (pessimistic)
-    const minSec = Math.max(1, Math.round(totalSec * 0.6));
-    const maxSec = Math.max(2, Math.round(totalSec * 1.5));
+    // Range: min = 0.7x (optimistic GPU), max = 1.8x (pessimistic CPU/load)
+    const minSec = Math.max(2, Math.round(totalSec * 0.7));
+    const maxSec = Math.max(5, Math.round(totalSec * 1.8));
 
-    return { minSec, maxSec, perturbTime, audioTime, reconstructTime, batchCount };
+    return { minSec, maxSec, perturbTime, audioTime, reconstructTime, overheadTime, batchCount };
 }
 
 function formatTimeRange(minSec, maxSec) {
@@ -223,9 +246,10 @@ function updateTimeEstimate() {
 
     // Breakdown parts
     const parts = [];
-    if (est.perturbTime > 1) parts.push(`Perturbacao: ~${formatTimeRange(Math.round(est.perturbTime * 0.6), Math.round(est.perturbTime * 1.5))}`);
+    if (est.perturbTime > 1) parts.push(`Perturbacao: ~${formatTimeRange(Math.round(est.perturbTime * 0.7), Math.round(est.perturbTime * 1.8))}`);
     if (est.audioTime > 0) parts.push(`Audio: ~${Math.round(est.audioTime)}s`);
     if (est.reconstructTime > 1) parts.push(`Reconstrucao: ~${Math.round(est.reconstructTime)}s`);
+    if (est.overheadTime > 1) parts.push(`Overhead: ~${Math.round(est.overheadTime)}s`);
     if (est.batchCount > 1) parts.push(`x${est.batchCount} videos`);
     const breakdownHTML = parts.map(p => `<span>${p}</span>`).join('');
 
@@ -368,6 +392,25 @@ function syncUIFromConfig() {
         if (faceValue) faceValue.textContent = `${Math.round(cfg.lambda_face * 100)}%`;
     }
 
+    // Face mode dropdown + reference section visibility
+    const faceModeSelect = document.getElementById('face-mode-select');
+    if (faceModeSelect) {
+        faceModeSelect.value = cfg.face_mode || 'disrupt';
+        const faceModeLbl = document.getElementById('face-mode-value');
+        if (faceModeLbl) faceModeLbl.textContent = cfg.face_mode === 'impersonate' ? 'Impersonação' : 'Disrupção';
+    }
+    const faceRefSection = document.getElementById('face-reference-section');
+    if (faceRefSection) {
+        faceRefSection.classList.toggle('hidden', cfg.face_mode !== 'impersonate');
+    }
+    // If reset to disrupt, clear reference state
+    if (cfg.face_mode === 'disrupt') {
+        const refPreview = document.getElementById('face-reference-preview');
+        const refStatus = document.getElementById('face-reference-status');
+        if (refPreview) refPreview.classList.add('hidden');
+        if (refStatus) { refStatus.textContent = ''; refStatus.className = 'face-reference-status'; }
+    }
+
     // HV2 OCR/Face toggles (mirror same config)
     const hv2OcrToggle = document.getElementById('hv2-ocr-attack-toggle');
     if (hv2OcrToggle) {
@@ -391,6 +434,24 @@ function syncUIFromConfig() {
     if (hv2FaceSlider && cfg.lambda_face !== undefined) {
         hv2FaceSlider.value = Math.round(cfg.lambda_face * 100);
         if (hv2FaceValue) hv2FaceValue.textContent = `${Math.round(cfg.lambda_face * 100)}%`;
+    }
+
+    // HV2 Face mode dropdown + reference section visibility
+    const hv2FaceModeSelect = document.getElementById('hv2-face-mode-select');
+    if (hv2FaceModeSelect) {
+        hv2FaceModeSelect.value = cfg.face_mode || 'disrupt';
+        const hv2FaceModeLbl = document.getElementById('hv2-face-mode-value');
+        if (hv2FaceModeLbl) hv2FaceModeLbl.textContent = cfg.face_mode === 'impersonate' ? 'Impersonação' : 'Disrupção';
+    }
+    const hv2FaceRefSection = document.getElementById('hv2-face-reference-section');
+    if (hv2FaceRefSection) {
+        hv2FaceRefSection.classList.toggle('hidden', cfg.face_mode !== 'impersonate');
+    }
+    if (cfg.face_mode === 'disrupt') {
+        const hv2RefPreview = document.getElementById('hv2-face-reference-preview');
+        const hv2RefStatus = document.getElementById('hv2-face-reference-status');
+        if (hv2RefPreview) hv2RefPreview.classList.add('hidden');
+        if (hv2RefStatus) { hv2RefStatus.textContent = ''; hv2RefStatus.className = 'face-reference-status'; }
     }
 
     const ensToggle = document.getElementById('ensemble-toggle');
@@ -979,6 +1040,14 @@ function initRobustnessControls() {
         });
     }
 
+    // Face mode select (disrupt / impersonate)
+    initFaceModeSelect('face-mode-select', 'face-reference-section', 'hv2-face-mode-select', 'hv2-face-reference-section');
+    initFaceModeSelect('hv2-face-mode-select', 'hv2-face-reference-section', 'face-mode-select', 'face-reference-section');
+
+    // Face reference image upload
+    initFaceReferenceUpload('face-reference-input', 'face-reference-preview', 'face-reference-img', 'face-reference-remove', 'face-reference-status');
+    initFaceReferenceUpload('hv2-face-reference-input', 'hv2-face-reference-preview', 'hv2-face-reference-img', 'hv2-face-reference-remove', 'hv2-face-reference-status');
+
     // === HV2 Anti-OCR toggle and slider ===
     const hv2OcrToggle = document.getElementById('hv2-ocr-attack-toggle');
     const hv2OcrConfig = document.getElementById('hv2-ocr-attack-config');
@@ -1129,6 +1198,12 @@ async function startProcessing(hideMode) {
             return;
         }
 
+        // Validate face impersonation requires reference image
+        if (APP_STATE.config.face_attack && APP_STATE.config.face_mode === 'impersonate' && !APP_STATE.config.face_reference_id) {
+            alert('Modo Impersonação ativo mas nenhuma imagem de referência foi enviada. Envie uma foto ou mude para modo Disrupção.');
+            return;
+        }
+
         // Check if batch mode
         if (typeof BATCH_STATE !== 'undefined' && BATCH_STATE.isBatch) {
             const uploaded = BATCH_STATE.files.filter(f => f.status === 'uploaded');
@@ -1194,6 +1269,7 @@ async function startProcessing(hideMode) {
         console.log('[startProcessing] job started:', data.job_id);
         APP_STATE.jobId = data.job_id;
         APP_STATE.hideMode = hideMode;
+        APP_STATE.processingStartTime = Date.now();
 
         // Show single progress, hide batch
         showSection('progress-section');
@@ -1242,6 +1318,7 @@ async function startBatchProcessing(hideMode) {
     batchTotalCount = uploaded.length;
     batchCompletedCount = 0;
     batchResults.length = 0;
+    APP_STATE.processingStartTime = Date.now();
 
     // Show batch progress UI
     showSection('progress-section');
@@ -1288,6 +1365,12 @@ async function startBatchProcessing(hideMode) {
         workers.push(runWorker());
     }
     await Promise.all(workers);
+
+    // Calculate elapsed time for batch
+    APP_STATE.processingEndTime = Date.now();
+    if (APP_STATE.processingStartTime) {
+        APP_STATE.processingElapsed = Math.round((APP_STATE.processingEndTime - APP_STATE.processingStartTime) / 1000);
+    }
 
     // Re-enable buttons
     if (btn) {
@@ -1458,7 +1541,22 @@ function displayBatchResults(results) {
     const completed = results.filter(r => r.status === 'completed');
     const failed = results.filter(r => r.status === 'failed');
 
+    // Build time info for batch
+    let timeHTML = '';
+    if (APP_STATE.processingStartTime && APP_STATE.processingEndTime) {
+        const startDate = new Date(APP_STATE.processingStartTime);
+        const endDate = new Date(APP_STATE.processingEndTime);
+        const fmtTime = (d) => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        const sec = APP_STATE.processingElapsed || 0;
+        let elapsedStr;
+        if (sec < 60) elapsedStr = `${sec}s`;
+        else if (sec < 3600) { const m = Math.floor(sec / 60); const s = sec % 60; elapsedStr = s > 0 ? `${m}min ${s}s` : `${m}min`; }
+        else { const h = Math.floor(sec / 3600); const m = Math.floor((sec % 3600) / 60); elapsedStr = m > 0 ? `${h}h ${m}min` : `${h}h`; }
+        timeHTML = `<div class="processing-time-info"><span>Inicio: ${fmtTime(startDate)}</span><span>Fim: ${fmtTime(endDate)}</span><span class="processing-time-elapsed">Duracao: ${elapsedStr}</span></div>`;
+    }
+
     list.innerHTML = `
+        ${timeHTML}
         <div class="batch-results-summary">
             <span class="batch-results-pass">${completed.length} concluído(s)</span>
             ${failed.length > 0 ? `<span class="batch-results-fail">${failed.length} falhou(aram)</span>` : ''}
@@ -1484,9 +1582,14 @@ function downloadAllBatch() {
         alert('Nenhum vídeo processado para baixar.');
         return;
     }
+    const select = document.getElementById('batch-export-resolution');
+    const resolution = select ? select.value : 'original';
     completed.forEach((r, i) => {
         setTimeout(() => {
-            window.open(`/api/export/${r.jobId}`, '_blank');
+            const url = resolution === 'original'
+                ? `/api/export/${r.jobId}`
+                : `/api/export/${r.jobId}?resolution=${resolution}`;
+            window.open(url, '_blank');
         }, i * 500);
     });
 
@@ -1503,16 +1606,135 @@ function downloadAllBatch() {
     }
 }
 
+// === Face Mode & Reference Image ===
+
+function initFaceModeSelect(selectId, refSectionId, syncSelectId, syncRefSectionId) {
+    const select = document.getElementById(selectId);
+    if (!select) return;
+
+    select.addEventListener('change', () => {
+        const mode = select.value;
+        APP_STATE.config.face_mode = mode;
+
+        // Show/hide reference section
+        const refSection = document.getElementById(refSectionId);
+        if (refSection) refSection.classList.toggle('hidden', mode !== 'impersonate');
+
+        // Sync to other panel (HV1 ↔ HV2)
+        const syncSelect = document.getElementById(syncSelectId);
+        if (syncSelect) syncSelect.value = mode;
+        const syncRefSection = document.getElementById(syncRefSectionId);
+        if (syncRefSection) syncRefSection.classList.toggle('hidden', mode !== 'impersonate');
+    });
+}
+
+function initFaceReferenceUpload(inputId, previewId, imgId, removeId, statusId) {
+    const input = document.getElementById(inputId);
+    if (!input) return;
+
+    input.addEventListener('change', async () => {
+        const file = input.files[0];
+        if (!file) return;
+
+        const statusEl = document.getElementById(statusId);
+        const previewEl = document.getElementById(previewId);
+        const imgEl = document.getElementById(imgId);
+
+        if (statusEl) {
+            statusEl.textContent = 'Enviando...';
+            statusEl.className = 'face-reference-status uploading';
+        }
+
+        try {
+            const formData = new FormData();
+            formData.append('file', file);
+
+            const resp = await fetch('/api/upload-reference-face', {
+                method: 'POST',
+                body: formData,
+            });
+
+            if (!resp.ok) {
+                const err = await resp.json().catch(() => ({ detail: 'Erro no upload' }));
+                throw new Error(err.detail || 'Erro no upload');
+            }
+
+            const data = await resp.json();
+            APP_STATE.config.face_reference_id = data.reference_id;
+
+            // Show preview
+            if (imgEl) {
+                imgEl.src = URL.createObjectURL(file);
+            }
+            if (previewEl) previewEl.classList.remove('hidden');
+            if (statusEl) {
+                statusEl.textContent = `Rosto detectado (${data.faces_detected} face(s)). Embedding ${data.embedding_dim}D salvo.`;
+                statusEl.className = 'face-reference-status success';
+            }
+
+            // Sync reference_id to the other panel's input too
+            _syncFaceReferenceState();
+        } catch (e) {
+            if (statusEl) {
+                statusEl.textContent = e.message;
+                statusEl.className = 'face-reference-status error';
+            }
+            APP_STATE.config.face_reference_id = null;
+        }
+    });
+
+    // Remove button
+    const removeBtn = document.getElementById(removeId);
+    if (removeBtn) {
+        removeBtn.addEventListener('click', () => {
+            APP_STATE.config.face_reference_id = null;
+            input.value = '';
+            const previewEl = document.getElementById(previewId);
+            if (previewEl) previewEl.classList.add('hidden');
+            const statusEl = document.getElementById(statusId);
+            if (statusEl) {
+                statusEl.textContent = '';
+                statusEl.className = 'face-reference-status';
+            }
+            _syncFaceReferenceState();
+        });
+    }
+}
+
+function _syncFaceReferenceState() {
+    // When one panel uploads/removes, sync status to the other
+    const refId = APP_STATE.config.face_reference_id;
+    const panels = [
+        { status: 'face-reference-status', preview: 'face-reference-preview' },
+        { status: 'hv2-face-reference-status', preview: 'hv2-face-reference-preview' },
+    ];
+    for (const p of panels) {
+        const statusEl = document.getElementById(p.status);
+        const previewEl = document.getElementById(p.preview);
+        if (!refId) {
+            if (previewEl) previewEl.classList.add('hidden');
+            if (statusEl) {
+                statusEl.textContent = '';
+                statusEl.className = 'face-reference-status';
+            }
+        }
+    }
+}
+
 // === Export Buttons ===
 function initExportButtons() {
     const btnExport = document.getElementById('btn-export');
     if (btnExport) {
         btnExport.addEventListener('click', () => {
-            if (APP_STATE.jobId) {
-                window.open(`/api/export/${APP_STATE.jobId}`, '_blank');
-                btnExport.classList.add('downloaded');
-                btnExport.innerHTML = 'Video Baixado com Sucesso';
-            }
+            if (!APP_STATE.jobId) return;
+            const select = document.getElementById('export-resolution');
+            const resolution = select ? select.value : 'original';
+            const url = resolution === 'original'
+                ? `/api/export/${APP_STATE.jobId}`
+                : `/api/export/${APP_STATE.jobId}?resolution=${resolution}`;
+            window.open(url, '_blank');
+            btnExport.classList.add('downloaded');
+            btnExport.innerHTML = 'Video Baixado com Sucesso';
         });
     }
 
@@ -1568,11 +1790,28 @@ function onUploadComplete(videoId, videoInfo) {
 
 // Called when processing completes
 function onProcessingComplete(jobId) {
+    // Calculate elapsed time
+    APP_STATE.processingEndTime = Date.now();
+    if (APP_STATE.processingStartTime) {
+        const elapsedMs = APP_STATE.processingEndTime - APP_STATE.processingStartTime;
+        const elapsedSec = Math.round(elapsedMs / 1000);
+        APP_STATE.processingElapsed = elapsedSec;
+    }
+
     // Re-enable buttons
     const btnHV1 = document.getElementById('btn-process-hv1');
     const btnHV2 = document.getElementById('btn-process-hv2');
     if (btnHV1) { btnHV1.disabled = false; btnHV1.textContent = 'Processar com Hide Video 1'; }
     if (btnHV2) { btnHV2.disabled = false; btnHV2.textContent = 'Processar com Hide Video 2'; }
+
+    // Reset export UI for new result
+    const btnExport = document.getElementById('btn-export');
+    if (btnExport) {
+        btnExport.classList.remove('downloaded');
+        btnExport.innerHTML = 'Baixar Video Processado <span class="info-icon" data-tooltip="Baixa o video processado com as perturbacoes aplicadas.">i</span>';
+    }
+    const resSelect = document.getElementById('export-resolution');
+    if (resSelect) resSelect.value = 'original';
 
     fetchAndDisplayResults(jobId);
 }
@@ -1596,6 +1835,9 @@ async function fetchAndDisplayResults(jobId) {
                 }
             }
 
+            // Show processing time info
+            displayProcessingTimeInfo();
+
             displayComparison(data.results);
         } else if (data.status === 'failed') {
             alert(`Processamento falhou: ${data.error}`);
@@ -1603,4 +1845,44 @@ async function fetchAndDisplayResults(jobId) {
     } catch (err) {
         console.error('Error fetching results:', err);
     }
+}
+
+function displayProcessingTimeInfo() {
+    const container = document.getElementById('processing-time-info');
+    if (!container) return;
+
+    const startTime = APP_STATE.processingStartTime;
+    const endTime = APP_STATE.processingEndTime;
+    const elapsedSec = APP_STATE.processingElapsed;
+
+    if (!startTime || !endTime || elapsedSec == null) {
+        container.classList.add('hidden');
+        return;
+    }
+
+    const startDate = new Date(startTime);
+    const endDate = new Date(endTime);
+
+    const fmtTime = (d) => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+    // Format elapsed
+    let elapsedStr;
+    if (elapsedSec < 60) {
+        elapsedStr = `${elapsedSec}s`;
+    } else if (elapsedSec < 3600) {
+        const m = Math.floor(elapsedSec / 60);
+        const s = elapsedSec % 60;
+        elapsedStr = s > 0 ? `${m}min ${s}s` : `${m}min`;
+    } else {
+        const h = Math.floor(elapsedSec / 3600);
+        const m = Math.floor((elapsedSec % 3600) / 60);
+        elapsedStr = m > 0 ? `${h}h ${m}min` : `${h}h`;
+    }
+
+    container.innerHTML = `
+        <span>Inicio: ${fmtTime(startDate)}</span>
+        <span>Fim: ${fmtTime(endDate)}</span>
+        <span class="processing-time-elapsed">Duracao: ${elapsedStr}</span>
+    `;
+    container.classList.remove('hidden');
 }

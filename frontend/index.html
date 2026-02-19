@@ -265,6 +265,30 @@
                                 <input type="range" id="face-weight-slider" min="10" max="80" value="30" step="5">
                                 <p class="hint">Quanto priorizar a disrupção de identidade facial no gradiente combinado</p>
                             </div>
+                            <div class="config-group">
+                                <label>Modo:</label>
+                                <select id="face-mode-select" class="config-select">
+                                    <option value="disrupt" selected>Disrupção (não reconhecer)</option>
+                                    <option value="impersonate">Impersonação (parecer outra pessoa)</option>
+                                </select>
+                                <p class="hint">Disrupção: o modelo não reconhece ninguém. Impersonação: o modelo "vê" outra pessoa.</p>
+                            </div>
+                            <div id="face-reference-section" class="config-group hidden">
+                                <label>Imagem de Referência</label>
+                                <p class="hint face-reference-hint">
+                                    Envie uma foto frontal e nítida do rosto da pessoa que você quer que o modelo "veja".
+                                    Pode ser qualquer pessoa — uma pessoa comum, um amigo, ou uma foto de banco de imagens.
+                                    Requisitos: rosto visível, boa iluminação, sem óculos escuros. JPG ou PNG.
+                                </p>
+                                <div class="face-reference-upload">
+                                    <input type="file" id="face-reference-input" accept="image/jpeg,image/png,.jpg,.jpeg,.png">
+                                    <div id="face-reference-preview" class="face-reference-preview hidden">
+                                        <img id="face-reference-img" alt="Referência">
+                                        <button id="face-reference-remove" type="button" class="btn-small btn-danger">Remover</button>
+                                    </div>
+                                    <div id="face-reference-status" class="face-reference-status"></div>
+                                </div>
+                            </div>
                         </div>
                     </div>
 
@@ -370,6 +394,30 @@
                             <div class="config-group">
                                 <label>Peso Face: <span id="hv2-face-weight-value">30%</span></label>
                                 <input type="range" id="hv2-face-weight-slider" min="10" max="80" value="30" step="5">
+                            </div>
+                            <div class="config-group">
+                                <label>Modo:</label>
+                                <select id="hv2-face-mode-select" class="config-select">
+                                    <option value="disrupt" selected>Disrupção (não reconhecer)</option>
+                                    <option value="impersonate">Impersonação (parecer outra pessoa)</option>
+                                </select>
+                                <p class="hint">Disrupção: o modelo não reconhece ninguém. Impersonação: o modelo "vê" outra pessoa.</p>
+                            </div>
+                            <div id="hv2-face-reference-section" class="config-group hidden">
+                                <label>Imagem de Referência</label>
+                                <p class="hint face-reference-hint">
+                                    Envie uma foto frontal e nítida do rosto da pessoa que você quer que o modelo "veja".
+                                    Pode ser qualquer pessoa — uma pessoa comum, um amigo, ou uma foto de banco de imagens.
+                                    Requisitos: rosto visível, boa iluminação, sem óculos escuros. JPG ou PNG.
+                                </p>
+                                <div class="face-reference-upload">
+                                    <input type="file" id="hv2-face-reference-input" accept="image/jpeg,image/png,.jpg,.jpeg,.png">
+                                    <div id="hv2-face-reference-preview" class="face-reference-preview hidden">
+                                        <img id="hv2-face-reference-img" alt="Referência">
+                                        <button id="hv2-face-reference-remove" type="button" class="btn-small btn-danger">Remover</button>
+                                    </div>
+                                    <div id="hv2-face-reference-status" class="face-reference-status"></div>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -483,8 +531,34 @@
         <section id="batch-results-section" class="card hidden">
             <h2>5. Resultados do Lote</h2>
             <div id="batch-results-list" class="batch-results-list"></div>
+            <div class="export-resolution-section">
+                <label class="export-resolution-label">Resolucao de Exportacao</label>
+                <select id="batch-export-resolution" class="export-resolution-select">
+                    <optgroup label="Original">
+                        <option value="original" selected>Original (sem alterar)</option>
+                    </optgroup>
+                    <optgroup label="Feed (Quadrado 1:1)">
+                        <option value="640x640">640x640 — Feed Baixa</option>
+                        <option value="1080x1080">1080x1080 — Feed HD</option>
+                    </optgroup>
+                    <optgroup label="Feed (Retrato 4:5)">
+                        <option value="640x800">640x800 — Feed 4:5 Baixa</option>
+                        <option value="1080x1350">1080x1350 — Feed 4:5 HD</option>
+                    </optgroup>
+                    <optgroup label="Feed (Paisagem 16:9)">
+                        <option value="854x480">854x480 — 480p</option>
+                        <option value="1280x720">1280x720 — 720p HD</option>
+                        <option value="1920x1080">1920x1080 — 1080p Full HD</option>
+                    </optgroup>
+                    <optgroup label="Reels / Stories (9:16)">
+                        <option value="480x854">480x854 — Reels Baixa</option>
+                        <option value="720x1280">720x1280 — Reels HD</option>
+                        <option value="1080x1920">1080x1920 — Reels Full HD</option>
+                    </optgroup>
+                </select>
+            </div>
             <div class="export-buttons" style="margin-top: 1rem;">
-                <button id="btn-download-all" class="btn-primary" onclick="downloadAllBatch()">Baixar Todos os Vídeos</button>
+                <button id="btn-download-all" class="btn-primary" onclick="downloadAllBatch()">Baixar Todos os Videos</button>
             </div>
         </section>
 
@@ -492,6 +566,9 @@
         <section id="results-section" class="card hidden">
             <h2>5. Comparação: Humano vs. IA</h2>
             <div id="results-mode-badge" class="mode-badge"></div>
+
+            <!-- Processing time info -->
+            <div id="processing-time-info" class="processing-time-info hidden"></div>
 
             <!-- Summary first (overview) -->
             <div class="summary-container" id="summary-container">
@@ -539,9 +616,39 @@
                 </div>
             </div>
 
+            <!-- Export resolution selector -->
+            <div class="export-resolution-section">
+                <label class="export-resolution-label">Resolucao de Exportacao</label>
+                <div class="export-resolution-grid">
+                    <select id="export-resolution" class="export-resolution-select">
+                        <optgroup label="Original">
+                            <option value="original" selected>Original (sem alterar)</option>
+                        </optgroup>
+                        <optgroup label="Feed (Quadrado 1:1)">
+                            <option value="640x640">640x640 — Feed Baixa</option>
+                            <option value="1080x1080">1080x1080 — Feed HD</option>
+                        </optgroup>
+                        <optgroup label="Feed (Retrato 4:5)">
+                            <option value="640x800">640x800 — Feed 4:5 Baixa</option>
+                            <option value="1080x1350">1080x1350 — Feed 4:5 HD</option>
+                        </optgroup>
+                        <optgroup label="Feed (Paisagem 16:9)">
+                            <option value="854x480">854x480 — 480p</option>
+                            <option value="1280x720">1280x720 — 720p HD</option>
+                            <option value="1920x1080">1920x1080 — 1080p Full HD</option>
+                        </optgroup>
+                        <optgroup label="Reels / Stories (9:16)">
+                            <option value="480x854">480x854 — Reels Baixa</option>
+                            <option value="720x1280">720x1280 — Reels HD</option>
+                            <option value="1080x1920">1080x1920 — Reels Full HD</option>
+                        </optgroup>
+                    </select>
+                </div>
+            </div>
+
             <div class="export-buttons">
-                <button id="btn-export" class="btn-primary">Baixar Vídeo Processado <span class="info-icon" data-tooltip="Baixa o vídeo processado com as perturbações aplicadas.">i</span></button>
-                <button id="btn-export-json" class="btn-secondary">Exportar Resultados (JSON) <span class="info-icon" data-tooltip="Exporta resultados da classificação em JSON para análise.">i</span></button>
+                <button id="btn-export" class="btn-primary">Baixar Video Processado <span class="info-icon" data-tooltip="Baixa o video processado com as perturbacoes aplicadas.">i</span></button>
+                <button id="btn-export-json" class="btn-secondary">Exportar Resultados (JSON) <span class="info-icon" data-tooltip="Exporta resultados da classificacao em JSON para analise.">i</span></button>
             </div>
         </section>
         <!-- Como Funciona -->
@@ -609,7 +716,7 @@
             console.error('[UNHANDLED PROMISE]', e.reason);
         });
     </script>
-    <script src="/js/app.js?v=13"></script>
+    <script src="/js/app.js?v=17"></script>
     <script src="/js/upload.js?v=6"></script>
     <script src="/js/websocket.js?v=6"></script>
     <script src="/js/comparison.js?v=6"></script>

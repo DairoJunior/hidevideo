@@ -101,6 +101,8 @@ def run_pipeline(
         attack_config["face_attack"] = config.get("face_attack", False)
         attack_config["lambda_face"] = config.get("lambda_face", 0.3)
         attack_config["face_feature_weight"] = config.get("face_feature_weight", 0.5)
+        attack_config["face_mode"] = config.get("face_mode", "disrupt")
+        attack_config["face_reference_id"] = config.get("face_reference_id")
 
         # Ensemble attack config
         if config.get("ensemble_enabled"):
@@ -202,24 +204,44 @@ def run_pipeline(
 
         if hv2_needs_adversarial:
             # Two-pass pipeline: adversarial (OCR/Face only) → LSB
+            # Determine if face or OCR is the primary attack for aggressive tuning
+            _face_only = attack_config.get("face_attack") and not attack_config.get("ocr_attack")
+            _ocr_only = attack_config.get("ocr_attack") and not attack_config.get("face_attack")
+            _has_face = bool(attack_config.get("face_attack"))
+
+            # Aggressive params: when face/ocr is sole attack, maximize its lambda
+            # Face needs higher eps (10/255) and more steps (15) to disrupt embeddings
+            # NOTE: eps from frontend is always 4/255 (Pydantic default), so we override it
+            _two_pass_eps = 10 / 255 if _has_face else 4 / 255
+            _two_pass_steps = 15 if _face_only else (10 if _ocr_only else 5)
+            _two_pass_lambda_face = 1.0 if _face_only else attack_config.get("lambda_face", 0.5)
+            _two_pass_lambda_ocr = 1.0 if _ocr_only else attack_config.get("lambda_ocr", 0.5)
+
             progress(25, "Pass 1/2: Adversarial perturbation (Anti-OCR/Face)...")
+            logger.info(
+                f"HV2 two-pass aggressive params: eps={_two_pass_eps:.4f}, "
+                f"steps={_two_pass_steps}, lambda_face={_two_pass_lambda_face}, "
+                f"lambda_ocr={_two_pass_lambda_ocr}"
+            )
             adv_config = {
                 "hide_mode": "hide_video_1",
                 "target_model": "both",
                 "method": attack_config.get("method", "pgd"),
-                "eps": attack_config.get("eps", 4 / 255),
+                "eps": _two_pass_eps,
                 "alpha": attack_config.get("alpha", 1 / 255),
-                "steps": attack_config.get("steps", 5),
+                "steps": _two_pass_steps,
                 "lambda_yolo": 0.0,
                 "lambda_clip": 0.0,
                 "yolo_mode": "suppress",
                 "clip_target_text": "an empty room",
                 "ocr_attack": attack_config.get("ocr_attack", False),
-                "lambda_ocr": attack_config.get("lambda_ocr", 0.3),
+                "lambda_ocr": _two_pass_lambda_ocr,
                 "ocr_feature_weight": attack_config.get("ocr_feature_weight", 0.5),
                 "face_attack": attack_config.get("face_attack", False),
-                "lambda_face": attack_config.get("lambda_face", 0.3),
+                "lambda_face": _two_pass_lambda_face,
                 "face_feature_weight": attack_config.get("face_feature_weight", 0.5),
+                "face_mode": attack_config.get("face_mode", "disrupt"),
+                "face_reference_id": attack_config.get("face_reference_id"),
                 "compression_robust": False,
                 "hash_attack": False,
                 "embedding_diversity": False,

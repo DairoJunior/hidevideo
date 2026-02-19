@@ -1,14 +1,28 @@
 """Export endpoints: stream and download perturbed video."""
 
+import logging
+import subprocess
 from pathlib import Path
+from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
 
+from backend.core.ffmpeg_path import get_ffmpeg
 from backend.core.job_manager import job_manager
 from backend.storage.file_store import file_store
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter()
+
+# Valid export resolutions: WxH
+_VALID_RESOLUTIONS = {
+    "640x640", "1080x1080",
+    "640x800", "1080x1350",
+    "854x480", "1280x720", "1920x1080",
+    "480x854", "720x1280", "1080x1920",
+}
 
 
 def _get_completed_job(job_id: str):
@@ -30,9 +44,47 @@ def _get_completed_job(job_id: str):
     return job, output_path
 
 
+def _rescale_video(input_path: Path, resolution: str, job_id: str) -> Path:
+    """Re-encode video to a specific resolution. Caches result."""
+    w, h = resolution.split("x")
+    cache_name = f"{job_id}_{w}x{h}.mp4"
+    cache_path = input_path.parent / cache_name
+
+    if cache_path.exists():
+        return cache_path
+
+    try:
+        cmd = [
+            get_ffmpeg(),
+            "-i", str(input_path),
+            "-vf", f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2",
+            "-c:v", "libx264",
+            "-preset", "fast",
+            "-crf", "20",
+            "-pix_fmt", "yuv420p",
+            "-c:a", "aac",
+            "-movflags", "+faststart",
+            "-y", str(cache_path),
+        ]
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        if result.returncode != 0:
+            logger.error(f"Rescale failed: {result.stderr[:500]}")
+            raise HTTPException(status_code=500, detail="Erro ao redimensionar video")
+        logger.info(f"Rescaled video to {resolution}: {cache_path}")
+        return cache_path
+    except subprocess.TimeoutExpired:
+        raise HTTPException(status_code=500, detail="Timeout ao redimensionar video")
+
+
 @router.get("/api/export/{job_id}")
-async def export_video(job_id: str):
-    """Download the perturbed output video (Content-Disposition: attachment)."""
+async def export_video(
+    job_id: str,
+    resolution: Optional[str] = Query(default=None),
+):
+    """Download the perturbed output video (Content-Disposition: attachment).
+
+    Optional query param: resolution=WxH (e.g. 1080x1920 for Reels Full HD).
+    """
     job, output_path = _get_completed_job(job_id)
 
     # Build filename from original upload name
@@ -42,10 +94,22 @@ async def export_video(job_id: str):
         stem = Path(file_info["filename"]).stem
         original_name = stem
 
+    # Rescale if resolution requested
+    if resolution and resolution != "original":
+        if resolution not in _VALID_RESOLUTIONS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Resolucao invalida: {resolution}. Validas: {sorted(_VALID_RESOLUTIONS)}",
+            )
+        output_path = _rescale_video(output_path, resolution, job_id)
+        filename = f"approved_{original_name}_{resolution}.mp4"
+    else:
+        filename = f"approved_{original_name}.mp4"
+
     return FileResponse(
         path=str(output_path),
         media_type="video/mp4",
-        filename=f"approved_{original_name}.mp4",
+        filename=filename,
     )
 
 
