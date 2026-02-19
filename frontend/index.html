@@ -290,6 +290,16 @@
                 </div>
             </div>
 
+            <!-- Estimativa de Tempo HV1 -->
+            <div id="time-estimate-hv1" class="time-estimate-panel hidden">
+                <div class="time-estimate-header">
+                    <span class="time-estimate-icon">&#9201;</span>
+                    <span class="time-estimate-title">Estimativa de Tempo</span>
+                </div>
+                <div class="time-estimate-value" id="time-estimate-value-hv1">--</div>
+                <div class="time-estimate-breakdown" id="time-estimate-breakdown-hv1"></div>
+            </div>
+
             <div class="process-buttons-row">
                 <button id="btn-process-hv1" class="btn-primary">Processar Vídeo(s)</button>
                 <button id="btn-voltar" class="btn-secondary" onclick="restoreConfig()">Resetar Config</button>
@@ -364,6 +374,16 @@
                         </div>
                     </div>
                 </div>
+            </div>
+
+            <!-- Estimativa de Tempo HV2 -->
+            <div id="time-estimate-hv2" class="time-estimate-panel hidden">
+                <div class="time-estimate-header">
+                    <span class="time-estimate-icon">&#9201;</span>
+                    <span class="time-estimate-title">Estimativa de Tempo</span>
+                </div>
+                <div class="time-estimate-value" id="time-estimate-value-hv2">--</div>
+                <div class="time-estimate-breakdown" id="time-estimate-breakdown-hv2"></div>
             </div>
 
             <button id="btn-process-hv2" class="btn-primary">Processar com Hide Video 2 <span class="info-icon" data-tooltip="Inicia a esteganografia LSB. Muito rápido, não requer GPU.">i</span></button>
@@ -589,7 +609,7 @@
             console.error('[UNHANDLED PROMISE]', e.reason);
         });
     </script>
-    <script src="/js/app.js?v=12"></script>
+    <script src="/js/app.js?v=13"></script>
     <script src="/js/upload.js?v=6"></script>
     <script src="/js/websocket.js?v=6"></script>
     <script src="/js/comparison.js?v=6"></script>

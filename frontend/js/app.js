@@ -98,11 +98,157 @@ const APP_STATE = {
     },
 };
 
+// === Quality Presets (mirrors backend/config.py) ===
+const QUALITY_PRESETS = {
+    preview:  { method: 'fgsm', keyframe_interval: 30, pgd_steps: 1 },
+    fast:     { method: 'fgsm', keyframe_interval: 5,  pgd_steps: 1 },
+    standard: { method: 'pgd',  keyframe_interval: 5,  pgd_steps: 10 },
+    high:     { method: 'pgd',  keyframe_interval: 1,  pgd_steps: 20 },
+    vps_cpu:  { method: 'pgd',  keyframe_interval: 1,  pgd_steps: 1, uap: true },
+};
+
+// === Time Estimation ===
+function estimateProcessingTime() {
+    const info = APP_STATE.videoInfo;
+    if (!info || !info.total_frames) return null;
+
+    const cfg = APP_STATE.config;
+    const totalFrames = info.total_frames;
+    const preset = QUALITY_PRESETS[cfg.quality] || QUALITY_PRESETS.vps_cpu;
+    const isHV2 = APP_STATE.hideMode === 'hide_video_2';
+
+    // Cost per PGD step (seconds) — approximate, CPU-biased
+    const stepCost = 1.2;
+    const streamCostPerFrame = 0.008;
+    const interpolateCostPerFrame = 0.003;
+    const lsbCostPerFrame = 0.002;
+
+    let perturbTime = 0;
+    let audioTime = 0;
+    let reconstructTime = totalFrames * 0.004;
+    let metadataTime = cfg.metadata_clean ? 1 : 0;
+
+    if (isHV2) {
+        // LSB base: very fast
+        perturbTime = totalFrames * lsbCostPerFrame;
+
+        // If OCR or Face attack is on, add adversarial two-pass
+        if (cfg.ocr_attack || cfg.face_attack) {
+            const uapSteps = (cfg.uap_sample_size || 15) * (cfg.uap_epochs || 5) * stepCost;
+            const streaming = totalFrames * streamCostPerFrame;
+            perturbTime += uapSteps + streaming;
+        }
+    } else {
+        // HV1
+        const isUAP = cfg.uap_mode || preset.uap;
+
+        if (isUAP) {
+            const sampleSize = cfg.uap_sample_size || 15;
+            const epochs = cfg.uap_epochs || 5;
+            perturbTime = sampleSize * epochs * stepCost + totalFrames * streamCostPerFrame;
+        } else {
+            const kfInterval = preset.keyframe_interval;
+            const steps = preset.pgd_steps;
+            const keyframes = Math.ceil(totalFrames / kfInterval);
+            const interpolated = totalFrames - keyframes;
+            perturbTime = keyframes * steps * stepCost + interpolated * interpolateCostPerFrame;
+        }
+
+        // Multipliers
+        if (cfg.ensemble_enabled) perturbTime *= 2.5;
+        if (cfg.compression_robust) perturbTime *= 1.2;
+        if (cfg.hash_attack) perturbTime *= 1.1;
+        if (cfg.embedding_diversity) perturbTime *= 1.1;
+        if (cfg.nsfw_attack) perturbTime *= 1.15;
+        if (cfg.ocr_attack) perturbTime *= 1.15;
+        if (cfg.face_attack) perturbTime *= 1.15;
+    }
+
+    // Audio
+    if (cfg.audio_perturb) {
+        const modes = (cfg.audio_mode || 'combined').split(',');
+        audioTime = 3 + Math.max(0, modes.length - 1);
+    }
+
+    // Batch multiplier
+    let batchCount = 1;
+    if (typeof BATCH_STATE !== 'undefined' && BATCH_STATE.isBatch) {
+        batchCount = BATCH_STATE.files.filter(f => f.status === 'uploaded').length || 1;
+    }
+
+    const totalSec = (perturbTime + audioTime + reconstructTime + metadataTime) * batchCount;
+
+    // Range: min = 0.6x (optimistic), max = 1.5x (pessimistic)
+    const minSec = Math.max(1, Math.round(totalSec * 0.6));
+    const maxSec = Math.max(2, Math.round(totalSec * 1.5));
+
+    return { minSec, maxSec, perturbTime, audioTime, reconstructTime, batchCount };
+}
+
+function formatTimeRange(minSec, maxSec) {
+    function fmt(sec) {
+        sec = Math.round(sec);
+        if (sec < 60) return `${sec}s`;
+        if (sec < 3600) {
+            const m = Math.floor(sec / 60);
+            const s = sec % 60;
+            return s > 0 ? `${m}min ${s}s` : `${m}min`;
+        }
+        const h = Math.floor(sec / 3600);
+        const m = Math.floor((sec % 3600) / 60);
+        return m > 0 ? `${h}h ${m}min` : `${h}h`;
+    }
+    if (maxSec < 5) return '< 5s';
+    if (minSec === maxSec) return `~${fmt(minSec)}`;
+    return `~${fmt(minSec)} - ${fmt(maxSec)}`;
+}
+
+function updateTimeEstimate() {
+    const est = estimateProcessingTime();
+
+    const panelHV1 = document.getElementById('time-estimate-hv1');
+    const panelHV2 = document.getElementById('time-estimate-hv2');
+    const valueHV1 = document.getElementById('time-estimate-value-hv1');
+    const valueHV2 = document.getElementById('time-estimate-value-hv2');
+    const breakdownHV1 = document.getElementById('time-estimate-breakdown-hv1');
+    const breakdownHV2 = document.getElementById('time-estimate-breakdown-hv2');
+
+    if (!est) {
+        if (panelHV1) panelHV1.classList.add('hidden');
+        if (panelHV2) panelHV2.classList.add('hidden');
+        return;
+    }
+
+    const timeStr = formatTimeRange(est.minSec, est.maxSec);
+
+    // Breakdown parts
+    const parts = [];
+    if (est.perturbTime > 1) parts.push(`Perturbacao: ~${formatTimeRange(Math.round(est.perturbTime * 0.6), Math.round(est.perturbTime * 1.5))}`);
+    if (est.audioTime > 0) parts.push(`Audio: ~${Math.round(est.audioTime)}s`);
+    if (est.reconstructTime > 1) parts.push(`Reconstrucao: ~${Math.round(est.reconstructTime)}s`);
+    if (est.batchCount > 1) parts.push(`x${est.batchCount} videos`);
+    const breakdownHTML = parts.map(p => `<span>${p}</span>`).join('');
+
+    const isHV1 = APP_STATE.hideMode === 'hide_video_1';
+
+    if (panelHV1) {
+        panelHV1.classList.toggle('hidden', !isHV1);
+        if (valueHV1) valueHV1.textContent = timeStr;
+        if (breakdownHV1) breakdownHV1.innerHTML = breakdownHTML;
+    }
+    if (panelHV2) {
+        panelHV2.classList.toggle('hidden', isHV1);
+        if (valueHV2) valueHV2.textContent = timeStr;
+        if (breakdownHV2) breakdownHV2.innerHTML = breakdownHTML;
+    }
+}
+
 // Restaurar configuração anterior
 function restoreConfig() {
     Object.assign(APP_STATE.config, JSON.parse(JSON.stringify(PREVIOUS_CONFIG)));
     // Atualizar UI para refletir config restaurada
     syncUIFromConfig();
+    updateTimeEstimate();
     alert('Configuração anterior restaurada (Standard, PGD, sem UAP).');
 }
 
@@ -445,6 +591,7 @@ function applyPlatformPreset(platform) {
         cfg.metadata_mode = preset.metadata_mode || 'strip';
 
         syncUIFromConfig();
+        updateTimeEstimate();
     }
 
     // Auto-open advanced for custom
@@ -516,6 +663,8 @@ function initModeSelector() {
                 showSection('audio-section');
                 showSection('metadata-section');
             }
+
+            updateTimeEstimate();
         });
     });
 }
@@ -628,6 +777,8 @@ function updateConfigVisibility() {
     if (yoloConfig) yoloConfig.classList.toggle('hidden', target === 'clip');
     if (clipConfig) clipConfig.classList.toggle('hidden', target === 'yolo');
     if (weightConfig) weightConfig.classList.toggle('hidden', target !== 'both');
+
+    updateTimeEstimate();
 }
 
 // === Sliders ===
@@ -678,6 +829,7 @@ function initEnsembleControls() {
     toggle.addEventListener('change', () => {
         APP_STATE.config.ensemble_enabled = toggle.checked;
         modelsConfig.classList.toggle('hidden', !toggle.checked);
+        updateTimeEstimate();
     });
 
     document.querySelectorAll('.ensemble-model-cb').forEach(cb => {
@@ -698,6 +850,7 @@ function initRobustnessControls() {
     if (compToggle) {
         compToggle.addEventListener('change', () => {
             APP_STATE.config.compression_robust = compToggle.checked;
+            updateTimeEstimate();
         });
     }
 
@@ -708,6 +861,7 @@ function initRobustnessControls() {
         hashToggle.addEventListener('change', () => {
             APP_STATE.config.hash_attack = hashToggle.checked;
             hashConfig.classList.toggle('hidden', !hashToggle.checked);
+            updateTimeEstimate();
         });
     }
 
@@ -728,6 +882,7 @@ function initRobustnessControls() {
         divToggle.addEventListener('change', () => {
             APP_STATE.config.embedding_diversity = divToggle.checked;
             divConfig.classList.toggle('hidden', !divToggle.checked);
+            updateTimeEstimate();
         });
     }
 
@@ -748,6 +903,7 @@ function initRobustnessControls() {
         nsfwToggle.addEventListener('change', () => {
             APP_STATE.config.nsfw_attack = nsfwToggle.checked;
             nsfwConfig.classList.toggle('hidden', !nsfwToggle.checked);
+            updateTimeEstimate();
         });
     }
 
@@ -773,6 +929,7 @@ function initRobustnessControls() {
             if (hv2Toggle) hv2Toggle.checked = ocrToggle.checked;
             const hv2Config = document.getElementById('hv2-ocr-attack-config');
             if (hv2Config) hv2Config.classList.toggle('hidden', !ocrToggle.checked);
+            updateTimeEstimate();
         });
     }
 
@@ -803,6 +960,7 @@ function initRobustnessControls() {
             if (hv2Toggle) hv2Toggle.checked = faceToggle.checked;
             const hv2Config = document.getElementById('hv2-face-attack-config');
             if (hv2Config) hv2Config.classList.toggle('hidden', !faceToggle.checked);
+            updateTimeEstimate();
         });
     }
 
@@ -833,6 +991,7 @@ function initRobustnessControls() {
             if (hv1Toggle) hv1Toggle.checked = hv2OcrToggle.checked;
             const hv1Config = document.getElementById('ocr-attack-config');
             if (hv1Config) hv1Config.classList.toggle('hidden', !hv2OcrToggle.checked);
+            updateTimeEstimate();
         });
     }
 
@@ -863,6 +1022,7 @@ function initRobustnessControls() {
             if (hv1Toggle) hv1Toggle.checked = hv2FaceToggle.checked;
             const hv1Config = document.getElementById('face-attack-config');
             if (hv1Config) hv1Config.classList.toggle('hidden', !hv2FaceToggle.checked);
+            updateTimeEstimate();
         });
     }
 
@@ -891,6 +1051,7 @@ function initAudioControls() {
     toggle.addEventListener('change', () => {
         APP_STATE.config.audio_perturb = toggle.checked;
         audioConfig.classList.toggle('hidden', !toggle.checked);
+        updateTimeEstimate();
     });
 
     // Audio intensity slider
@@ -1389,6 +1550,7 @@ function hideSection(sectionId) {
 function onUploadComplete(videoId, videoInfo) {
     console.log('[onUploadComplete] videoId:', videoId, 'isBatch:', typeof BATCH_STATE !== 'undefined' ? BATCH_STATE.isBatch : 'N/A');
     APP_STATE.videoId = videoId;
+    APP_STATE.videoInfo = videoInfo || null;
     showSection('mode-section');
 
     // Show the config for current mode
@@ -1399,6 +1561,9 @@ function onUploadComplete(videoId, videoInfo) {
     // Show audio and metadata sections (works with both modes)
     showSection('audio-section');
     showSection('metadata-section');
+
+    // Update time estimate
+    updateTimeEstimate();
 }
 
 // Called when processing completes
