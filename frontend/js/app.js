@@ -127,76 +127,107 @@ function estimateProcessingTime() {
     const preset = QUALITY_PRESETS[cfg.quality] || QUALITY_PRESETS.vps_cpu;
     const isHV2 = APP_STATE.hideMode === 'hide_video_2';
 
-    // Cost per PGD step per keyframe (seconds) — accounts for batch processing (8 frames/batch)
-    // Real cost: ~0.5-0.7s per keyframe total for 10 steps = ~0.06s per step per keyframe
-    const stepCostPerKeyframe = 0.06;
-    const streamCostPerFrame = 0.005;
-    const interpolateCostPerFrame = 0.001;
+    // === Per-step costs (seconds per PGD step per keyframe batch) ===
+    // Base: YOLO forward+backward (~0.08s) + CLIP forward+backward (~0.08s)
+    const baseStepCost = 0.16;
+    // Face: detection (~0.15s) + crop/resize + ArcFace forward+backward (~0.12s)
+    const faceStepCost = 0.30;
+    // Face ensemble: 3x forward passes (ArcFace+CosFace+AdaFace) + backward
+    const faceEnsembleStepCost = 0.70;
+    // Face freq + makeup adds ~0.1s per step
+    const faceFreqMakeupCost = 0.10;
+    // Additional attack costs per step
+    const nsfwStepCost = 0.08;
+    const ocrStepCost = 0.10;
+
+    const streamCostPerFrame = 0.008;
+    const interpolateCostPerFrame = 0.003;
     const lsbCostPerFrame = 0.002;
 
-    // Fixed costs (extraction, classification, verification, ffmpeg re-encode)
-    const extractionTime = 3;
+    // Fixed costs
+    const durationSec = (info.duration_sec && isFinite(info.duration_sec)) ? info.duration_sec : totalFrames / 30;
+    // Extraction: ~0.01s/frame for decode
+    const extractionTime = Math.max(3, totalFrames * 0.01);
     const classificationTime = 15;
     const verificationTime = 12;
-    const durationSec = (info.duration_sec && isFinite(info.duration_sec)) ? info.duration_sec : totalFrames / 30;
-    const ffmpegReencodeTime = Math.max(20, durationSec * 0.6);
+    // ffmpeg re-encode: ~1-2s per second of video
+    const ffmpegReencodeTime = Math.max(20, durationSec * 1.5);
+    // Temporal smoothing + interpolation post-processing
+    const postProcessTime = Math.max(2, totalFrames * 0.002);
 
     let perturbTime = 0;
     let audioTime = 0;
-    let reconstructTime = ffmpegReencodeTime;
+    let reconstructTime = ffmpegReencodeTime + postProcessTime;
     let metadataTime = cfg.metadata_clean ? 1 : 0;
     let overheadTime = extractionTime + classificationTime + verificationTime;
+
+    // Compute step cost based on active attacks
+    function computeStepCost() {
+        let cost = baseStepCost;
+        if (cfg.nsfw_attack) cost += nsfwStepCost;
+        if (cfg.ocr_attack) cost += ocrStepCost;
+        if (cfg.face_attack) {
+            if (cfg.face_ensemble) {
+                cost += faceEnsembleStepCost;
+            } else {
+                cost += faceStepCost;
+            }
+            if (cfg.face_freq_attack || cfg.face_makeup_attack) {
+                cost += faceFreqMakeupCost;
+            }
+        }
+        if (cfg.compression_robust) cost *= 1.15;
+        if (cfg.hash_attack) cost += 0.04;
+        if (cfg.embedding_diversity) cost += 0.05;
+        if (cfg.ensemble_enabled) cost *= 2.0;
+        return cost;
+    }
 
     if (isHV2) {
         // LSB base: very fast (bitwise op, 64 frames/batch)
         perturbTime = totalFrames * lsbCostPerFrame;
-        overheadTime = extractionTime + 5; // minimal classification for HV2
+        overheadTime = extractionTime + 5;
 
-        // If OCR or Face attack is on, add adversarial two-pass (UAP-like)
+        // If OCR or Face attack is on, add adversarial two-pass
         if (cfg.ocr_attack || cfg.face_attack) {
-            // HV2 two-pass uses keyframe-based PGD (not UAP)
             const faceOnly = cfg.face_attack && !cfg.ocr_attack;
             const ocrOnly = cfg.ocr_attack && !cfg.face_attack;
             const twoPassSteps = faceOnly ? 8 : (ocrOnly ? 8 : 5);
             const twoPassKfInterval = faceOnly ? 10 : 5;
             const twoPassKeyframes = Math.ceil(totalFrames / twoPassKfInterval);
-            perturbTime += twoPassKeyframes * twoPassSteps * stepCostPerKeyframe;
-            // Face advanced features multipliers for HV2 two-pass
+
+            // Two-pass uses CombinedAttack: step cost depends on active attacks
+            let twoPassStepCost = baseStepCost;
             if (cfg.face_attack) {
-                if (cfg.face_ensemble) perturbTime *= 2.5;
-                if (cfg.face_freq_attack) perturbTime *= 1.15;
-                if (cfg.face_makeup_attack) perturbTime *= 1.15;
+                if (cfg.face_ensemble) {
+                    twoPassStepCost += faceEnsembleStepCost;
+                } else {
+                    twoPassStepCost += faceStepCost;
+                }
+                if (cfg.face_freq_attack || cfg.face_makeup_attack) {
+                    twoPassStepCost += faceFreqMakeupCost;
+                }
             }
+            if (cfg.ocr_attack) twoPassStepCost += ocrStepCost;
+
+            perturbTime += twoPassKeyframes * twoPassSteps * twoPassStepCost;
         }
     } else {
         // HV1
         const isUAP = cfg.uap_mode || preset.uap;
+        const stepCost = computeStepCost();
 
         if (isUAP) {
             const sampleSize = cfg.uap_sample_size || 15;
             const epochs = cfg.uap_epochs || 5;
-            // UAP: compute on sample frames, then stream-apply to all
-            perturbTime = sampleSize * epochs * 10 * stepCostPerKeyframe + totalFrames * streamCostPerFrame;
+            // UAP: each epoch iterates all samples, ~10 gradient steps per sample
+            perturbTime = sampleSize * epochs * stepCost + totalFrames * streamCostPerFrame;
         } else {
             const kfInterval = preset.keyframe_interval;
             const steps = preset.pgd_steps;
             const keyframes = Math.ceil(totalFrames / kfInterval);
             const interpolated = totalFrames - keyframes;
-            perturbTime = keyframes * steps * stepCostPerKeyframe + interpolated * interpolateCostPerFrame;
-        }
-
-        // Multipliers
-        if (cfg.ensemble_enabled) perturbTime *= 2.5;
-        if (cfg.compression_robust) perturbTime *= 1.2;
-        if (cfg.hash_attack) perturbTime *= 1.1;
-        if (cfg.embedding_diversity) perturbTime *= 1.1;
-        if (cfg.nsfw_attack) perturbTime *= 1.15;
-        if (cfg.ocr_attack) perturbTime *= 1.15;
-        if (cfg.face_attack) {
-            perturbTime *= 1.15;
-            if (cfg.face_ensemble) perturbTime *= 2.5;
-            if (cfg.face_freq_attack) perturbTime *= 1.15;
-            if (cfg.face_makeup_attack) perturbTime *= 1.15;
+            perturbTime = keyframes * steps * stepCost + interpolated * interpolateCostPerFrame;
         }
     }
 
@@ -215,9 +246,9 @@ function estimateProcessingTime() {
     const perVideoCost = perturbTime + audioTime + reconstructTime + metadataTime + overheadTime;
     const totalSec = perVideoCost * batchCount;
 
-    // Range: min = 0.7x (optimistic GPU), max = 1.8x (pessimistic CPU/load)
-    const minSec = Math.max(2, Math.round(totalSec * 0.7));
-    const maxSec = Math.max(5, Math.round(totalSec * 1.8));
+    // Range: min = 0.8x (optimistic), max = 1.5x (pessimistic CPU/load)
+    const minSec = Math.max(5, Math.round(totalSec * 0.8));
+    const maxSec = Math.max(10, Math.round(totalSec * 1.5));
 
     return { minSec, maxSec, perturbTime, audioTime, reconstructTime, overheadTime, batchCount };
 }
