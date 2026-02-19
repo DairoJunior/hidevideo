@@ -148,16 +148,13 @@ function estimateProcessingTime() {
 
         // If OCR or Face attack is on, add adversarial two-pass (UAP-like)
         if (cfg.ocr_attack || cfg.face_attack) {
-            const sampleSize = cfg.uap_sample_size || 15;
-            const epochs = cfg.uap_epochs || 5;
-            // Aggressive params: face uses 15 steps, ocr uses 10
+            // HV2 two-pass uses keyframe-based PGD (not UAP)
             const faceOnly = cfg.face_attack && !cfg.ocr_attack;
             const ocrOnly = cfg.ocr_attack && !cfg.face_attack;
-            const twoPassSteps = faceOnly ? 15 : (ocrOnly ? 10 : 10);
-            // UAP: sample_size frames × epochs × steps per epoch
-            const uapTime = sampleSize * epochs * twoPassSteps * stepCostPerKeyframe;
-            const streaming = totalFrames * streamCostPerFrame;
-            perturbTime += uapTime + streaming;
+            const twoPassSteps = faceOnly ? 8 : (ocrOnly ? 8 : 5);
+            const twoPassKfInterval = faceOnly ? 10 : 5;
+            const twoPassKeyframes = Math.ceil(totalFrames / twoPassKfInterval);
+            perturbTime += twoPassKeyframes * twoPassSteps * stepCostPerKeyframe;
         }
     } else {
         // HV1

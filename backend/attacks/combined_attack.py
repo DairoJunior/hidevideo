@@ -110,6 +110,7 @@ class CombinedAttack:
         self.face_mode = face_mode
         self.face_reference_id = face_reference_id
         self._face_targeted = False
+        self._cached_ref_embedding = None  # Pre-loaded reference embedding
 
         if device is None:
             device = get_device()
@@ -123,6 +124,24 @@ class CombinedAttack:
         self._ocr_std = OCR_STD.to(self.device)
         self._face_mean = FACE_MEAN.to(self.device)
         self._face_std = FACE_STD.to(self.device)
+
+        # Pre-load targeted face reference embedding once at init
+        if self.face_attack and self.face_mode == "impersonate" and self.face_reference_id:
+            from backend.storage.file_store import file_store
+            from pathlib import Path
+            ref_info = file_store.get_file(self.face_reference_id)
+            if ref_info:
+                emb_path = Path(ref_info["path"]).with_suffix(".pt")
+                if emb_path.exists():
+                    self._cached_ref_embedding = torch.load(
+                        str(emb_path), map_location=self.device,
+                        weights_only=True,
+                    )
+                    self._face_targeted = True
+                    logger.info(
+                        f"Targeted face attack: pre-loaded reference embedding "
+                        f"from {emb_path} (shape={self._cached_ref_embedding.shape})"
+                    )
 
         self.target_features = encode_target_text(target_text)
         self.original_features = (
@@ -305,6 +324,7 @@ class CombinedAttack:
     def _compute_face_gradient(
         self, images_01: torch.Tensor, frames_bgr: List[np.ndarray],
         original_face_features: torch.Tensor = None,
+        cached_boxes: list = None,
     ) -> torch.Tensor:
         """Compute gradient for face identity disruption/impersonation loss."""
         grad = compute_face_gradient_for_frame(
@@ -314,6 +334,7 @@ class CombinedAttack:
             device=self.device,
             feature_weight=self.face_feature_weight,
             targeted=self._face_targeted,
+            cached_boxes=cached_boxes,
         )
         return grad
 
@@ -373,10 +394,15 @@ class CombinedAttack:
 
         # Cache face embeddings for identity attack
         original_face_features = None
-        self._face_targeted = False
+        cached_face_boxes = None
         if self.face_attack:
-            # Targeted mode: load pre-computed reference embedding
-            if self.face_mode == "impersonate" and self.face_reference_id:
+            from backend.models.face_wrapper import detect_faces_cv
+
+            # Use pre-loaded reference embedding (targeted mode)
+            if self._cached_ref_embedding is not None:
+                original_face_features = self._cached_ref_embedding
+            elif self.face_mode == "impersonate" and self.face_reference_id:
+                # Fallback: try loading from disk (shouldn't happen normally)
                 from backend.storage.file_store import file_store
                 from pathlib import Path
                 ref_info = file_store.get_file(self.face_reference_id)
@@ -385,23 +411,16 @@ class CombinedAttack:
                     if emb_path.exists():
                         original_face_features = torch.load(
                             str(emb_path), map_location=self.device,
+                            weights_only=True,
                         )
                         self._face_targeted = True
-                        logger.info(
-                            f"Targeted face attack: loaded reference embedding "
-                            f"from {emb_path} (shape={original_face_features.shape})"
-                        )
-                if original_face_features is None:
-                    logger.warning(
-                        "Targeted face attack requested but reference not found, "
-                        "falling back to untargeted"
-                    )
 
             # Untargeted mode (or fallback): extract from video's own face
             if original_face_features is None:
+                self._face_targeted = False
                 with torch.no_grad():
                     from backend.models.face_wrapper import (
-                        detect_faces_cv, face_forward_with_grad as face_fwd,
+                        face_forward_with_grad as face_fwd,
                     )
                     fm = self._face_mean
                     fs = self._face_std
@@ -430,6 +449,9 @@ class CombinedAttack:
                         break  # One frame for initial caching
                     if face_embs:
                         original_face_features = torch.cat(face_embs, dim=0)
+
+            # Pre-detect face bboxes once for the whole batch (reused across PGD steps)
+            cached_face_boxes = [detect_faces_cv(f) for f in frames_bgr]
 
         for step in range(self.steps):
             perturbed = original + delta
@@ -480,6 +502,7 @@ class CombinedAttack:
             if self.face_attack:
                 face_grad = self._compute_face_gradient(
                     perturbed, frames_bgr, original_face_features,
+                    cached_boxes=cached_face_boxes,
                 )
                 face_norm = face_grad.norm(p=2)
                 if face_norm > 1e-8:

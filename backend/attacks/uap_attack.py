@@ -121,6 +121,7 @@ class UAPAttack:
         self.face_mode = face_mode
         self.face_reference_id = face_reference_id
         self._face_targeted = False
+        self._cached_ref_embedding = None
 
         if device is None:
             device = get_device()
@@ -134,6 +135,24 @@ class UAPAttack:
         self._ocr_std = OCR_STD.to(self.device)
         self._face_mean = FACE_MEAN.to(self.device)
         self._face_std = FACE_STD.to(self.device)
+
+        # Pre-load targeted face reference embedding once at init
+        if self.face_attack and self.face_mode == "impersonate" and self.face_reference_id:
+            from backend.storage.file_store import file_store
+            from pathlib import Path
+            ref_info = file_store.get_file(self.face_reference_id)
+            if ref_info:
+                emb_path = Path(ref_info["path"]).with_suffix(".pt")
+                if emb_path.exists():
+                    self._cached_ref_embedding = torch.load(
+                        str(emb_path), map_location=self.device,
+                        weights_only=True,
+                    )
+                    self._face_targeted = True
+                    logger.info(
+                        f"UAP targeted face: pre-loaded reference embedding "
+                        f"from {emb_path} (shape={self._cached_ref_embedding.shape})"
+                    )
 
         self.target_features = None
         self.original_features = None
@@ -302,6 +321,7 @@ class UAPAttack:
     def _face_gradient(
         self, perturbed: torch.Tensor, sample_frames_bgr: list,
         original_face_features: torch.Tensor = None,
+        cached_boxes: list = None,
     ) -> torch.Tensor:
         """Compute gradient for face identity disruption/impersonation loss.
 
@@ -315,6 +335,7 @@ class UAPAttack:
             device=self.device,
             feature_weight=self.face_feature_weight,
             targeted=self._face_targeted,
+            cached_boxes=cached_boxes,
         )
         return grad
 
@@ -415,10 +436,13 @@ class UAPAttack:
 
         # Cache face features for identity disruption/impersonation
         original_face_features = None
-        self._face_targeted = False
+        cached_face_boxes_per_sample = None
         if self.face_attack:
-            # Targeted mode: load pre-computed reference embedding
-            if self.face_mode == "impersonate" and self.face_reference_id:
+            # Use pre-loaded reference embedding (targeted mode)
+            if self._cached_ref_embedding is not None:
+                original_face_features = self._cached_ref_embedding
+            elif self.face_mode == "impersonate" and self.face_reference_id:
+                # Fallback: try loading from disk
                 from backend.storage.file_store import file_store
                 from pathlib import Path
                 ref_info = file_store.get_file(self.face_reference_id)
@@ -427,20 +451,13 @@ class UAPAttack:
                     if emb_path.exists():
                         original_face_features = torch.load(
                             str(emb_path), map_location=self.device,
+                            weights_only=True,
                         )
                         self._face_targeted = True
-                        logger.info(
-                            f"UAP targeted face attack: loaded reference embedding "
-                            f"from {emb_path} (shape={original_face_features.shape})"
-                        )
-                if original_face_features is None:
-                    logger.warning(
-                        "UAP targeted face attack requested but reference not found, "
-                        "falling back to untargeted"
-                    )
 
             # Untargeted mode (or fallback): extract from video's own face
             if original_face_features is None:
+                self._face_targeted = False
                 with torch.no_grad():
                     from backend.models.face_wrapper import (
                         detect_faces_cv, FACE_MEAN as FM, FACE_STD as FS,
@@ -474,6 +491,10 @@ class UAPAttack:
                         logger.info(f"Cached {len(face_embs)} face embeddings for UAP")
                     else:
                         logger.info("No faces detected in reference frame for UAP")
+
+            # Pre-detect face bboxes once for all sample frames (reused across epochs)
+            from backend.models.face_wrapper import detect_faces_cv as _detect
+            cached_face_boxes_per_sample = [_detect(f) for f in sample_frames_bgr]
 
         mode_str = "ensemble" if use_ensemble else self.target_model
         logger.info(
@@ -545,8 +566,10 @@ class UAPAttack:
 
                 # Add face identity disruption gradient (if enabled)
                 if self.face_attack:
+                    _sample_boxes = [cached_face_boxes_per_sample[i]] if cached_face_boxes_per_sample else None
                     face_grad = self._face_gradient(
                         perturbed, [sample_frames_bgr[i]], original_face_features,
+                        cached_boxes=_sample_boxes,
                     )
                     face_norm = face_grad.norm(p=2)
                     if face_norm > 1e-8:

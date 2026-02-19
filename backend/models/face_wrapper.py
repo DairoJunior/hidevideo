@@ -407,6 +407,7 @@ def compute_face_gradient_for_frame(
     device: torch.device,
     feature_weight: float = 0.5,
     targeted: bool = False,
+    cached_boxes: Optional[List] = None,
 ) -> torch.Tensor:
     """Compute face identity disruption/impersonation gradient for full frames.
 
@@ -422,6 +423,8 @@ def compute_face_gradient_for_frame(
         feature_weight: weight for feature-level vs embedding-level loss.
         targeted: if True, push toward the reference (impersonation) instead
                   of away from it (disruption).
+        cached_boxes: pre-detected face boxes per frame (avoids re-detection
+                      across PGD steps). List of lists of (x1,y1,x2,y2).
 
     Returns:
         (B, 3, H, W) gradient tensor (zero outside face regions).
@@ -434,7 +437,10 @@ def compute_face_gradient_for_frame(
     full_grad = torch.zeros_like(images_01)
 
     for i, frame_bgr in enumerate(frames_bgr):
-        boxes = detect_faces_cv(frame_bgr)
+        if cached_boxes is not None:
+            boxes = cached_boxes[i]
+        else:
+            boxes = detect_faces_cv(frame_bgr)
         if not boxes:
             continue
 

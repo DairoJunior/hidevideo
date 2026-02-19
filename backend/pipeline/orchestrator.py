@@ -210,18 +210,21 @@ def run_pipeline(
             _has_face = bool(attack_config.get("face_attack"))
 
             # Aggressive params: when face/ocr is sole attack, maximize its lambda
-            # Face needs higher eps (10/255) and more steps (15) to disrupt embeddings
+            # Face: higher eps (12/255) compensates fewer steps (8) for speed
             # NOTE: eps from frontend is always 4/255 (Pydantic default), so we override it
-            _two_pass_eps = 10 / 255 if _has_face else 4 / 255
-            _two_pass_steps = 15 if _face_only else (10 if _ocr_only else 5)
+            _two_pass_eps = 12 / 255 if _has_face else 4 / 255
+            _two_pass_steps = 8 if _face_only else (8 if _ocr_only else 5)
             _two_pass_lambda_face = 1.0 if _face_only else attack_config.get("lambda_face", 0.5)
             _two_pass_lambda_ocr = 1.0 if _ocr_only else attack_config.get("lambda_ocr", 0.5)
+            # Face-only: wider keyframe interval (10) since face region is spatially
+            # consistent and interpolation carries perturbation well
+            _two_pass_kf_interval = 10 if _face_only else keyframe_interval
 
             progress(25, "Pass 1/2: Adversarial perturbation (Anti-OCR/Face)...")
             logger.info(
-                f"HV2 two-pass aggressive params: eps={_two_pass_eps:.4f}, "
-                f"steps={_two_pass_steps}, lambda_face={_two_pass_lambda_face}, "
-                f"lambda_ocr={_two_pass_lambda_ocr}"
+                f"HV2 two-pass params: eps={_two_pass_eps:.4f}, "
+                f"steps={_two_pass_steps}, kf_interval={_two_pass_kf_interval}, "
+                f"lambda_face={_two_pass_lambda_face}, lambda_ocr={_two_pass_lambda_ocr}"
             )
             adv_config = {
                 "hide_mode": "hide_video_1",
@@ -252,7 +255,7 @@ def run_pipeline(
                 frames,
                 attack=adv_attack,
                 batch_size=batch_size,
-                keyframe_interval=attack_config.get("keyframe_interval", 5),
+                keyframe_interval=_two_pass_kf_interval,
                 progress_callback=lambda p, m: progress(p, m),
                 progress_base=25,
                 progress_range=27,
