@@ -471,7 +471,7 @@ class CombinedAttack:
                     fm = self._face_mean
                     fs = self._face_std
                     face_embs = []
-                    for frame_bgr in frames_bgr:
+                    for fi, frame_bgr in enumerate(frames_bgr):
                         boxes = detect_faces_cv(frame_bgr)
                         if not boxes:
                             continue
@@ -483,7 +483,7 @@ class CombinedAttack:
                             cx1, cy1 = int(nx1 * W), int(ny1 * H)
                             cx2, cy2 = int(nx2 * W), int(ny2 * H)
                             if cx2 > cx1 and cy2 > cy1:
-                                crop = original[:1, :, cy1:cy2, cx1:cx2]
+                                crop = original[fi:fi + 1, :, cy1:cy2, cx1:cx2]
                                 crop = F.interpolate(
                                     crop, size=(FACE_INPUT_SIZE, FACE_INPUT_SIZE),
                                     mode="bilinear", align_corners=False,
@@ -505,8 +505,8 @@ class CombinedAttack:
                     from backend.models.face_wrapper import face_ensemble_forward
                     fm = self._face_mean
                     fs = self._face_std
-                    # Use first face from first frame
-                    for frame_bgr in frames_bgr:
+                    # Use first face found in any frame
+                    for fi_e, frame_bgr in enumerate(frames_bgr):
                         boxes_tmp = detect_faces_cv(frame_bgr)
                         if not boxes_tmp:
                             continue
@@ -522,7 +522,7 @@ class CombinedAttack:
                         cx2t = int(nx2t * W_t)
                         cy2t = int(ny2t * H_t)
                         if cx2t > cx1t and cy2t > cy1t:
-                            crop_t = original[:1, :, cy1t:cy2t, cx1t:cx2t]
+                            crop_t = original[fi_e:fi_e + 1, :, cy1t:cy2t, cx1t:cx2t]
                             crop_t = F.interpolate(
                                 crop_t, size=(FACE_INPUT_SIZE, FACE_INPUT_SIZE),
                                 mode="bilinear", align_corners=False,
@@ -549,7 +549,7 @@ class CombinedAttack:
             if (self.face_freq_attack or self.face_makeup_attack) and self._cached_original_crops is None:
                 fm = self._face_mean
                 fs = self._face_std
-                for frame_bgr in frames_bgr:
+                for fi_c, frame_bgr in enumerate(frames_bgr):
                     boxes_tmp = detect_faces_cv(frame_bgr)
                     if not boxes_tmp:
                         continue
@@ -565,7 +565,7 @@ class CombinedAttack:
                     cx2t = int(nx2t * W_t)
                     cy2t = int(ny2t * H_t)
                     if cx2t > cx1t and cy2t > cy1t:
-                        crop_t = original[:1, :, cy1t:cy2t, cx1t:cx2t]
+                        crop_t = original[fi_c:fi_c + 1, :, cy1t:cy2t, cx1t:cx2t]
                         crop_t = F.interpolate(
                             crop_t, size=(FACE_INPUT_SIZE, FACE_INPUT_SIZE),
                             mode="bilinear", align_corners=False,

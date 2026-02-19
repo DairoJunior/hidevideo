@@ -192,10 +192,12 @@ function estimateProcessingTime() {
         if (cfg.embedding_diversity) perturbTime *= 1.1;
         if (cfg.nsfw_attack) perturbTime *= 1.15;
         if (cfg.ocr_attack) perturbTime *= 1.15;
-        if (cfg.face_attack) perturbTime *= 1.15;
-        if (cfg.face_ensemble) perturbTime *= 2.5;
-        if (cfg.face_freq_attack) perturbTime *= 1.15;
-        if (cfg.face_makeup_attack) perturbTime *= 1.15;
+        if (cfg.face_attack) {
+            perturbTime *= 1.15;
+            if (cfg.face_ensemble) perturbTime *= 2.5;
+            if (cfg.face_freq_attack) perturbTime *= 1.15;
+            if (cfg.face_makeup_attack) perturbTime *= 1.15;
+        }
     }
 
     // Audio

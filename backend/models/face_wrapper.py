@@ -480,8 +480,9 @@ def face_ensemble_forward(img_tensor: torch.Tensor, models: List[str] = None) ->
     if not embeddings:
         # Fallback: at least use ArcFace (primary model)
         logger.warning("All ensemble models failed, falling back to ArcFace only")
-        m = get_face_model()
-        embeddings.append(m(img_tensor))
+        with torch.enable_grad():
+            m = get_face_model()
+            embeddings.append(m(img_tensor))
 
     return embeddings
 
@@ -504,6 +505,13 @@ def compute_ensemble_face_loss(
     Returns:
         Scalar loss.
     """
+    n_models = min(len(perturbed_embs), len(original_embs))
+    if n_models < len(perturbed_embs):
+        logger.warning(
+            f"Ensemble loss: mismatched lengths ({len(perturbed_embs)} perturbed "
+            f"vs {len(original_embs)} original), using first {n_models}"
+        )
+
     losses = []
     for p_emb, o_emb in zip(perturbed_embs, original_embs):
         cos_sim = F.cosine_similarity(p_emb, o_emb, dim=-1).mean()
@@ -643,7 +651,8 @@ def compute_adversarial_makeup_loss(
     weighted_delta = delta * attention
     magnitude_loss = -weighted_delta.abs().mean()  # maximize weighted perturbation
 
-    return smoothness + 0.3 * channel_consistency + 0.5 * magnitude_loss
+    total = smoothness + 0.3 * channel_consistency + 0.5 * magnitude_loss
+    return torch.clamp(total, min=-2.0, max=2.0)
 
 
 def extract_face_crops(
@@ -831,16 +840,15 @@ def compute_face_gradient_for_frame(
                 total_loss = emb_loss
 
                 # Feature-level loss (skip in targeted mode and ensemble mode)
-                if feature_weight > 0 and original_face_features is not None and not targeted and not face_ensemble:
+                if feature_weight > 0 and not targeted and not face_ensemble:
                     perturbed_feat = face_extract_features(crop_norm)
-                    if box_idx < original_face_features.size(0):
-                        ref_feat = original_face_features[box_idx:box_idx + 1]
-                        if ref_feat.shape[-1] != perturbed_feat.shape[-1]:
-                            feat_loss = -perturbed_feat.norm(dim=-1).mean()
-                        else:
-                            feat_loss = compute_face_feature_loss(
-                                perturbed_feat, ref_feat,
-                            )
+                    # Extract original features (2048-dim) from original crop
+                    if original_crops_cache is not None and box_idx < original_crops_cache.size(0):
+                        orig_crop_for_feat = original_crops_cache[box_idx:box_idx + 1]
+                        orig_crop_norm_feat = (orig_crop_for_feat - mean) / std
+                        with torch.no_grad():
+                            ref_feat = face_extract_features(orig_crop_norm_feat).detach()
+                        feat_loss = compute_face_feature_loss(perturbed_feat, ref_feat)
                     else:
                         feat_loss = -perturbed_feat.norm(dim=-1).mean()
 
