@@ -381,11 +381,17 @@
 
                 <div id="audio-perturb-config" class="sub-config hidden">
                     <div class="config-group">
-                        <label>Modo <span class="info-icon" data-tooltip="Ruído: adiciona frequências altas (>14kHz) inaudíveis. Jitter: micro-deslocamentos temporais. Combinado: ambos juntos.">i</span></label>
+                        <label>Modo <span class="info-icon" data-tooltip="Ruído HF: frequências altas inaudíveis. Jitter: micro-deslocamentos temporais. Psicoacústico: ruído mascarado pela percepção humana. Pitch: micro-shifts de tom. Formantes: perturba frequências vocais. Notch: filtros espectrais estreitos. Reverb: impulso de sala sintético. Todos: aplica todas as 7 técnicas em cadeia.">i</span></label>
                         <div class="button-group">
                             <button class="btn-toggle" data-field="audio_mode" data-value="noise">Ruído HF</button>
                             <button class="btn-toggle" data-field="audio_mode" data-value="jitter">Jitter</button>
                             <button class="btn-toggle active" data-field="audio_mode" data-value="combined">Combinado</button>
+                            <button class="btn-toggle" data-field="audio_mode" data-value="psycho">Psicoacústico</button>
+                            <button class="btn-toggle" data-field="audio_mode" data-value="pitch">Pitch Shift</button>
+                            <button class="btn-toggle" data-field="audio_mode" data-value="formant">Formantes</button>
+                            <button class="btn-toggle" data-field="audio_mode" data-value="notch">Notch Espectral</button>
+                            <button class="btn-toggle" data-field="audio_mode" data-value="room">Reverb Sintético</button>
+                            <button class="btn-toggle" data-field="audio_mode" data-value="all">Todos</button>
                         </div>
                     </div>
 
@@ -583,7 +589,7 @@
             console.error('[UNHANDLED PROMISE]', e.reason);
         });
     </script>
-    <script src="/js/app.js?v=10"></script>
+    <script src="/js/app.js?v=12"></script>
     <script src="/js/upload.js?v=6"></script>
     <script src="/js/websocket.js?v=6"></script>
     <script src="/js/comparison.js?v=6"></script>

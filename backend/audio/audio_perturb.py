@@ -3,21 +3,53 @@
 Applies imperceptible modifications to audio that disrupt AI analysis:
 - High-frequency noise (>14kHz): inaudible to most humans, confuses spectrograms
 - Time-domain jitter: micro time-shifts that break phonetic alignment
-- Combined mode: both techniques together
+- Psychoacoustic masking: noise hidden below perceptual thresholds
+- Pitch micro-shifting: subtle pitch changes that break ASR features
+- Formant perturbation: disrupts speaker ID by perturbing vocal resonances
+- Spectral notch injection: narrow-band IIR artifacts invisible to humans
+- Room impulse response spoofing: synthetic reverb confuses authenticity models
+- Combined: noise + jitter together
+- All: every technique in sequence
 
-Uses only numpy + ffmpeg (subprocess), no additional dependencies.
+Uses only numpy (no scipy, librosa, or torchaudio).
 """
 
 import logging
 import struct
-import subprocess
-import tempfile
-from pathlib import Path
-from typing import Tuple
+from typing import List, Tuple
 
 import numpy as np
 
 logger = logging.getLogger(__name__)
+
+# Valid perturbation modes
+VALID_MODES = {
+    "noise", "jitter", "combined",
+    "psycho", "pitch", "formant", "notch", "room",
+    "all",
+}
+
+# Order for "all" mode: signal-level first, then spectral, then spatial
+_ALL_MODE_CHAIN = [
+    "_apply_pitch_micro_shift",
+    "_apply_time_jitter",
+    "_add_high_freq_noise",
+    "_apply_psychoacoustic_masking",
+    "_apply_formant_perturbation",
+    "_apply_spectral_notch_injection",
+    "_apply_room_impulse_response",
+]
+
+# Map mode name → method name (for multi-mode dispatch)
+_MODE_DISPATCH = {
+    "noise": "_add_high_freq_noise",
+    "jitter": "_apply_time_jitter",
+    "psycho": "_apply_psychoacoustic_masking",
+    "pitch": "_apply_pitch_micro_shift",
+    "formant": "_apply_formant_perturbation",
+    "notch": "_apply_spectral_notch_injection",
+    "room": "_apply_room_impulse_response",
+}
 
 
 class AudioPerturber:
@@ -32,11 +64,29 @@ class AudioPerturber:
         """
         Args:
             intensity: 0.1-1.0, how aggressively to perturb audio.
-            mode: "noise" (high-freq), "jitter" (time-domain), "combined" (both).
+            mode: Single mode name, comma-separated list (e.g. "noise,pitch,formant"),
+                  or "all" / "combined".
             seed: Random seed for reproducibility.
         """
         self.intensity = max(0.1, min(1.0, intensity))
-        self.mode = mode
+
+        # Parse comma-separated modes into list
+        if isinstance(mode, str) and "," in mode:
+            self.modes = [m.strip() for m in mode.split(",") if m.strip()]
+        else:
+            self.modes = [mode]
+
+        # Validate each mode, remove invalid ones
+        invalid = [m for m in self.modes if m not in VALID_MODES]
+        if invalid:
+            logger.warning(f"Unknown audio mode(s) {invalid}, skipping")
+        self.modes = [m for m in self.modes if m in VALID_MODES]
+        if not self.modes:
+            logger.warning("No valid audio modes, falling back to 'combined'")
+            self.modes = ["combined"]
+
+        # Backward compat: self.mode = single string
+        self.mode = self.modes[0] if len(self.modes) == 1 else "multi"
         self.rng = np.random.RandomState(seed)
 
     def perturb_audio_file(self, input_wav: str, output_wav: str) -> bool:
@@ -56,18 +106,18 @@ class AudioPerturber:
                 logger.warning("Audio file is empty or unreadable")
                 return False
 
+            modes_str = ",".join(self.modes)
             logger.info(
                 f"Audio perturbation: {len(audio)} samples, "
-                f"{sample_rate}Hz, {n_channels}ch, mode={self.mode}"
+                f"{sample_rate}Hz, {n_channels}ch, modes=[{modes_str}]"
             )
 
-            if self.mode == "noise":
-                perturbed = self._add_high_freq_noise(audio, sample_rate)
-            elif self.mode == "jitter":
-                perturbed = self._apply_time_jitter(audio, sample_rate)
-            else:  # "combined"
-                perturbed = self._add_high_freq_noise(audio, sample_rate)
-                perturbed = self._apply_time_jitter(perturbed, sample_rate)
+            perturbed = audio.copy()
+
+            for mode in self.modes:
+                perturbed = self._apply_single_mode(
+                    perturbed, sample_rate, mode
+                )
 
             # Ensure no clipping
             perturbed = np.clip(perturbed, -1.0, 1.0)
@@ -79,6 +129,45 @@ class AudioPerturber:
         except Exception as e:
             logger.error(f"Audio perturbation failed: {e}")
             return False
+
+    def _apply_single_mode(
+        self, audio: np.ndarray, sample_rate: int, mode: str
+    ) -> np.ndarray:
+        """Apply a single perturbation mode, returning modified audio."""
+        if mode == "combined":
+            # Legacy mode: noise + jitter together
+            audio = self._add_high_freq_noise(audio, sample_rate)
+            audio = self._apply_time_jitter(audio, sample_rate)
+            return audio
+
+        if mode == "all":
+            # Apply full chain with fault tolerance
+            for method_name in _ALL_MODE_CHAIN:
+                try:
+                    method = getattr(self, method_name)
+                    audio = method(audio, sample_rate)
+                    logger.debug(f"Audio '{method_name}' applied")
+                except Exception as e:
+                    logger.warning(
+                        f"Audio '{method_name}' failed, skipping: {e}"
+                    )
+            return audio
+
+        # Individual mode via dispatch table
+        method_name = _MODE_DISPATCH.get(mode)
+        if method_name:
+            try:
+                method = getattr(self, method_name)
+                audio = method(audio, sample_rate)
+                logger.debug(f"Audio mode '{mode}' applied")
+            except Exception as e:
+                logger.warning(f"Audio mode '{mode}' failed: {e}")
+        else:
+            logger.warning(f"No dispatch for mode '{mode}', skipping")
+
+        return audio
+
+    # ── Existing methods ──
 
     def _add_high_freq_noise(
         self, audio: np.ndarray, sample_rate: int
@@ -96,13 +185,21 @@ class AudioPerturber:
         max_freq = min(20000, sample_rate // 2 - 100)  # Below Nyquist
 
         if min_freq >= max_freq:
-            # Sample rate too low for high-freq noise
+            # Sample rate too low for high-freq noise — use upper quarter of spectrum
             logger.warning(
                 f"Sample rate {sample_rate}Hz too low for high-freq noise, "
                 "using mid-high range"
             )
-            min_freq = max(8000, sample_rate // 4)
-            max_freq = sample_rate // 2 - 100
+            nyquist = sample_rate // 2
+            max_freq = max(nyquist - 100, nyquist // 2)
+            min_freq = max(nyquist // 2, 500)
+            if min_freq >= max_freq:
+                # Extremely low sample rate — use whatever range we can
+                min_freq = max(100, nyquist // 4)
+                max_freq = max(min_freq + 100, nyquist - 50)
+            if min_freq >= max_freq:
+                logger.warning(f"Sample rate {sample_rate}Hz too low for any HF noise, skipping")
+                return result
 
         t = np.arange(n_samples, dtype=np.float64) / sample_rate
 
@@ -133,8 +230,6 @@ class AudioPerturber:
             noise = noise / noise_max
 
         # Scale by intensity (very small amplitude for imperceptibility)
-        # At intensity=1.0, noise is about 1% of max amplitude
-        # At intensity=0.1, noise is about 0.1% of max amplitude
         scale = self.intensity * 0.01
         result = result + noise * scale
 
@@ -145,7 +240,7 @@ class AudioPerturber:
     ) -> np.ndarray:
         """Apply micro time-domain shifts to audio segments.
 
-        Shifts small segments by ±1-5ms, which disrupts the precise
+        Shifts small segments by +/-1-5ms, which disrupts the precise
         temporal alignment that speech recognition models rely on.
         """
         result = audio.copy()
@@ -207,6 +302,438 @@ class AudioPerturber:
 
         return result
 
+    # ── New methods ──
+
+    def _apply_psychoacoustic_masking(
+        self, audio: np.ndarray, sample_rate: int
+    ) -> np.ndarray:
+        """Add noise below psychoacoustic masking thresholds.
+
+        Uses a simplified psychoacoustic model:
+        1. Compute FFT of windowed segments
+        2. Compute spectral power density
+        3. Estimate masking thresholds per frequency bin
+        4. Inject noise just below masking thresholds
+
+        The noise is imperceptible because it falls below what the human
+        auditory system can detect in the presence of the masker signal.
+        """
+        result = audio.copy()
+        n_samples = len(audio)
+
+        # Window size: power of 2 for FFT (~23ms at 44.1kHz)
+        window_size = 2048 if sample_rate > 32000 else 1024
+        hop_size = window_size // 2
+
+        # Hann window for smooth analysis
+        window = 0.5 * (1 - np.cos(2 * np.pi * np.arange(window_size) / window_size))
+
+        n_windows = max(1, (n_samples - window_size) // hop_size + 1)
+
+        for w in range(n_windows):
+            start = w * hop_size
+            end = start + window_size
+            if end > n_samples:
+                break
+
+            segment = audio[start:end] * window
+
+            # FFT
+            spectrum = np.fft.rfft(segment)
+            power = np.abs(spectrum) ** 2
+            power_db = 10 * np.log10(power + 1e-10)
+
+            # Masking threshold: power_db minus offset
+            # Higher intensity = smaller offset = more noise allowed
+            masking_offset = 30.0 - 20.0 * self.intensity  # 10-30 dB below
+            threshold_db = power_db - masking_offset
+
+            # Generate noise spectrum below threshold
+            noise_power_db = threshold_db - 6  # 6dB safety margin
+            noise_magnitude = np.sqrt(np.maximum(10 ** (noise_power_db / 10), 0))
+            noise_phase = self.rng.uniform(0, 2 * np.pi, len(spectrum))
+            noise_spectrum = noise_magnitude * np.exp(1j * noise_phase)
+
+            # Convert back to time domain
+            noise_segment = np.fft.irfft(noise_spectrum, n=window_size)
+
+            # Overlap-add
+            result[start:end] += noise_segment * window * 0.5
+
+        return result
+
+    def _apply_pitch_micro_shift(
+        self, audio: np.ndarray, sample_rate: int
+    ) -> np.ndarray:
+        """Apply subtle pitch shifts (+/-5-20 cents) to short segments.
+
+        Uses linear interpolation resampling to shift pitch.
+        Destroys Mel-spectrogram features that ASR models rely on
+        while being nearly imperceptible to human listeners.
+        """
+        result = audio.copy()
+        n_samples = len(audio)
+
+        # Segment size: ~100ms
+        segment_samples = int(sample_rate * 0.1)
+        if segment_samples < 64:
+            return result
+
+        # Pitch shift range: 5-20 cents based on intensity
+        max_cents = 5.0 + 15.0 * self.intensity
+
+        n_segments = n_samples // segment_samples
+
+        for seg_idx in range(n_segments):
+            # Randomly decide whether to shift this segment
+            if self.rng.random() > 0.6 * self.intensity + 0.2:
+                continue
+
+            start = seg_idx * segment_samples
+            end = min(start + segment_samples, n_samples)
+            length = end - start
+
+            # Random shift in cents
+            cents = self.rng.uniform(-max_cents, max_cents)
+            if abs(cents) < 1.0:
+                continue
+
+            # Convert cents to resampling ratio
+            ratio = 2.0 ** (cents / 1200.0)
+
+            new_length = int(length * ratio)
+            if new_length < 2 or new_length > length * 2:
+                continue
+
+            segment = result[start:end]
+
+            # Linear interpolation resampling
+            old_indices = np.arange(length)
+            new_indices = np.linspace(0, length - 1, new_length)
+            resampled = np.interp(new_indices, old_indices, segment)
+
+            # Take center portion to match original length
+            if len(resampled) >= length:
+                offset = (len(resampled) - length) // 2
+                shifted = resampled[offset:offset + length]
+            else:
+                shifted = np.zeros(length)
+                offset = (length - len(resampled)) // 2
+                shifted[offset:offset + len(resampled)] = resampled
+                shifted[:offset] = segment[:offset]
+                end_off = offset + len(resampled)
+                if end_off < length:
+                    shifted[end_off:] = segment[end_off:]
+
+            # Crossfade at boundaries
+            fade = min(8, length // 4)
+            if fade > 1:
+                fade_in = np.linspace(0, 1, fade)
+                fade_out = np.linspace(1, 0, fade)
+                shifted[:fade] = shifted[:fade] * fade_in + segment[:fade] * fade_out
+                shifted[-fade:] = shifted[-fade:] * fade_out + segment[-fade:] * fade_in
+
+            result[start:start + length] = shifted[:length]
+
+        return result
+
+    def _apply_formant_perturbation(
+        self, audio: np.ndarray, sample_rate: int
+    ) -> np.ndarray:
+        """Perturb vocal formant frequencies to confuse speaker ID.
+
+        1. Detect formants via LPC (autocorrelation method)
+        2. Identify F1-F4 frequencies
+        3. Apply narrow-band perturbations around each formant
+
+        This disrupts the spectral envelope that speaker recognition
+        and voice identification models use as features.
+        """
+        result = audio.copy()
+        n_samples = len(audio)
+
+        # LPC order (rule of thumb: 2 + sample_rate/1000)
+        lpc_order = min(16, 2 + sample_rate // 1000)
+
+        # Process in voiced segments (~30ms frames)
+        frame_size = int(sample_rate * 0.030)
+        if frame_size < 64:
+            return result
+        hop = frame_size // 2
+
+        # Perturbation amount: 20-100 Hz shift per formant
+        max_shift_hz = 20.0 + 80.0 * self.intensity
+
+        n_frames = (n_samples - frame_size) // hop + 1
+
+        for f_idx in range(n_frames):
+            start = f_idx * hop
+            end = start + frame_size
+            if end > n_samples:
+                break
+
+            segment = audio[start:end]
+
+            # Check if segment has enough energy (voiced speech)
+            energy = np.sum(segment ** 2) / frame_size
+            if energy < 1e-6:
+                continue
+
+            # LPC via autocorrelation (Levinson-Durbin)
+            formant_freqs = self._estimate_formants_lpc(
+                segment, sample_rate, lpc_order
+            )
+
+            if not formant_freqs:
+                continue
+
+            # Apply narrow-band perturbation around each formant
+            seg_result = result[start:end].copy()
+            t = np.arange(frame_size, dtype=np.float64) / sample_rate
+
+            for formant_freq in formant_freqs[:4]:  # F1-F4
+                if formant_freq < 100 or formant_freq > sample_rate / 2:
+                    continue
+
+                # Random frequency shift for this formant
+                shift = self.rng.uniform(-max_shift_hz, max_shift_hz)
+
+                # Generate narrow-band perturbation tone
+                amp = self.intensity * 0.005 * np.sqrt(energy)
+                noise = amp * np.sin(
+                    2 * np.pi * (formant_freq + shift) * t
+                    + self.rng.uniform(0, 2 * np.pi)
+                )
+
+                seg_result += noise
+
+            # Crossfade
+            fade = min(8, frame_size // 8)
+            if fade > 1:
+                fin = np.linspace(0, 1, fade)
+                fout = np.linspace(1, 0, fade)
+                seg_result[:fade] = (
+                    seg_result[:fade] * fin + result[start:start + fade] * fout
+                )
+                seg_result[-fade:] = (
+                    seg_result[-fade:] * fout + result[end - fade:end] * fin
+                )
+
+            result[start:end] = seg_result
+
+        return result
+
+    def _estimate_formants_lpc(
+        self,
+        segment: np.ndarray,
+        sample_rate: int,
+        order: int,
+    ) -> List[float]:
+        """Estimate formant frequencies using LPC autocorrelation method."""
+        # Pre-emphasis
+        emphasized = np.append(segment[0], segment[1:] - 0.97 * segment[:-1])
+
+        # Hamming window
+        windowed = emphasized * np.hamming(len(emphasized))
+
+        # Autocorrelation
+        n = len(windowed)
+        autocorr = np.correlate(windowed, windowed, mode='full')
+        autocorr = autocorr[n - 1:n + order]
+
+        if autocorr[0] == 0:
+            return []
+
+        # Levinson-Durbin recursion
+        try:
+            lpc_coeffs = self._levinson_durbin(autocorr, order)
+        except Exception:
+            return []
+
+        # Find roots of LPC polynomial
+        roots = np.roots(np.concatenate(([1], -lpc_coeffs)))
+
+        # Keep roots inside unit circle with positive imaginary part
+        roots = roots[np.imag(roots) > 0]
+        roots = roots[np.abs(roots) < 1.0]
+
+        if len(roots) == 0:
+            return []
+
+        # Convert to frequencies
+        angles = np.angle(roots)
+        freqs = sorted(angles * sample_rate / (2 * np.pi))
+
+        # Filter to speech formant range (200-5000 Hz)
+        formants = [f for f in freqs if 200 < f < 5000]
+
+        return formants
+
+    def _levinson_durbin(self, autocorr: np.ndarray, order: int) -> np.ndarray:
+        """Levinson-Durbin recursion for LPC coefficients."""
+        a = np.zeros(order)
+        e = autocorr[0]
+
+        for i in range(order):
+            if e == 0:
+                break
+
+            # Compute reflection coefficient
+            if i == 0:
+                k = autocorr[1] / e
+            else:
+                acc = autocorr[i + 1]
+                for j in range(i):
+                    acc += a[j] * autocorr[i - j]
+                k = acc / e
+
+            # Update coefficients
+            a_new = np.zeros(order)
+            a_new[i] = k
+            for j in range(i):
+                a_new[j] = a[j] - k * a[i - 1 - j]
+            a = a_new
+            e = e * (1 - k * k)
+
+        return a[:order]
+
+    def _apply_spectral_notch_injection(
+        self, audio: np.ndarray, sample_rate: int
+    ) -> np.ndarray:
+        """Add ultra-narrow notch filters at specific frequencies.
+
+        Creates artifacts in spectrograms that AI reads but are
+        imperceptible to humans. Uses second-order IIR notch filters
+        implemented as direct form II transposed.
+        """
+        result = audio.copy()
+
+        # Number of notches: 3-8 based on intensity
+        n_notches = 3 + int(5 * self.intensity)
+
+        # Frequency range for notches (1-8 kHz, where AI features live)
+        min_freq = 1000
+        max_freq = min(8000, sample_rate // 2 - 500)
+
+        if min_freq >= max_freq:
+            return result
+
+        for _ in range(n_notches):
+            # Random notch frequency
+            notch_freq = self.rng.uniform(min_freq, max_freq)
+
+            # Very narrow Q factor (high Q = narrow notch)
+            q_factor = 30.0 + 70.0 * self.intensity
+
+            # Notch depth: partial notch for subtlety
+            depth = 0.3 + 0.5 * self.intensity
+
+            # Design IIR notch filter coefficients
+            w0 = 2 * np.pi * notch_freq / sample_rate
+            # Bandwidth = notch_freq / Q; pole radius = 1 - π * BW / fs
+            bw = notch_freq / q_factor
+            r = 1.0 - (np.pi * bw / sample_rate) * depth
+            r = max(0.5, min(r, 0.9999))
+
+            # Feed-forward (zeros on unit circle)
+            b0 = 1.0
+            b1 = -2.0 * np.cos(w0)
+            b2 = 1.0
+
+            # Feedback (poles inside unit circle)
+            a1 = -2.0 * r * np.cos(w0)
+            a2 = r * r
+
+            # Apply IIR filter (direct form II transposed)
+            filtered = self._apply_iir_filter(
+                result, [b0, b1, b2], [1.0, a1, a2]
+            )
+
+            # Blend: partial notch rather than full
+            blend = depth * 0.5
+            result = result * (1.0 - blend) + filtered * blend
+
+        return result
+
+    def _apply_iir_filter(
+        self, x: np.ndarray, b: list, a: list
+    ) -> np.ndarray:
+        """Apply IIR filter using direct form II transposed (numpy only)."""
+        n = len(x)
+        y = np.zeros(n)
+        b0, b1, b2 = b
+        a1, a2 = a[1], a[2]
+        d1 = 0.0
+        d2 = 0.0
+
+        for i in range(n):
+            y[i] = b0 * x[i] + d1
+            d1 = b1 * x[i] - a1 * y[i] + d2
+            d2 = b2 * x[i] - a2 * y[i]
+
+        return y
+
+    def _apply_room_impulse_response(
+        self, audio: np.ndarray, sample_rate: int
+    ) -> np.ndarray:
+        """Apply synthetic room reverb via convolution with a generated IR.
+
+        Generates a synthetic room impulse response (RIR) that simulates
+        a small room. Confuses audio authenticity/deepfake detection models
+        that analyze reverb characteristics.
+        """
+        n_samples = len(audio)
+
+        # RT60 (reverb time): 0.1-0.5s based on intensity
+        rt60 = 0.1 + 0.4 * self.intensity
+        ir_length = int(sample_rate * rt60)
+        ir_length = max(64, min(ir_length, sample_rate))  # Cap at 1 second
+
+        # Build IR: exponentially decaying noise with early reflections
+        t = np.arange(ir_length, dtype=np.float64) / sample_rate
+
+        # Decay envelope: 60dB decay over RT60
+        decay = np.exp(-6.908 * t / rt60)
+
+        # Random noise modulated by decay
+        ir = self.rng.randn(ir_length) * decay
+
+        # Add early reflections (3-7 discrete reflections)
+        n_reflections = 3 + int(4 * self.intensity)
+        for _ in range(n_reflections):
+            delay_ms = self.rng.uniform(5, 50)
+            delay_samples = int(sample_rate * delay_ms / 1000)
+            if delay_samples < ir_length:
+                amplitude = self.rng.uniform(0.2, 0.6)
+                ir[delay_samples] += amplitude
+
+        # Direct sound
+        ir[0] = 1.0
+
+        # Normalize IR
+        ir_max = np.abs(ir).max()
+        if ir_max > 0:
+            ir = ir / ir_max
+
+        # FFT-based convolution for speed
+        conv_length = n_samples + ir_length - 1
+        fft_length = 1
+        while fft_length < conv_length:
+            fft_length *= 2
+
+        audio_fft = np.fft.rfft(audio, n=fft_length)
+        ir_fft = np.fft.rfft(ir, n=fft_length)
+        convolved = np.fft.irfft(audio_fft * ir_fft, n=fft_length)
+
+        # Trim to original length
+        convolved = convolved[:n_samples]
+
+        # Mix: wet/dry ratio based on intensity (subtle: 5-20% wet)
+        wet_ratio = 0.05 + 0.15 * self.intensity
+        result = audio * (1.0 - wet_ratio) + convolved * wet_ratio
+
+        return result
+
 
 def _read_wav_pcm(wav_path: str) -> Tuple[np.ndarray, int, int]:
     """Read a WAV file as float64 mono array.
@@ -229,15 +756,23 @@ def _read_wav_pcm(wav_path: str) -> Tuple[np.ndarray, int, int]:
         sample_rate = 44100
         n_channels = 1
         bits_per_sample = 16
+        raw_data = None
 
         while True:
             chunk_id = f.read(4)
             if len(chunk_id) < 4:
                 break
 
-            chunk_size = struct.unpack("<I", f.read(4))[0]
+            size_bytes = f.read(4)
+            if len(size_bytes) < 4:
+                break
+            chunk_size = struct.unpack("<I", size_bytes)[0]
 
             if chunk_id == b"fmt ":
+                if chunk_size < 16:
+                    # Malformed fmt chunk — skip it
+                    f.read(chunk_size)
+                    continue
                 audio_format = struct.unpack("<H", f.read(2))[0]
                 n_channels = struct.unpack("<H", f.read(2))[0]
                 sample_rate = struct.unpack("<I", f.read(4))[0]
@@ -258,12 +793,21 @@ def _read_wav_pcm(wav_path: str) -> Tuple[np.ndarray, int, int]:
         if not raw_data:
             return None, sample_rate, n_channels
 
+        # Validate sample_rate
+        if sample_rate <= 0:
+            logger.warning(f"Invalid sample_rate={sample_rate} in WAV, defaulting to 44100")
+            sample_rate = 44100
+
         # Convert to numpy
+        bytes_per_sample = bits_per_sample // 8
         if bits_per_sample == 16:
-            samples = np.frombuffer(raw_data, dtype=np.int16)
+            # Trim to aligned length
+            aligned_len = len(raw_data) - (len(raw_data) % 2)
+            samples = np.frombuffer(raw_data[:aligned_len], dtype=np.int16)
             audio = samples.astype(np.float64) / 32768.0
         elif bits_per_sample == 32:
-            samples = np.frombuffer(raw_data, dtype=np.int32)
+            aligned_len = len(raw_data) - (len(raw_data) % 4)
+            samples = np.frombuffer(raw_data[:aligned_len], dtype=np.int32)
             audio = samples.astype(np.float64) / 2147483648.0
         else:
             # 8-bit unsigned
@@ -272,7 +816,9 @@ def _read_wav_pcm(wav_path: str) -> Tuple[np.ndarray, int, int]:
 
         # Convert to mono for processing
         if n_channels > 1:
-            audio = audio.reshape(-1, n_channels).mean(axis=1)
+            # Trim samples to be divisible by n_channels
+            trim = len(audio) - (len(audio) % n_channels)
+            audio = audio[:trim].reshape(-1, n_channels).mean(axis=1)
 
         return audio, sample_rate, n_channels
 

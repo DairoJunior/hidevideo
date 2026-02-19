@@ -12,6 +12,7 @@ import numpy as np
 from backend.core.video_io import (
     extract_audio,
     extract_audio_wav,
+    get_video_sar,
     mux_audio_video,
     reencode_to_h264,
 )
@@ -133,6 +134,9 @@ def reconstruct_from_frames(
         if progress_callback:
             progress_callback(progress_base + progress_range * 0.7, "Video written, adding audio...")
 
+        # Detect SAR from original video to preserve aspect ratio
+        sar = get_video_sar(original_video_path) if original_video_path else None
+
         # Add audio from original video, re-encode to H.264 for browsers
         if original_video_path:
             audio_path = _perturb_audio_if_needed(
@@ -140,9 +144,9 @@ def reconstruct_from_frames(
             )
 
             if audio_path:
-                final_path = mux_audio_video(video_only_path, audio_path, output_path)
+                final_path = mux_audio_video(video_only_path, audio_path, output_path, sar=sar)
             else:
-                final_path = reencode_to_h264(video_only_path, output_path)
+                final_path = reencode_to_h264(video_only_path, output_path, sar=sar)
         else:
             final_path = reencode_to_h264(video_only_path, output_path)
 
@@ -237,6 +241,9 @@ def reconstruct_streaming(
                 "Video written, adding audio...",
             )
 
+        # Detect SAR from original video to preserve aspect ratio
+        sar = get_video_sar(original_video_path) if original_video_path else None
+
         # Add audio, re-encode to H.264 for browsers
         final_path = output_path
         if original_video_path:
@@ -244,9 +251,9 @@ def reconstruct_streaming(
                 original_video_path, temp_dir, audio_perturb_config,
             )
             if audio_path:
-                final_path = mux_audio_video(video_only_path, audio_path, output_path)
+                final_path = mux_audio_video(video_only_path, audio_path, output_path, sar=sar)
             else:
-                final_path = reencode_to_h264(video_only_path, output_path)
+                final_path = reencode_to_h264(video_only_path, output_path, sar=sar)
         else:
             final_path = reencode_to_h264(video_only_path, output_path)
 

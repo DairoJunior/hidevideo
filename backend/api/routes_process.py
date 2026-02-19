@@ -1,14 +1,17 @@
 """Processing endpoint: start adversarial perturbation job."""
 
 import asyncio
+import logging
 from concurrent.futures import ProcessPoolExecutor
 from typing import List, Optional
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from backend.core.job_manager import job_manager, JobStatus
 from backend.storage.file_store import file_store
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -38,7 +41,7 @@ class ProcessRequest(BaseModel):
     # Audio perturbation
     audio_perturb: bool = Field(default=False)
     audio_intensity: float = Field(default=0.5, ge=0.1, le=1.0)
-    audio_mode: str = Field(default="combined", pattern="^(noise|jitter|combined)$")
+    audio_mode: str = Field(default="combined")
     # Robustness features
     compression_robust: bool = Field(default=False)
     hash_attack: bool = Field(default=False)
@@ -49,10 +52,31 @@ class ProcessRequest(BaseModel):
     nsfw_attack: bool = Field(default=False)
     lambda_nsfw: float = Field(default=0.4, ge=0, le=1)
     nsfw_feature_weight: float = Field(default=0.5, ge=0, le=1)
+    # OCR text suppression attack
+    ocr_attack: bool = Field(default=False)
+    lambda_ocr: float = Field(default=0.3, ge=0, le=1)
+    ocr_feature_weight: float = Field(default=0.5, ge=0, le=1)
+    # Face identity disruption attack
+    face_attack: bool = Field(default=False)
+    lambda_face: float = Field(default=0.3, ge=0, le=1)
+    face_feature_weight: float = Field(default=0.5, ge=0, le=1)
     # Hide Video 2 (LSB steganography) settings
     lsb_mode: str = Field(default="cloak", pattern="^(cloak|embed)$")
     lsb_intensity: float = Field(default=0.8, ge=0, le=1)
     lsb_affect_bits: int = Field(default=1, ge=1, le=3)
+    # Metadata processing
+    metadata_clean: bool = Field(default=True)
+    metadata_mode: str = Field(default="strip", pattern="^(strip|spoof)$")
+
+    @field_validator("audio_mode")
+    @classmethod
+    def validate_audio_mode(cls, v):
+        valid = {"noise", "jitter", "combined", "psycho", "pitch", "formant", "notch", "room", "all"}
+        modes = [m.strip() for m in v.split(",")]
+        for m in modes:
+            if m not in valid:
+                raise ValueError(f"Invalid audio mode: {m}")
+        return v
 
 
 def _run_pipeline_sync(job_id: str, video_path: str, config: dict):
@@ -100,13 +124,21 @@ async def start_processing(request: ProcessRequest):
 
     # Run pipeline in background thread (not separate process, to share state)
     loop = asyncio.get_event_loop()
-    loop.run_in_executor(
+    future = loop.run_in_executor(
         None,  # Default thread pool
         _run_pipeline_sync,
         job.job_id,
         video_path,
         config,
     )
+
+    def _on_pipeline_done(fut):
+        exc = fut.exception()
+        if exc:
+            logger.error(f"Pipeline thread exception for job {job.job_id}: {exc}")
+            job_manager.mark_failed(job.job_id, str(exc))
+
+    future.add_done_callback(_on_pipeline_done)
 
     return {
         "job_id": job.job_id,

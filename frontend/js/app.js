@@ -151,8 +151,18 @@ function syncUIFromConfig() {
         audioIntSlider.value = Math.round(cfg.audio_intensity * 100);
         if (audioIntVal) audioIntVal.textContent = `${Math.round(cfg.audio_intensity * 100)}%`;
     }
+    // Audio mode: support multi-select (comma-separated)
+    const activeAudioModes = (cfg.audio_mode || 'combined').split(',').map(m => m.trim());
     document.querySelectorAll('[data-field="audio_mode"]').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.value === cfg.audio_mode);
+        const val = btn.dataset.value;
+        if (val === 'all') {
+            // "Todos" is active if all individual modes are selected
+            btn.classList.toggle('active',
+                _AUDIO_INDIVIDUAL_MODES.every(m => activeAudioModes.includes(m))
+            );
+        } else {
+            btn.classList.toggle('active', activeAudioModes.includes(val));
+        }
     });
 
     // Checkboxes
@@ -281,7 +291,9 @@ const PLATFORM_PRESETS = {
         face_attack: false,
         ensemble_enabled: true,
         ensemble_models: ['yolov8n', 'ViT-B/32', 'resnet50'],
-        audio_perturb: false,
+        audio_perturb: true,
+        audio_intensity: 0.7,
+        audio_mode: 'psycho,pitch,notch,room',
         metadata_clean: true,
         metadata_mode: 'spoof',
         summary: [
@@ -291,6 +303,7 @@ const PLATFORM_PRESETS = {
             'Ensemble ativado (YOLOv8 + CLIP + ResNet50 — ataque multi-modelo)',
             'Epsilon 8/255 (mais forte para sobreviver ao pipeline Meta)',
             'YOLO 60% / CLIP 40% | Diversidade 0.4',
+            'Audio: Psicoacustico + Pitch + Notch + Reverb (otimizado para Meta)',
             'Metadados falsificados (dispositivo + GPS + data aleatorios)',
             'Suavizacao temporal automatica (anti-analise de ruido)',
             'Dica: Ative Anti-OCR se tiver texto, Anti-Face se tiver rostos',
@@ -317,8 +330,8 @@ const PLATFORM_PRESETS = {
         face_attack: false,
         ensemble_enabled: false,
         audio_perturb: true,
-        audio_intensity: 0.5,
-        audio_mode: 'combined',
+        audio_intensity: 0.6,
+        audio_mode: 'psycho,pitch,formant,notch',
         metadata_clean: true,
         metadata_mode: 'spoof',
         summary: [
@@ -326,6 +339,7 @@ const PLATFORM_PRESETS = {
             'CLIP 70% / YOLO 30% + NSFW 50% (multi-objetivo)',
             'Anti-Compressao + Anti-Hash + Anti-Similaridade ativados',
             'Epsilon 8/255 (mais agressivo contra pipeline TikTok)',
+            'Audio: Psicoacustico + Pitch + Formantes + Notch (contra ASR TikTok)',
             'Metadados falsificados (dispositivo + GPS + data aleatorios)',
             'Dica: Ative Anti-OCR/Anti-Face se o video tiver texto ou rostos',
         ],
@@ -353,7 +367,7 @@ const PLATFORM_PRESETS = {
         ensemble_models: ['yolov8n', 'ViT-B/32', 'resnet50'],
         audio_perturb: true,
         audio_intensity: 0.5,
-        audio_mode: 'combined',
+        audio_mode: 'noise,psycho,pitch,room',
         metadata_clean: true,
         metadata_mode: 'spoof',
         summary: [
@@ -513,7 +527,14 @@ function initToggleButtons() {
             const field = btn.dataset.field;
             const value = btn.dataset.value;
 
-            // Deactivate siblings
+            // Audio mode: multi-select behavior
+            if (field === 'audio_mode') {
+                _handleAudioModeClick(btn, value);
+                updateConfigVisibility();
+                return;
+            }
+
+            // All other fields: single-select (deactivate siblings)
             btn.parentElement.querySelectorAll('.btn-toggle').forEach(b => b.classList.remove('active'));
             btn.classList.add('active');
 
@@ -532,6 +553,70 @@ function initToggleButtons() {
             updateConfigVisibility();
         });
     });
+}
+
+// Individual modes that can be multi-selected
+const _AUDIO_INDIVIDUAL_MODES = ['noise', 'jitter', 'psycho', 'pitch', 'formant', 'notch', 'room'];
+
+function _handleAudioModeClick(btn, value) {
+    const container = btn.parentElement;
+    const allBtns = container.querySelectorAll('.btn-toggle[data-field="audio_mode"]');
+
+    if (value === 'combined') {
+        // "Combinado" is exclusive: deactivate all, activate only this
+        allBtns.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        APP_STATE.config.audio_mode = 'combined';
+        return;
+    }
+
+    if (value === 'all') {
+        // Check if all individual modes are already active
+        const allActive = _AUDIO_INDIVIDUAL_MODES.every(m =>
+            container.querySelector(`[data-value="${m}"]`)?.classList.contains('active')
+        );
+        if (allActive) {
+            // Toggle off: back to "Combinado"
+            allBtns.forEach(b => b.classList.remove('active'));
+            container.querySelector('[data-value="combined"]')?.classList.add('active');
+            APP_STATE.config.audio_mode = 'combined';
+        } else {
+            // Activate all individual modes
+            allBtns.forEach(b => b.classList.remove('active'));
+            _AUDIO_INDIVIDUAL_MODES.forEach(m => {
+                container.querySelector(`[data-value="${m}"]`)?.classList.add('active');
+            });
+            btn.classList.add('active');  // "Todos" button also active
+            APP_STATE.config.audio_mode = _AUDIO_INDIVIDUAL_MODES.join(',');
+        }
+        return;
+    }
+
+    // Individual mode: toggle on/off
+    // First, deactivate "Combinado" and "Todos" if active
+    container.querySelector('[data-value="combined"]')?.classList.remove('active');
+    container.querySelector('[data-value="all"]')?.classList.remove('active');
+
+    btn.classList.toggle('active');
+
+    // Collect all active individual modes
+    const activeModes = [];
+    _AUDIO_INDIVIDUAL_MODES.forEach(m => {
+        const b = container.querySelector(`[data-value="${m}"]`);
+        if (b && b.classList.contains('active')) activeModes.push(m);
+    });
+
+    if (activeModes.length === 0) {
+        // Nothing selected: fallback to "Combinado"
+        container.querySelector('[data-value="combined"]')?.classList.add('active');
+        APP_STATE.config.audio_mode = 'combined';
+    } else if (activeModes.length === _AUDIO_INDIVIDUAL_MODES.length) {
+        // All selected: also highlight "Todos"
+        container.querySelector('[data-value="all"]')?.classList.add('active');
+        APP_STATE.config.audio_mode = activeModes.join(',');
+    } else {
+        APP_STATE.config.audio_mode = activeModes.join(',');
+    }
 }
 
 function updateConfigVisibility() {
