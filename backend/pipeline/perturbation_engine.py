@@ -105,6 +105,9 @@ def create_attack(config: Dict):
             face_feature_weight=config.get("face_feature_weight", 0.5),
             face_mode=config.get("face_mode", "disrupt"),
             face_reference_id=config.get("face_reference_id"),
+            face_ensemble=config.get("face_ensemble", False),
+            face_freq_attack=config.get("face_freq_attack", False),
+            face_makeup_attack=config.get("face_makeup_attack", False),
         )
 
 
@@ -291,4 +294,7 @@ def create_uap_attack(config: Dict) -> UAPAttack:
         face_feature_weight=config.get("face_feature_weight", 0.5),
         face_mode=config.get("face_mode", "disrupt"),
         face_reference_id=config.get("face_reference_id"),
+        face_ensemble=config.get("face_ensemble", False),
+        face_freq_attack=config.get("face_freq_attack", False),
+        face_makeup_attack=config.get("face_makeup_attack", False),
     )

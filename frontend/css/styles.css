@@ -714,6 +714,30 @@ input[type="range"]::-webkit-slider-thumb {
     color: var(--danger);
 }
 
+.face-advanced-options {
+    margin-top: 0.5rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--border);
+}
+
+.face-advanced-options .section-label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    margin-bottom: 0.3rem;
+    display: block;
+}
+
+.face-advanced-grid {
+    gap: 0.3rem;
+}
+
+.face-advanced-grid label {
+    font-size: 0.78rem;
+}
+
 .config-select {
     width: 100%;
     padding: 0.4rem 0.6rem;

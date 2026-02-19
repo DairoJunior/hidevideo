@@ -83,6 +83,9 @@ class CombinedAttack:
         face_feature_weight: float = 0.5,
         face_mode: str = "disrupt",
         face_reference_id: str = None,
+        face_ensemble: bool = False,
+        face_freq_attack: bool = False,
+        face_makeup_attack: bool = False,
         device: torch.device = None,
     ):
         self.eps = eps
@@ -109,8 +112,13 @@ class CombinedAttack:
         self.face_feature_weight = face_feature_weight
         self.face_mode = face_mode
         self.face_reference_id = face_reference_id
+        self.face_ensemble = face_ensemble
+        self.face_freq_attack = face_freq_attack
+        self.face_makeup_attack = face_makeup_attack
         self._face_targeted = False
         self._cached_ref_embedding = None  # Pre-loaded reference embedding
+        self._cached_ensemble_embs = None  # Pre-loaded ensemble embeddings
+        self._cached_original_crops = None  # Pre-loaded original face crops
 
         if device is None:
             device = get_device()
@@ -147,6 +155,39 @@ class CombinedAttack:
         self.original_features = (
             encode_target_text(original_text) if original_text else None
         )
+
+    def _load_reference_face_crop(self, face_mean, face_std):
+        """Load reference face image, detect face, and return normalized crop tensor."""
+        try:
+            from backend.storage.file_store import file_store
+            from pathlib import Path
+            ref_info = file_store.get_file(self.face_reference_id)
+            if not ref_info:
+                return None
+            ref_path = ref_info["path"]
+            import cv2
+            ref_img = cv2.imread(ref_path)
+            if ref_img is None:
+                return None
+            from backend.models.face_wrapper import detect_faces_cv
+            boxes = detect_faces_cv(ref_img)
+            if not boxes:
+                logger.warning("No face detected in reference image for ensemble")
+                return None
+            x1, y1, x2, y2 = boxes[0]
+            face_crop = ref_img[y1:y2, x1:x2]
+            face_crop_rgb = cv2.cvtColor(face_crop, cv2.COLOR_BGR2RGB)
+            tensor = torch.from_numpy(face_crop_rgb).permute(2, 0, 1).float() / 255.0
+            tensor = tensor.unsqueeze(0).to(self.device)
+            tensor = F.interpolate(
+                tensor, size=(FACE_INPUT_SIZE, FACE_INPUT_SIZE),
+                mode="bilinear", align_corners=False,
+            )
+            tensor = (tensor - face_mean) / face_std
+            return tensor
+        except Exception as e:
+            logger.warning(f"Failed to load reference face crop for ensemble: {e}")
+            return None
 
     def _compute_yolo_gradient(self, images_01: torch.Tensor) -> torch.Tensor:
         B, C, H, W = images_01.shape
@@ -335,6 +376,11 @@ class CombinedAttack:
             feature_weight=self.face_feature_weight,
             targeted=self._face_targeted,
             cached_boxes=cached_boxes,
+            face_ensemble=self.face_ensemble,
+            original_ensemble_embs=self._cached_ensemble_embs,
+            freq_attack=self.face_freq_attack,
+            makeup_attack=self.face_makeup_attack,
+            original_crops_cache=self._cached_original_crops,
         )
         return grad
 
@@ -452,6 +498,80 @@ class CombinedAttack:
 
             # Pre-detect face bboxes once for the whole batch (reused across PGD steps)
             cached_face_boxes = [detect_faces_cv(f) for f in frames_bgr]
+
+            # Cache ensemble embeddings for face ensemble attack
+            if self.face_ensemble and self._cached_ensemble_embs is None:
+                with torch.no_grad():
+                    from backend.models.face_wrapper import face_ensemble_forward
+                    fm = self._face_mean
+                    fs = self._face_std
+                    # Use first face from first frame
+                    for frame_bgr in frames_bgr:
+                        boxes_tmp = detect_faces_cv(frame_bgr)
+                        if not boxes_tmp:
+                            continue
+                        h_orig, w_orig = frame_bgr.shape[:2]
+                        x1t, y1t, x2t, y2t = boxes_tmp[0]
+                        nx1t = max(0, x1t / w_orig)
+                        ny1t = max(0, y1t / h_orig)
+                        nx2t = min(1, x2t / w_orig)
+                        ny2t = min(1, y2t / h_orig)
+                        B_t, C_t, H_t, W_t = original.shape
+                        cx1t = int(nx1t * W_t)
+                        cy1t = int(ny1t * H_t)
+                        cx2t = int(nx2t * W_t)
+                        cy2t = int(ny2t * H_t)
+                        if cx2t > cx1t and cy2t > cy1t:
+                            crop_t = original[:1, :, cy1t:cy2t, cx1t:cx2t]
+                            crop_t = F.interpolate(
+                                crop_t, size=(FACE_INPUT_SIZE, FACE_INPUT_SIZE),
+                                mode="bilinear", align_corners=False,
+                            )
+                            crop_norm_t = (crop_t - fm) / fs
+                            if self._face_targeted and self.face_reference_id:
+                                # Targeted ensemble: compute per-model embeddings from reference image
+                                ref_crop = self._load_reference_face_crop(fm, fs)
+                                if ref_crop is not None:
+                                    ensemble_embs_ref = face_ensemble_forward(ref_crop)
+                                    self._cached_ensemble_embs = [e.detach() for e in ensemble_embs_ref]
+                                else:
+                                    # Fallback: use video face as untargeted
+                                    ensemble_embs_orig = face_ensemble_forward(crop_norm_t)
+                                    self._cached_ensemble_embs = [e.detach() for e in ensemble_embs_orig]
+                            else:
+                                ensemble_embs_orig = face_ensemble_forward(crop_norm_t)
+                                self._cached_ensemble_embs = [e.detach() for e in ensemble_embs_orig]
+                            # Also cache original crop for freq/makeup
+                            self._cached_original_crops = crop_t.detach()
+                        break
+
+            # Cache original face crops for frequency/makeup attack
+            if (self.face_freq_attack or self.face_makeup_attack) and self._cached_original_crops is None:
+                fm = self._face_mean
+                fs = self._face_std
+                for frame_bgr in frames_bgr:
+                    boxes_tmp = detect_faces_cv(frame_bgr)
+                    if not boxes_tmp:
+                        continue
+                    h_orig, w_orig = frame_bgr.shape[:2]
+                    x1t, y1t, x2t, y2t = boxes_tmp[0]
+                    nx1t = max(0, x1t / w_orig)
+                    ny1t = max(0, y1t / h_orig)
+                    nx2t = min(1, x2t / w_orig)
+                    ny2t = min(1, y2t / h_orig)
+                    B_t, C_t, H_t, W_t = original.shape
+                    cx1t = int(nx1t * W_t)
+                    cy1t = int(ny1t * H_t)
+                    cx2t = int(nx2t * W_t)
+                    cy2t = int(ny2t * H_t)
+                    if cx2t > cx1t and cy2t > cy1t:
+                        crop_t = original[:1, :, cy1t:cy2t, cx1t:cx2t]
+                        crop_t = F.interpolate(
+                            crop_t, size=(FACE_INPUT_SIZE, FACE_INPUT_SIZE),
+                            mode="bilinear", align_corners=False,
+                        )
+                        self._cached_original_crops = crop_t.detach()
+                    break
 
         for step in range(self.steps):
             perturbed = original + delta

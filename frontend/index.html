@@ -289,6 +289,24 @@
                                     <div id="face-reference-status" class="face-reference-status"></div>
                                 </div>
                             </div>
+                            <div class="config-group face-advanced-options">
+                                <label class="section-label">Técnicas Avançadas</label>
+                                <div class="checkbox-grid face-advanced-grid">
+                                    <label>
+                                        <input type="checkbox" id="face-ensemble-toggle"> Ensemble Multi-Modelo
+                                        <span class="info-icon" data-tooltip="Ataca 3 modelos de face recognition simultaneamente (ArcFace + CosFace + AdaFace). Perturbações que enganam múltiplos modelos transferem melhor para modelos desconhecidos da plataforma.">i</span>
+                                    </label>
+                                    <label>
+                                        <input type="checkbox" id="face-freq-toggle"> Ataque Frequência
+                                        <span class="info-icon" data-tooltip="Adiciona perturbação no domínio de frequência (FFT). Altera frequências médias-altas que modelos de face usam mas humanos não percebem.">i</span>
+                                    </label>
+                                    <label>
+                                        <input type="checkbox" id="face-makeup-toggle"> Maquiagem Adversarial
+                                        <span class="info-icon" data-tooltip="Aplica perturbação estilo maquiagem que foca em regiões-chave do rosto (olhos, nariz, boca). Mais natural e difícil de detectar que ruído aleatório.">i</span>
+                                    </label>
+                                </div>
+                                <p class="hint">Ative para maximizar chances de enganar plataformas que usam modelos desconhecidos.</p>
+                            </div>
                         </div>
                     </div>
 
@@ -418,6 +436,24 @@
                                     </div>
                                     <div id="hv2-face-reference-status" class="face-reference-status"></div>
                                 </div>
+                            </div>
+                            <div class="config-group face-advanced-options">
+                                <label class="section-label">Técnicas Avançadas</label>
+                                <div class="checkbox-grid face-advanced-grid">
+                                    <label>
+                                        <input type="checkbox" id="hv2-face-ensemble-toggle"> Ensemble Multi-Modelo
+                                        <span class="info-icon" data-tooltip="Ataca 3 modelos de face recognition simultaneamente (ArcFace + CosFace + AdaFace).">i</span>
+                                    </label>
+                                    <label>
+                                        <input type="checkbox" id="hv2-face-freq-toggle"> Ataque Frequência
+                                        <span class="info-icon" data-tooltip="Perturbação no domínio de frequência (FFT) para disrupção em frequências que modelos usam.">i</span>
+                                    </label>
+                                    <label>
+                                        <input type="checkbox" id="hv2-face-makeup-toggle"> Maquiagem Adversarial
+                                        <span class="info-icon" data-tooltip="Perturbação estilo maquiagem focada em regiões-chave do rosto.">i</span>
+                                    </label>
+                                </div>
+                                <p class="hint">Ative para maximizar chances de enganar plataformas.</p>
                             </div>
                         </div>
                     </div>

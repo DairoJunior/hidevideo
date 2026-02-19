@@ -81,6 +81,73 @@ class ArcFaceModel(nn.Module):
         return emb
 
 
+class CosFaceModel(nn.Module):
+    """CosFace-style face recognition using ResNet34 backbone.
+
+    Different architecture from ArcFace for ensemble diversity.
+    Input: (B, 3, 112, 112) normalized face crops.
+    Output: (B, 512) L2-normalized embeddings.
+    """
+
+    def __init__(self):
+        super().__init__()
+        import torchvision.models as models
+
+        backbone = models.resnet34(weights=models.ResNet34_Weights.DEFAULT)
+        self.features = nn.Sequential(
+            backbone.conv1,
+            backbone.bn1,
+            backbone.relu,
+            backbone.maxpool,
+            backbone.layer1,
+            backbone.layer2,
+            backbone.layer3,
+            backbone.layer4,
+        )
+        self.embedding = nn.Sequential(
+            nn.AdaptiveAvgPool2d((1, 1)),
+            nn.Flatten(),
+            nn.Linear(512, 512),
+            nn.BatchNorm1d(512),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        features = self.features(x)
+        emb = self.embedding(features)
+        return F.normalize(emb, p=2, dim=1)
+
+
+class AdaFaceModel(nn.Module):
+    """AdaFace-style face recognition using MobileNetV3 backbone.
+
+    Lightweight model for ensemble diversity. Uses quality-adaptive margin
+    concept — here simplified to a different backbone architecture.
+    Input: (B, 3, 112, 112) normalized face crops.
+    Output: (B, 512) L2-normalized embeddings.
+    """
+
+    def __init__(self):
+        super().__init__()
+        import torchvision.models as models
+
+        backbone = models.mobilenet_v3_large(
+            weights=models.MobileNet_V3_Large_Weights.DEFAULT,
+        )
+        self.features = backbone.features
+        self.pool = nn.AdaptiveAvgPool2d((1, 1))
+        self.embedding = nn.Sequential(
+            nn.Flatten(),
+            nn.Linear(960, 512),
+            nn.BatchNorm1d(512),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        features = self.features(x)
+        pooled = self.pool(features)
+        emb = self.embedding(pooled)
+        return F.normalize(emb, p=2, dim=1)
+
+
 class LightFaceDetector(nn.Module):
     """Lightweight face detector based on a simple CNN architecture.
 
@@ -121,6 +188,46 @@ class LightFaceDetector(nn.Module):
 # Singletons
 _face_model = None
 _face_detector = None
+_cosface_model = None
+_adaface_model = None
+
+
+def get_cosface_model() -> CosFaceModel:
+    """Get or load the CosFace model (singleton)."""
+    global _cosface_model
+    if _cosface_model is None:
+        device = get_device()
+        logger.info(f"Loading CosFace model (ResNet34) on {device}")
+        _cosface_model = CosFaceModel()
+        weights_path = MODELS_DIR / "cosface_r34.pt"
+        if weights_path.exists():
+            state_dict = torch.load(weights_path, map_location=device, weights_only=True)
+            _cosface_model.load_state_dict(state_dict)
+            logger.info(f"Loaded CosFace weights from {weights_path}")
+        else:
+            logger.info("No CosFace weights — using ResNet34 ImageNet backbone")
+        _cosface_model.to(device)
+        _cosface_model.eval()
+    return _cosface_model
+
+
+def get_adaface_model() -> AdaFaceModel:
+    """Get or load the AdaFace model (singleton)."""
+    global _adaface_model
+    if _adaface_model is None:
+        device = get_device()
+        logger.info(f"Loading AdaFace model (MobileNetV3) on {device}")
+        _adaface_model = AdaFaceModel()
+        weights_path = MODELS_DIR / "adaface_mbv3.pt"
+        if weights_path.exists():
+            state_dict = torch.load(weights_path, map_location=device, weights_only=True)
+            _adaface_model.load_state_dict(state_dict)
+            logger.info(f"Loaded AdaFace weights from {weights_path}")
+        else:
+            logger.info("No AdaFace weights — using MobileNetV3 ImageNet backbone")
+        _adaface_model.to(device)
+        _adaface_model.eval()
+    return _adaface_model
 
 
 def get_face_model() -> ArcFaceModel:
@@ -185,9 +292,11 @@ def get_face_detector() -> LightFaceDetector:
 
 def unload_face_models():
     """Free face model memory."""
-    global _face_model, _face_detector
+    global _face_model, _face_detector, _cosface_model, _adaface_model
     _face_model = None
     _face_detector = None
+    _cosface_model = None
+    _adaface_model = None
 
 
 def detect_faces_cv(frame_bgr: np.ndarray) -> List[Tuple[int, int, int, int]]:
@@ -335,6 +444,208 @@ def face_extract_features(img_tensor: torch.Tensor) -> torch.Tensor:
         return pooled.view(pooled.size(0), -1)
 
 
+def face_ensemble_forward(img_tensor: torch.Tensor, models: List[str] = None) -> List[torch.Tensor]:
+    """Forward pass through multiple face recognition models (ensemble).
+
+    Returns list of embeddings from each model for ensemble loss.
+    All models produce 512-dim L2-normalized embeddings.
+
+    Args:
+        img_tensor: (B, 3, 112, 112) normalized tensor.
+        models: list of model names to use. Default: all three.
+
+    Returns:
+        List of (B, 512) embeddings, one per model.
+    """
+    if models is None:
+        models = ["arcface", "cosface", "adaface"]
+
+    embeddings = []
+    with torch.enable_grad():
+        for name in models:
+            try:
+                if name == "arcface":
+                    m = get_face_model()
+                elif name == "cosface":
+                    m = get_cosface_model()
+                elif name == "adaface":
+                    m = get_adaface_model()
+                else:
+                    continue
+                embeddings.append(m(img_tensor))
+            except Exception as e:
+                logger.warning(f"Ensemble model '{name}' failed to load/forward: {e}")
+                continue
+
+    if not embeddings:
+        # Fallback: at least use ArcFace (primary model)
+        logger.warning("All ensemble models failed, falling back to ArcFace only")
+        m = get_face_model()
+        embeddings.append(m(img_tensor))
+
+    return embeddings
+
+
+def compute_ensemble_face_loss(
+    perturbed_embs: List[torch.Tensor],
+    original_embs: List[torch.Tensor],
+    targeted: bool = False,
+) -> torch.Tensor:
+    """Compute ensemble face identity loss across multiple models.
+
+    Averages cosine similarity loss across all models in the ensemble.
+    This produces perturbations that transfer better across unknown models.
+
+    Args:
+        perturbed_embs: list of (B, 512) embeddings from perturbed faces.
+        original_embs: list of (B, 512) embeddings from original/target faces.
+        targeted: if True, maximize similarity (impersonation).
+
+    Returns:
+        Scalar loss.
+    """
+    losses = []
+    for p_emb, o_emb in zip(perturbed_embs, original_embs):
+        cos_sim = F.cosine_similarity(p_emb, o_emb, dim=-1).mean()
+        if targeted:
+            losses.append(-cos_sim)
+        else:
+            losses.append(cos_sim)
+
+    return torch.stack(losses).mean()
+
+
+def compute_frequency_face_loss(
+    perturbed_crop: torch.Tensor,
+    original_crop: torch.Tensor,
+) -> torch.Tensor:
+    """Frequency-domain face perturbation loss using DCT-like analysis.
+
+    Disrupts mid-to-high frequency components that face recognition models
+    rely on (edges, textures, fine details) while preserving low frequencies
+    (overall face shape, color) that humans primarily perceive.
+
+    Uses FFT to decompose the signal and targets specific frequency bands.
+
+    Args:
+        perturbed_crop: (B, 3, 112, 112) perturbed face tensor.
+        original_crop: (B, 3, 112, 112) original face tensor.
+
+    Returns:
+        Scalar loss (minimize to disrupt face-discriminative frequencies).
+    """
+    # Convert to grayscale for frequency analysis
+    perturbed_gray = perturbed_crop.mean(dim=1, keepdim=True)
+    original_gray = original_crop.mean(dim=1, keepdim=True)
+
+    # 2D FFT
+    perturbed_fft = torch.fft.fft2(perturbed_gray)
+    original_fft = torch.fft.fft2(original_gray)
+
+    # Shift zero frequency to center
+    perturbed_fft = torch.fft.fftshift(perturbed_fft)
+    original_fft = torch.fft.fftshift(original_fft)
+
+    H, W = perturbed_gray.shape[-2:]
+    cy, cx = H // 2, W // 2
+
+    # Create band-pass mask for mid-high frequencies (face-discriminative)
+    y = torch.arange(H, device=perturbed_crop.device).float() - cy
+    x = torch.arange(W, device=perturbed_crop.device).float() - cx
+    yy, xx = torch.meshgrid(y, x, indexing="ij")
+    dist = torch.sqrt(xx ** 2 + yy ** 2)
+
+    # Mid-high frequency band: 10%-70% of max radius
+    max_radius = min(cy, cx)
+    low_cutoff = 0.10 * max_radius
+    high_cutoff = 0.70 * max_radius
+    mask = ((dist >= low_cutoff) & (dist <= high_cutoff)).float()
+    mask = mask.unsqueeze(0).unsqueeze(0)  # (1, 1, H, W)
+
+    # Maximize difference in mid-high frequencies
+    perturbed_mag = torch.abs(perturbed_fft) * mask
+    original_mag = torch.abs(original_fft) * mask
+
+    # Cosine similarity in frequency domain — minimize to disrupt
+    freq_loss = F.cosine_similarity(
+        perturbed_mag.view(perturbed_mag.size(0), -1),
+        original_mag.view(original_mag.size(0), -1),
+        dim=-1,
+    )
+    return freq_loss.mean()
+
+
+def compute_adversarial_makeup_loss(
+    perturbed_crop: torch.Tensor,
+    original_crop: torch.Tensor,
+    device: torch.device,
+) -> torch.Tensor:
+    """Adversarial makeup loss — applies subtle style perturbation to face regions.
+
+    Generates a "makeup-like" perturbation that changes key facial feature areas
+    (eyes, nose, mouth, jawline) more aggressively while keeping other areas
+    subtle. This produces more natural-looking adversarial perturbations.
+
+    Uses spatial attention masks derived from face geometry to focus perturbation
+    on high-impact facial regions.
+
+    Args:
+        perturbed_crop: (B, 3, 112, 112) perturbed face tensor.
+        original_crop: (B, 3, 112, 112) original face tensor.
+        device: torch device.
+
+    Returns:
+        Scalar loss that encourages makeup-like perturbation patterns.
+    """
+    B, C, H, W = perturbed_crop.shape
+
+    # Create facial region attention masks (approximate facial landmarks)
+    # Eyes region: upper 25%-45% of face height, 15%-85% width
+    # Nose region: 40%-65% height, 30%-70% width
+    # Mouth region: 60%-85% height, 25%-75% width
+    y = torch.linspace(0, 1, H, device=device)
+    x = torch.linspace(0, 1, W, device=device)
+    yy, xx = torch.meshgrid(y, x, indexing="ij")
+
+    # Gaussian-weighted attention for key facial areas
+    eye_mask = torch.exp(-((yy - 0.35) ** 2 / 0.01 + (xx - 0.5) ** 2 / 0.04))
+    nose_mask = torch.exp(-((yy - 0.52) ** 2 / 0.015 + (xx - 0.5) ** 2 / 0.02))
+    mouth_mask = torch.exp(-((yy - 0.72) ** 2 / 0.01 + (xx - 0.5) ** 2 / 0.03))
+    jaw_mask = torch.exp(-((yy - 0.85) ** 2 / 0.015 + (xx - 0.5) ** 2 / 0.06))
+
+    # Combined attention: key areas get 3x weight, rest gets 1x
+    attention = 1.0 + 2.0 * (eye_mask + nose_mask + mouth_mask + jaw_mask)
+    attention = attention / attention.max()
+    attention = attention.unsqueeze(0).unsqueeze(0)  # (1, 1, H, W)
+
+    # Compute perturbation delta
+    delta = perturbed_crop - original_crop
+
+    # Encourage perturbation to follow facial structure (not random noise)
+    # Smoothness loss: perturbation should be spatially smooth (makeup-like)
+    dx = delta[:, :, :, 1:] - delta[:, :, :, :-1]
+    dy = delta[:, :, 1:, :] - delta[:, :, :-1, :]
+    smoothness = (dx.abs().mean() + dy.abs().mean()) * 0.5
+
+    # Channel consistency: perturbation in R,G,B channels should be correlated
+    # (real makeup changes are correlated across channels, noise is not)
+    if C >= 3:
+        r_delta = delta[:, 0:1]
+        g_delta = delta[:, 1:2]
+        b_delta = delta[:, 2:3]
+        rg_corr = F.cosine_similarity(r_delta.view(B, -1), g_delta.view(B, -1), dim=-1)
+        rb_corr = F.cosine_similarity(r_delta.view(B, -1), b_delta.view(B, -1), dim=-1)
+        channel_consistency = -(rg_corr.mean() + rb_corr.mean()) * 0.5  # maximize correlation
+    else:
+        channel_consistency = torch.tensor(0.0, device=device)
+
+    # Weighted perturbation magnitude: encourage more perturbation in key areas
+    weighted_delta = delta * attention
+    magnitude_loss = -weighted_delta.abs().mean()  # maximize weighted perturbation
+
+    return smoothness + 0.3 * channel_consistency + 0.5 * magnitude_loss
+
+
 def extract_face_crops(
     images_01: torch.Tensor,
     frames_bgr: List[np.ndarray],
@@ -408,6 +719,11 @@ def compute_face_gradient_for_frame(
     feature_weight: float = 0.5,
     targeted: bool = False,
     cached_boxes: Optional[List] = None,
+    face_ensemble: bool = False,
+    original_ensemble_embs: Optional[List[torch.Tensor]] = None,
+    freq_attack: bool = False,
+    makeup_attack: bool = False,
+    original_crops_cache: Optional[torch.Tensor] = None,
 ) -> torch.Tensor:
     """Compute face identity disruption/impersonation gradient for full frames.
 
@@ -425,6 +741,11 @@ def compute_face_gradient_for_frame(
                   of away from it (disruption).
         cached_boxes: pre-detected face boxes per frame (avoids re-detection
                       across PGD steps). List of lists of (x1,y1,x2,y2).
+        face_ensemble: if True, use ensemble of face models (ArcFace+CosFace+AdaFace).
+        original_ensemble_embs: pre-cached ensemble embeddings from original face.
+        freq_attack: if True, add frequency-domain perturbation loss.
+        makeup_attack: if True, add adversarial makeup loss.
+        original_crops_cache: cached original crops for freq/makeup loss comparison.
 
     Returns:
         (B, 3, H, W) gradient tensor (zero outside face regions).
@@ -484,23 +805,33 @@ def compute_face_gradient_for_frame(
             from backend.core.device import supports_amp
             use_amp = supports_amp() and device.type != "cpu"
             with torch.autocast(device_type=device.type, enabled=use_amp):
-                emb = face_forward_with_grad(crop_norm)
-
-                # Embedding-level loss
-                # Untargeted: cos_sim(perturbed, original) → minimize → push apart
-                # Targeted:  -cos_sim(perturbed, target) → minimize → pull toward target
-                if original_face_features is not None and box_idx < original_face_features.size(0):
-                    ref_emb = original_face_features[box_idx:box_idx + 1]
-                    emb_loss = compute_face_identity_loss(emb, ref_emb)
-                    if targeted:
-                        emb_loss = -emb_loss  # Negate: maximize similarity to target
+                # --- Ensemble face loss ---
+                if face_ensemble and original_ensemble_embs is not None:
+                    ensemble_embs = face_ensemble_forward(crop_norm)
+                    ref_embs = []
+                    for oe in original_ensemble_embs:
+                        if box_idx < oe.size(0):
+                            ref_embs.append(oe[box_idx:box_idx + 1])
+                        else:
+                            ref_embs.append(oe[0:1])
+                    emb_loss = compute_ensemble_face_loss(
+                        ensemble_embs, ref_embs, targeted=targeted,
+                    )
                 else:
-                    # Without reference features, maximize embedding norm change
-                    emb_loss = -emb.norm(dim=-1).mean()
+                    # --- Single model loss (original path) ---
+                    emb = face_forward_with_grad(crop_norm)
+                    if original_face_features is not None and box_idx < original_face_features.size(0):
+                        ref_emb = original_face_features[box_idx:box_idx + 1]
+                        emb_loss = compute_face_identity_loss(emb, ref_emb)
+                        if targeted:
+                            emb_loss = -emb_loss
+                    else:
+                        emb_loss = -emb.norm(dim=-1).mean()
 
-                # Feature-level loss (skip in targeted mode — reference is 512-dim
-                # embedding, not 2048-dim feature vector, so dimensions mismatch)
-                if feature_weight > 0 and original_face_features is not None and not targeted:
+                total_loss = emb_loss
+
+                # Feature-level loss (skip in targeted mode and ensemble mode)
+                if feature_weight > 0 and original_face_features is not None and not targeted and not face_ensemble:
                     perturbed_feat = face_extract_features(crop_norm)
                     if box_idx < original_face_features.size(0):
                         ref_feat = original_face_features[box_idx:box_idx + 1]
@@ -517,8 +848,20 @@ def compute_face_gradient_for_frame(
                         (1 - feature_weight) * emb_loss
                         + feature_weight * feat_loss
                     )
-                else:
-                    total_loss = emb_loss
+
+                # --- Frequency-domain loss ---
+                if freq_attack and original_crops_cache is not None:
+                    orig_crop_norm = original_crops_cache[box_idx:box_idx + 1] if box_idx < original_crops_cache.size(0) else None
+                    if orig_crop_norm is not None:
+                        freq_loss = compute_frequency_face_loss(crop_resized, orig_crop_norm)
+                        total_loss = total_loss + 0.3 * freq_loss
+
+                # --- Adversarial makeup loss ---
+                if makeup_attack and original_crops_cache is not None:
+                    orig_crop_norm = original_crops_cache[box_idx:box_idx + 1] if box_idx < original_crops_cache.size(0) else None
+                    if orig_crop_norm is not None:
+                        makeup_loss = compute_adversarial_makeup_loss(crop_resized, orig_crop_norm, device)
+                        total_loss = total_loss + 0.2 * makeup_loss
 
             total_loss.backward()
 

@@ -38,6 +38,9 @@ const PREVIOUS_CONFIG = {
     face_feature_weight: 0.5,
     face_mode: 'disrupt',
     face_reference_id: null,
+    face_ensemble: false,
+    face_freq_attack: false,
+    face_makeup_attack: false,
     lsb_mode: 'cloak',
     lsb_intensity: 0.8,
     lsb_affect_bits: 1,
@@ -92,6 +95,9 @@ const APP_STATE = {
         face_feature_weight: 0.5,
         face_mode: 'disrupt',
         face_reference_id: null,
+        face_ensemble: false,
+        face_freq_attack: false,
+        face_makeup_attack: false,
         // Hide Video 2
         lsb_mode: 'cloak',
         lsb_intensity: 0.8,
@@ -155,6 +161,12 @@ function estimateProcessingTime() {
             const twoPassKfInterval = faceOnly ? 10 : 5;
             const twoPassKeyframes = Math.ceil(totalFrames / twoPassKfInterval);
             perturbTime += twoPassKeyframes * twoPassSteps * stepCostPerKeyframe;
+            // Face advanced features multipliers for HV2 two-pass
+            if (cfg.face_attack) {
+                if (cfg.face_ensemble) perturbTime *= 2.5;
+                if (cfg.face_freq_attack) perturbTime *= 1.15;
+                if (cfg.face_makeup_attack) perturbTime *= 1.15;
+            }
         }
     } else {
         // HV1
@@ -181,6 +193,9 @@ function estimateProcessingTime() {
         if (cfg.nsfw_attack) perturbTime *= 1.15;
         if (cfg.ocr_attack) perturbTime *= 1.15;
         if (cfg.face_attack) perturbTime *= 1.15;
+        if (cfg.face_ensemble) perturbTime *= 2.5;
+        if (cfg.face_freq_attack) perturbTime *= 1.15;
+        if (cfg.face_makeup_attack) perturbTime *= 1.15;
     }
 
     // Audio
@@ -408,6 +423,14 @@ function syncUIFromConfig() {
         if (refStatus) { refStatus.textContent = ''; refStatus.className = 'face-reference-status'; }
     }
 
+    // Face advanced options (HV1)
+    const faceEnsembleToggle = document.getElementById('face-ensemble-toggle');
+    if (faceEnsembleToggle) faceEnsembleToggle.checked = cfg.face_ensemble || false;
+    const faceFreqToggle = document.getElementById('face-freq-toggle');
+    if (faceFreqToggle) faceFreqToggle.checked = cfg.face_freq_attack || false;
+    const faceMakeupToggle = document.getElementById('face-makeup-toggle');
+    if (faceMakeupToggle) faceMakeupToggle.checked = cfg.face_makeup_attack || false;
+
     // HV2 OCR/Face toggles (mirror same config)
     const hv2OcrToggle = document.getElementById('hv2-ocr-attack-toggle');
     if (hv2OcrToggle) {
@@ -450,6 +473,14 @@ function syncUIFromConfig() {
         if (hv2RefPreview) hv2RefPreview.classList.add('hidden');
         if (hv2RefStatus) { hv2RefStatus.textContent = ''; hv2RefStatus.className = 'face-reference-status'; }
     }
+
+    // HV2 Face advanced options
+    const hv2FaceEnsembleToggle = document.getElementById('hv2-face-ensemble-toggle');
+    if (hv2FaceEnsembleToggle) hv2FaceEnsembleToggle.checked = cfg.face_ensemble || false;
+    const hv2FaceFreqToggle = document.getElementById('hv2-face-freq-toggle');
+    if (hv2FaceFreqToggle) hv2FaceFreqToggle.checked = cfg.face_freq_attack || false;
+    const hv2FaceMakeupToggle = document.getElementById('hv2-face-makeup-toggle');
+    if (hv2FaceMakeupToggle) hv2FaceMakeupToggle.checked = cfg.face_makeup_attack || false;
 
     const ensToggle = document.getElementById('ensemble-toggle');
     if (ensToggle) {
@@ -1044,6 +1075,29 @@ function initRobustnessControls() {
     // Face reference image upload
     initFaceReferenceUpload('face-reference-input', 'face-reference-preview', 'face-reference-img', 'face-reference-remove', 'face-reference-status');
     initFaceReferenceUpload('hv2-face-reference-input', 'hv2-face-reference-preview', 'hv2-face-reference-img', 'hv2-face-reference-remove', 'hv2-face-reference-status');
+
+    // Face advanced options (ensemble, frequency, makeup) — sync HV1 <-> HV2
+    function initFaceAdvancedToggle(hv1Id, hv2Id, configKey) {
+        const hv1El = document.getElementById(hv1Id);
+        const hv2El = document.getElementById(hv2Id);
+        if (hv1El) {
+            hv1El.addEventListener('change', () => {
+                APP_STATE.config[configKey] = hv1El.checked;
+                if (hv2El) hv2El.checked = hv1El.checked;
+                updateTimeEstimate();
+            });
+        }
+        if (hv2El) {
+            hv2El.addEventListener('change', () => {
+                APP_STATE.config[configKey] = hv2El.checked;
+                if (hv1El) hv1El.checked = hv2El.checked;
+                updateTimeEstimate();
+            });
+        }
+    }
+    initFaceAdvancedToggle('face-ensemble-toggle', 'hv2-face-ensemble-toggle', 'face_ensemble');
+    initFaceAdvancedToggle('face-freq-toggle', 'hv2-face-freq-toggle', 'face_freq_attack');
+    initFaceAdvancedToggle('face-makeup-toggle', 'hv2-face-makeup-toggle', 'face_makeup_attack');
 
     // === HV2 Anti-OCR toggle and slider ===
     const hv2OcrToggle = document.getElementById('hv2-ocr-attack-toggle');

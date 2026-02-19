@@ -62,6 +62,10 @@ class ProcessRequest(BaseModel):
     face_feature_weight: float = Field(default=0.5, ge=0, le=1)
     face_mode: str = Field(default="disrupt", pattern="^(disrupt|impersonate)$")
     face_reference_id: Optional[str] = None
+    # Face advanced features
+    face_ensemble: bool = Field(default=False)
+    face_freq_attack: bool = Field(default=False)
+    face_makeup_attack: bool = Field(default=False)
     # Hide Video 2 (LSB steganography) settings
     lsb_mode: str = Field(default="cloak", pattern="^(cloak|embed)$")
     lsb_intensity: float = Field(default=0.8, ge=0, le=1)

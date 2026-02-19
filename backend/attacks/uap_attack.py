@@ -93,6 +93,9 @@ class UAPAttack:
         face_feature_weight: float = 0.5,
         face_mode: str = "disrupt",
         face_reference_id: str = None,
+        face_ensemble: bool = False,
+        face_freq_attack: bool = False,
+        face_makeup_attack: bool = False,
         device: torch.device = None,
     ):
         self.target_model = target_model
@@ -120,8 +123,13 @@ class UAPAttack:
         self.face_feature_weight = face_feature_weight
         self.face_mode = face_mode
         self.face_reference_id = face_reference_id
+        self.face_ensemble = face_ensemble
+        self.face_freq_attack = face_freq_attack
+        self.face_makeup_attack = face_makeup_attack
         self._face_targeted = False
         self._cached_ref_embedding = None
+        self._cached_ensemble_embs = None
+        self._cached_original_crops = None
 
         if device is None:
             device = get_device()
@@ -162,6 +170,38 @@ class UAPAttack:
                 self.original_features = encode_target_text(original_text)
 
         self._delta = None  # (1, 3, H, W) tensor on device
+
+    def _load_reference_face_crop(self, face_mean, face_std):
+        """Load reference face image, detect face, and return normalized crop tensor."""
+        try:
+            from backend.storage.file_store import file_store
+            from pathlib import Path
+            ref_info = file_store.get_file(self.face_reference_id)
+            if not ref_info:
+                return None
+            ref_path = ref_info["path"]
+            ref_img = cv2.imread(ref_path)
+            if ref_img is None:
+                return None
+            from backend.models.face_wrapper import detect_faces_cv
+            boxes = detect_faces_cv(ref_img)
+            if not boxes:
+                logger.warning("No face detected in reference image for ensemble")
+                return None
+            x1, y1, x2, y2 = boxes[0]
+            face_crop = ref_img[y1:y2, x1:x2]
+            face_crop_rgb = cv2.cvtColor(face_crop, cv2.COLOR_BGR2RGB)
+            tensor = torch.from_numpy(face_crop_rgb).permute(2, 0, 1).float() / 255.0
+            tensor = tensor.unsqueeze(0).to(self.device)
+            tensor = F.interpolate(
+                tensor, size=(FACE_INPUT_SIZE, FACE_INPUT_SIZE),
+                mode="bilinear", align_corners=False,
+            )
+            tensor = (tensor - face_mean) / face_std
+            return tensor
+        except Exception as e:
+            logger.warning(f"Failed to load reference face crop for ensemble: {e}")
+            return None
 
     def _yolo_gradient_direct(self, yolo_input: torch.Tensor) -> torch.Tensor:
         """Compute YOLO gradient directly at model resolution (no interpolation)."""
@@ -336,6 +376,11 @@ class UAPAttack:
             feature_weight=self.face_feature_weight,
             targeted=self._face_targeted,
             cached_boxes=cached_boxes,
+            face_ensemble=self.face_ensemble,
+            original_ensemble_embs=self._cached_ensemble_embs,
+            freq_attack=self.face_freq_attack,
+            makeup_attack=self.face_makeup_attack,
+            original_crops_cache=self._cached_original_crops,
         )
         return grad
 
@@ -495,6 +540,79 @@ class UAPAttack:
             # Pre-detect face bboxes once for all sample frames (reused across epochs)
             from backend.models.face_wrapper import detect_faces_cv as _detect
             cached_face_boxes_per_sample = [_detect(f) for f in sample_frames_bgr]
+
+            # Cache ensemble embeddings for face ensemble attack
+            if self.face_ensemble and self._cached_ensemble_embs is None:
+                with torch.no_grad():
+                    from backend.models.face_wrapper import face_ensemble_forward
+                    fm = FACE_MEAN.to(self.device)
+                    fs = FACE_STD.to(self.device)
+                    ref_frame = sample_frames_bgr[0]
+                    boxes_tmp = _detect(ref_frame)
+                    if boxes_tmp:
+                        h_ref, w_ref = ref_frame.shape[:2]
+                        x1t, y1t, x2t, y2t = boxes_tmp[0]
+                        nx1t = max(0, x1t / w_ref)
+                        ny1t = max(0, y1t / h_ref)
+                        nx2t = min(1, x2t / w_ref)
+                        ny2t = min(1, y2t / h_ref)
+                        ref_tensor = work_samples[0]
+                        th, tw = ref_tensor.shape[2], ref_tensor.shape[3]
+                        cx1t = int(nx1t * tw)
+                        cy1t = int(ny1t * th)
+                        cx2t = int(nx2t * tw)
+                        cy2t = int(ny2t * th)
+                        if cx2t > cx1t and cy2t > cy1t:
+                            crop_t = ref_tensor[:, :, cy1t:cy2t, cx1t:cx2t]
+                            crop_t = F.interpolate(
+                                crop_t, size=(FACE_INPUT_SIZE, FACE_INPUT_SIZE),
+                                mode="bilinear", align_corners=False,
+                            )
+                            crop_norm_t = (crop_t - fm) / fs
+                            if self._face_targeted and self.face_reference_id:
+                                # Targeted ensemble: compute per-model embeddings from reference image
+                                ref_crop = self._load_reference_face_crop(fm, fs)
+                                if ref_crop is not None:
+                                    self._cached_ensemble_embs = face_ensemble_forward(ref_crop)
+                                    self._cached_ensemble_embs = [e.detach() for e in self._cached_ensemble_embs]
+                                else:
+                                    # Fallback: use video face as untargeted
+                                    ensemble_embs_orig = face_ensemble_forward(crop_norm_t)
+                                    self._cached_ensemble_embs = [e.detach() for e in ensemble_embs_orig]
+                            else:
+                                ensemble_embs_orig = face_ensemble_forward(crop_norm_t)
+                                self._cached_ensemble_embs = [e.detach() for e in ensemble_embs_orig]
+                            # Also cache original crop for freq/makeup
+                            self._cached_original_crops = crop_t.detach()
+                            logger.info(f"UAP: cached ensemble embeddings ({len(self._cached_ensemble_embs)} models)")
+
+            # Cache original face crops for frequency/makeup attack
+            if (self.face_freq_attack or self.face_makeup_attack) and self._cached_original_crops is None:
+                fm = FACE_MEAN.to(self.device)
+                fs = FACE_STD.to(self.device)
+                ref_frame = sample_frames_bgr[0]
+                boxes_tmp = _detect(ref_frame)
+                if boxes_tmp:
+                    h_ref, w_ref = ref_frame.shape[:2]
+                    x1t, y1t, x2t, y2t = boxes_tmp[0]
+                    nx1t = max(0, x1t / w_ref)
+                    ny1t = max(0, y1t / h_ref)
+                    nx2t = min(1, x2t / w_ref)
+                    ny2t = min(1, y2t / h_ref)
+                    ref_tensor = work_samples[0]
+                    th, tw = ref_tensor.shape[2], ref_tensor.shape[3]
+                    cx1t = int(nx1t * tw)
+                    cy1t = int(ny1t * th)
+                    cx2t = int(nx2t * tw)
+                    cy2t = int(ny2t * th)
+                    if cx2t > cx1t and cy2t > cy1t:
+                        crop_t = ref_tensor[:, :, cy1t:cy2t, cx1t:cx2t]
+                        crop_t = F.interpolate(
+                            crop_t, size=(FACE_INPUT_SIZE, FACE_INPUT_SIZE),
+                            mode="bilinear", align_corners=False,
+                        )
+                        self._cached_original_crops = crop_t.detach()
+                        logger.info("UAP: cached original face crop for freq/makeup attack")
 
         mode_str = "ensemble" if use_ensemble else self.target_model
         logger.info(
