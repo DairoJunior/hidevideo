@@ -84,6 +84,25 @@
                         <span class="tag tag-pass">Meta Aprovado</span>
                     </div>
                 </div>
+                <div class="mode-card" data-mode="hide_video_3" id="mode-hv3">
+                    <div class="mode-icon">
+                        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+                            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                            <line x1="12" y1="19" x2="12" y2="23"/>
+                            <line x1="8" y1="23" x2="16" y2="23"/>
+                            <line x1="1" y1="1" x2="23" y2="23"/>
+                        </svg>
+                    </div>
+                    <h3>Hide Video 3 <span class="info-icon" data-tooltip="Modo especializado: ataca apenas Audio e OCR (texto). Ideal para vídeos com legendas e narração.">i</span></h3>
+                    <p class="mode-subtitle">Audio + OCR Attack</p>
+                    <p class="mode-desc">Perturbação focada em áudio e texto. Engana Whisper, Speech-to-Text e detectores de texto (DBNet). Sem YOLO/CLIP/Face/LSB.</p>
+                    <div class="mode-tags">
+                        <span class="tag">Áudio</span>
+                        <span class="tag">OCR/Texto</span>
+                        <span class="tag">Leve</span>
+                    </div>
+                </div>
             </div>
         </section>
 
@@ -473,6 +492,79 @@
             <button id="btn-process-hv2" class="btn-primary">Processar com Hide Video 2 <span class="info-icon" data-tooltip="Inicia a esteganografia LSB. Muito rápido, não requer GPU.">i</span></button>
         </section>
 
+        <!-- Config Section - Hide Video 3 (Audio + OCR) -->
+        <section id="config-hv3" class="card hidden">
+            <h2>3. Configuração — Hide Video 3 (Áudio + OCR)</h2>
+            <p class="hint" style="margin-bottom: 1rem;">Modo especializado: ataca somente áudio e detecção de texto (OCR). Ideal para vídeos com legendas, narração ou texto sobreposto.</p>
+
+            <!-- OCR Attack Config (primary feature, always visible) -->
+            <div class="config-grid">
+                <div class="config-group">
+                    <label class="section-label">Anti-OCR (Supressão de Texto) <span class="info-icon" data-tooltip="Perturba pixels na região de texto para que modelos OCR (DBNet, EAST, CRNN) não consigam ler legendas/textos no vídeo. Humanos continuam vendo normalmente.">i</span></label>
+                    <p class="hint">Ativado por padrão. Engana detectores de texto/OCR usando modelo proxy DBNet (ResNet18).</p>
+                </div>
+
+                <div class="config-group">
+                    <label>Peso OCR: <span id="hv3-ocr-weight-value">100%</span> <span class="info-icon" data-tooltip="Peso do gradiente OCR na perturbação. Como é o único ataque visual, 100% é o padrão.">i</span></label>
+                    <input type="range" id="hv3-ocr-weight-slider" min="50" max="100" value="100" step="5">
+                    <p class="hint">100% = toda perturbação visual focada em suprimir OCR</p>
+                </div>
+
+                <div class="config-group">
+                    <label>Peso Feature OCR: <span id="hv3-ocr-feature-value">50%</span> <span class="info-icon" data-tooltip="Balanço entre supressão de logits (saída direta) e divergência de features (camadas internas). 50% é equilibrado.">i</span></label>
+                    <input type="range" id="hv3-ocr-feature-slider" min="0" max="100" value="50" step="10">
+                </div>
+            </div>
+
+            <!-- Advanced: quality/method/eps for OCR perturbation -->
+            <div class="advanced-toggle" onclick="toggleHV3Advanced()">
+                <span>Opções Avançadas</span>
+                <span class="advanced-toggle-icon" id="hv3-advanced-toggle-icon">+</span>
+            </div>
+            <div id="hv3-advanced-config" class="advanced-config hidden">
+                <div class="config-grid">
+                    <div class="config-group">
+                        <label>Velocidade vs. Qualidade <span class="info-icon" data-tooltip="Controla velocidade e qualidade da perturbação OCR. VPS/CPU usa UAP (rápido). Standard/High usa PGD por keyframe (mais preciso).">i</span></label>
+                        <div class="button-group">
+                            <button class="btn-toggle" data-field="hv3_quality" data-value="preview">Teste Rápido</button>
+                            <button class="btn-toggle" data-field="hv3_quality" data-value="fast">Fast</button>
+                            <button class="btn-toggle active" data-field="hv3_quality" data-value="vps_cpu">Normal (CPU)</button>
+                            <button class="btn-toggle" data-field="hv3_quality" data-value="standard">Alta (GPU)</button>
+                            <button class="btn-toggle" data-field="hv3_quality" data-value="high">Máxima (GPU)</button>
+                        </div>
+                    </div>
+
+                    <div class="config-group">
+                        <label>Intensidade: <span id="hv3-eps-value">4/255</span> <span class="info-icon" data-tooltip="Quão forte é a perturbação OCR. 4 = sutil. 8 = mais forte. Para OCR-only, 4-6 geralmente é suficiente.">i</span></label>
+                        <input type="range" id="hv3-eps-slider" min="1" max="16" value="4" step="1">
+                        <p class="hint">4 = invisível | 8 = forte | 12+ = pode ficar visível</p>
+                    </div>
+
+                    <div class="config-group">
+                        <label>Método <span class="info-icon" data-tooltip="PGD é mais preciso (iterativo). FGSM é mais rápido (passo único).">i</span></label>
+                        <div class="button-group">
+                            <button class="btn-toggle" data-field="hv3_method" data-value="fgsm">FGSM (Rápido)</button>
+                            <button class="btn-toggle active" data-field="hv3_method" data-value="pgd">PGD (Preciso)</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Time Estimate HV3 -->
+            <div id="time-estimate-hv3" class="time-estimate-panel hidden">
+                <div class="time-estimate-header">
+                    <span class="time-estimate-icon">&#9201;</span>
+                    <span class="time-estimate-title">Estimativa de Tempo</span>
+                </div>
+                <div class="time-estimate-value" id="time-estimate-value-hv3">--</div>
+                <div class="time-estimate-breakdown" id="time-estimate-breakdown-hv3"></div>
+            </div>
+
+            <div class="process-buttons-row">
+                <button id="btn-process-hv3" class="btn-primary">Processar Vídeo(s)</button>
+            </div>
+        </section>
+
         <!-- Audio Perturbation (independent of mode) -->
         <section id="audio-section" class="card hidden">
             <h2>Perturbação de Áudio <span class="info-icon" data-tooltip="Aplica perturbações imperceptíveis ao áudio para confundir modelos de análise de áudio/fala (Whisper, Google Speech-to-Text). Funciona com ambos os modos.">i</span></h2>
@@ -725,6 +817,10 @@
                 <div class="guide-mode-box">
                     <strong>Hide Video 2 — LSB</strong>
                     <p>Altera o fingerprint do arquivo. Testado e aprovado no Meta Ads (Facebook/Instagram). Rápido e sem GPU.</p>
+                </div>
+                <div class="guide-mode-box">
+                    <strong>Hide Video 3 — Áudio + OCR</strong>
+                    <p>Ataque especializado contra áudio e texto/OCR. Sem YOLO/CLIP. Leve e focado.</p>
                 </div>
             </div>
             <div class="guide-test-results">

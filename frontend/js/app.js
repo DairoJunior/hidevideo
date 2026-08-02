@@ -126,6 +126,7 @@ function estimateProcessingTime() {
     const totalFrames = info.total_frames;
     const preset = QUALITY_PRESETS[cfg.quality] || QUALITY_PRESETS.vps_cpu;
     const isHV2 = APP_STATE.hideMode === 'hide_video_2';
+    const isHV3 = APP_STATE.hideMode === 'hide_video_3';
 
     // === Per-step costs (seconds per PGD step per keyframe batch) ===
     // Base: YOLO forward+backward (~0.08s) + CLIP forward+backward (~0.08s)
@@ -183,7 +184,30 @@ function estimateProcessingTime() {
         return cost;
     }
 
-    if (isHV2) {
+    if (isHV3) {
+        // HV3: OCR-only adversarial perturbation (no YOLO/CLIP overhead)
+        // Read HV3-specific quality from its own buttons (not HV1 quality)
+        const hv3QualityBtn = document.querySelector('[data-field="hv3_quality"].active');
+        const hv3Quality = hv3QualityBtn ? hv3QualityBtn.dataset.value : 'vps_cpu';
+        const hv3Preset = QUALITY_PRESETS[hv3Quality] || QUALITY_PRESETS.vps_cpu;
+
+        const ocrOnlyStepCost = ocrStepCost; // Only OCR forward+backward
+        const isUAP = hv3Preset.uap || false;
+
+        if (isUAP) {
+            const sampleSize = cfg.uap_sample_size || 15;
+            const epochs = cfg.uap_epochs || 5;
+            perturbTime = sampleSize * epochs * ocrOnlyStepCost + totalFrames * streamCostPerFrame;
+        } else {
+            const kfInterval = hv3Preset.keyframe_interval;
+            const steps = hv3Preset.pgd_steps;
+            const keyframes = Math.ceil(totalFrames / kfInterval);
+            const interpolated = totalFrames - keyframes;
+            perturbTime = keyframes * steps * ocrOnlyStepCost + interpolated * interpolateCostPerFrame;
+        }
+        // HV3 skips verification — exclude verificationTime from overhead
+        overheadTime = extractionTime + classificationTime;
+    } else if (isHV2) {
         // LSB base: very fast (bitwise op, 64 frames/batch)
         perturbTime = totalFrames * lsbCostPerFrame;
         overheadTime = extractionTime + 5;
@@ -276,14 +300,18 @@ function updateTimeEstimate() {
 
     const panelHV1 = document.getElementById('time-estimate-hv1');
     const panelHV2 = document.getElementById('time-estimate-hv2');
+    const panelHV3 = document.getElementById('time-estimate-hv3');
     const valueHV1 = document.getElementById('time-estimate-value-hv1');
     const valueHV2 = document.getElementById('time-estimate-value-hv2');
+    const valueHV3 = document.getElementById('time-estimate-value-hv3');
     const breakdownHV1 = document.getElementById('time-estimate-breakdown-hv1');
     const breakdownHV2 = document.getElementById('time-estimate-breakdown-hv2');
+    const breakdownHV3 = document.getElementById('time-estimate-breakdown-hv3');
 
     if (!est) {
         if (panelHV1) panelHV1.classList.add('hidden');
         if (panelHV2) panelHV2.classList.add('hidden');
+        if (panelHV3) panelHV3.classList.add('hidden');
         return;
     }
 
@@ -298,17 +326,22 @@ function updateTimeEstimate() {
     if (est.batchCount > 1) parts.push(`x${est.batchCount} videos`);
     const breakdownHTML = parts.map(p => `<span>${p}</span>`).join('');
 
-    const isHV1 = APP_STATE.hideMode === 'hide_video_1';
+    const mode = APP_STATE.hideMode;
 
     if (panelHV1) {
-        panelHV1.classList.toggle('hidden', !isHV1);
+        panelHV1.classList.toggle('hidden', mode !== 'hide_video_1');
         if (valueHV1) valueHV1.textContent = timeStr;
         if (breakdownHV1) breakdownHV1.innerHTML = breakdownHTML;
     }
     if (panelHV2) {
-        panelHV2.classList.toggle('hidden', isHV1);
+        panelHV2.classList.toggle('hidden', mode !== 'hide_video_2');
         if (valueHV2) valueHV2.textContent = timeStr;
         if (breakdownHV2) breakdownHV2.innerHTML = breakdownHTML;
+    }
+    if (panelHV3) {
+        panelHV3.classList.toggle('hidden', mode !== 'hide_video_3');
+        if (valueHV3) valueHV3.textContent = timeStr;
+        if (breakdownHV3) breakdownHV3.innerHTML = breakdownHTML;
     }
 }
 
@@ -752,6 +785,68 @@ function toggleHV2Advanced() {
     }
 }
 
+function toggleHV3Advanced() {
+    const content = document.getElementById('hv3-advanced-config');
+    const icon = document.getElementById('hv3-advanced-toggle-icon');
+    if (content && icon) {
+        content.classList.toggle('hidden');
+        icon.textContent = content.classList.contains('hidden') ? '+' : '−';
+    }
+}
+
+function initHV3Controls() {
+    // OCR weight slider
+    const ocrSlider = document.getElementById('hv3-ocr-weight-slider');
+    const ocrValue = document.getElementById('hv3-ocr-weight-value');
+    if (ocrSlider && ocrValue) {
+        ocrSlider.addEventListener('input', () => {
+            const val = parseInt(ocrSlider.value);
+            ocrValue.textContent = `${val}%`;
+            APP_STATE.config.lambda_ocr = val / 100;
+            updateTimeEstimate();
+        });
+    }
+
+    // OCR feature weight slider
+    const featSlider = document.getElementById('hv3-ocr-feature-slider');
+    const featValue = document.getElementById('hv3-ocr-feature-value');
+    if (featSlider && featValue) {
+        featSlider.addEventListener('input', () => {
+            const val = parseInt(featSlider.value);
+            featValue.textContent = `${val}%`;
+            APP_STATE.config.ocr_feature_weight = val / 100;
+        });
+    }
+
+    // HV3 eps slider
+    const epsSlider = document.getElementById('hv3-eps-slider');
+    const epsValue = document.getElementById('hv3-eps-value');
+    if (epsSlider && epsValue) {
+        epsSlider.addEventListener('input', () => {
+            const val = parseInt(epsSlider.value);
+            epsValue.textContent = `${val}/255`;
+            APP_STATE.config.eps = val / 255;
+        });
+    }
+
+    // HV3 quality buttons
+    document.querySelectorAll('[data-field="hv3_quality"]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            btn.parentElement.querySelectorAll('.btn-toggle').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            updateTimeEstimate();
+        });
+    });
+
+    // HV3 method buttons
+    document.querySelectorAll('[data-field="hv3_method"]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            btn.parentElement.querySelectorAll('.btn-toggle').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+        });
+    });
+}
+
 // === Initialize ===
 document.addEventListener('DOMContentLoaded', () => {
     initModeSelector();
@@ -762,6 +857,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initRobustnessControls();
     initAudioControls();
     initMetadataControls();
+    initHV3Controls();
     initProcessButtons();
     initExportButtons();
 });
@@ -775,15 +871,27 @@ function initModeSelector() {
 
             APP_STATE.hideMode = card.dataset.mode;
 
-            // Show/hide config sections
-            const isHV1 = APP_STATE.hideMode === 'hide_video_1';
-            document.getElementById('config-hv1')?.classList.toggle('hidden', !isHV1);
-            document.getElementById('config-hv2')?.classList.toggle('hidden', isHV1);
+            // Show/hide config sections based on mode
+            const mode = APP_STATE.hideMode;
+            document.getElementById('config-hv1')?.classList.toggle('hidden', mode !== 'hide_video_1');
+            document.getElementById('config-hv2')?.classList.toggle('hidden', mode !== 'hide_video_2');
+            document.getElementById('config-hv3')?.classList.toggle('hidden', mode !== 'hide_video_3');
 
-            // Audio and metadata sections stay visible for both modes
+            // Audio and metadata sections stay visible for all modes
             if (APP_STATE.videoId) {
                 showSection('audio-section');
                 showSection('metadata-section');
+            }
+
+            // HV3: auto-enable audio + OCR
+            if (mode === 'hide_video_3') {
+                APP_STATE.config.audio_perturb = true;
+                APP_STATE.config.ocr_attack = true;
+                const audioToggle = document.getElementById('audio-perturb-toggle');
+                if (audioToggle) {
+                    audioToggle.checked = true;
+                    document.getElementById('audio-perturb-config')?.classList.remove('hidden');
+                }
             }
 
             updateTimeEstimate();
@@ -1271,6 +1379,75 @@ function initProcessButtons() {
     } else {
         console.warn('[init] btn-process-hv2 NOT found');
     }
+
+    // Hide Video 3 button
+    const btnHV3 = document.getElementById('btn-process-hv3');
+    if (btnHV3) {
+        console.log('[init] btn-process-hv3 found, attaching listener');
+        btnHV3.addEventListener('click', () => {
+            console.log('[click] btn-process-hv3 clicked');
+            startProcessing('hide_video_3');
+        });
+    } else {
+        console.warn('[init] btn-process-hv3 NOT found');
+    }
+}
+
+function _getProcessButton(hideMode) {
+    if (hideMode === 'hide_video_1') return document.getElementById('btn-process-hv1');
+    if (hideMode === 'hide_video_2') return document.getElementById('btn-process-hv2');
+    return document.getElementById('btn-process-hv3');
+}
+
+function _getProcessButtonLabel(hideMode) {
+    if (hideMode === 'hide_video_2') return 'Processar com Hide Video 2';
+    return 'Processar Vídeo(s)';
+}
+
+function _syncModeConfig(hideMode) {
+    // For HV2, sync toggle states from DOM right before sending
+    if (hideMode === 'hide_video_2') {
+        const hv2Ocr = document.getElementById('hv2-ocr-attack-toggle');
+        const hv2Face = document.getElementById('hv2-face-attack-toggle');
+        if (hv2Ocr) APP_STATE.config.ocr_attack = hv2Ocr.checked;
+        if (hv2Face) APP_STATE.config.face_attack = hv2Face.checked;
+        const hv2OcrSlider = document.getElementById('hv2-ocr-weight-slider');
+        const hv2FaceSlider = document.getElementById('hv2-face-weight-slider');
+        if (hv2OcrSlider && hv2Ocr?.checked) APP_STATE.config.lambda_ocr = parseInt(hv2OcrSlider.value) / 100;
+        if (hv2FaceSlider && hv2Face?.checked) APP_STATE.config.lambda_face = parseInt(hv2FaceSlider.value) / 100;
+    }
+
+    // For HV3, force OCR-only + audio config
+    if (hideMode === 'hide_video_3') {
+        APP_STATE.config.target_model = 'both'; // CombinedAttack required for OCR
+        APP_STATE.config.ocr_attack = true;
+        APP_STATE.config.lambda_ocr = (parseInt(document.getElementById('hv3-ocr-weight-slider')?.value || '100')) / 100;
+        APP_STATE.config.ocr_feature_weight = (parseInt(document.getElementById('hv3-ocr-feature-slider')?.value || '50')) / 100;
+        APP_STATE.config.audio_perturb = true;
+        // Re-sync audio checkbox (audio is core for HV3)
+        const audioToggle = document.getElementById('audio-perturb-toggle');
+        if (audioToggle) {
+            audioToggle.checked = true;
+            document.getElementById('audio-perturb-config')?.classList.remove('hidden');
+        }
+        APP_STATE.config.lambda_yolo = 0.0;
+        APP_STATE.config.lambda_clip = 0.0;
+        APP_STATE.config.face_attack = false;
+        APP_STATE.config.nsfw_attack = false;
+        APP_STATE.config.hash_attack = false;
+        APP_STATE.config.embedding_diversity = false;
+        APP_STATE.config.ensemble_enabled = false;
+        APP_STATE.config.compression_robust = false;
+        const hv3QualityBtn = document.querySelector('[data-field="hv3_quality"].active');
+        if (hv3QualityBtn) {
+            APP_STATE.config.quality = hv3QualityBtn.dataset.value;
+            APP_STATE.config.uap_mode = (hv3QualityBtn.dataset.value === 'vps_cpu');
+        }
+        const hv3MethodBtn = document.querySelector('[data-field="hv3_method"].active');
+        if (hv3MethodBtn) APP_STATE.config.method = hv3MethodBtn.dataset.value;
+        const hv3EpsSlider = document.getElementById('hv3-eps-slider');
+        if (hv3EpsSlider) APP_STATE.config.eps = parseInt(hv3EpsSlider.value) / 255;
+    }
 }
 
 async function startProcessing(hideMode) {
@@ -1282,7 +1459,10 @@ async function startProcessing(hideMode) {
             return;
         }
 
-        // Validate face impersonation requires reference image
+        // Sync mode-specific config to APP_STATE before processing
+        _syncModeConfig(hideMode);
+
+        // Validate face impersonation requires reference image (after mode sync, since HV3 disables face_attack)
         if (APP_STATE.config.face_attack && APP_STATE.config.face_mode === 'impersonate' && !APP_STATE.config.face_reference_id) {
             alert('Modo Impersonação ativo mas nenhuma imagem de referência foi enviada. Envie uma foto ou mude para modo Disrupção.');
             return;
@@ -1307,26 +1487,11 @@ async function startProcessing(hideMode) {
         }
 
         // Disable buttons
-        const btn = hideMode === 'hide_video_1'
-            ? document.getElementById('btn-process-hv1')
-            : document.getElementById('btn-process-hv2');
+        const btn = _getProcessButton(hideMode);
 
         if (btn) {
             btn.disabled = true;
             btn.textContent = 'Processando...';
-        }
-
-        // For HV2, sync toggle states from DOM right before sending
-        // (covers case where .checked was set programmatically without firing change event)
-        if (hideMode === 'hide_video_2') {
-            const hv2Ocr = document.getElementById('hv2-ocr-attack-toggle');
-            const hv2Face = document.getElementById('hv2-face-attack-toggle');
-            if (hv2Ocr) APP_STATE.config.ocr_attack = hv2Ocr.checked;
-            if (hv2Face) APP_STATE.config.face_attack = hv2Face.checked;
-            const hv2OcrSlider = document.getElementById('hv2-ocr-weight-slider');
-            const hv2FaceSlider = document.getElementById('hv2-face-weight-slider');
-            if (hv2OcrSlider && hv2Ocr?.checked) APP_STATE.config.lambda_ocr = parseInt(hv2OcrSlider.value) / 100;
-            if (hv2FaceSlider && hv2Face?.checked) APP_STATE.config.lambda_face = parseInt(hv2FaceSlider.value) / 100;
         }
 
         const body = {
@@ -1364,14 +1529,10 @@ async function startProcessing(hideMode) {
     } catch (err) {
         console.error('[startProcessing] ERROR:', err);
         alert(`Erro: ${err.message}`);
-        const btn = hideMode === 'hide_video_1'
-            ? document.getElementById('btn-process-hv1')
-            : document.getElementById('btn-process-hv2');
+        const btn = _getProcessButton(hideMode);
         if (btn) {
             btn.disabled = false;
-            btn.textContent = hideMode === 'hide_video_1'
-                ? 'Processar Vídeo(s)'
-                : 'Processar com Hide Video 2';
+            btn.textContent = _getProcessButtonLabel(hideMode);
         }
     }
 }
@@ -1390,9 +1551,7 @@ async function startBatchProcessing(hideMode) {
         APP_STATE.config.clip_target_text = clipInput.value.trim() || 'an empty room';
     }
 
-    const btn = hideMode === 'hide_video_1'
-        ? document.getElementById('btn-process-hv1')
-        : document.getElementById('btn-process-hv2');
+    const btn = _getProcessButton(hideMode);
     if (btn) {
         btn.disabled = true;
         btn.textContent = 'Processando lote...';
@@ -1459,7 +1618,7 @@ async function startBatchProcessing(hideMode) {
     // Re-enable buttons
     if (btn) {
         btn.disabled = false;
-        btn.textContent = 'Processar Vídeo(s)';
+        btn.textContent = _getProcessButtonLabel(hideMode);
     }
 
     // Show batch results
@@ -1860,9 +2019,10 @@ function onUploadComplete(videoId, videoInfo) {
     showSection('mode-section');
 
     // Show the config for current mode
-    const isHV1 = APP_STATE.hideMode === 'hide_video_1';
-    document.getElementById('config-hv1')?.classList.toggle('hidden', !isHV1);
-    document.getElementById('config-hv2')?.classList.toggle('hidden', isHV1);
+    const mode = APP_STATE.hideMode;
+    document.getElementById('config-hv1')?.classList.toggle('hidden', mode !== 'hide_video_1');
+    document.getElementById('config-hv2')?.classList.toggle('hidden', mode !== 'hide_video_2');
+    document.getElementById('config-hv3')?.classList.toggle('hidden', mode !== 'hide_video_3');
 
     // Show audio and metadata sections (works with both modes)
     showSection('audio-section');
@@ -1885,8 +2045,10 @@ function onProcessingComplete(jobId) {
     // Re-enable buttons
     const btnHV1 = document.getElementById('btn-process-hv1');
     const btnHV2 = document.getElementById('btn-process-hv2');
-    if (btnHV1) { btnHV1.disabled = false; btnHV1.textContent = 'Processar com Hide Video 1'; }
+    const btnHV3 = document.getElementById('btn-process-hv3');
+    if (btnHV1) { btnHV1.disabled = false; btnHV1.textContent = 'Processar Vídeo(s)'; }
     if (btnHV2) { btnHV2.disabled = false; btnHV2.textContent = 'Processar com Hide Video 2'; }
+    if (btnHV3) { btnHV3.disabled = false; btnHV3.textContent = 'Processar Vídeo(s)'; }
 
     // Reset export UI for new result
     const btnExport = document.getElementById('btn-export');
@@ -1914,6 +2076,8 @@ async function fetchAndDisplayResults(jobId) {
                 const mode = data.results.hide_mode || APP_STATE.hideMode;
                 if (mode === 'hide_video_1') {
                     badge.innerHTML = '<span class="badge badge-hv1">Hide Video 1 — Adversarial Perturbation</span>';
+                } else if (mode === 'hide_video_3') {
+                    badge.innerHTML = '<span class="badge badge-hv3">Hide Video 3 — Audio + OCR Attack</span>';
                 } else {
                     badge.innerHTML = '<span class="badge badge-hv2">Hide Video 2 — LSB Steganography</span>';
                 }

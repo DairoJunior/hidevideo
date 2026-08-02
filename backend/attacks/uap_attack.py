@@ -164,7 +164,7 @@ class UAPAttack:
 
         self.target_features = None
         self.original_features = None
-        if target_model in ("clip", "both"):
+        if target_model in ("clip", "both") and self.lambda_clip > 0:
             self.target_features = encode_target_text(target_text)
             if original_text:
                 self.original_features = encode_target_text(original_text)
@@ -423,9 +423,9 @@ class UAPAttack:
         # Pre-resize samples
         work_samples = frames_to_resized_tensors(sample_frames_bgr, work_size, self.device)
 
-        # Pre-resize for CLIP if targeting both (non-ensemble mode)
+        # Pre-resize for CLIP if targeting both (non-ensemble mode) and CLIP is active
         clip_samples = None
-        if self.target_model == "both" and not use_ensemble:
+        if self.target_model == "both" and not use_ensemble and self.lambda_clip > 0:
             clip_size = (CLIP_INPUT_SIZE, CLIP_INPUT_SIZE)
             clip_samples = frames_to_resized_tensors(sample_frames_bgr, clip_size, self.device)
 
@@ -637,24 +637,33 @@ class UAPAttack:
                 elif self.target_model == "clip":
                     grad = self._clip_gradient_direct(grad_input)
                 else:  # "both"
-                    yolo_grad = self._yolo_gradient_direct(grad_input)
+                    # Skip zero-weight models (saves compute in OCR-only modes like HV3)
+                    if self.lambda_yolo > 0:
+                        yolo_grad = self._yolo_gradient_direct(grad_input)
+                        yolo_norm = yolo_grad.norm(p=2) + 1e-8
+                    else:
+                        yolo_grad = torch.zeros_like(grad_input)
+                        yolo_norm = 1.0
 
-                    delta_clip = F.interpolate(
-                        delta, size=(CLIP_INPUT_SIZE, CLIP_INPUT_SIZE),
-                        mode="bilinear", align_corners=False,
-                    )
-                    clip_perturbed = torch.clamp(
-                        clip_samples[i] + delta_clip, 0.0, 1.0
-                    ).contiguous()
-                    clip_grad_small = self._clip_gradient_direct(clip_perturbed)
+                    if self.lambda_clip > 0:
+                        delta_clip = F.interpolate(
+                            delta, size=(CLIP_INPUT_SIZE, CLIP_INPUT_SIZE),
+                            mode="bilinear", align_corners=False,
+                        )
+                        clip_perturbed = torch.clamp(
+                            clip_samples[i] + delta_clip, 0.0, 1.0
+                        ).contiguous()
+                        clip_grad_small = self._clip_gradient_direct(clip_perturbed)
 
-                    clip_grad = F.interpolate(
-                        clip_grad_small, size=work_size,
-                        mode="bilinear", align_corners=False,
-                    )
+                        clip_grad = F.interpolate(
+                            clip_grad_small, size=work_size,
+                            mode="bilinear", align_corners=False,
+                        )
+                        clip_norm = clip_grad.norm(p=2) + 1e-8
+                    else:
+                        clip_grad = torch.zeros_like(grad_input)
+                        clip_norm = 1.0
 
-                    yolo_norm = yolo_grad.norm(p=2) + 1e-8
-                    clip_norm = clip_grad.norm(p=2) + 1e-8
                     grad = (self.lambda_yolo * yolo_grad / yolo_norm +
                             self.lambda_clip * clip_grad / clip_norm)
 

@@ -18,7 +18,7 @@ router = APIRouter()
 
 class ProcessRequest(BaseModel):
     video_id: str
-    hide_mode: str = Field(default="hide_video_1", pattern="^(hide_video_1|hide_video_2)$")
+    hide_mode: str = Field(default="hide_video_1", pattern="^(hide_video_1|hide_video_2|hide_video_3)$")
     # Hide Video 1 (adversarial perturbation) settings
     target_model: str = Field(default="both", pattern="^(yolo|clip|both)$")
     method: str = Field(default="pgd", pattern="^(fgsm|pgd)$")

@@ -52,6 +52,7 @@ def run_pipeline(
 
     try:
         hide_mode = config.get("hide_mode", "hide_video_1")
+        is_hv3 = hide_mode == "hide_video_3"
 
         # Resolve quality preset
         quality = config.get("quality", "standard")
@@ -113,9 +114,36 @@ def run_pipeline(
                 "ensemble_models", ["yolov8n", "ViT-B/32", "resnet50"]
             )
 
+        # HV3: Force OCR-only adversarial config
+        if is_hv3:
+            attack_config["hide_mode"] = "hide_video_1"  # Use adversarial engine
+            attack_config["target_model"] = "both"  # CombinedAttack required for OCR
+            attack_config["_original_hide_mode"] = "hide_video_3"
+            attack_config["lambda_yolo"] = 0.0
+            attack_config["lambda_clip"] = 0.0
+            attack_config["ocr_attack"] = True
+            attack_config["lambda_ocr"] = config.get("lambda_ocr", 1.0)
+            attack_config["ocr_feature_weight"] = config.get("ocr_feature_weight", 0.5)
+            attack_config["face_attack"] = False
+            attack_config["nsfw_attack"] = False
+            attack_config["hash_attack"] = False
+            attack_config["embedding_diversity"] = False
+            attack_config["compression_robust"] = False
+            logger.info(
+                f"HV3 mode: OCR-only adversarial, lambda_ocr={attack_config['lambda_ocr']}"
+            )
+
         # Audio perturbation config
         audio_perturb_config = None
         if config.get("audio_perturb"):
+            audio_perturb_config = {
+                "enabled": True,
+                "intensity": config.get("audio_intensity", 0.5),
+                "mode": config.get("audio_mode", "combined"),
+            }
+
+        # HV3: force audio perturbation on (core feature of this mode)
+        if is_hv3 and audio_perturb_config is None:
             audio_perturb_config = {
                 "enabled": True,
                 "intensity": config.get("audio_intensity", 0.5),
@@ -132,7 +160,7 @@ def run_pipeline(
 
         # Check for UAP mode
         uap_mode = config.get("uap_mode", False) or preset.get("uap_mode", False)
-        if uap_mode and hide_mode == "hide_video_1":
+        if uap_mode and (hide_mode == "hide_video_1" or is_hv3):
             attack_config["uap_mode"] = True
             attack_config["uap_epochs"] = config.get(
                 "uap_epochs", preset.get("uap_epochs", 5)
@@ -292,7 +320,8 @@ def run_pipeline(
                 progress_range=55,
             )
         else:
-            progress(25, "Generating adversarial perturbations (Hide Video 1)...")
+            _mode_label = "Hide Video 3 — OCR + Audio" if is_hv3 else "Hide Video 1"
+            progress(25, f"Generating adversarial perturbations ({_mode_label})...")
             attack = create_attack(attack_config)
             perturbed_frames = perturb_frames_batch(
                 frames,
@@ -306,7 +335,7 @@ def run_pipeline(
         progress(80, "Perturbations generated")
 
         # ── Stage 4: Verification classification (sampled, skip for fast modes) ──
-        skip_verify = quality in ("preview", "fast") or hide_mode == "hide_video_2"
+        skip_verify = quality in ("preview", "fast") or hide_mode == "hide_video_2" or is_hv3
         robustness_metrics = {}
         if skip_verify:
             progress(90, "Skipping verification (fast mode)")
@@ -552,7 +581,7 @@ def _run_uap_pipeline(
 
     results = {
         "video_info": video_info,
-        "hide_mode": "hide_video_1",
+        "hide_mode": attack_config.get("_original_hide_mode", "hide_video_1"),
         "uap_mode": True,
         "original": {
             "summary": original_summary,

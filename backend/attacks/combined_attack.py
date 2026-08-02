@@ -151,10 +151,14 @@ class CombinedAttack:
                         f"from {emb_path} (shape={self._cached_ref_embedding.shape})"
                     )
 
-        self.target_features = encode_target_text(target_text)
-        self.original_features = (
-            encode_target_text(original_text) if original_text else None
-        )
+        if self.lambda_clip > 0:
+            self.target_features = encode_target_text(target_text)
+            self.original_features = (
+                encode_target_text(original_text) if original_text else None
+            )
+        else:
+            self.target_features = None
+            self.original_features = None
 
     def _load_reference_face_crop(self, face_mean, face_std):
         """Load reference face image, detect face, and return normalized crop tensor."""
@@ -586,12 +590,19 @@ class CombinedAttack:
             if use_ensemble:
                 combined_grad = self._compute_ensemble_gradient(grad_input)
             else:
-                yolo_grad = self._compute_yolo_gradient(grad_input)
-                clip_grad = self._compute_clip_gradient(grad_input)
+                # Skip zero-weight models (saves compute in OCR/Face-only modes)
+                if self.lambda_yolo > 0:
+                    yolo_grad = self._compute_yolo_gradient(grad_input)
+                    yolo_grad = yolo_grad / (yolo_grad.norm(p=2) + 1e-8)
+                else:
+                    yolo_grad = torch.zeros_like(grad_input)
 
-                # Normalize and combine
-                yolo_grad = yolo_grad / (yolo_grad.norm(p=2) + 1e-8)
-                clip_grad = clip_grad / (clip_grad.norm(p=2) + 1e-8)
+                if self.lambda_clip > 0:
+                    clip_grad = self._compute_clip_gradient(grad_input)
+                    clip_grad = clip_grad / (clip_grad.norm(p=2) + 1e-8)
+                else:
+                    clip_grad = torch.zeros_like(grad_input)
+
                 combined_grad = self.lambda_yolo * yolo_grad + self.lambda_clip * clip_grad
 
             # Add hash divergence gradient (if enabled)

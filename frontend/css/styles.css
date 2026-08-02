@@ -828,7 +828,7 @@ input[type="range"]::-webkit-slider-thumb {
 /* === Mode Selector === */
 .mode-selector {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr 1fr 1fr;
     gap: 1rem;
 }
 
@@ -934,6 +934,12 @@ input[type="range"]::-webkit-slider-thumb {
     background: rgba(34, 197, 94, 0.15);
     color: var(--success);
     border: 1px solid rgba(34, 197, 94, 0.3);
+}
+
+.badge-hv3 {
+    background: rgba(251, 146, 60, 0.15);
+    color: #fb923c;
+    border: 1px solid rgba(251, 146, 60, 0.3);
 }
 
 /* === Tooltip Info Icons === */
