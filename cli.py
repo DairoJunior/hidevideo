@@ -68,8 +68,9 @@ Exemplos:
     mode_group.add_argument(
         "--hide-mode",
         default="hide_video_1",
-        choices=["hide_video_1", "hide_video_2"],
-        help="Modo de processamento (default: hide_video_1)",
+        choices=["hide_video_1", "hide_video_2", "hide_video_3"],
+        help="Modo de processamento (default: hide_video_1). "
+        "hide_video_3 = ataque OCR + áudio (sem YOLO/CLIP)",
     )
 
     # HV1 settings
@@ -110,6 +111,21 @@ Exemplos:
     hv1_group.add_argument("--lambda-clip", type=float, default=0.5, help="Peso CLIP")
     hv1_group.add_argument(
         "--batch-size", type=int, default=8, help="Tamanho do batch (default: 8)"
+    )
+
+    # HV3 settings (OCR + Audio)
+    hv3_group = parser.add_argument_group("Hide Video 3 — OCR + Áudio")
+    hv3_group.add_argument(
+        "--lambda-ocr",
+        type=float,
+        default=1.0,
+        help="Peso do ataque OCR em HV3 (default: 1.0)",
+    )
+    hv3_group.add_argument(
+        "--ocr-feature-weight",
+        type=float,
+        default=0.5,
+        help="Balanço logits vs. features no OCR (default: 0.5)",
     )
 
     # UAP
@@ -223,6 +239,9 @@ def build_config(args) -> dict:
         "lambda_yolo": args.lambda_yolo,
         "lambda_clip": args.lambda_clip,
         "batch_size": args.batch_size,
+        # HV3 (OCR + Audio) — orchestrator forces OCR-only config for this mode
+        "lambda_ocr": args.lambda_ocr,
+        "ocr_feature_weight": args.ocr_feature_weight,
         # UAP
         "uap_mode": args.uap_mode,
         "uap_sample_size": args.uap_sample_size,
@@ -355,11 +374,11 @@ def print_summary(results, output_path, quiet=False):
         return
 
     hide_mode = results.get("hide_mode", "hide_video_1")
-    mode_label = (
-        "Hide Video 1 — Adversarial Perturbation"
-        if hide_mode == "hide_video_1"
-        else "Hide Video 2 — LSB Steganography"
-    )
+    mode_label = {
+        "hide_video_1": "Hide Video 1 — Adversarial Perturbation",
+        "hide_video_2": "Hide Video 2 — LSB Steganography",
+        "hide_video_3": "Hide Video 3 — OCR + Áudio",
+    }.get(hide_mode, hide_mode)
 
     video_info = results.get("video_info", {})
     orig_summary = results.get("original", {}).get("summary", {})
@@ -532,7 +551,11 @@ def main():
     config = build_config(args)
 
     if not args.quiet:
-        mode = "Hide Video 1" if args.hide_mode == "hide_video_1" else "Hide Video 2"
+        mode = {
+            "hide_video_1": "Hide Video 1",
+            "hide_video_2": "Hide Video 2",
+            "hide_video_3": "Hide Video 3 (OCR + Áudio)",
+        }.get(args.hide_mode, args.hide_mode)
         features = []
         if args.compression_robust:
             features.append("compression-robust")

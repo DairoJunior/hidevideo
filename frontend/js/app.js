@@ -1391,6 +1391,15 @@ function initProcessButtons() {
     } else {
         console.warn('[init] btn-process-hv3 NOT found');
     }
+
+    // Retry button on the error banner: re-run the current mode
+    const btnRetry = document.getElementById('process-error-retry');
+    if (btnRetry) {
+        btnRetry.addEventListener('click', () => {
+            clearProcessError();
+            startProcessing(APP_STATE.hideMode || 'hide_video_1');
+        });
+    }
 }
 
 function _getProcessButton(hideMode) {
@@ -1402,6 +1411,40 @@ function _getProcessButton(hideMode) {
 function _getProcessButtonLabel(hideMode) {
     if (hideMode === 'hide_video_2') return 'Processar com Hide Video 2';
     return 'Processar Vídeo(s)';
+}
+
+// Re-enable all process buttons with their correct labels (single source of truth).
+function resetProcessButtons() {
+    ['hide_video_1', 'hide_video_2', 'hide_video_3'].forEach(mode => {
+        const btn = _getProcessButton(mode);
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = _getProcessButtonLabel(mode);
+        }
+    });
+}
+
+// Show a visible error banner in the processing section and re-enable buttons.
+function showProcessError(message) {
+    const banner = document.getElementById('process-error');
+    const msgEl = document.getElementById('process-error-message');
+    const stageEl = document.getElementById('progress-stage');
+    const percentEl = document.getElementById('progress-percent');
+
+    if (msgEl) msgEl.textContent = message || 'Falha no processamento';
+    if (banner) banner.classList.remove('hidden');
+    if (stageEl) stageEl.textContent = 'Processamento interrompido';
+    if (percentEl) percentEl.style.color = 'var(--danger)';
+
+    resetProcessButtons();
+}
+
+// Clear any previous error banner before starting a new run.
+function clearProcessError() {
+    const banner = document.getElementById('process-error');
+    const percentEl = document.getElementById('progress-percent');
+    if (banner) banner.classList.add('hidden');
+    if (percentEl) percentEl.style.color = '';
 }
 
 function _syncModeConfig(hideMode) {
@@ -1458,6 +1501,9 @@ async function startProcessing(hideMode) {
             alert('Faça upload de um vídeo primeiro.');
             return;
         }
+
+        // Clear any error banner from a previous failed run
+        clearProcessError();
 
         // Sync mode-specific config to APP_STATE before processing
         _syncModeConfig(hideMode);
@@ -1528,12 +1574,7 @@ async function startProcessing(hideMode) {
 
     } catch (err) {
         console.error('[startProcessing] ERROR:', err);
-        alert(`Erro: ${err.message}`);
-        const btn = _getProcessButton(hideMode);
-        if (btn) {
-            btn.disabled = false;
-            btn.textContent = _getProcessButtonLabel(hideMode);
-        }
+        showProcessError(err.message);
     }
 }
 
@@ -2043,12 +2084,7 @@ function onProcessingComplete(jobId) {
     }
 
     // Re-enable buttons
-    const btnHV1 = document.getElementById('btn-process-hv1');
-    const btnHV2 = document.getElementById('btn-process-hv2');
-    const btnHV3 = document.getElementById('btn-process-hv3');
-    if (btnHV1) { btnHV1.disabled = false; btnHV1.textContent = 'Processar Vídeo(s)'; }
-    if (btnHV2) { btnHV2.disabled = false; btnHV2.textContent = 'Processar com Hide Video 2'; }
-    if (btnHV3) { btnHV3.disabled = false; btnHV3.textContent = 'Processar Vídeo(s)'; }
+    resetProcessButtons();
 
     // Reset export UI for new result
     const btnExport = document.getElementById('btn-export');

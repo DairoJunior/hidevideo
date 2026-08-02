@@ -28,14 +28,7 @@ function connectProgress(jobId) {
                 onProcessingComplete(jobId);
             } else if (data.status === 'failed') {
                 ws.close();
-                if (progressStage) progressStage.textContent = `Erro: ${data.error || 'Falha no processamento'}`;
-                if (progressPercent) progressPercent.style.color = '#ef4444';
-
-                // Re-enable buttons
-                const btnHV1 = document.getElementById('btn-process-hv1');
-                const btnHV2 = document.getElementById('btn-process-hv2');
-                if (btnHV1) { btnHV1.disabled = false; btnHV1.textContent = 'Processar com Hide Video 1'; }
-                if (btnHV2) { btnHV2.disabled = false; btnHV2.textContent = 'Processar com Hide Video 2'; }
+                showProcessError(data.error || 'Falha no processamento');
             }
         } catch (err) {
             console.error('WebSocket message parse error:', err);
@@ -84,12 +77,7 @@ function startPolling(jobId) {
                 onProcessingComplete(jobId);
             } else if (data.status === 'failed') {
                 clearInterval(interval);
-                if (progressStage) progressStage.textContent = `Erro: ${data.error}`;
-
-                const btnHV1 = document.getElementById('btn-process-hv1');
-                const btnHV2 = document.getElementById('btn-process-hv2');
-                if (btnHV1) { btnHV1.disabled = false; btnHV1.textContent = 'Processar com Hide Video 1'; }
-                if (btnHV2) { btnHV2.disabled = false; btnHV2.textContent = 'Processar com Hide Video 2'; }
+                showProcessError(data.error || 'Falha no processamento');
             }
         } catch (err) {
             console.error('Polling error:', err);
