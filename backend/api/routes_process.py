@@ -18,7 +18,7 @@ router = APIRouter()
 
 class ProcessRequest(BaseModel):
     video_id: str
-    hide_mode: str = Field(default="hide_video_1", pattern="^(hide_video_1|hide_video_2|hide_video_3)$")
+    hide_mode: str = Field(default="hide_video_1", pattern="^(hide_video_1|hide_video_2|hide_video_3|hide_video_4)$")
     # Hide Video 1 (adversarial perturbation) settings
     target_model: str = Field(default="both", pattern="^(yolo|clip|both)$")
     method: str = Field(default="pgd", pattern="^(fgsm|pgd)$")
@@ -73,6 +73,21 @@ class ProcessRequest(BaseModel):
     # Metadata processing
     metadata_clean: bool = Field(default=True)
     metadata_mode: str = Field(default="strip", pattern="^(strip|spoof)$")
+    # Hide Video 4 (adversarial ASR attack) settings
+    hv4_target_text: str = Field(default="")
+    hv4_language: str = Field(default="pt", pattern="^[a-z]{2}$")
+    hv4_model: str = Field(default="tiny", pattern="^(tiny|base|small)$")
+    hv4_epsilon: float = Field(default=0.01, ge=0.003, le=0.05)
+    hv4_steps: int = Field(default=150, ge=20, le=500)
+
+    @field_validator("hv4_target_text")
+    @classmethod
+    def validate_hv4_target(cls, v, info):
+        # Only enforce non-empty when HV4 is the selected mode.
+        mode = info.data.get("hide_mode")
+        if mode == "hide_video_4" and not v.strip():
+            raise ValueError("hv4_target_text is required for hide_video_4")
+        return v
 
     @field_validator("audio_mode")
     @classmethod

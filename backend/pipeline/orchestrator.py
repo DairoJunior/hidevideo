@@ -54,6 +54,10 @@ def run_pipeline(
         hide_mode = config.get("hide_mode", "hide_video_1")
         is_hv3 = hide_mode == "hide_video_3"
 
+        # HV4: adversarial ASR audio attack — audio-only, bypasses frame pipeline.
+        if hide_mode == "hide_video_4":
+            return _run_hv4_pipeline(job, video_path, config, progress)
+
         # Resolve quality preset
         quality = config.get("quality", "standard")
         preset = QUALITY_PRESETS.get(quality, QUALITY_PRESETS["standard"])
@@ -425,6 +429,67 @@ def run_pipeline(
         logger.error(f"Pipeline failed: {error_msg}")
         job_manager.mark_failed(job.job_id, error_msg)
         raise
+
+
+def _run_hv4_pipeline(
+    job: "Job",
+    video_path: str,
+    config: dict,
+    progress,
+) -> dict:
+    """Run the HV4 pipeline: targeted adversarial ASR attack on the audio.
+
+    The video frames are untouched; only the audio is perturbed so that the
+    Whisper ASR transcribes the user's target text ("Text B"), while a human
+    still hears the original ("Text A"). Research / robustness-testing tool.
+    """
+    from backend.audio.asr_attack import attack_video_audio
+
+    target_text = (config.get("hv4_target_text") or "").strip()
+    if not target_text:
+        raise ValueError("HV4 requires 'hv4_target_text' (the Text B to target).")
+
+    progress(0, "Hide Video 4 — adversarial ASR audio attack...")
+    output_path = str(job.output_video_path)
+
+    result = attack_video_audio(
+        video_path=video_path,
+        output_path=output_path,
+        target_text=target_text,
+        model_name=config.get("hv4_model", "tiny"),
+        epsilon=config.get("hv4_epsilon", 0.01),
+        steps=config.get("hv4_steps", 150),
+        lr=config.get("hv4_lr", 0.002),
+        language=config.get("hv4_language", "pt"),
+        progress_callback=progress,
+        verify=True,
+    )
+
+    # Optional metadata processing (consistent with other modes).
+    metadata_result = {"enabled": False}
+    if config.get("metadata_clean", True):
+        metadata_mode = config.get("metadata_mode", "strip")
+        import os
+        temp_meta = output_path + ".meta_tmp.mp4"
+        if process_metadata(output_path, temp_meta, mode=metadata_mode):
+            import shutil
+            shutil.move(temp_meta, output_path)
+            metadata_result = {"enabled": True, "mode": metadata_mode, "success": True}
+        else:
+            if os.path.exists(temp_meta):
+                os.remove(temp_meta)
+            metadata_result = {"enabled": True, "mode": metadata_mode, "success": False}
+
+    video_info = get_video_info(video_path)
+    results = {
+        "video_info": video_info,
+        "hide_mode": "hide_video_4",
+        "hv4": result,
+        "metadata": metadata_result,
+        "output_video": output_path,
+    }
+    job_manager.mark_completed(job.job_id, results)
+    return results
 
 
 def _run_uap_pipeline(
