@@ -20,6 +20,8 @@ the mel/STFT which uses ops with limited MPS support.
 """
 
 import logging
+import re
+import unicodedata
 from typing import Callable, List, Optional
 
 import numpy as np
@@ -29,6 +31,37 @@ import torch.nn.functional as F
 logger = logging.getLogger(__name__)
 
 SAMPLE_RATE = 16000
+
+
+def normalize_transcript(text: str) -> str:
+    """Normalize an ASR transcript for a conservative exact-target check."""
+    decomposed = unicodedata.normalize("NFKD", text or "")
+    without_marks = "".join(
+        char for char in decomposed if not unicodedata.combining(char)
+    )
+    words_only = re.sub(r"[^\w\s]", " ", without_marks.casefold())
+    return " ".join(words_only.split())
+
+
+def target_match(transcript: str, target: str) -> bool:
+    """Return True only when the complete normalized transcript matches target."""
+    normalized_target = normalize_transcript(target)
+    return bool(normalized_target) and normalize_transcript(transcript) == normalized_target
+
+
+def perturbation_metrics(original: np.ndarray, adversarial: np.ndarray) -> dict:
+    """Measure perturbation magnitude without producing NaN/Inf values."""
+    original = np.asarray(original, dtype=np.float64)
+    adversarial = np.asarray(adversarial, dtype=np.float64)
+    if original.shape != adversarial.shape:
+        raise ValueError("original and adversarial audio must have the same shape")
+
+    delta = adversarial - original
+    rms_original = float(np.sqrt(np.mean(original ** 2))) if original.size else 0.0
+    rms_delta = float(np.sqrt(np.mean(delta ** 2))) if delta.size else 0.0
+    snr_db = 20.0 * np.log10((rms_original + 1e-12) / (rms_delta + 1e-12))
+    linf = float(np.max(np.abs(delta))) if delta.size else 0.0
+    return {"snr_db": round(float(snr_db), 1), "linf": round(linf, 6)}
 
 
 def _build_target_tokens(tokenizer, text: str) -> List[int]:
@@ -183,6 +216,7 @@ def attack_video_audio(
 
     import whisper
     from whisper.tokenizer import get_tokenizer
+    from backend.core.model_paths import whisper_download_root
 
     from backend.audio.audio_perturb import _read_wav_pcm, _write_wav_pcm
     from backend.core.ffmpeg_path import get_ffmpeg
@@ -193,7 +227,9 @@ def attack_video_audio(
             progress_callback(pct, msg)
 
     _progress(2, "Loading ASR model...")
-    model = whisper.load_model(model_name, device="cpu")
+    model = whisper.load_model(
+        model_name, device="cpu", download_root=str(whisper_download_root())
+    )
     tokenizer = get_tokenizer(
         model.is_multilingual, num_languages=model.num_languages,
         language=language, task="transcribe",
@@ -252,13 +288,11 @@ def attack_video_audio(
             _progress(92, "Verifying with ASR...")
             orig_t = transcribe(audio, model, language)
             adv_t = transcribe(adv_full, model, language)
-            d = adv_full - audio
-            rms_a = float(np.sqrt(np.mean(audio ** 2)) + 1e-9)
-            snr = 20.0 * np.log10(rms_a / (float(np.sqrt(np.mean(d ** 2))) + 1e-9))
+            metrics = perturbation_metrics(audio, adv_full)
             result["original_transcript"] = orig_t
             result["adversarial_transcript"] = adv_t
-            result["snr_db"] = round(float(snr), 1)
-            result["linf"] = round(float(np.max(np.abs(d))), 4)
+            result.update(metrics)
+            result["target_matched"] = target_match(adv_t, target_text)
 
         _progress(95, "Muxing adversarial audio onto video...")
         sar = get_video_sar(video_path)

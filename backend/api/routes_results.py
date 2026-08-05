@@ -1,7 +1,10 @@
 """Results endpoint: fetch job results and status."""
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from backend.auth.dependencies import get_current_user
+from backend.auth.labels import sanitize_for_user
+from backend.auth.models import User
 from backend.core.job_manager import job_manager
 
 router = APIRouter()
@@ -29,8 +32,13 @@ async def get_job_status(job_id: str):
 
 
 @router.get("/api/results/{job_id}")
-async def get_job_results(job_id: str):
-    """Get full job results (after completion)."""
+async def get_job_results(job_id: str, user: User = Depends(get_current_user)):
+    """Get full job results (after completion).
+
+    For non-admin users, real model/technology names in the results are
+    replaced with generic labels on the server before serialization, so the
+    real names never reach the client.
+    """
     job = job_manager.get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
@@ -55,5 +63,5 @@ async def get_job_results(job_id: str):
     return {
         "job_id": job.job_id,
         "status": job.status.value,
-        "results": job.results,
+        "results": sanitize_for_user(job.results, user),
     }

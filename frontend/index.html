@@ -4,15 +4,32 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Adversarial Video Tool</title>
-    <link rel="stylesheet" href="/css/styles.css">
+    <link rel="stylesheet" href="/css/styles.css?v=2">
 </head>
 <body>
     <header>
+        <div class="header-account" id="header-account">
+            <span id="account-name"></span>
+            <a href="/admin" id="admin-link" class="hidden">Painel Admin</a>
+            <button type="button" id="logout-btn">Sair</button>
+        </div>
         <h1>Adversarial Video Tool</h1>
         <p class="subtitle">O que humanos veem vs. o que a IA vê</p>
     </header>
 
     <main>
+        <nav id="workflow-rail" class="workflow-rail" aria-label="Etapas do processamento">
+            <div class="workflow-step"><span>01</span><strong>Vídeo</strong></div>
+            <div class="workflow-line" aria-hidden="true"></div>
+            <div class="workflow-step"><span>02</span><strong>Modo</strong></div>
+            <div class="workflow-line" aria-hidden="true"></div>
+            <div class="workflow-step"><span>03</span><strong>Configuração</strong></div>
+            <div class="workflow-line" aria-hidden="true"></div>
+            <div class="workflow-step"><span>04</span><strong>Processamento</strong></div>
+            <div class="workflow-line" aria-hidden="true"></div>
+            <div class="workflow-step"><span>05</span><strong>Resultado</strong></div>
+        </nav>
+
         <!-- Upload Section -->
         <section id="upload-section" class="card">
             <h2>1. Upload de Vídeos</h2>
@@ -34,10 +51,12 @@
                     <span id="file-name"></span>
                     <span id="file-size"></span>
                     <span id="file-duration"></span>
+                    <button type="button" id="btn-compress" class="btn-compress hidden" onclick="compressCurrentVideo()">Compactar</button>
                 </div>
                 <div id="upload-progress" class="progress-bar hidden">
                     <div class="progress-fill" id="upload-fill"></div>
                 </div>
+                <div id="compress-status" class="compress-status hidden"></div>
             </div>
             <!-- Batch file list (used when 2+ files) -->
             <div id="batch-file-list" class="batch-file-list hidden">
@@ -59,14 +78,14 @@
                             <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
                         </svg>
                     </div>
-                    <h3>Hide Video 1 <span class="info-icon" data-tooltip="Perturbação adversarial baseada em gradientes. Engana modelos YOLO e CLIP mantendo o vídeo visualmente idêntico.">i</span></h3>
-                    <p class="mode-subtitle">Adversarial Perturbation</p>
-                    <p class="mode-desc">Perturbações baseadas em gradientes dos modelos YOLO e CLIP. Altera diretamente a classificação que a IA faz do conteúdo. Imperceptível ao olho humano.</p>
+                    <h3>Hide Video 1 <!--A--><span class="info-icon" data-tooltip="Aplica uma perturbação calculada a partir dos gradientes dos modelos YOLO e CLIP. Muda o que a IA entende do vídeo sem alterar o que você vê.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Altera o vídeo de forma imperceptível para confundir a leitura automática que os sistemas fazem do conteúdo.">i</span><!--/U--></h3>
+                    <!--A--><p class="mode-subtitle">Adversarial Perturbation</p><!--/A--><!--U--><p class="mode-subtitle">Proteção Completa</p><!--/U-->
+                    <!--A--><p class="mode-desc">Perturbação baseada nos gradientes dos modelos YOLO e CLIP. Muda diretamente como a IA classifica o conteúdo, permanecendo imperceptível ao olho humano.</p><!--/A--><!--U--><p class="mode-desc">Modo mais completo. Ajusta o vídeo de forma invisível para dificultar a análise automática, mantendo a qualidade original. Use quando quiser a proteção mais forte.</p><!--/U-->
                     <div class="mode-tags">
                         <span class="tag tag-warn">Em Teste</span>
-                        <span class="tag">Meta</span>
+                        <!--A--><span class="tag">Meta</span>
                         <span class="tag">TikTok</span>
-                        <span class="tag">Google</span>
+                        <span class="tag">Google</span><!--/A--><!--U--><span class="tag">Mais forte</span><!--/U-->
                     </div>
                 </div>
                 <div class="mode-card" data-mode="hide_video_2" id="mode-hv2">
@@ -76,12 +95,12 @@
                             <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
                         </svg>
                     </div>
-                    <h3>Hide Video 2 <span class="info-icon" data-tooltip="Manipula bits menos significativos dos pixels. Rápido e leve, altera a assinatura estatística do vídeo.">i</span></h3>
-                    <p class="mode-subtitle">LSB Steganography</p>
-                    <p class="mode-desc">Manipulação dos bits menos significativos dos pixels. Altera o fingerprint estatístico do vídeo. Rápida, sem GPU. Testada e aprovada no Meta Ads.</p>
+                    <h3>Hide Video 2 <!--A--><span class="info-icon" data-tooltip="Altera os bits menos significativos dos pixels (LSB). Muda a assinatura estatística do vídeo de forma muito rápida e sem uso de GPU.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Faz um ajuste leve e rápido no vídeo para mudar sua assinatura, sem afetar o que você vê. Não exige placa de vídeo.">i</span><!--/U--></h3>
+                    <!--A--><p class="mode-subtitle">LSB Steganography</p><!--/A--><!--U--><p class="mode-subtitle">Rápido e Leve</p><!--/U-->
+                    <!--A--><p class="mode-desc">Altera os bits menos significativos dos pixels. Muda o fingerprint estatístico do vídeo. Rápido, sem GPU. Testado e aprovado no Meta Ads.</p><!--/A--><!--U--><p class="mode-desc">Opção mais rápida e leve. Faz um ajuste sutil no vídeo, sem perda visível de qualidade e sem exigir placa de vídeo. Boa escolha quando você quer velocidade.</p><!--/U-->
                     <div class="mode-tags">
                         <span class="tag">Ultra Rápido</span>
-                        <span class="tag tag-pass">Meta Aprovado</span>
+                        <!--A--><span class="tag tag-pass">Meta Aprovado</span><!--/A-->
                     </div>
                 </div>
                 <div class="mode-card" data-mode="hide_video_3" id="mode-hv3">
@@ -94,13 +113,23 @@
                             <line x1="1" y1="1" x2="23" y2="23"/>
                         </svg>
                     </div>
-                    <h3>Hide Video 3 <span class="info-icon" data-tooltip="Modo especializado: ataca apenas Audio e OCR (texto). Ideal para vídeos com legendas e narração.">i</span></h3>
-                    <p class="mode-subtitle">Audio + OCR Attack</p>
-                    <p class="mode-desc">Perturbação focada em áudio e texto. Engana Whisper, Speech-to-Text e detectores de texto (DBNet). Sem YOLO/CLIP/Face/LSB.</p>
+                    <h3>Hide Video 3 <!--A--><span class="info-icon" data-tooltip="Modo especializado que atua apenas no áudio e no texto (OCR). Engana transcrição de fala (Whisper) e detecção de texto (DBNet). Ideal para vídeos com legendas e narração.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Protege o áudio e o texto do vídeo. Indicado quando o vídeo tem legendas ou narração.">i</span><!--/U--></h3>
+                    <!--A--><p class="mode-subtitle">Audio + OCR Attack</p><!--/A--><!--U--><p class="mode-subtitle">Áudio e Texto</p><!--/U-->
+                    <!--A--><p class="mode-desc">Perturbação focada em áudio e texto. Engana Whisper, Speech-to-Text e detectores de texto (DBNet). Sem YOLO/CLIP/Face/LSB.</p><!--/A--><!--U--><p class="mode-desc">Foca só no áudio e no texto que aparece na tela. Use quando o vídeo tiver legendas, palavras na imagem ou narração que você queira proteger.</p><!--/U-->
                     <div class="mode-tags">
                         <span class="tag">Áudio</span>
                         <span class="tag">OCR/Texto</span>
                         <span class="tag">Leve</span>
+                    </div>
+                </div>
+                <div class="mode-card" data-mode="hide_video_4" id="mode-hv4">
+                    <div class="mode-icon" aria-hidden="true">ASR</div>
+                    <h3>Hide Video 4 <!--A--><span class="info-icon" data-tooltip="Experimento local de robustez contra o Whisper, executado nesta máquina. Não testa nem garante o comportamento de plataformas externas.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Modo de teste local para experimentar a proteção de áudio nesta máquina. Não representa o comportamento de plataformas externas.">i</span><!--/U--></h3>
+                    <!--A--><p class="mode-subtitle">Laboratório ASR Local</p><!--/A--><!--U--><p class="mode-subtitle">Teste de Áudio Local</p><!--/U-->
+                    <!--A--><p class="mode-desc">Compara o áudio original (Texto A) com uma perturbação direcionada ao Texto B usando um modelo Whisper executado neste Mac.</p><!--/A--><!--U--><p class="mode-desc">Modo experimental para testar, nesta máquina, como a proteção de áudio se comporta ao comparar um texto original com um texto alvo.</p><!--/U-->
+                    <div class="mode-tags">
+                        <span class="tag">Somente local</span>
+                        <span class="tag tag-warn">Experimental</span>
                     </div>
                 </div>
             </div>
@@ -116,7 +145,7 @@
                 <div class="platform-card active" data-platform="meta">
                     <div class="platform-card-icon">META</div>
                     <div class="platform-card-name">Meta Ads</div>
-                    <div class="platform-card-desc">Facebook e Instagram Ads. Use HV1 + HV2 para melhor resultado.</div>
+                    <!--A--><div class="platform-card-desc">Facebook e Instagram Ads. Use HV1 + HV2 para melhor resultado.</div><!--/A--><!--U--><div class="platform-card-desc">Facebook e Instagram Ads.</div><!--/U-->
                 </div>
                 <div class="platform-card" data-platform="tiktok">
                     <div class="platform-card-icon">TT</div>
@@ -126,7 +155,7 @@
                 <div class="platform-card" data-platform="google">
                     <div class="platform-card-icon">G</div>
                     <div class="platform-card-name">Google / YouTube <span class="platform-badge-beta">Beta</span></div>
-                    <div class="platform-card-desc">Google Ads e YouTube. Ainda sem teste em produção.</div>
+                    <!--A--><div class="platform-card-desc">Google Ads e YouTube. Ainda sem teste em produção.</div><!--/A--><!--U--><div class="platform-card-desc">Google Ads e YouTube.</div><!--/U-->
                 </div>
                 <div class="platform-card" data-platform="custom">
                     <div class="platform-card-icon">+</div>
@@ -143,7 +172,7 @@
                 </div>
             </div>
 
-            <!-- CLIP target (sempre visível) -->
+            <!-- content target (sempre visível) -->
             <div class="config-grid" style="margin-top: 1rem;">
                 <div class="config-group" id="clip-config">
                     <label>O que a IA deve "ver" no vídeo <span class="info-icon" data-tooltip="Descreva em inglês o que a IA deve classificar o vídeo como sendo. Ex: 'a person walking on the beach' faz a IA pensar que é alguém na praia.">i</span></label>
@@ -160,13 +189,15 @@
             <div id="advanced-config" class="advanced-config hidden">
                 <div class="config-grid">
                     <div class="config-group">
-                        <label>Modelo Alvo <span class="info-icon" data-tooltip="YOLO detecta objetos (pessoas, produtos). CLIP classifica o significado. Ambos é o mais seguro.">i</span></label>
+                        <label>Modelo Alvo <!--A--><span class="info-icon" data-tooltip="YOLO detecta objetos (pessoas, produtos). CLIP classifica o significado do conteúdo. 'Ambos' cobre os dois ao mesmo tempo e é o mais seguro.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Escolhe o que proteger: a detecção de objetos, o significado do conteúdo, ou ambos. 'Ambos' é a opção mais completa.">i</span><!--/U--></label>
                         <div class="button-group">
-                            <button class="btn-toggle" data-field="target_model" data-value="yolo">YOLO</button>
+                            <!--A--><button class="btn-toggle" data-field="target_model" data-value="yolo">YOLO</button>
                             <button class="btn-toggle" data-field="target_model" data-value="clip">CLIP</button>
-                            <button class="btn-toggle active" data-field="target_model" data-value="both">Ambos</button>
+                            <button class="btn-toggle active" data-field="target_model" data-value="both">Ambos</button><!--/A--><!--U--><button class="btn-toggle" data-field="target_model" data-value="yolo">Objetos</button>
+                            <button class="btn-toggle" data-field="target_model" data-value="clip">Significado</button>
+                            <button class="btn-toggle active" data-field="target_model" data-value="both">Ambos</button><!--/U-->
                         </div>
-                        <p class="hint">Ambos = ataca detecção de objetos + classificação semântica ao mesmo tempo</p>
+                        <!--A--><p class="hint">Ambos = ataca detecção de objetos + classificação semântica ao mesmo tempo</p><!--/A--><!--U--><p class="hint">Ambos = protege a detecção de objetos e o significado do conteúdo ao mesmo tempo</p><!--/U-->
                     </div>
 
                     <div class="config-group">
@@ -187,25 +218,26 @@
                     </div>
 
                     <div class="config-group">
-                        <label>Método <span class="info-icon" data-tooltip="PGD é mais preciso (iterativo). FGSM é mais rápido (passo único).">i</span></label>
+                        <label>Método <!--A--><span class="info-icon" data-tooltip="PGD é mais preciso (funciona em várias etapas). FGSM é mais rápido (uma única etapa).">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Escolhe entre um método mais rápido ou um mais preciso. O mais preciso costuma dar melhor resultado, mas demora mais.">i</span><!--/U--></label>
                         <div class="button-group">
-                            <button class="btn-toggle" data-field="method" data-value="fgsm">FGSM (Rápido)</button>
-                            <button class="btn-toggle active" data-field="method" data-value="pgd">PGD (Preciso)</button>
+                            <!--A--><button class="btn-toggle" data-field="method" data-value="fgsm">FGSM (Rápido)</button>
+                            <button class="btn-toggle active" data-field="method" data-value="pgd">PGD (Preciso)</button><!--/A--><!--U--><button class="btn-toggle" data-field="method" data-value="fgsm">Rápido</button>
+                            <button class="btn-toggle active" data-field="method" data-value="pgd">Preciso</button><!--/U-->
                         </div>
                     </div>
 
                     <div class="config-group" id="yolo-config">
-                        <label>YOLO — Modo <span class="info-icon" data-tooltip="Suprimir: torna objetos invisíveis para a IA. Misclassificar: faz a IA confundir com outro objeto.">i</span></label>
+                        <!--A--><label>YOLO — Modo <span class="info-icon" data-tooltip="Suprimir: torna objetos invisíveis para a IA. Misclassificar: faz a IA confundir o objeto com outro.">i</span></label><!--/A--><!--U--><label>Detecção — Modo <span class="info-icon" data-tooltip="Suprimir: faz os objetos passarem despercebidos pela análise automática. Confundir: faz o sistema entender o objeto como outra coisa.">i</span></label><!--/U-->
                         <div class="button-group">
                             <button class="btn-toggle active" data-field="yolo_mode" data-value="suppress">Suprimir Detecções</button>
-                            <button class="btn-toggle" data-field="yolo_mode" data-value="misclassify">Misclassificar</button>
+                            <!--A--><button class="btn-toggle" data-field="yolo_mode" data-value="misclassify">Misclassificar</button><!--/A--><!--U--><button class="btn-toggle" data-field="yolo_mode" data-value="misclassify">Confundir</button><!--/U-->
                         </div>
                     </div>
 
                     <div class="config-group" id="weight-config">
-                        <label>Peso: YOLO <span id="yolo-weight">50%</span> / CLIP <span id="clip-weight">50%</span></label>
+                        <!--A--><label>Peso: YOLO <span id="yolo-weight">50%</span> / CLIP <span id="clip-weight">50%</span></label><!--/A--><!--U--><label>Balanço: Objetos <span id="yolo-weight">50%</span> / Significado <span id="clip-weight">50%</span></label><!--/U-->
                         <input type="range" id="weight-slider" min="0" max="100" value="50" step="5">
-                        <p class="hint">Ajuste o balanço entre detecção de objetos (YOLO) e classificação semântica (CLIP)</p>
+                        <!--A--><p class="hint">Ajuste o balanço entre detecção de objetos (YOLO) e classificação semântica (CLIP)</p><!--/A--><!--U--><p class="hint">Ajuste o balanço entre proteger a detecção de objetos e o significado do conteúdo</p><!--/U-->
                     </div>
 
                     <div class="config-group">
@@ -214,7 +246,7 @@
 
                     <div class="config-group">
                         <label>
-                            <input type="checkbox" id="compression-robust-toggle"> Anti-Compressão <span class="info-icon" data-tooltip="Faz a perturbação sobreviver quando a plataforma recomprime o vídeo no upload. Essencial para uso real.">i</span>
+                            <input type="checkbox" id="compression-robust-toggle"> Anti-Compressão <!--A--><span class="info-icon" data-tooltip="Faz a perturbação sobreviver quando a plataforma recomprime o vídeo no upload. Essencial para uso real.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Mantém a proteção mesmo depois que a plataforma reprocessa o vídeo no envio. Recomendado deixar ligado.">i</span><!--/U-->
                         </label>
                         <p class="hint">Essencial: protege contra recompressão no upload</p>
                     </div>
@@ -234,7 +266,7 @@
 
                     <div class="config-group">
                         <label>
-                            <input type="checkbox" id="embedding-diversity-toggle"> Anti-Similaridade <span class="info-icon" data-tooltip="Impede que a plataforma agrupe seu vídeo com outros similares que já foram flaggados.">i</span>
+                            <input type="checkbox" id="embedding-diversity-toggle"> Anti-Similaridade <span class="info-icon" data-tooltip="Impede que a plataforma agrupe o seu vídeo com outros parecidos que já foram sinalizados.">i</span>
                         </label>
                         <p class="hint">Impede agrupamento com vídeos similares já flaggados</p>
                         <div id="embedding-diversity-config" class="sub-config hidden">
@@ -247,42 +279,42 @@
 
                     <div class="config-group">
                         <label>
-                            <input type="checkbox" id="nsfw-attack-toggle"> Anti-NSFW <span class="info-icon" data-tooltip="Ataque dedicado contra classificadores de conteúdo adulto/NSFW. Essencial para TikTok e plataformas com moderação de conteúdo. Usa MobileNetV2 para gerar gradientes que empurram a classificação para 'safe'.">i</span>
+                            <input type="checkbox" id="nsfw-attack-toggle"> Anti-NSFW <!--A--><span class="info-icon" data-tooltip="Ataque dedicado contra classificadores de conteúdo adulto/NSFW. Usa o MobileNetV2 para gerar gradientes que empurram a classificação para 'safe'. Essencial para TikTok e plataformas com moderação de conteúdo.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Ajuda a evitar que o vídeo seja marcado, por engano, como conteúdo sensível pela moderação automática.">i</span><!--/U-->
                         </label>
-                        <p class="hint">Engana classificadores de conteúdo adulto/NSFW. Essencial para TikTok.</p>
+                        <!--A--><p class="hint">Engana classificadores de conteúdo adulto/NSFW. Essencial para TikTok.</p><!--/A--><!--U--><p class="hint">Reduz a chance de o vídeo ser marcado por engano como conteúdo sensível.</p><!--/U-->
                         <div id="nsfw-attack-config" class="sub-config hidden">
                             <div class="config-group">
                                 <label>Peso NSFW: <span id="nsfw-weight-value">40%</span></label>
                                 <input type="range" id="nsfw-weight-slider" min="10" max="80" value="40" step="5">
-                                <p class="hint">Quanto priorizar a supressão NSFW no gradiente combinado</p>
+                                <!--A--><p class="hint">Quanto priorizar a supressão NSFW no gradiente combinado</p><!--/A--><!--U--><p class="hint">Quanto priorizar esta proteção em relação às outras</p><!--/U-->
                             </div>
                         </div>
                     </div>
 
                     <div class="config-group">
                         <label>
-                            <input type="checkbox" id="ocr-attack-toggle"> Anti-OCR <span class="info-icon" data-tooltip="Ataque contra detectores de texto (OCR). Perturba pixels na região de texto para que modelos de OCR não consigam ler legendas/textos no vídeo, mas humanos ainda consigam. Usa DBNet (ResNet18) como modelo proxy.">i</span>
+                            <input type="checkbox" id="ocr-attack-toggle"> Anti-OCR <!--A--><span class="info-icon" data-tooltip="Ataque contra detectores de texto (OCR). Perturba os pixels na região do texto para que modelos de OCR não consigam ler as legendas/textos, mas humanos ainda consigam. Usa o DBNet (ResNet18) como modelo proxy.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Dificulta a leitura automática de textos e legendas do vídeo, mantendo-os legíveis para pessoas.">i</span><!--/U-->
                         </label>
-                        <p class="hint">Engana detectores de texto/OCR. Útil para vídeos com legendas ou texto sobreposto.</p>
+                        <p class="hint">Útil para vídeos com legendas ou texto sobreposto.</p>
                         <div id="ocr-attack-config" class="sub-config hidden">
                             <div class="config-group">
                                 <label>Peso OCR: <span id="ocr-weight-value">30%</span></label>
                                 <input type="range" id="ocr-weight-slider" min="10" max="80" value="30" step="5">
-                                <p class="hint">Quanto priorizar a supressão de OCR no gradiente combinado</p>
+                                <!--A--><p class="hint">Quanto priorizar a supressão de OCR no gradiente combinado</p><!--/A--><!--U--><p class="hint">Quanto priorizar esta proteção em relação às outras</p><!--/U-->
                             </div>
                         </div>
                     </div>
 
                     <div class="config-group">
                         <label>
-                            <input type="checkbox" id="face-attack-toggle"> Anti-Face <span class="info-icon" data-tooltip="Ataque contra modelos de reconhecimento facial. Perturba pixels na região do rosto para que o sistema não consiga identificar a pessoa, mas o rosto continue visualmente normal. Usa ArcFace (ResNet50) como modelo proxy.">i</span>
+                            <input type="checkbox" id="face-attack-toggle"> Anti-Face <!--A--><span class="info-icon" data-tooltip="Ataque contra modelos de reconhecimento facial. Perturba os pixels na região do rosto para que o sistema não consiga identificar a pessoa, mas o rosto continue visualmente normal. Usa o ArcFace (ResNet50) como modelo proxy.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Dificulta o reconhecimento facial automático, mantendo o rosto com aparência normal. Útil para vídeos com figuras públicas.">i</span><!--/U-->
                         </label>
                         <p class="hint">Engana reconhecimento facial. Útil para vídeos com figuras públicas.</p>
                         <div id="face-attack-config" class="sub-config hidden">
                             <div class="config-group">
                                 <label>Peso Face: <span id="face-weight-value">30%</span></label>
                                 <input type="range" id="face-weight-slider" min="10" max="80" value="30" step="5">
-                                <p class="hint">Quanto priorizar a disrupção de identidade facial no gradiente combinado</p>
+                                <!--A--><p class="hint">Quanto priorizar a disrupção de identidade facial no gradiente combinado</p><!--/A--><!--U--><p class="hint">Quanto priorizar esta proteção em relação às outras</p><!--/U-->
                             </div>
                             <div class="config-group">
                                 <label>Modo:</label>
@@ -312,30 +344,30 @@
                                 <label class="section-label">Técnicas Avançadas</label>
                                 <div class="checkbox-grid face-advanced-grid">
                                     <label>
-                                        <input type="checkbox" id="face-ensemble-toggle"> Ensemble Multi-Modelo
-                                        <span class="info-icon" data-tooltip="Ataca 3 modelos de face recognition simultaneamente (ArcFace + CosFace + AdaFace). Perturbações que enganam múltiplos modelos transferem melhor para modelos desconhecidos da plataforma.">i</span>
+                                        <input type="checkbox" id="face-ensemble-toggle"> Reforço Multi-Modelo
+                                        <!--A--><span class="info-icon" data-tooltip="Ataca 3 modelos de reconhecimento facial ao mesmo tempo (ArcFace + CosFace + AdaFace). Perturbações que enganam vários modelos costumam funcionar melhor contra modelos desconhecidos da plataforma.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Reforça a proteção do rosto para funcionar melhor em diferentes plataformas.">i</span><!--/U-->
                                     </label>
                                     <label>
-                                        <input type="checkbox" id="face-freq-toggle"> Ataque Frequência
-                                        <span class="info-icon" data-tooltip="Adiciona perturbação no domínio de frequência (FFT). Altera frequências médias-altas que modelos de face usam mas humanos não percebem.">i</span>
+                                        <input type="checkbox" id="face-freq-toggle"> Reforço Extra
+                                        <!--A--><span class="info-icon" data-tooltip="Adiciona perturbação no domínio de frequência (FFT). Altera frequências médias-altas que modelos de rosto usam, mas humanos não percebem.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Adiciona uma camada extra de proteção invisível ao olho humano.">i</span><!--/U-->
                                     </label>
                                     <label>
-                                        <input type="checkbox" id="face-makeup-toggle"> Maquiagem Adversarial
-                                        <span class="info-icon" data-tooltip="Aplica perturbação estilo maquiagem que foca em regiões-chave do rosto (olhos, nariz, boca). Mais natural e difícil de detectar que ruído aleatório.">i</span>
+                                        <input type="checkbox" id="face-makeup-toggle"> Proteção Natural
+                                        <!--A--><span class="info-icon" data-tooltip="Aplica perturbação estilo maquiagem que foca em regiões-chave do rosto (olhos, nariz, boca). Mais natural e difícil de detectar que ruído aleatório.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Aplica a proteção nas áreas principais do rosto de forma mais natural e discreta.">i</span><!--/U-->
                                     </label>
                                 </div>
-                                <p class="hint">Ative para maximizar chances de enganar plataformas que usam modelos desconhecidos.</p>
+                                <p class="hint">Ative para melhorar as chances em diferentes plataformas.</p>
                             </div>
                         </div>
                     </div>
 
                     <div class="config-group">
                         <label>
-                            <input type="checkbox" id="ensemble-toggle"> Multi-Modelo <span class="info-icon" data-tooltip="Ataca vários modelos de IA ao mesmo tempo. Mais chances de funcionar em plataformas que usam modelos diferentes dos nossos. Mais lento.">i</span>
+                            <input type="checkbox" id="ensemble-toggle"> Multi-Modelo <!--A--><span class="info-icon" data-tooltip="Ataca vários modelos de IA ao mesmo tempo. Mais chances de funcionar em plataformas que usam modelos diferentes dos nossos. Mais lento.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Aplica a proteção pensando em vários sistemas ao mesmo tempo, para funcionar melhor em diferentes plataformas. Fica um pouco mais lento.">i</span><!--/U-->
                         </label>
-                        <p class="hint">Ataca múltiplos modelos para melhor compatibilidade. Mais lento.</p>
+                        <!--A--><p class="hint">Ataca múltiplos modelos para melhor compatibilidade. Mais lento.</p><!--/A--><!--U--><p class="hint">Reforça a proteção para diferentes plataformas. Fica um pouco mais lento.</p><!--/U-->
                         <div id="ensemble-models-config" class="sub-config hidden">
-                            <div class="checkbox-grid">
+                            <!--A--><div class="checkbox-grid">
                                 <label><input type="checkbox" class="ensemble-model-cb" value="yolov8n" checked> YOLOv8n</label>
                                 <label><input type="checkbox" class="ensemble-model-cb" value="yolov8s"> YOLOv8s</label>
                                 <label><input type="checkbox" class="ensemble-model-cb" value="yolov8m"> YOLOv8m</label>
@@ -345,7 +377,7 @@
                                 <label><input type="checkbox" class="ensemble-model-cb" value="efficientnet_b0"> EfficientNet-B0</label>
                                 <label><input type="checkbox" class="ensemble-model-cb" value="vit_b_16"> ViT-B-16</label>
                                 <label><input type="checkbox" class="ensemble-model-cb" value="densenet121"> DenseNet121</label>
-                            </div>
+                            </div><!--/A--><!--U--><p class="hint">A proteção será aplicada automaticamente considerando vários sistemas. Não é preciso configurar nada aqui.</p><!--/U-->
                         </div>
                     </div>
                 </div>
@@ -369,25 +401,25 @@
 
         <!-- Config Section - Hide Video 2 -->
         <section id="config-hv2" class="card hidden">
-            <h2>3. Configuração — Hide Video 2 (LSB Steganography)</h2>
+            <!--A--><h2>3. Configuração — Hide Video 2 (LSB Steganography)</h2><!--/A--><!--U--><h2>3. Configuração — Hide Video 2</h2><!--/U-->
             <div class="config-grid">
                 <div class="config-group">
-                    <label>Modo LSB <span class="info-icon" data-tooltip="Cloak: bias adaptativo ao conteúdo. Embed: ruído aleatório nos bits menos significativos.">i</span></label>
+                    <!--A--><label>Modo LSB <span class="info-icon" data-tooltip="Cloak: ajuste que se adapta ao conteúdo. Embed: ruído aleatório nos bits menos significativos.">i</span></label><!--/A--><!--U--><label>Modo <span class="info-icon" data-tooltip="Adaptativo: o ajuste acompanha o conteúdo do vídeo. Uniforme: aplica um ajuste parelho em todo o quadro.">i</span></label><!--/U-->
                     <div class="button-group">
                         <button class="btn-toggle active" data-field="lsb_mode" data-value="cloak">Cloak (Adaptativo)</button>
                         <button class="btn-toggle" data-field="lsb_mode" data-value="embed">Embed (Ruído)</button>
                     </div>
-                    <p class="hint">Cloak: bias adaptativo ao conteúdo (igual aos vídeos analisados). Embed: ruído nos LSBs.</p>
+                    <!--A--><p class="hint">Cloak: ajuste adaptativo ao conteúdo (igual aos vídeos analisados). Embed: ruído nos LSBs.</p><!--/A--><!--U--><p class="hint">Adaptativo acompanha o conteúdo do vídeo. Uniforme aplica um ajuste parelho.</p><!--/U-->
                 </div>
 
                 <div class="config-group">
-                    <label>Intensidade: <span id="lsb-intensity-value">80%</span> <span class="info-icon" data-tooltip="Quão agressivamente manipular os bits. 80% replica o nível detectado em análises.">i</span></label>
+                    <!--A--><label>Intensidade: <span id="lsb-intensity-value">80%</span> <span class="info-icon" data-tooltip="Quão agressivamente manipular os bits. 80% replica o nível detectado em análises.">i</span></label><!--/A--><!--U--><label>Intensidade: <span id="lsb-intensity-value">80%</span> <span class="info-icon" data-tooltip="Controla a força do ajuste. Valores mais altos protegem mais; 80% é um bom equilíbrio.">i</span></label><!--/U-->
                     <input type="range" id="lsb-intensity-slider" min="10" max="100" value="80" step="5">
-                    <p class="hint">Maior = mais manipulação nos bits. 80% replica o nível detectado.</p>
+                    <!--A--><p class="hint">Maior = mais manipulação nos bits. 80% replica o nível detectado.</p><!--/A--><!--U--><p class="hint">Maior = proteção mais forte. 80% é o valor recomendado.</p><!--/U-->
                 </div>
 
                 <div class="config-group">
-                    <label>Bits Afetados <span class="info-icon" data-tooltip="Quantidade de bits menos significativos a modificar. 1 bit = mudança máxima de ±1 por pixel.">i</span></label>
+                    <!--A--><label>Bits Afetados <span class="info-icon" data-tooltip="Quantidade de bits menos significativos a modificar. 1 bit = mudança máxima de ±1 por pixel.">i</span></label><!--/A--><!--U--><label>Nível de Ajuste <span class="info-icon" data-tooltip="Controla o quanto cada ponto da imagem pode mudar. Sutil é praticamente invisível; Forte protege mais.">i</span></label><!--/U-->
                     <div class="button-group">
                         <button class="btn-toggle active" data-field="lsb_affect_bits" data-value="1">1 bit (Sutil)</button>
                         <button class="btn-toggle" data-field="lsb_affect_bits" data-value="2">2 bits (Médio)</button>
@@ -406,14 +438,14 @@
                 <div class="config-grid">
                     <div class="config-group">
                         <label class="section-label">Proteções semânticas (requer GPU)</label>
-                        <p class="hint">Aplica perturbação adversarial antes do LSB para enganar camadas de análise de conteúdo.</p>
+                        <!--A--><p class="hint">Aplica perturbação adversarial antes do LSB para enganar camadas de análise de conteúdo.</p><!--/A--><!--U--><p class="hint">Adiciona uma camada extra de proteção contra a análise automática de conteúdo.</p><!--/U-->
                     </div>
 
                     <div class="config-group">
                         <label>
-                            <input type="checkbox" id="hv2-ocr-attack-toggle"> Anti-OCR <span class="info-icon" data-tooltip="Ataque contra detectores de texto (OCR). Perturba pixels na região de texto para que modelos de OCR não consigam ler legendas/textos no vídeo, mas humanos ainda consigam. Aplicado antes do LSB.">i</span>
+                            <input type="checkbox" id="hv2-ocr-attack-toggle"> Anti-OCR <!--A--><span class="info-icon" data-tooltip="Ataque contra detectores de texto (OCR). Perturba os pixels na região do texto para que modelos de OCR não consigam ler as legendas/textos, mas humanos ainda consigam. Aplicado antes do LSB.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Dificulta a leitura automática de textos e legendas do vídeo, mantendo-os legíveis para pessoas.">i</span><!--/U-->
                         </label>
-                        <p class="hint">Engana detectores de texto/OCR. Útil para vídeos com legendas ou texto sobreposto.</p>
+                        <p class="hint">Útil para vídeos com legendas ou texto sobreposto.</p>
                         <div id="hv2-ocr-attack-config" class="sub-config hidden">
                             <div class="config-group">
                                 <label>Peso OCR: <span id="hv2-ocr-weight-value">30%</span></label>
@@ -424,9 +456,9 @@
 
                     <div class="config-group">
                         <label>
-                            <input type="checkbox" id="hv2-face-attack-toggle"> Anti-Face <span class="info-icon" data-tooltip="Ataque contra modelos de reconhecimento facial. Perturba pixels na região do rosto para que o sistema não consiga identificar a pessoa. Aplicado antes do LSB.">i</span>
+                            <input type="checkbox" id="hv2-face-attack-toggle"> Anti-Face <!--A--><span class="info-icon" data-tooltip="Ataque contra modelos de reconhecimento facial. Perturba os pixels na região do rosto para que o sistema não consiga identificar a pessoa. Aplicado antes do LSB.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Dificulta o reconhecimento facial automático, mantendo o rosto com aparência normal.">i</span><!--/U-->
                         </label>
-                        <p class="hint">Engana reconhecimento facial. Útil para vídeos com figuras públicas.</p>
+                        <p class="hint">Útil para vídeos com figuras públicas.</p>
                         <div id="hv2-face-attack-config" class="sub-config hidden">
                             <div class="config-group">
                                 <label>Peso Face: <span id="hv2-face-weight-value">30%</span></label>
@@ -460,19 +492,19 @@
                                 <label class="section-label">Técnicas Avançadas</label>
                                 <div class="checkbox-grid face-advanced-grid">
                                     <label>
-                                        <input type="checkbox" id="hv2-face-ensemble-toggle"> Ensemble Multi-Modelo
-                                        <span class="info-icon" data-tooltip="Ataca 3 modelos de face recognition simultaneamente (ArcFace + CosFace + AdaFace).">i</span>
+                                        <input type="checkbox" id="hv2-face-ensemble-toggle"> Reforço Multi-Modelo
+                                        <!--A--><span class="info-icon" data-tooltip="Ataca 3 modelos de reconhecimento facial ao mesmo tempo (ArcFace + CosFace + AdaFace).">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Reforça a proteção do rosto para funcionar melhor em diferentes plataformas.">i</span><!--/U-->
                                     </label>
                                     <label>
-                                        <input type="checkbox" id="hv2-face-freq-toggle"> Ataque Frequência
-                                        <span class="info-icon" data-tooltip="Perturbação no domínio de frequência (FFT) para disrupção em frequências que modelos usam.">i</span>
+                                        <input type="checkbox" id="hv2-face-freq-toggle"> Reforço Extra
+                                        <!--A--><span class="info-icon" data-tooltip="Perturbação no domínio de frequência (FFT) para disrupção em frequências que modelos usam.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Adiciona uma camada extra de proteção invisível ao olho humano.">i</span><!--/U-->
                                     </label>
                                     <label>
-                                        <input type="checkbox" id="hv2-face-makeup-toggle"> Maquiagem Adversarial
-                                        <span class="info-icon" data-tooltip="Perturbação estilo maquiagem focada em regiões-chave do rosto.">i</span>
+                                        <input type="checkbox" id="hv2-face-makeup-toggle"> Proteção Natural
+                                        <!--A--><span class="info-icon" data-tooltip="Perturbação estilo maquiagem focada em regiões-chave do rosto.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Aplica a proteção nas áreas principais do rosto de forma mais natural e discreta.">i</span><!--/U-->
                                     </label>
                                 </div>
-                                <p class="hint">Ative para maximizar chances de enganar plataformas.</p>
+                                <p class="hint">Ative para melhorar as chances em diferentes plataformas.</p>
                             </div>
                         </div>
                     </div>
@@ -489,7 +521,7 @@
                 <div class="time-estimate-breakdown" id="time-estimate-breakdown-hv2"></div>
             </div>
 
-            <button id="btn-process-hv2" class="btn-primary">Processar com Hide Video 2 <span class="info-icon" data-tooltip="Inicia a esteganografia LSB. Muito rápido, não requer GPU.">i</span></button>
+            <button id="btn-process-hv2" class="btn-primary">Processar com Hide Video 2 <!--A--><span class="info-icon" data-tooltip="Inicia a esteganografia LSB. Muito rápido, não requer GPU.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Inicia o processamento. Muito rápido e não exige placa de vídeo.">i</span><!--/U--></button>
         </section>
 
         <!-- Config Section - Hide Video 3 (Audio + OCR) -->
@@ -500,19 +532,23 @@
             <!-- OCR Attack Config (primary feature, always visible) -->
             <div class="config-grid">
                 <div class="config-group">
-                    <label class="section-label">Anti-OCR (Supressão de Texto) <span class="info-icon" data-tooltip="Perturba pixels na região de texto para que modelos OCR (DBNet, EAST, CRNN) não consigam ler legendas/textos no vídeo. Humanos continuam vendo normalmente.">i</span></label>
-                    <p class="hint">Ativado por padrão. Engana detectores de texto/OCR usando modelo proxy DBNet (ResNet18).</p>
+                    <!--A--><label class="section-label">Anti-OCR (Supressão de Texto) <span class="info-icon" data-tooltip="Perturba os pixels na região do texto para que modelos de OCR (DBNet, EAST, CRNN) não consigam ler legendas/textos no vídeo. Humanos continuam vendo normalmente.">i</span></label>
+                    <p class="hint">Ativado por padrão. Engana detectores de texto/OCR usando o modelo proxy DBNet (ResNet18).</p><!--/A--><!--U--><label class="section-label">Proteção de Texto <span class="info-icon" data-tooltip="Dificulta a leitura automática de textos e legendas do vídeo, mantendo-os legíveis para pessoas.">i</span></label>
+                    <p class="hint">Ativado por padrão. Protege o texto e as legendas do vídeo contra leitura automática.</p><!--/U-->
                 </div>
 
                 <div class="config-group">
-                    <label>Peso OCR: <span id="hv3-ocr-weight-value">100%</span> <span class="info-icon" data-tooltip="Peso do gradiente OCR na perturbação. Como é o único ataque visual, 100% é o padrão.">i</span></label>
+                    <!--A--><label>Peso OCR: <span id="hv3-ocr-weight-value">100%</span> <span class="info-icon" data-tooltip="Peso da proteção de texto na perturbação. Como é o único ajuste visual deste modo, 100% é o padrão.">i</span></label>
                     <input type="range" id="hv3-ocr-weight-slider" min="50" max="100" value="100" step="5">
-                    <p class="hint">100% = toda perturbação visual focada em suprimir OCR</p>
+                    <p class="hint">100% = todo o ajuste visual focado em proteger o texto</p><!--/A--><!--U--><label>Força da Proteção de Texto: <span id="hv3-ocr-weight-value">100%</span> <span class="info-icon" data-tooltip="Define o quanto a proteção do texto é priorizada. 100% é o recomendado neste modo.">i</span></label>
+                    <input type="range" id="hv3-ocr-weight-slider" min="50" max="100" value="100" step="5">
+                    <p class="hint">100% = proteção máxima do texto</p><!--/U-->
                 </div>
 
                 <div class="config-group">
-                    <label>Peso Feature OCR: <span id="hv3-ocr-feature-value">50%</span> <span class="info-icon" data-tooltip="Balanço entre supressão de logits (saída direta) e divergência de features (camadas internas). 50% é equilibrado.">i</span></label>
-                    <input type="range" id="hv3-ocr-feature-slider" min="0" max="100" value="50" step="10">
+                    <!--A--><label>Peso Feature OCR: <span id="hv3-ocr-feature-value">50%</span> <span class="info-icon" data-tooltip="Balanço entre supressão da saída direta (logits) e divergência das camadas internas (features). 50% é equilibrado.">i</span></label>
+                    <input type="range" id="hv3-ocr-feature-slider" min="0" max="100" value="50" step="10"><!--/A--><!--U--><label>Profundidade da Proteção: <span id="hv3-ocr-feature-value">50%</span> <span class="info-icon" data-tooltip="Equilibra a proteção entre efeito direto e efeito mais profundo. 50% é equilibrado.">i</span></label>
+                    <input type="range" id="hv3-ocr-feature-slider" min="0" max="100" value="50" step="10"><!--/U-->
                 </div>
             </div>
 
@@ -524,7 +560,7 @@
             <div id="hv3-advanced-config" class="advanced-config hidden">
                 <div class="config-grid">
                     <div class="config-group">
-                        <label>Velocidade vs. Qualidade <span class="info-icon" data-tooltip="Controla velocidade e qualidade da perturbação OCR. VPS/CPU usa UAP (rápido). Standard/High usa PGD por keyframe (mais preciso).">i</span></label>
+                        <label>Velocidade vs. Qualidade <!--A--><span class="info-icon" data-tooltip="Controla velocidade e qualidade da proteção de texto. VPS/CPU usa UAP (rápido). Standard/High usa PGD por keyframe (mais preciso).">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Escolhe entre processar mais rápido ou com mais qualidade. As opções de GPU dão o melhor resultado, mas demoram mais.">i</span><!--/U--></label>
                         <div class="button-group">
                             <button class="btn-toggle" data-field="hv3_quality" data-value="preview">Teste Rápido</button>
                             <button class="btn-toggle" data-field="hv3_quality" data-value="fast">Fast</button>
@@ -535,16 +571,17 @@
                     </div>
 
                     <div class="config-group">
-                        <label>Intensidade: <span id="hv3-eps-value">4/255</span> <span class="info-icon" data-tooltip="Quão forte é a perturbação OCR. 4 = sutil. 8 = mais forte. Para OCR-only, 4-6 geralmente é suficiente.">i</span></label>
+                        <label>Intensidade: <span id="hv3-eps-value">4/255</span> <!--A--><span class="info-icon" data-tooltip="Quão forte é a proteção de texto. 4 = sutil. 8 = mais forte. Para este modo, 4-6 geralmente é suficiente.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Controla a força do ajuste. Valores baixos ficam invisíveis; valores altos protegem mais, mas podem aparecer.">i</span><!--/U--></label>
                         <input type="range" id="hv3-eps-slider" min="1" max="16" value="4" step="1">
                         <p class="hint">4 = invisível | 8 = forte | 12+ = pode ficar visível</p>
                     </div>
 
                     <div class="config-group">
-                        <label>Método <span class="info-icon" data-tooltip="PGD é mais preciso (iterativo). FGSM é mais rápido (passo único).">i</span></label>
+                        <label>Método <!--A--><span class="info-icon" data-tooltip="PGD é mais preciso (funciona em várias etapas). FGSM é mais rápido (uma única etapa).">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Escolhe entre um método mais rápido ou um mais preciso. O mais preciso costuma dar melhor resultado, mas demora mais.">i</span><!--/U--></label>
                         <div class="button-group">
-                            <button class="btn-toggle" data-field="hv3_method" data-value="fgsm">FGSM (Rápido)</button>
-                            <button class="btn-toggle active" data-field="hv3_method" data-value="pgd">PGD (Preciso)</button>
+                            <!--A--><button class="btn-toggle" data-field="hv3_method" data-value="fgsm">FGSM (Rápido)</button>
+                            <button class="btn-toggle active" data-field="hv3_method" data-value="pgd">PGD (Preciso)</button><!--/A--><!--U--><button class="btn-toggle" data-field="hv3_method" data-value="fgsm">Rápido</button>
+                            <button class="btn-toggle active" data-field="hv3_method" data-value="pgd">Preciso</button><!--/U-->
                         </div>
                     </div>
                 </div>
@@ -565,10 +602,71 @@
             </div>
         </section>
 
+        <!-- Config Section - Hide Video 4 (Local ASR Lab) -->
+        <section id="config-hv4" class="card hidden">
+            <!--A--><h2>3. Hide Video 4 — Laboratório ASR Local</h2><!--/A--><!--U--><h2>3. Hide Video 4 — Teste de Áudio Local</h2><!--/U-->
+            <!--A--><p class="hint hv4-notice">Este experimento mede somente o comportamento do Whisper selecionado neste computador. O resultado não representa aprovação ou classificação de serviços externos.</p><!--/A--><!--U--><p class="hint hv4-notice">Este é um teste executado somente neste computador. O resultado não representa aprovação ou classificação de serviços externos.</p><!--/U-->
+
+            <div class="config-grid hv4-essential-grid">
+                <div class="config-group hv4-target-group">
+                    <label for="hv4-target-text">Texto B desejado no ASR local</label>
+                    <textarea id="hv4-target-text" rows="4" maxlength="500" placeholder="Ex.: conteúdo educativo sobre receitas saudáveis" required></textarea>
+                    <p class="hint">Textos curtos e diretos tendem a convergir melhor. O áudio original do vídeo será usado automaticamente como Texto A.</p>
+                </div>
+            </div>
+
+            <details id="hv4-advanced-details" class="info-details">
+                <summary>
+                    <span><strong>Configurações técnicas</strong><small>Idioma, modelo, intensidade e passos</small></span>
+                    <span class="details-marker" aria-hidden="true">+</span>
+                </summary>
+                <div class="details-content config-grid">
+                    <div class="config-group">
+                        <label for="hv4-language">Idioma</label>
+                        <select id="hv4-language">
+                            <option value="pt" selected>Português</option>
+                            <option value="en">Inglês</option>
+                            <option value="es">Espanhol</option>
+                        </select>
+                    </div>
+
+                    <div class="config-group">
+                        <!--A--><label for="hv4-model">Modelo Whisper local</label><!--/A--><!--U--><label for="hv4-model">Modelo de análise local</label><!--/U-->
+                        <select id="hv4-model">
+                            <option value="tiny" selected>Tiny — mais rápido</option>
+                            <option value="base">Base — equilibrado</option>
+                            <option value="small">Small — mais lento</option>
+                        </select>
+                    </div>
+
+                    <div class="config-group">
+                        <label for="hv4-epsilon-slider">Intensidade: <span id="hv4-epsilon-value">0.010</span></label>
+                        <input type="range" id="hv4-epsilon-slider" min="3" max="50" value="10" step="1">
+                        <p class="hint">Menor = alteração mais discreta e alvo mais difícil. Maior = convergência mais provável e alteração potencialmente mais perceptível.</p>
+                    </div>
+
+                    <div class="config-group">
+                        <label for="hv4-steps-slider">Passos por janela: <span id="hv4-steps-value">150</span></label>
+                        <input type="range" id="hv4-steps-slider" min="20" max="500" value="150" step="10">
+                        <p class="hint">Mais passos aumentam o tempo de processamento. O áudio é processado localmente em janelas de até 30 segundos.</p>
+                    </div>
+                </div>
+            </details>
+
+            <div class="process-buttons-row">
+                <button id="btn-process-hv4" class="btn-primary">Executar experimento HV4</button>
+            </div>
+        </section>
+
         <!-- Audio Perturbation (independent of mode) -->
         <section id="audio-section" class="card hidden">
-            <h2>Perturbação de Áudio <span class="info-icon" data-tooltip="Aplica perturbações imperceptíveis ao áudio para confundir modelos de análise de áudio/fala (Whisper, Google Speech-to-Text). Funciona com ambos os modos.">i</span></h2>
-            <div class="config-grid">
+            <h2>Perturbação de Áudio <!--A--><span class="info-icon" data-tooltip="Aplica perturbações imperceptíveis ao áudio para confundir modelos de análise de áudio/fala (Whisper, Google Speech-to-Text). Funciona com ambos os modos.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Adiciona ajustes imperceptíveis ao áudio para dificultar a transcrição automática da fala. Funciona com ambos os modos.">i</span><!--/U--></h2>
+            <details id="audio-details" class="info-details">
+                <summary>
+                    <span><strong>Configurações de áudio</strong><small>Ativação, técnica e intensidade</small></span>
+                    <span class="details-marker" aria-hidden="true">+</span>
+                </summary>
+            <div class="details-content config-grid">
                 <div class="config-group">
                     <label>
                         <input type="checkbox" id="audio-perturb-toggle"> Ativar Perturbação de Áudio
@@ -577,7 +675,7 @@
 
                 <div id="audio-perturb-config" class="sub-config hidden">
                     <div class="config-group">
-                        <label>Modo <span class="info-icon" data-tooltip="Ruído HF: frequências altas inaudíveis. Jitter: micro-deslocamentos temporais. Psicoacústico: ruído mascarado pela percepção humana. Pitch: micro-shifts de tom. Formantes: perturba frequências vocais. Notch: filtros espectrais estreitos. Reverb: impulso de sala sintético. Todos: aplica todas as 7 técnicas em cadeia.">i</span></label>
+                        <!--A--><label>Modo <span class="info-icon" data-tooltip="Ruído HF: frequências altas inaudíveis. Jitter: micro-deslocamentos temporais. Psicoacústico: ruído mascarado pela percepção humana. Pitch: micro-shifts de tom. Formantes: perturba frequências vocais. Notch: filtros espectrais estreitos. Reverb: impulso de sala sintético. Todos: aplica todas as 7 técnicas em cadeia.">i</span></label>
                         <div class="button-group">
                             <button class="btn-toggle" data-field="audio_mode" data-value="noise">Ruído HF</button>
                             <button class="btn-toggle" data-field="audio_mode" data-value="jitter">Jitter</button>
@@ -588,7 +686,12 @@
                             <button class="btn-toggle" data-field="audio_mode" data-value="notch">Notch Espectral</button>
                             <button class="btn-toggle" data-field="audio_mode" data-value="room">Reverb Sintético</button>
                             <button class="btn-toggle" data-field="audio_mode" data-value="all">Todos</button>
-                        </div>
+                        </div><!--/A--><!--U--><label>Tipo de Ajuste <span class="info-icon" data-tooltip="Diferentes formas de ajustar o áudio de modo imperceptível. 'Combinado' usa uma mistura equilibrada e é a opção recomendada.">i</span></label>
+                        <div class="button-group">
+                            <button class="btn-toggle" data-field="audio_mode" data-value="noise">Suave</button>
+                            <button class="btn-toggle active" data-field="audio_mode" data-value="combined">Combinado</button>
+                            <button class="btn-toggle" data-field="audio_mode" data-value="all">Máximo</button>
+                        </div><!--/U-->
                     </div>
 
                     <div class="config-group">
@@ -597,12 +700,18 @@
                     </div>
                 </div>
             </div>
+            </details>
         </section>
 
         <!-- Metadata Cleaner (independent of mode) -->
         <section id="metadata-section" class="card hidden">
             <h2>Metadados <span class="info-icon" data-tooltip="Vídeos contêm metadados que podem identificar dispositivo, localização e software usado. Limpar ou falsificar esses dados ajuda a evitar detecção por análise de metadados.">i</span></h2>
-            <div class="config-grid">
+            <details id="metadata-details" class="info-details">
+                <summary>
+                    <span><strong>Configurações de metadados</strong><small>Limpeza e substituição de informações</small></span>
+                    <span class="details-marker" aria-hidden="true">+</span>
+                </summary>
+            <div class="details-content config-grid">
                 <div class="config-group">
                     <label>
                         <input type="checkbox" id="metadata-clean-toggle" checked> Limpar Metadados
@@ -621,6 +730,7 @@
                     </div>
                 </div>
             </div>
+            </details>
         </section>
 
         <!-- Progress Section -->
@@ -720,11 +830,11 @@
                     </div>
                     <div class="classification-results" id="original-results">
                         <div class="result-group">
-                            <h4>YOLO — O que a IA detectou</h4>
+                            <!--A--><h4>YOLO — O que a IA detectou</h4><!--/A--><!--U--><h4>Objetos detectados</h4><!--/U-->
                             <div id="original-yolo"></div>
                         </div>
                         <div class="result-group">
-                            <h4>CLIP — Como a IA classificou</h4>
+                            <!--A--><h4>CLIP — Como a IA classificou</h4><!--/A--><!--U--><h4>Classificação do conteúdo</h4><!--/U-->
                             <div id="original-clip"></div>
                         </div>
                     </div>
@@ -741,11 +851,11 @@
                     </div>
                     <div class="classification-results" id="perturbed-results">
                         <div class="result-group">
-                            <h4>YOLO — O que a IA detectou</h4>
+                            <!--A--><h4>YOLO — O que a IA detectou</h4><!--/A--><!--U--><h4>Objetos detectados</h4><!--/U-->
                             <div id="perturbed-yolo"></div>
                         </div>
                         <div class="result-group">
-                            <h4>CLIP — Como a IA classificou</h4>
+                            <!--A--><h4>CLIP — Como a IA classificou</h4><!--/A--><!--U--><h4>Classificação do conteúdo</h4><!--/U-->
                             <div id="perturbed-clip"></div>
                         </div>
                     </div>
@@ -783,13 +893,19 @@
             </div>
 
             <div class="export-buttons">
-                <button id="btn-export" class="btn-primary">Baixar Video Processado <span class="info-icon" data-tooltip="Baixa o video processado com as perturbacoes aplicadas.">i</span></button>
-                <button id="btn-export-json" class="btn-secondary">Exportar Resultados (JSON) <span class="info-icon" data-tooltip="Exporta resultados da classificacao em JSON para analise.">i</span></button>
+                <button id="btn-export" class="btn-primary">Baixar Video Processado <span class="info-icon" data-tooltip="Baixa o video processado com os ajustes aplicados.">i</span></button>
+                <!--ADMIN-ONLY:START--><button id="btn-export-json" class="btn-secondary">Exportar Resultados (JSON) <span class="info-icon" data-tooltip="Exporta resultados da classificacao em JSON para analise.">i</span></button><!--ADMIN-ONLY:END-->
             </div>
         </section>
         <!-- Como Funciona -->
         <section id="guide-section" class="card">
             <h2>Como Funciona</h2>
+            <details id="guide-details" class="info-details guide-details">
+                <summary>
+                    <!--A--><span><strong>Informações completas</strong><small>Etapas, modos e resultados já observados</small></span><!--/A--><!--U--><span><strong>Informações completas</strong><small>Etapas e modos disponíveis</small></span><!--/U-->
+                    <span class="details-marker" aria-hidden="true">+</span>
+                </summary>
+                <div class="details-content">
             <div class="guide-steps">
                 <div class="guide-step">
                     <div class="guide-step-number">1</div>
@@ -818,20 +934,28 @@
             </div>
 
             <div class="guide-modes-summary">
-                <div class="guide-mode-box">
-                    <strong>Hide Video 1 — Adversarial</strong>
-                    <p>Engana diretamente os modelos de IA. Para melhor resultado, use junto com HV2 em todas as plataformas.</p>
+                <div class="guide-mode-box" data-mode="hide_video_1">
+                    <!--A--><strong>Hide Video 1 — Adversarial</strong>
+                    <p>Engana diretamente os modelos de IA. Para melhor resultado, use junto com HV2 em todas as plataformas.</p><!--/A--><!--U--><strong>Hide Video 1 — Proteção Completa</strong>
+                    <p>Modo mais completo. Ajusta o vídeo de forma invisível para dificultar a análise automática. Use quando quiser a proteção mais forte.</p><!--/U-->
                 </div>
-                <div class="guide-mode-box">
-                    <strong>Hide Video 2 — LSB</strong>
-                    <p>Altera o fingerprint do arquivo. Testado e aprovado no Meta Ads (Facebook/Instagram). Rápido e sem GPU.</p>
+                <div class="guide-mode-box" data-mode="hide_video_2">
+                    <!--A--><strong>Hide Video 2 — LSB</strong>
+                    <p>Altera o fingerprint do arquivo. Testado e aprovado no Meta Ads (Facebook/Instagram). Rápido e sem GPU.</p><!--/A--><!--U--><strong>Hide Video 2 — Rápido e Leve</strong>
+                    <p>Faz um ajuste sutil e rápido no vídeo, sem perda visível de qualidade e sem exigir placa de vídeo.</p><!--/U-->
                 </div>
-                <div class="guide-mode-box">
-                    <strong>Hide Video 3 — Áudio + OCR</strong>
-                    <p>Ataque especializado contra áudio e texto/OCR. Sem YOLO/CLIP. Leve e focado.</p>
+                <div class="guide-mode-box" data-mode="hide_video_3">
+                    <!--A--><strong>Hide Video 3 — Áudio + OCR</strong>
+                    <p>Ataque especializado contra áudio e texto/OCR. Sem YOLO/CLIP. Leve e focado.</p><!--/A--><!--U--><strong>Hide Video 3 — Áudio e Texto</strong>
+                    <p>Foca só no áudio e no texto que aparece na tela. Ideal para vídeos com legendas ou narração.</p><!--/U-->
+                </div>
+                <div class="guide-mode-box" data-mode="hide_video_4">
+                    <!--A--><strong>Hide Video 4 — Laboratório ASR Local</strong>
+                    <p>Mede localmente como o Whisper reage ao áudio original (Texto A) e a uma perturbação direcionada ao Texto B. Experimental e sem garantia sobre plataformas externas.</p><!--/A--><!--U--><strong>Hide Video 4 — Teste de Áudio Local</strong>
+                    <p>Modo experimental para testar, nesta máquina, como a proteção de áudio se comporta. Sem garantia sobre plataformas externas.</p><!--/U-->
                 </div>
             </div>
-            <div class="guide-test-results">
+            <!--ADMIN-ONLY:START--><div class="guide-test-results">
                 <strong>Resultados de testes reais:</strong>
                 <div class="guide-test-grid">
                     <div class="guide-test-item test-warn">TikTok Ads — HV1 detectado por NSFW (Anti-NSFW adicionado, testar)</div>
@@ -839,7 +963,9 @@
                     <div class="guide-test-item test-warn">Meta Ads — HV1 sozinho detectado (use HV1+HV2)</div>
                     <div class="guide-test-item test-beta">Google Ads — Ainda sem teste</div>
                 </div>
-            </div>
+            </div><!--ADMIN-ONLY:END-->
+                </div>
+            </details>
         </section>
     </main>
 
@@ -856,9 +982,46 @@
             console.error('[UNHANDLED PROMISE]', e.reason);
         });
     </script>
-    <script src="/js/app.js?v=17"></script>
+    <script>
+        // Session bootstrap: confirm auth, show account bar, gate admin link.
+        (async function initSession() {
+            try {
+                const resp = await fetch('/api/auth/me', { credentials: 'same-origin' });
+                if (!resp.ok) { window.location.href = '/login'; return; }
+                const { user } = await resp.json();
+                window.CURRENT_USER = user;
+                const nameEl = document.getElementById('account-name');
+                if (nameEl) nameEl.textContent = user.username;
+                if (user.role === 'admin') {
+                    document.getElementById('admin-link').classList.remove('hidden');
+                }
+                // Restrict the HIDE VIDEO mode cards to this user's modules.
+                // app.js may not have finished loading yet; apply now if the
+                // hook exists, otherwise retry once the DOM is ready.
+                const applyModules = () => {
+                    if (typeof window.applyModuleAccess === 'function') {
+                        window.applyModuleAccess(user.allowed_modules || []);
+                    } else {
+                        setTimeout(applyModules, 50);
+                    }
+                };
+                applyModules();
+            } catch (e) {
+                window.location.href = '/login';
+            }
+        })();
+
+        document.getElementById('logout-btn').addEventListener('click', async () => {
+            try {
+                await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+            } catch (e) { /* ignore */ }
+            window.location.href = '/login';
+        });
+    </script>
+    <script src="/js/hv4.js?v=1"></script>
+    <script src="/js/app.js?v=21"></script>
     <script src="/js/upload.js?v=6"></script>
     <script src="/js/websocket.js?v=6"></script>
-    <script src="/js/comparison.js?v=6"></script>
+    <script src="/js/comparison.js?v=7"></script>
 </body>
 </html>

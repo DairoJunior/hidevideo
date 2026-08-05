@@ -23,14 +23,44 @@ function displayComparison(results) {
     // Sync video playback + autoplay
     syncVideos();
 
-    // Display YOLO results
-    displayYoloResults(results);
+    if (results.hide_mode === 'hide_video_4') {
+        displayHV4Results(results.hv4 || {});
+    } else {
+        // Existing visual-model result path for HV1-3.
+        displayYoloResults(results);
+        displayClipResults(results);
+        displaySummary(results);
+    }
+}
 
-    // Display CLIP results
-    displayClipResults(results);
+function displayHV4Results(result) {
+    const originalYolo = document.getElementById('original-yolo');
+    const perturbedYolo = document.getElementById('perturbed-yolo');
+    const originalClip = document.getElementById('original-clip');
+    const perturbedClip = document.getElementById('perturbed-clip');
+    if (originalYolo) originalYolo.textContent = 'HV4 não altera os frames do vídeo.';
+    if (perturbedYolo) perturbedYolo.textContent = 'Frames preservados; somente o áudio foi processado.';
+    if (originalClip) originalClip.textContent = result.original_transcript || 'Sem transcrição local.';
+    if (perturbedClip) perturbedClip.textContent = result.adversarial_transcript || 'Sem transcrição local.';
 
-    // Display summary
-    displaySummary(results);
+    const grid = document.getElementById('summary-grid');
+    if (!grid) return;
+    grid.textContent = '';
+    const row = document.createElement('div');
+    row.className = 'summary-row hv4-summary-row';
+    HV4.buildHV4Summary(result).forEach(item => {
+        const card = document.createElement('div');
+        card.className = `summary-stat${item.tone ? ` stat-${item.tone}` : ''}`;
+        const value = document.createElement('div');
+        value.className = 'stat-value hv4-stat-value';
+        value.textContent = item.value;
+        const label = document.createElement('div');
+        label.className = 'stat-label';
+        label.textContent = item.label;
+        card.append(value, label);
+        row.appendChild(card);
+    });
+    grid.appendChild(row);
 }
 
 function syncVideos() {

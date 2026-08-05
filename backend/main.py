@@ -15,15 +15,17 @@ local_bin = str(Path.home() / ".local" / "bin")
 if local_bin not in os.environ.get("PATH", ""):
     os.environ["PATH"] = local_bin + os.pathsep + os.environ.get("PATH", "")
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 
+from backend.api.routes_auth import router as auth_router
 from backend.api.routes_upload import router as upload_router
 from backend.api.routes_process import router as process_router
 from backend.api.routes_results import router as results_router
 from backend.api.routes_export import router as export_router
 from backend.api.websocket_progress import router as ws_router
+from backend.auth.dependencies import ensure_initial_admin, get_current_user
 
 # Configure logging
 logging.basicConfig(
@@ -40,26 +42,95 @@ app = FastAPI(
     version="1.0.0",
 )
 
-# CORS (allow local frontend)
+# CORS. With credentialed cookies, wildcard origins are unsafe, so restrict to
+# explicit local origins (override via ADVERSARIAL_VIDEO_ALLOWED_ORIGINS,
+# comma-separated).
+_default_origins = [
+    "http://127.0.0.1:8000",
+    "http://localhost:8000",
+]
+_env_origins = os.environ.get("ADVERSARIAL_VIDEO_ALLOWED_ORIGINS", "").strip()
+allowed_origins = (
+    [o.strip() for o in _env_origins.split(",") if o.strip()]
+    if _env_origins
+    else _default_origins
+)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Register API routes
-app.include_router(upload_router)
-app.include_router(process_router)
-app.include_router(results_router)
-app.include_router(export_router)
-app.include_router(ws_router)
+# Auth dependency applied to all protected API routers. Requires a valid session.
+_auth = [Depends(get_current_user)]
+
+# Public auth routes (login/logout/me/2fa/user-mgmt handle their own checks).
+app.include_router(auth_router)
+
+# Protected API routes (require authentication).
+app.include_router(upload_router, dependencies=_auth)
+app.include_router(process_router, dependencies=_auth)
+app.include_router(results_router, dependencies=_auth)
+app.include_router(export_router, dependencies=_auth)
+app.include_router(ws_router)  # WebSocket auth handled within the handler
 
 # Serve frontend static files
-frontend_dir = Path(__file__).parent.parent / "frontend"
+frontend_dir = Path(
+    os.environ.get(
+        "ADVERSARIAL_VIDEO_FRONTEND_DIR",
+        Path(os.environ.get("ADVERSARIAL_VIDEO_RESOURCE_DIR", Path(__file__).parent.parent))
+        / "frontend",
+    )
+)
+
 if frontend_dir.exists():
-    app.mount("/", StaticFiles(directory=str(frontend_dir), html=True), name="frontend")
+    from fastapi import Request
+    from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+
+    from backend.auth.dependencies import get_optional_user
+    from backend.auth.page_filter import render_index_html
+
+    _login_page = frontend_dir / "login.html"
+    _admin_page = frontend_dir / "admin.html"
+    _index_page = frontend_dir / "index.html"
+
+    @app.get("/login", include_in_schema=False)
+    async def login_page(request: Request):
+        # Already-authenticated users skip the login screen.
+        if get_optional_user(request):
+            return RedirectResponse(url="/", status_code=302)
+        return FileResponse(_login_page)
+
+    @app.get("/", include_in_schema=False)
+    @app.get("/index.html", include_in_schema=False)
+    async def index_page(request: Request):
+        # Gate the main app: unauthenticated users go to the login screen.
+        user = get_optional_user(request)
+        if not user:
+            return RedirectResponse(url="/login", status_code=302)
+        # Filter the page server-side so a non-admin never even receives the
+        # sensitive (admin-only) content in the HTML source.
+        html = _index_page.read_text(encoding="utf-8")
+        return HTMLResponse(render_index_html(html, user))
+
+    @app.get("/admin", include_in_schema=False)
+    @app.get("/admin.html", include_in_schema=False)
+    async def admin_page(request: Request):
+        user = get_optional_user(request)
+        if not user:
+            return RedirectResponse(url="/login", status_code=302)
+        if not user.is_admin:
+            # Non-admins never even receive the admin page HTML.
+            return RedirectResponse(url="/", status_code=302)
+        return FileResponse(_admin_page)
+
+    # Static assets (css/js/images). html=False so it never serves index.html
+    # as a fallback — page routing is handled by the explicit routes above.
+    app.mount(
+        "/", StaticFiles(directory=str(frontend_dir), html=False), name="frontend"
+    )
 
 
 @app.on_event("startup")
@@ -70,6 +141,9 @@ async def startup_event():
     from backend.core.device import get_device
     device = get_device()
     logger.info(f"Compute device: {device}")
+
+    # Seed the first admin account if the user store is empty.
+    ensure_initial_admin()
 
     # Optionally pre-load models
     # Uncomment to load models at startup (takes ~10-15s but speeds up first job):

@@ -1,6 +1,6 @@
 /**
  * Main application logic.
- * Supports two modes: Hide Video 1 (adversarial) and Hide Video 2 (LSB stego).
+ * Supports Hide Video 1-3 plus the isolated Hide Video 4 local ASR lab.
  */
 
 // Configuração anterior (backup para "voltar")
@@ -105,6 +105,12 @@ const APP_STATE = {
         // Metadata
         metadata_clean: true,
         metadata_mode: 'strip',
+        // Hide Video 4 — local ASR lab
+        hv4_target_text: '',
+        hv4_language: 'pt',
+        hv4_model: 'tiny',
+        hv4_epsilon: 0.01,
+        hv4_steps: 150,
     },
 };
 
@@ -847,6 +853,32 @@ function initHV3Controls() {
     });
 }
 
+function initHV4Controls() {
+    const epsilonSlider = document.getElementById('hv4-epsilon-slider');
+    const epsilonValue = document.getElementById('hv4-epsilon-value');
+    if (epsilonSlider) {
+        const updateEpsilon = () => {
+            const value = parseInt(epsilonSlider.value, 10) / 1000;
+            if (epsilonValue) epsilonValue.textContent = value.toFixed(3);
+            APP_STATE.config.hv4_epsilon = value;
+        };
+        epsilonSlider.addEventListener('input', updateEpsilon);
+        updateEpsilon();
+    }
+
+    const stepsSlider = document.getElementById('hv4-steps-slider');
+    const stepsValue = document.getElementById('hv4-steps-value');
+    if (stepsSlider) {
+        const updateSteps = () => {
+            const value = parseInt(stepsSlider.value, 10);
+            if (stepsValue) stepsValue.textContent = String(value);
+            APP_STATE.config.hv4_steps = value;
+        };
+        stepsSlider.addEventListener('input', updateSteps);
+        updateSteps();
+    }
+}
+
 // === Initialize ===
 document.addEventListener('DOMContentLoaded', () => {
     initModeSelector();
@@ -858,6 +890,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initAudioControls();
     initMetadataControls();
     initHV3Controls();
+    initHV4Controls();
     initProcessButtons();
     initExportButtons();
 });
@@ -876,10 +909,12 @@ function initModeSelector() {
             document.getElementById('config-hv1')?.classList.toggle('hidden', mode !== 'hide_video_1');
             document.getElementById('config-hv2')?.classList.toggle('hidden', mode !== 'hide_video_2');
             document.getElementById('config-hv3')?.classList.toggle('hidden', mode !== 'hide_video_3');
+            document.getElementById('config-hv4')?.classList.toggle('hidden', mode !== 'hide_video_4');
 
-            // Audio and metadata sections stay visible for all modes
+            // HV4 owns its audio path; the shared perturbation panel is for HV1-3.
             if (APP_STATE.videoId) {
-                showSection('audio-section');
+                if (mode === 'hide_video_4') hideSection('audio-section');
+                else showSection('audio-section');
                 showSection('metadata-section');
             }
 
@@ -894,8 +929,93 @@ function initModeSelector() {
                 }
             }
 
+            // Keep the guide showing only the box for the newly-selected module
+            // (non-admins). Admins are unaffected.
+            if (typeof applyGuideRestrictions === 'function') {
+                applyGuideRestrictions(new Set(window.ALLOWED_MODULES || []));
+            }
+
             updateTimeEstimate();
         });
+    });
+}
+
+// Restrict the visible HIDE VIDEO mode cards to the modules the current user
+// is allowed to use. Admins receive all four (the backend reports the full set
+// in `allowed_modules` for admins). Disallowed cards are removed from the DOM
+// so a non-admin never even sees them. If the currently-active card becomes
+// disallowed, the first allowed card is selected instead.
+function applyModuleAccess(allowedModules) {
+    // Remember the granted set so it can be re-applied after async UI changes
+    // (e.g. once the mode-section becomes visible on upload complete).
+    if (allowedModules) {
+        window.ALLOWED_MODULES = Array.from(allowedModules);
+    }
+    const allowed = new Set(window.ALLOWED_MODULES || []);
+
+    // Remove any mode card the user is not allowed to use.
+    Array.from(document.querySelectorAll('.mode-card')).forEach(card => {
+        if (!allowed.has(card.dataset.mode)) {
+            card.remove();
+        }
+    });
+
+    const visible = Array.from(document.querySelectorAll('.mode-card'));
+
+    // No modules granted: replace the selector with a note and clear the mode.
+    if (visible.length === 0) {
+        const selector = document.querySelector('#mode-section .mode-selector');
+        if (selector && !selector.dataset.noModules) {
+            selector.dataset.noModules = '1';
+            selector.innerHTML =
+                '<p style="color:var(--muted,#9ca3af);">Nenhum módulo liberado para sua conta. '
+                + 'Fale com o administrador.</p>';
+        }
+        APP_STATE.hideMode = null;
+        return;
+    }
+
+    // Ensure the active card and APP_STATE.hideMode point at an allowed module.
+    // If the current mode is not allowed (e.g. the default hide_video_1 was
+    // removed), activate the first allowed card and sync config visibility.
+    const activeAllowed = document.querySelector('.mode-card.active')
+        && allowed.has(APP_STATE.hideMode);
+    if (!activeAllowed) {
+        document.querySelectorAll('.mode-card').forEach(c => c.classList.remove('active'));
+        visible[0].click();  // click handler sets APP_STATE.hideMode + config panels
+    }
+
+    // Trim the "Como Funciona" guide and export options for regular users.
+    applyGuideRestrictions(allowed);
+}
+window.applyModuleAccess = applyModuleAccess;
+
+// Restrict export options and the "Como Funciona" guide for non-admin users:
+// - remove the JSON export button (can leak raw classification data),
+// - drop the "Resultados de testes reais" block (internal, not for users),
+// - keep only the guide box for the module the user is actually using.
+// Admins keep everything. Runs on every applyModuleAccess() call so it stays
+// correct if the active mode changes.
+function applyGuideRestrictions(allowed) {
+    const isAdmin = !!(window.CURRENT_USER && window.CURRENT_USER.role === 'admin');
+    if (isAdmin) return;
+
+    // Remove the JSON export button entirely (defense: also hidden if present).
+    const jsonBtn = document.getElementById('btn-export-json');
+    if (jsonBtn) jsonBtn.remove();
+
+    // Remove the internal test-results block.
+    const testResults = document.querySelector('.guide-test-results');
+    if (testResults) testResults.remove();
+
+    // Keep only the guide box for the currently-active module.
+    const active = APP_STATE.hideMode;
+    document.querySelectorAll('.guide-mode-box').forEach(box => {
+        const mode = box.dataset.mode;
+        // Show the active module's box; hide others. If no active mode yet,
+        // fall back to any allowed module so at least one stays visible.
+        const keep = active ? mode === active : allowed.has(mode);
+        box.classList.toggle('hidden', !keep);
     });
 }
 
@@ -1392,6 +1512,12 @@ function initProcessButtons() {
         console.warn('[init] btn-process-hv3 NOT found');
     }
 
+    // Hide Video 4 button
+    const btnHV4 = document.getElementById('btn-process-hv4');
+    if (btnHV4) {
+        btnHV4.addEventListener('click', () => startProcessing('hide_video_4'));
+    }
+
     // Retry button on the error banner: re-run the current mode
     const btnRetry = document.getElementById('process-error-retry');
     if (btnRetry) {
@@ -1405,17 +1531,19 @@ function initProcessButtons() {
 function _getProcessButton(hideMode) {
     if (hideMode === 'hide_video_1') return document.getElementById('btn-process-hv1');
     if (hideMode === 'hide_video_2') return document.getElementById('btn-process-hv2');
-    return document.getElementById('btn-process-hv3');
+    if (hideMode === 'hide_video_3') return document.getElementById('btn-process-hv3');
+    return document.getElementById('btn-process-hv4');
 }
 
 function _getProcessButtonLabel(hideMode) {
     if (hideMode === 'hide_video_2') return 'Processar com Hide Video 2';
+    if (hideMode === 'hide_video_4') return 'Executar experimento HV4';
     return 'Processar Vídeo(s)';
 }
 
 // Re-enable all process buttons with their correct labels (single source of truth).
 function resetProcessButtons() {
-    ['hide_video_1', 'hide_video_2', 'hide_video_3'].forEach(mode => {
+    ['hide_video_1', 'hide_video_2', 'hide_video_3', 'hide_video_4'].forEach(mode => {
         const btn = _getProcessButton(mode);
         if (btn) {
             btn.disabled = false;
@@ -1491,6 +1619,17 @@ function _syncModeConfig(hideMode) {
         const hv3EpsSlider = document.getElementById('hv3-eps-slider');
         if (hv3EpsSlider) APP_STATE.config.eps = parseInt(hv3EpsSlider.value) / 255;
     }
+
+    if (hideMode === 'hide_video_4') {
+        const fields = HV4.buildHV4Fields({
+            targetText: document.getElementById('hv4-target-text')?.value,
+            language: document.getElementById('hv4-language')?.value,
+            model: document.getElementById('hv4-model')?.value,
+            epsilon: (parseInt(document.getElementById('hv4-epsilon-slider')?.value || '10', 10) / 1000),
+            steps: document.getElementById('hv4-steps-slider')?.value,
+        });
+        Object.assign(APP_STATE.config, fields);
+    }
 }
 
 async function startProcessing(hideMode) {
@@ -1507,6 +1646,14 @@ async function startProcessing(hideMode) {
 
         // Sync mode-specific config to APP_STATE before processing
         _syncModeConfig(hideMode);
+
+        if (hideMode === 'hide_video_4') {
+            const hv4Error = HV4.validateHV4Config(APP_STATE.config);
+            if (hv4Error) {
+                alert(hv4Error);
+                return;
+            }
+        }
 
         // Validate face impersonation requires reference image (after mode sync, since HV3 disables face_attack)
         if (APP_STATE.config.face_attack && APP_STATE.config.face_mode === 'impersonate' && !APP_STATE.config.face_reference_id) {
@@ -2059,14 +2206,20 @@ function onUploadComplete(videoId, videoInfo) {
     APP_STATE.videoInfo = videoInfo || null;
     showSection('mode-section');
 
+    // Enforce per-user module access now that the mode cards are visible.
+    // This removes disallowed cards and syncs APP_STATE.hideMode to an allowed one.
+    if (typeof applyModuleAccess === 'function') applyModuleAccess();
+
     // Show the config for current mode
     const mode = APP_STATE.hideMode;
     document.getElementById('config-hv1')?.classList.toggle('hidden', mode !== 'hide_video_1');
     document.getElementById('config-hv2')?.classList.toggle('hidden', mode !== 'hide_video_2');
     document.getElementById('config-hv3')?.classList.toggle('hidden', mode !== 'hide_video_3');
+    document.getElementById('config-hv4')?.classList.toggle('hidden', mode !== 'hide_video_4');
 
-    // Show audio and metadata sections (works with both modes)
-    showSection('audio-section');
+    // HV4 has a dedicated audio path; other modes keep the existing shared panel.
+    if (mode === 'hide_video_4') hideSection('audio-section');
+    else showSection('audio-section');
     showSection('metadata-section');
 
     // Update time estimate

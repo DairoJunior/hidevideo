@@ -1,11 +1,13 @@
 """Upload endpoint."""
 
 import logging
+import subprocess
 from pathlib import Path
 
 from fastapi import APIRouter, File, UploadFile, HTTPException
 
 from backend.config import MAX_VIDEO_SIZE_MB, SUPPORTED_FORMATS
+from backend.core.ffmpeg_path import get_ffmpeg
 from backend.core.video_io import get_video_info
 from backend.storage.file_store import file_store
 
@@ -50,6 +52,91 @@ async def upload_video(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail=f"Invalid video file: {e}")
 
     return metadata
+
+
+@router.post("/api/compress/{video_id}")
+async def compress_video(video_id: str):
+    """Re-encode an already-uploaded video to reduce its file size.
+
+    Uses H.264 (libx264) with CRF 18 for a visually-lossless result.
+    Only replaces the stored file if the compressed version is actually
+    smaller. Returns the old and new sizes so the frontend can show them.
+    """
+    file_info = file_store.get_file(video_id)
+    if not file_info:
+        raise HTTPException(status_code=404, detail=f"Video {video_id} not found")
+
+    src_path = Path(file_info["path"])
+    if not src_path.exists():
+        raise HTTPException(status_code=404, detail="Arquivo de video nao encontrado")
+
+    original_size = src_path.stat().st_size
+    original_mb = round(original_size / (1024 * 1024), 2)
+
+    # Compress to a temp file next to the original (always .mp4 output)
+    out_path = src_path.parent / f"{video_id}_compressed.mp4"
+
+    cmd = [
+        get_ffmpeg(),
+        "-i", str(src_path),
+        "-c:v", "libx264",
+        "-preset", "slow",
+        "-crf", "18",
+        "-pix_fmt", "yuv420p",
+        "-c:a", "aac",
+        "-b:a", "128k",
+        "-movflags", "+faststart",
+        "-y", str(out_path),
+    ]
+
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    except subprocess.TimeoutExpired:
+        out_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail="Timeout ao compactar o video")
+
+    if result.returncode != 0 or not out_path.exists():
+        out_path.unlink(missing_ok=True)
+        logger.error(f"Compress failed for {video_id}: {result.stderr[:500]}")
+        raise HTTPException(status_code=500, detail="Erro ao compactar o video")
+
+    new_size = out_path.stat().st_size
+    new_mb = round(new_size / (1024 * 1024), 2)
+
+    # Only keep the compressed file if it's actually smaller
+    if new_size >= original_size:
+        out_path.unlink(missing_ok=True)
+        return {
+            "video_id": video_id,
+            "compressed": False,
+            "original_size_mb": original_mb,
+            "new_size_mb": original_mb,
+            "saved_mb": 0,
+            "saved_percent": 0,
+            "message": "O video ja esta otimizado; nenhuma reducao aplicada.",
+        }
+
+    metadata = file_store.replace_content(video_id, str(out_path))
+    if not metadata:
+        out_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail="Erro ao salvar video compactado")
+
+    saved_mb = round(original_mb - new_mb, 2)
+    saved_percent = round((1 - new_size / original_size) * 100, 1)
+    logger.info(
+        f"Compressed {video_id}: {original_mb} MB -> {new_mb} MB "
+        f"(-{saved_percent}%)"
+    )
+
+    return {
+        "video_id": video_id,
+        "compressed": True,
+        "original_size_mb": original_mb,
+        "new_size_mb": new_mb,
+        "saved_mb": saved_mb,
+        "saved_percent": saved_percent,
+        "message": f"Video compactado: {original_mb} MB -> {new_mb} MB (-{saved_percent}%)",
+    }
 
 
 _SUPPORTED_IMAGE_FORMATS = {".jpg", ".jpeg", ".png"}

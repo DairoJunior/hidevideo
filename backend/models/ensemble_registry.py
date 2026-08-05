@@ -88,9 +88,10 @@ def _load_yolo_model(name: str):
 
     device = get_device()
     weight = ENSEMBLE_MODELS[name]["weight"]
+    from backend.core.model_paths import resolve_yolo_weight
     logger.info(f"Ensemble: loading YOLO model {name} ({weight})")
 
-    model = YOLO(weight)
+    model = YOLO(str(resolve_yolo_weight(weight)))
     model.to(device)
     # Warmup
     dummy = np.zeros((640, 640, 3), dtype=np.uint8)
@@ -110,10 +111,11 @@ def _load_yolo_model(name: str):
 def _load_clip_model(name: str):
     """Load a CLIP variant for ensemble."""
     import clip
+    from backend.core.model_paths import clip_download_root
 
     device = get_device()
     logger.info(f"Ensemble: loading CLIP model {name}")
-    model, _ = clip.load(name, device=device)
+    model, _ = clip.load(name, device=device, download_root=str(clip_download_root()))
     return model
 
 

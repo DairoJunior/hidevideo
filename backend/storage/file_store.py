@@ -46,6 +46,32 @@ class FileStore:
         logger.info(f"Saved upload: {filename} -> {safe_name} ({metadata['size_mb']} MB)")
         return metadata
 
+    def replace_content(self, video_id: str, new_path: str) -> Optional[dict]:
+        """Replace an uploaded file's content with a new file and refresh size metadata.
+
+        The original file at the stored path is overwritten by the file at
+        ``new_path``. The extension/path in metadata is kept the same.
+
+        Args:
+            video_id: Existing upload id.
+            new_path: Path to the new (e.g. compressed) file.
+
+        Returns:
+            Updated metadata dict, or None if the id is unknown.
+        """
+        meta = self._files.get(video_id)
+        if not meta:
+            return None
+
+        dest = Path(meta["path"])
+        shutil.move(str(new_path), str(dest))
+
+        size = dest.stat().st_size
+        meta["size"] = size
+        meta["size_mb"] = round(size / (1024 * 1024), 2)
+        logger.info(f"Replaced content for {video_id} -> {meta['size_mb']} MB")
+        return meta
+
     def get_file(self, video_id: str) -> Optional[dict]:
         return self._files.get(video_id)
 

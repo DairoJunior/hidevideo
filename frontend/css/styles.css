@@ -62,6 +62,44 @@ main {
     gap: 1.5rem;
 }
 
+/* === Workflow rail: the five real stages of this tool === */
+.workflow-rail {
+    display: grid;
+    grid-template-columns: auto 1fr auto 1fr auto 1fr auto 1fr auto;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.85rem 1rem;
+    background: rgba(26, 29, 39, 0.82);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    backdrop-filter: blur(12px);
+}
+
+.workflow-step {
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    white-space: nowrap;
+}
+
+.workflow-step span {
+    color: var(--accent-hover);
+    font-size: 0.65rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+}
+
+.workflow-step strong {
+    color: var(--text-secondary);
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.workflow-line {
+    height: 1px;
+    background: linear-gradient(90deg, var(--accent), var(--border));
+}
+
 footer {
     text-align: center;
     padding: 2rem 1rem;
@@ -1279,6 +1317,93 @@ input[type="checkbox"] {
     border-radius: var(--radius-sm);
 }
 
+/* === Native disclosure panels: dense information without removing it === */
+.info-details {
+    margin-top: 1rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-secondary);
+    overflow: clip;
+}
+
+.info-details > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.9rem 1rem;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+    transition: border-color 0.2s, background 0.2s;
+}
+
+.info-details > summary::-webkit-details-marker {
+    display: none;
+}
+
+.info-details > summary:hover {
+    background: var(--bg-hover);
+}
+
+.info-details > summary:focus-visible {
+    outline: 2px solid var(--accent-hover);
+    outline-offset: -2px;
+}
+
+.info-details > summary span:first-child {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+}
+
+.info-details > summary strong {
+    color: var(--text-primary);
+    font-size: 0.85rem;
+}
+
+.info-details > summary small {
+    color: var(--text-muted);
+    font-size: 0.72rem;
+}
+
+.details-marker {
+    display: grid;
+    place-items: center;
+    width: 1.6rem;
+    height: 1.6rem;
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    color: var(--accent-hover);
+    font-size: 1rem;
+    transition: transform 0.2s, background 0.2s;
+}
+
+.info-details[open] > summary {
+    border-bottom: 1px solid var(--border);
+}
+
+.info-details[open] .details-marker {
+    transform: rotate(45deg);
+    background: var(--accent-glow);
+}
+
+.details-content {
+    padding: 1rem;
+}
+
+.details-content.config-grid {
+    margin: 0;
+}
+
+.guide-details {
+    margin-top: 0;
+}
+
+.guide-details .guide-steps {
+    margin-top: 0;
+}
+
 /* === Guide Section (Como Funciona) === */
 .guide-steps {
     display: flex;
@@ -1545,6 +1670,52 @@ input[type="checkbox"] {
 }
 .batch-item-processing .batch-item-status { color: var(--accent); }
 
+/* Compress button (single upload + batch items) */
+.btn-compress {
+    padding: 0.25rem 0.7rem;
+    font-size: 0.72rem;
+    font-weight: 500;
+    border-radius: var(--radius-sm, 4px);
+    border: 1px solid var(--accent);
+    background: transparent;
+    color: var(--accent);
+    cursor: pointer;
+    transition: all 0.2s;
+    flex-shrink: 0;
+}
+
+.btn-compress:hover:not(:disabled) {
+    background: var(--accent);
+    color: #fff;
+}
+
+.btn-compress:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.btn-compress-batch {
+    padding: 0.15rem 0.5rem;
+    font-size: 0.68rem;
+}
+
+.batch-item-compress-note {
+    font-size: 0.68rem;
+    color: var(--text-muted);
+    flex-shrink: 0;
+}
+
+/* Compress status message (single upload) */
+.compress-status {
+    margin-top: 0.6rem;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+}
+
+.compress-status.success { color: var(--success); }
+.compress-status.error { color: var(--danger, #ef4444); }
+.compress-status.info { color: var(--text-muted); }
+
 /* Batch overall progress */
 .batch-overall {
     margin-bottom: 1rem;
@@ -1753,6 +1924,34 @@ input[type="checkbox"] {
     opacity: 0.8;
 }
 
+/* === Hide Video 4: local ASR lab === */
+.hv4-notice {
+    margin-bottom: 1rem;
+    padding: 0.85rem 1rem;
+    border-left: 3px solid var(--accent);
+    background: rgba(99, 102, 241, 0.08);
+    border-radius: 0 6px 6px 0;
+}
+
+.hv4-target-group {
+    grid-column: 1 / -1;
+}
+
+#hv4-target-text {
+    width: 100%;
+    min-height: 7rem;
+    resize: vertical;
+}
+
+.hv4-summary-row {
+    flex-wrap: wrap;
+}
+
+.hv4-stat-value {
+    font-size: 0.95rem;
+    overflow-wrap: anywhere;
+}
+
 /* === Downloaded state (Claude orange) === */
 .downloaded,
 .btn-primary.downloaded,
@@ -1773,6 +1972,21 @@ input[type="checkbox"] {
 
 /* === Responsive === */
 @media (max-width: 768px) {
+    .workflow-rail {
+        display: flex;
+        gap: 0.5rem;
+        overflow-x: auto;
+        scrollbar-width: thin;
+    }
+
+    .workflow-line {
+        flex: 0 0 1.5rem;
+    }
+
+    .workflow-step strong {
+        font-size: 0.7rem;
+    }
+
     .mode-selector {
         grid-template-columns: 1fr;
     }
@@ -1839,4 +2053,40 @@ input[type="checkbox"] {
     .batch-grid {
         grid-template-columns: 1fr;
     }
+}
+
+/* Account bar (header) */
+.header-account {
+    position: absolute;
+    top: 16px;
+    right: 24px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 13px;
+}
+.header-account #account-name {
+    color: var(--muted, #9ca3af);
+}
+.header-account a,
+.header-account button {
+    font-size: 13px;
+    color: var(--text, #e5e7eb);
+    background: transparent;
+    border: 1px solid var(--border, #2a2e3a);
+    border-radius: 8px;
+    padding: 6px 12px;
+    cursor: pointer;
+    text-decoration: none;
+    line-height: 1.2;
+}
+.header-account a:hover,
+.header-account button:hover {
+    border-color: var(--accent, #6366f1);
+}
+.header-account .hidden {
+    display: none;
+}
+header {
+    position: relative;
 }

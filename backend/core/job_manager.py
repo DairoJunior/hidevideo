@@ -123,6 +123,20 @@ class JobManager:
     def list_jobs(self) -> List[Job]:
         return list(self._jobs.values())
 
+    def delete_job(self, job_id: str) -> bool:
+        """Remove a single job from memory and delete its files.
+
+        Returns True if the job existed and was removed.
+        """
+        job = self._jobs.pop(job_id, None)
+        if not job:
+            return False
+        import shutil
+        if job.job_dir.exists():
+            shutil.rmtree(job.job_dir, ignore_errors=True)
+        logger.info(f"Deleted job {job_id}")
+        return True
+
     def cleanup_old_jobs(self, max_age_sec: int = 3600):
         """Remove jobs older than max_age_sec."""
         now = time.time()

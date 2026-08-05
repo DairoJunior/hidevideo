@@ -1,0 +1,51 @@
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from backend.pipeline.orchestrator import run_pipeline
+
+
+class FakeJob:
+    def __init__(self, root):
+        self.job_id = "hv4-test"
+        self.output_video_path = Path(root) / "out.mp4"
+        self.config = {
+            "hide_mode": "hide_video_4",
+            "hv4_target_text": "receitas",
+            "hv4_language": "pt",
+            "hv4_model": "tiny",
+            "hv4_epsilon": 0.01,
+            "hv4_steps": 20,
+            "metadata_clean": False,
+        }
+
+
+class HV4DispatchTests(unittest.TestCase):
+    def test_hv4_bypasses_frame_pipeline(self):
+        attack_result = {
+            "target_text": "receitas",
+            "adversarial_transcript": "receitas",
+            "target_matched": True,
+        }
+        with TemporaryDirectory() as root, patch(
+            "backend.audio.asr_attack.attack_video_audio",
+            return_value=attack_result,
+        ), patch(
+            "backend.pipeline.orchestrator.extract_frames",
+            side_effect=AssertionError("frame path used"),
+        ), patch(
+            "backend.pipeline.orchestrator.get_video_info",
+            return_value={"total_frames": 12},
+        ), patch(
+            "backend.pipeline.orchestrator.job_manager",
+        ):
+            result = run_pipeline(FakeJob(root), str(Path(root) / "input.mp4"))
+
+        self.assertEqual(result["hide_mode"], "hide_video_4")
+        self.assertTrue(result["hv4"]["target_matched"])
+        self.assertEqual(result["video_info"]["total_frames"], 12)
+
+
+if __name__ == "__main__":
+    unittest.main()

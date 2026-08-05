@@ -68,9 +68,10 @@ Exemplos:
     mode_group.add_argument(
         "--hide-mode",
         default="hide_video_1",
-        choices=["hide_video_1", "hide_video_2", "hide_video_3"],
+        choices=["hide_video_1", "hide_video_2", "hide_video_3", "hide_video_4"],
         help="Modo de processamento (default: hide_video_1). "
-        "hide_video_3 = ataque OCR + áudio (sem YOLO/CLIP)",
+        "hide_video_3 = ataque OCR + áudio; "
+        "hide_video_4 = laboratório ASR local (somente áudio)",
     )
 
     # HV1 settings
@@ -126,6 +127,35 @@ Exemplos:
         type=float,
         default=0.5,
         help="Balanço logits vs. features no OCR (default: 0.5)",
+    )
+
+    # HV4 settings (local ASR robustness lab)
+    hv4_group = parser.add_argument_group("Hide Video 4 — Laboratório ASR local")
+    hv4_group.add_argument(
+        "--hv4-target-text",
+        default="",
+        help="Texto B desejado na transcrição do ASR local",
+    )
+    hv4_group.add_argument(
+        "--hv4-language", default="pt", help="Idioma ASR em código ISO de 2 letras"
+    )
+    hv4_group.add_argument(
+        "--hv4-model",
+        default="tiny",
+        choices=["tiny", "base", "small"],
+        help="Modelo Whisper local (default: tiny)",
+    )
+    hv4_group.add_argument(
+        "--hv4-epsilon",
+        type=float,
+        default=0.01,
+        help="Limite L-infinito da perturbação, entre 0.003 e 0.05",
+    )
+    hv4_group.add_argument(
+        "--hv4-steps",
+        type=int,
+        default=150,
+        help="Passos de otimização por janela, entre 20 e 500",
     )
 
     # UAP
@@ -216,6 +246,16 @@ Exemplos:
 
     args = parser.parse_args()
 
+    if args.hide_mode == "hide_video_4":
+        if not args.hv4_target_text.strip():
+            parser.error("--hv4-target-text é obrigatório com hide_video_4")
+        if not 0.003 <= args.hv4_epsilon <= 0.05:
+            parser.error("--hv4-epsilon deve estar entre 0.003 e 0.05")
+        if not 20 <= args.hv4_steps <= 500:
+            parser.error("--hv4-steps deve estar entre 20 e 500")
+        if len(args.hv4_language) != 2 or not args.hv4_language.isalpha():
+            parser.error("--hv4-language deve ter duas letras")
+
     # Validate input args
     if args.input_dir:
         if not args.output_dir:
@@ -242,6 +282,12 @@ def build_config(args) -> dict:
         # HV3 (OCR + Audio) — orchestrator forces OCR-only config for this mode
         "lambda_ocr": args.lambda_ocr,
         "ocr_feature_weight": args.ocr_feature_weight,
+        # HV4 (local ASR robustness lab)
+        "hv4_target_text": args.hv4_target_text,
+        "hv4_language": args.hv4_language,
+        "hv4_model": args.hv4_model,
+        "hv4_epsilon": args.hv4_epsilon,
+        "hv4_steps": args.hv4_steps,
         # UAP
         "uap_mode": args.uap_mode,
         "uap_sample_size": args.uap_sample_size,
@@ -378,6 +424,7 @@ def print_summary(results, output_path, quiet=False):
         "hide_video_1": "Hide Video 1 — Adversarial Perturbation",
         "hide_video_2": "Hide Video 2 — LSB Steganography",
         "hide_video_3": "Hide Video 3 — OCR + Áudio",
+        "hide_video_4": "Hide Video 4 — Laboratório ASR Local",
     }.get(hide_mode, hide_mode)
 
     video_info = results.get("video_info", {})
@@ -435,6 +482,17 @@ def print_summary(results, output_path, quiet=False):
         if orig_label or pert_label:
             print()
             print(f'  CLIP: "{orig_label}" \u2192 "{pert_label}"')
+
+    if hide_mode == "hide_video_4":
+        hv4 = results.get("hv4", {})
+        print()
+        print(f'  Texto B:          "{hv4.get("target_text", "")}"')
+        print(f'  ASR original:     "{hv4.get("original_transcript", "")}"')
+        print(f'  ASR processado:   "{hv4.get("adversarial_transcript", "")}"')
+        matched = "sim" if hv4.get("target_matched") else "não"
+        print(f"  Alvo local exato: {matched}")
+        print(f'  SNR:              {hv4.get("snr_db", "-")} dB')
+        print(f'  L∞:               {hv4.get("linf", "-")}')
 
     # Robustness metrics
     robustness = results.get("robustness_metrics", {})
@@ -555,6 +613,7 @@ def main():
             "hide_video_1": "Hide Video 1",
             "hide_video_2": "Hide Video 2",
             "hide_video_3": "Hide Video 3 (OCR + Áudio)",
+            "hide_video_4": "Hide Video 4 (ASR Local)",
         }.get(args.hide_mode, args.hide_mode)
         features = []
         if args.compression_robust:

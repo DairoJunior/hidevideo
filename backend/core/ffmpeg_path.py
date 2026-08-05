@@ -4,7 +4,9 @@ Tries system PATH first, falls back to imageio-ffmpeg bundled binary.
 """
 
 import logging
+import os
 import shutil
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
@@ -12,10 +14,30 @@ _ffmpeg_path = None
 _ffprobe_path = None
 
 
+def bundled_ffmpeg() -> str:
+    """Return an explicitly bundled ffmpeg when configured and present."""
+    configured = os.environ.get("ADVERSARIAL_VIDEO_FFMPEG")
+    if configured and Path(configured).is_file():
+        return configured
+    resource_root = os.environ.get("ADVERSARIAL_VIDEO_RESOURCE_DIR")
+    if resource_root:
+        name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
+        candidate = Path(resource_root) / "bin" / name
+        if candidate.is_file():
+            return str(candidate)
+    return ""
+
+
 def get_ffmpeg() -> str:
     """Return path to ffmpeg binary."""
     global _ffmpeg_path
     if _ffmpeg_path is not None:
+        return _ffmpeg_path
+
+    packaged = bundled_ffmpeg()
+    if packaged:
+        _ffmpeg_path = packaged
+        logger.info(f"Using bundled ffmpeg: {packaged}")
         return _ffmpeg_path
 
     # Try system PATH first

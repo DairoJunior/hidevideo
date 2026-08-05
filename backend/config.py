@@ -6,14 +6,14 @@ from pathlib import Path
 # Paths
 PROJECT_ROOT = Path(__file__).parent.parent
 BACKEND_DIR = Path(__file__).parent
-UPLOAD_DIR = BACKEND_DIR / "uploads"
-JOBS_DIR = BACKEND_DIR / "jobs"
-MODELS_DIR = BACKEND_DIR / "model_weights"
+UPLOAD_DIR = Path(os.environ.get("ADVERSARIAL_VIDEO_UPLOAD_DIR", BACKEND_DIR / "uploads"))
+JOBS_DIR = Path(os.environ.get("ADVERSARIAL_VIDEO_JOBS_DIR", BACKEND_DIR / "jobs"))
+MODELS_DIR = Path(os.environ.get("ADVERSARIAL_VIDEO_MODEL_DIR", BACKEND_DIR / "model_weights"))
 
 # Ensure directories exist
-UPLOAD_DIR.mkdir(exist_ok=True)
-JOBS_DIR.mkdir(exist_ok=True)
-MODELS_DIR.mkdir(exist_ok=True)
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+JOBS_DIR.mkdir(parents=True, exist_ok=True)
+MODELS_DIR.mkdir(parents=True, exist_ok=True)
 
 # Video constraints
 MAX_VIDEO_DURATION_SEC = 300  # 5 minutes

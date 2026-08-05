@@ -5,9 +5,11 @@ import logging
 from concurrent.futures import ProcessPoolExecutor
 from typing import List, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
 
+from backend.auth.dependencies import get_current_user
+from backend.auth.models import User
 from backend.core.job_manager import job_manager, JobStatus
 from backend.storage.file_store import file_store
 
@@ -124,11 +126,22 @@ def _run_pipeline_sync(job_id: str, video_path: str, config: dict):
 
 
 @router.post("/api/process")
-async def start_processing(request: ProcessRequest):
+async def start_processing(
+    request: ProcessRequest, user: User = Depends(get_current_user)
+):
     """Start an adversarial perturbation job.
 
     Returns job_id for tracking progress.
     """
+    # Authorization: the user must be allowed to use the requested HIDE VIDEO
+    # module. Admins get all modules; regular users only their granted set.
+    # This is defense-in-depth — the frontend already hides disallowed cards.
+    if request.hide_mode not in user.effective_modules():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have access to this module.",
+        )
+
     # Validate video exists
     video_meta = file_store.get_file(request.video_id)
     if not video_meta:

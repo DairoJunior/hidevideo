@@ -7,6 +7,7 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 
 from backend.core.ffmpeg_path import get_ffmpeg
 from backend.core.job_manager import job_manager
@@ -15,6 +16,23 @@ from backend.storage.file_store import file_store
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+def _cleanup_after_download(job_id: str, video_id: str):
+    """Delete the original upload and the processed job after a download.
+
+    Runs as a Starlette BackgroundTask, i.e. only AFTER the file response
+    has been fully sent to the client, so the download is never truncated.
+    """
+    try:
+        job_manager.delete_job(job_id)
+    except Exception as e:
+        logger.warning(f"Cleanup: failed to delete job {job_id}: {e}")
+    try:
+        file_store.delete_file(video_id)
+    except Exception as e:
+        logger.warning(f"Cleanup: failed to delete upload {video_id}: {e}")
+    logger.info(f"Auto-cleanup done for job {job_id} / video {video_id}")
 
 # Valid export resolutions: WxH
 _VALID_RESOLUTIONS = {
@@ -110,6 +128,9 @@ async def export_video(
         path=str(output_path),
         media_type="video/mp4",
         filename=filename,
+        background=BackgroundTask(
+            _cleanup_after_download, job.job_id, job.video_id
+        ),
     )
 
 

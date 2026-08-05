@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Painel Administrativo — Adversarial Video Tool</title>
+    <style>
+        :root {
+            --bg: #0f1117; --card: #1a1d27; --border: #2a2e3a;
+            --text: #e5e7eb; --muted: #9ca3af; --accent: #6366f1;
+            --accent-hover: #4f46e5; --danger: #ef4444; --success: #22c55e;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0; background: var(--bg); color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+        header {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 16px 24px; border-bottom: 1px solid var(--border); background: var(--card);
+        }
+        header h1 { font-size: 18px; margin: 0; }
+        header .right { display: flex; gap: 12px; align-items: center; }
+        header a, header button {
+            font-size: 13px; color: var(--text); background: transparent;
+            border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px;
+            cursor: pointer; text-decoration: none;
+        }
+        header button:hover, header a:hover { border-color: var(--accent); }
+        main { max-width: 900px; margin: 32px auto; padding: 0 24px; }
+        .card {
+            background: var(--card); border: 1px solid var(--border);
+            border-radius: 14px; padding: 24px; margin-bottom: 24px;
+        }
+        .card h2 { font-size: 16px; margin: 0 0 16px; }
+        label { display: block; font-size: 13px; margin: 12px 0 6px; color: var(--muted); }
+        input, select {
+            width: 100%; padding: 10px 12px; background: #12151d;
+            border: 1px solid var(--border); border-radius: 8px; color: var(--text); font-size: 14px;
+        }
+        input:focus, select:focus { outline: none; border-color: var(--accent); }
+        .row { display: flex; gap: 12px; flex-wrap: wrap; }
+        .row > div { flex: 1; min-width: 180px; }
+        button.primary {
+            margin-top: 16px; padding: 11px 18px; background: var(--accent);
+            color: #fff; border: none; border-radius: 8px; font-weight: 600; cursor: pointer;
+        }
+        button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+        button.primary:disabled { opacity: .6; cursor: not-allowed; }
+        table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+        th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); font-size: 13px; }
+        th { color: var(--muted); font-weight: 500; }
+        .badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; }
+        .badge.admin { background: rgba(99,102,241,.2); color: #a5b4fc; }
+        .badge.user { background: rgba(148,163,184,.15); color: #cbd5e1; }
+        .badge.on { background: rgba(34,197,94,.15); color: #86efac; }
+        .badge.off { background: rgba(148,163,184,.15); color: #94a3b8; }
+        .btn-del {
+            background: transparent; border: 1px solid rgba(239,68,68,.4);
+            color: #fca5a5; border-radius: 6px; padding: 5px 10px; cursor: pointer; font-size: 12px;
+        }
+        .btn-del:hover { background: rgba(239,68,68,.12); }
+        .msg { margin-top: 12px; font-size: 13px; display: none; }
+        .msg.error { color: #fca5a5; display: block; }
+        .msg.success { color: #86efac; display: block; }
+        .qr-box { margin-top: 12px; padding: 16px; background: #12151d; border: 1px solid var(--border); border-radius: 8px; }
+        .qr-box img { display: block; margin: 0 auto 12px; background: #fff; padding: 8px; border-radius: 8px; }
+        code { background: #12151d; padding: 2px 6px; border-radius: 4px; font-size: 12px; }
+        .hidden { display: none; }
+        .modules-group { margin-top: 14px; }
+        .modules-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 6px; }
+        .mod-check {
+            display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+            background: #12151d; border: 1px solid var(--border); border-radius: 8px;
+            font-size: 13px; cursor: pointer;
+        }
+        .mod-check input { width: auto; }
+        .mod-check:hover { border-color: var(--accent); }
+        .modules-cell { font-size: 12px; color: var(--muted); }
+        .mod-tag {
+            display: inline-block; margin: 2px 3px 2px 0; padding: 1px 7px;
+            border-radius: 999px; background: rgba(99,102,241,.15); color: #a5b4fc; font-size: 11px;
+        }
+        .btn-edit {
+            background: transparent; border: 1px solid var(--border);
+            color: var(--text); border-radius: 6px; padding: 5px 10px; cursor: pointer; font-size: 12px;
+        }
+        .btn-edit:hover { border-color: var(--accent); }
+        /* Modal overlay: hidden by default, shown as a centered flex box.
+           Kept in a class (not inline) so `.hidden` can actually override it. */
+        .overlay {
+            position: fixed; inset: 0; background: rgba(0,0,0,.6);
+            align-items: center; justify-content: center; z-index: 50;
+            display: flex;
+        }
+        .overlay.hidden { display: none; }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Painel Administrativo</h1>
+        <div class="right">
+            <span id="whoami" style="color:var(--muted);font-size:13px;"></span>
+            <a href="/">Voltar ao app</a>
+            <button id="logout-btn">Sair</button>
+        </div>
+    </header>
+
+    <main>
+        <!-- Criar usuário -->
+        <section class="card">
+            <h2>Criar usuário</h2>
+            <form id="create-form">
+                <div class="row">
+                    <div>
+                        <label for="new-username">Usuário</label>
+                        <input id="new-username" type="text" minlength="3" required autocomplete="off">
+                    </div>
+                    <div>
+                        <label for="new-password">Senha (mín. 8)</label>
+                        <input id="new-password" type="password" minlength="8" required autocomplete="new-password">
+                    </div>
+                    <div>
+                        <label for="new-role">Perfil</label>
+                        <select id="new-role">
+                            <option value="user">Usuário</option>
+                            <option value="admin">Admin</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="modules-group">
+                    <label>Módulos HIDE VIDEO liberados</label>
+                    <div class="modules-grid" id="create-modules"></div>
+                    <p style="font-size:11px;color:var(--muted);margin:6px 0 0;">
+                        Deixe todos desmarcados para não liberar nenhum módulo. Admins sempre veem tudo.
+                    </p>
+                </div>
+                <button type="submit" class="primary" id="create-btn">Criar usuário</button>
+                <div class="msg" id="create-msg"></div>
+            </form>
+        </section>
+
+        <!-- Lista de usuários -->
+        <section class="card">
+            <h2>Usuários</h2>
+            <table>
+                <thead>
+                    <tr><th>Usuário</th><th>Perfil</th><th>Módulos</th><th>2FA</th><th>Criado em</th><th></th></tr>
+                </thead>
+                <tbody id="users-tbody"></tbody>
+            </table>
+            <div class="msg" id="list-msg"></div>
+        </section>
+
+        <!-- 2FA do admin -->
+        <section class="card">
+            <h2>Autenticação em duas etapas (2FA)</h2>
+            <p style="color:var(--muted);font-size:13px;margin-top:0;">
+                Proteja sua conta de admin com um aplicativo autenticador (Google Authenticator, Authy, 1Password).
+            </p>
+            <div id="twofa-off">
+                <button class="primary" id="twofa-setup-btn">Ativar 2FA</button>
+            </div>
+            <div id="twofa-setup" class="qr-box hidden">
+                <img id="twofa-qr" alt="QR Code 2FA" width="180" height="180">
+                <p style="font-size:12px;color:var(--muted);text-align:center;">
+                    Escaneie o QR no seu app. Ou use o segredo: <code id="twofa-secret"></code>
+                </p>
+                <label for="twofa-code">Código do app</label>
+                <input id="twofa-code" type="text" inputmode="numeric" maxlength="6" placeholder="000000">
+                <button class="primary" id="twofa-confirm-btn">Confirmar e ativar</button>
+                <div class="msg" id="twofa-msg"></div>
+            </div>
+            <div id="twofa-on" class="hidden">
+                <p><span class="badge on">2FA ativo</span></p>
+            </div>
+        </section>
+    </main>
+
+    <!-- Editor de módulos (overlay) -->
+    <div id="mod-overlay" class="overlay hidden">
+        <div class="card" style="width:420px;max-width:92vw;margin:0;">
+            <h2 style="margin-bottom:6px;">Editar módulos</h2>
+            <p style="font-size:13px;color:var(--muted);margin:0 0 6px;">
+                Usuário: <strong id="mod-edit-username"></strong>
+            </p>
+            <div class="modules-grid" id="edit-modules"></div>
+            <div style="display:flex;gap:10px;margin-top:16px;">
+                <button class="primary" id="mod-save-btn" style="margin-top:0;">Salvar</button>
+                <button class="btn-edit" id="mod-cancel-btn">Cancelar</button>
+            </div>
+            <div class="msg" id="mod-edit-msg"></div>
+        </div>
+    </div>
+
+    <script>
+        const api = (path, opts = {}) => fetch(path, {
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            ...opts,
+        });
+
+        function setMsg(el, text, type) {
+            el.textContent = text;
+            el.className = 'msg ' + (type || '');
+        }
+
+        // Canonical module ids and their admin-facing labels.
+        // (Regular users never see this screen; these labels are just for the
+        // admin panel. Final public wording lives in backend/auth/labels.py.)
+        const MODULES = [
+            { id: 'hide_video_1', label: 'Hide Video 1' },
+            { id: 'hide_video_2', label: 'Hide Video 2' },
+            { id: 'hide_video_3', label: 'Hide Video 3' },
+            { id: 'hide_video_4', label: 'Hide Video 4' },
+        ];
+        const MODULE_LABEL = Object.fromEntries(MODULES.map(m => [m.id, m.label]));
+
+        function renderModuleChecks(container, selected) {
+            const sel = new Set(selected || []);
+            container.innerHTML = '';
+            MODULES.forEach(m => {
+                const lbl = document.createElement('label');
+                lbl.className = 'mod-check';
+                lbl.innerHTML = `<input type="checkbox" value="${m.id}"${sel.has(m.id) ? ' checked' : ''}>`
+                    + `<span>${m.label}</span>`;
+                container.appendChild(lbl);
+            });
+        }
+
+        function readModuleChecks(container) {
+            return Array.from(container.querySelectorAll('input[type=checkbox]:checked'))
+                .map(cb => cb.value);
+        }
+
+        let CURRENT_USER = null;
+
+        // --- bootstrap: verify admin session ---
+        (async function init() {
+            try {
+                const resp = await api('/api/auth/me');
+                if (!resp.ok) { window.location.href = '/login'; return; }
+                const data = await resp.json();
+                CURRENT_USER = data.user;
+                if (CURRENT_USER.role !== 'admin') { window.location.href = '/'; return; }
+                document.getElementById('whoami').textContent = CURRENT_USER.username + ' (admin)';
+                renderModuleChecks(document.getElementById('create-modules'), []);
+                renderTwofaState(CURRENT_USER.totp_enabled);
+                loadUsers();
+            } catch (e) {
+                window.location.href = '/login';
+            }
+        })();
+
+        // --- users list ---
+        async function loadUsers() {
+            const listMsg = document.getElementById('list-msg');
+            try {
+                const resp = await api('/api/auth/users');
+                if (!resp.ok) { setMsg(listMsg, 'Falha ao carregar usuários.', 'error'); return; }
+                const { users } = await resp.json();
+                const tbody = document.getElementById('users-tbody');
+                tbody.innerHTML = '';
+                users.forEach(u => {
+                    const tr = document.createElement('tr');
+                    const created = u.created_at ? new Date(u.created_at).toLocaleString('pt-BR') : '—';
+                    const roleBadge = `<span class="badge ${u.role}">${u.role}</span>`;
+                    const twofaBadge = u.totp_enabled
+                        ? '<span class="badge on">ativo</span>'
+                        : '<span class="badge off">inativo</span>';
+                    const delBtn = u.id === CURRENT_USER.id
+                        ? '<span style="color:var(--muted);font-size:12px;">você</span>'
+                        : `<button class="btn-del" data-id="${u.id}">Remover</button>`;
+                    // Admins always have all modules; show that explicitly and
+                    // don't offer an "edit modules" action for them.
+                    let modulesCell;
+                    if (u.role === 'admin') {
+                        modulesCell = '<span class="modules-cell">todos (admin)</span>';
+                    } else {
+                        const mods = (u.allowed_modules || []);
+                        const tags = mods.length
+                            ? mods.map(m => `<span class="mod-tag">${MODULE_LABEL[m] || m}</span>`).join('')
+                            : '<span class="modules-cell">nenhum</span>';
+                        modulesCell = `${tags} <button class="btn-edit" data-id="${u.id}">Editar</button>`;
+                    }
+                    tr.innerHTML = `<td>${escapeHtml(u.username)}</td><td>${roleBadge}</td>`
+                        + `<td>${modulesCell}</td>`
+                        + `<td>${twofaBadge}</td><td>${created}</td><td>${delBtn}</td>`;
+                    tbody.appendChild(tr);
+                });
+                tbody.querySelectorAll('.btn-del').forEach(btn => {
+                    btn.addEventListener('click', () => deleteUser(btn.dataset.id));
+                });
+                tbody.querySelectorAll('.btn-edit').forEach(btn => {
+                    const u = users.find(x => x.id === btn.dataset.id);
+                    btn.addEventListener('click', () => openModuleEditor(u));
+                });
+            } catch (e) {
+                setMsg(listMsg, 'Erro de conexão.', 'error');
+            }
+        }
+
+        function escapeHtml(s) {
+            return String(s).replace(/[&<>"']/g, c => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[c]));
+        }
+
+        // --- create user ---
+        document.getElementById('create-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const btn = document.getElementById('create-btn');
+            const msg = document.getElementById('create-msg');
+            btn.disabled = true;
+            const payload = {
+                username: document.getElementById('new-username').value.trim(),
+                password: document.getElementById('new-password').value,
+                role: document.getElementById('new-role').value,
+                allowed_modules: readModuleChecks(document.getElementById('create-modules')),
+            };
+            try {
+                const resp = await api('/api/auth/users', { method: 'POST', body: JSON.stringify(payload) });
+                const data = await resp.json().catch(() => ({}));
+                if (!resp.ok) {
+                    setMsg(msg, data.detail || 'Falha ao criar usuário.', 'error');
+                } else {
+                    setMsg(msg, `Usuário "${data.user.username}" criado.`, 'success');
+                    e.target.reset();
+                    renderModuleChecks(document.getElementById('create-modules'), []);
+                    loadUsers();
+                }
+            } catch (err) {
+                setMsg(msg, 'Erro de conexão.', 'error');
+            }
+            btn.disabled = false;
+        });
+
+        // --- delete user ---
+        async function deleteUser(id) {
+            if (!confirm('Remover este usuário? Esta ação não pode ser desfeita.')) return;
+            const listMsg = document.getElementById('list-msg');
+            try {
+                const resp = await api('/api/auth/users/' + encodeURIComponent(id), { method: 'DELETE' });
+                const data = await resp.json().catch(() => ({}));
+                if (!resp.ok) { setMsg(listMsg, data.detail || 'Falha ao remover.', 'error'); return; }
+                setMsg(listMsg, 'Usuário removido.', 'success');
+                loadUsers();
+            } catch (e) {
+                setMsg(listMsg, 'Erro de conexão.', 'error');
+            }
+        }
+
+        // --- 2FA ---
+        function renderTwofaState(enabled) {
+            document.getElementById('twofa-off').classList.toggle('hidden', enabled);
+            document.getElementById('twofa-on').classList.toggle('hidden', !enabled);
+        }
+
+        document.getElementById('twofa-setup-btn').addEventListener('click', async () => {
+            const msg = document.getElementById('twofa-msg');
+            try {
+                const resp = await api('/api/auth/2fa/setup', { method: 'POST' });
+                const data = await resp.json().catch(() => ({}));
+                if (!resp.ok) { setMsg(msg, data.detail || 'Falha ao iniciar 2FA.', 'error'); return; }
+                document.getElementById('twofa-secret').textContent = data.secret;
+                // Render QR via a public QR image service using the otpauth URI.
+                const qrSrc = 'https://api.qrserver.com/v1/create-qr-code/?size=180x180&data='
+                    + encodeURIComponent(data.otpauth_uri);
+                document.getElementById('twofa-qr').src = qrSrc;
+                document.getElementById('twofa-off').classList.add('hidden');
+                document.getElementById('twofa-setup').classList.remove('hidden');
+            } catch (e) {
+                setMsg(msg, 'Erro de conexão.', 'error');
+            }
+        });
+
+        document.getElementById('twofa-confirm-btn').addEventListener('click', async () => {
+            const msg = document.getElementById('twofa-msg');
+            const code = document.getElementById('twofa-code').value.trim();
+            try {
+                const resp = await api('/api/auth/2fa/verify', { method: 'POST', body: JSON.stringify({ code }) });
+                const data = await resp.json().catch(() => ({}));
+                if (!resp.ok) { setMsg(msg, data.detail || 'Código inválido.', 'error'); return; }
+                setMsg(msg, '2FA ativado com sucesso.', 'success');
+                document.getElementById('twofa-setup').classList.add('hidden');
+                renderTwofaState(true);
+                loadUsers();
+            } catch (e) {
+                setMsg(msg, 'Erro de conexão.', 'error');
+            }
+        });
+
+        // --- edit modules ---
+        let EDITING_USER_ID = null;
+
+        function openModuleEditor(user) {
+            EDITING_USER_ID = user.id;
+            document.getElementById('mod-edit-username').textContent = user.username;
+            renderModuleChecks(document.getElementById('edit-modules'), user.allowed_modules || []);
+            setMsg(document.getElementById('mod-edit-msg'), '', '');
+            document.getElementById('mod-overlay').classList.remove('hidden');
+        }
+
+        function closeModuleEditor() {
+            EDITING_USER_ID = null;
+            document.getElementById('mod-overlay').classList.add('hidden');
+        }
+
+        document.getElementById('mod-cancel-btn').addEventListener('click', closeModuleEditor);
+        document.getElementById('mod-overlay').addEventListener('click', (e) => {
+            if (e.target.id === 'mod-overlay') closeModuleEditor();
+        });
+
+        document.getElementById('mod-save-btn').addEventListener('click', async () => {
+            if (!EDITING_USER_ID) return;
+            const msg = document.getElementById('mod-edit-msg');
+            const modules = readModuleChecks(document.getElementById('edit-modules'));
+            try {
+                const resp = await api(
+                    '/api/auth/users/' + encodeURIComponent(EDITING_USER_ID) + '/modules',
+                    { method: 'PATCH', body: JSON.stringify({ allowed_modules: modules }) }
+                );
+                const data = await resp.json().catch(() => ({}));
+                if (!resp.ok) { setMsg(msg, data.detail || 'Falha ao salvar.', 'error'); return; }
+                closeModuleEditor();
+                loadUsers();
+            } catch (e) {
+                setMsg(msg, 'Erro de conexão.', 'error');
+            }
+        });
+
+        // --- logout ---
+        document.getElementById('logout-btn').addEventListener('click', async () => {
+            await api('/api/auth/logout', { method: 'POST' });
+            window.location.href = '/login';
+        });
+    </script>
+</body>
+</html>

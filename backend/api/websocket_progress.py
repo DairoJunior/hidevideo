@@ -5,6 +5,8 @@ import json
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from backend.auth import settings
+from backend.auth.security import decode_token
 from backend.core.job_manager import job_manager
 
 router = APIRouter()
@@ -14,8 +16,16 @@ router = APIRouter()
 async def websocket_progress(websocket: WebSocket, job_id: str):
     """Stream job progress updates via WebSocket.
 
+    Requires a valid session cookie (the same httpOnly cookie set at login);
+    unauthenticated connections are closed immediately.
+
     Sends JSON messages: {percent, stage, status, frame_current, frame_total}
     """
+    token = websocket.cookies.get(settings.COOKIE_NAME)
+    if not token or not decode_token(token):
+        await websocket.close(code=1008)  # policy violation
+        return
+
     await websocket.accept()
 
     try:

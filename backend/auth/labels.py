@@ -1,0 +1,126 @@
+"""Central label map: real model/technology names -> generic labels.
+
+This is the ONE place to control what a non-admin user is allowed to see.
+Admins receive the real names untouched. Regular users receive the generic
+label from ``LABELS`` below (falling back to a safe generic if unmapped).
+
+The values here are PLACEHOLDERS on purpose. Edit only this file to change the
+public-facing wording — no other code needs to change.
+
+Security model:
+- Filtering happens on the BACKEND before responses are serialized, so real
+  names never reach a non-admin client (even via DevTools / raw network).
+- ``sanitize_for_user`` walks arbitrary JSON-like structures and replaces any
+  occurrence (keys mapped by value, and substrings inside strings) of a real
+  name with its generic label.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict
+
+from backend.auth.models import User
+
+# real technical name -> generic label shown to regular users.
+# EDIT THESE VALUES when you send the final wording.
+LABELS: dict[str, str] = {
+    # Detection / vision models
+    "yolov8n": "Modelo A",
+    "yolov8s": "Modelo A",
+    "yolov8m": "Modelo A",
+    "YOLOv8n": "Modelo A",
+    "YOLOv8s": "Modelo A",
+    "YOLOv8m": "Modelo A",
+    "YOLOv8": "Modelo A",
+    "YOLO": "Modelo A",
+    "yolo": "Modelo A",
+    # Vision-language
+    "ViT-B/32": "Modelo B",
+    "ViT-B-16": "Modelo B",
+    "vit_b_16": "Modelo B",
+    "RN50": "Modelo B",
+    "CLIP RN50": "Modelo B",
+    "CLIP ViT-B/32": "Modelo B",
+    "CLIP": "Modelo B",
+    "clip": "Modelo B",
+    # Image classifiers
+    "resnet50": "Modelo C",
+    "ResNet50": "Modelo C",
+    "ResNet18": "Modelo C",
+    "efficientnet_b0": "Modelo C",
+    "EfficientNet-B0": "Modelo C",
+    "densenet121": "Modelo C",
+    "DenseNet121": "Modelo C",
+    "MobileNetV2": "Modelo C",
+    "MobileNetV3": "Modelo C",
+    # Face recognition
+    "ArcFace": "Modelo D",
+    "CosFace": "Modelo D",
+    "AdaFace": "Modelo D",
+    "ResNet34": "Modelo D",
+    # OCR / text
+    "DBNet": "Modelo E",
+    "EAST": "Modelo E",
+    "CRNN": "Modelo E",
+    # Audio / speech
+    "Whisper": "Modelo F",
+    "whisper": "Modelo F",
+    "Speech-to-Text": "Reconhecimento de Fala",
+    # Attack methods / techniques
+    "PGD": "Método 1",
+    "pgd": "Método 1",
+    "FGSM": "Método 2",
+    "fgsm": "Método 2",
+    "UAP": "Método 3",
+    "uap": "Método 3",
+}
+
+# Generic fallback when something looks like a model/method but is unmapped.
+GENERIC_FALLBACK = "Modelo"
+
+# Longest-first so multi-word names are replaced before their sub-tokens.
+_SORTED_KEYS = sorted(LABELS.keys(), key=len, reverse=True)
+
+
+def label_for(name: str) -> str:
+    """Return the generic label for a single real name (exact match)."""
+    return LABELS.get(name, name)
+
+
+def _mask_string(text: str) -> str:
+    """Replace any real name appearing as a substring with its generic label."""
+    if not text:
+        return text
+    result = text
+    for key in _SORTED_KEYS:
+        if key in result:
+            result = result.replace(key, LABELS[key])
+    return result
+
+
+def sanitize_value(value: Any) -> Any:
+    """Recursively replace real names in an arbitrary JSON-like structure."""
+    if isinstance(value, str):
+        return _mask_string(value)
+    if isinstance(value, dict):
+        new: dict[Any, Any] = {}
+        for k, v in value.items():
+            # Mask string keys too (e.g. per-model result dicts keyed by name).
+            new_key = _mask_string(k) if isinstance(k, str) else k
+            new[new_key] = sanitize_value(v)
+        return new
+    if isinstance(value, list):
+        return [sanitize_value(v) for v in value]
+    if isinstance(value, tuple):
+        return tuple(sanitize_value(v) for v in value)
+    return value
+
+
+def sanitize_for_user(value: Any, user: User | None) -> Any:
+    """Return ``value`` unchanged for admins; masked for everyone else.
+
+    ``user`` may be None (unauthenticated); treated as non-admin.
+    """
+    if user is not None and user.is_admin:
+        return value
+    return sanitize_value(value)

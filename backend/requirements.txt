@@ -14,6 +14,7 @@ torchvision==0.20.1
 # Models
 ultralytics==8.3.0
 git+https://github.com/openai/CLIP.git
+openai-whisper==20250625
 ftfy
 regex
 

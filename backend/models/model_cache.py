@@ -22,9 +22,10 @@ def get_yolo_model():
     if _yolo_model is None:
         from ultralytics import YOLO
         import numpy as np
+        from backend.core.model_paths import resolve_yolo_weight
         device = get_device()
         logger.info(f"Loading YOLO model: {YOLO_MODEL} on {device}")
-        _yolo_model = YOLO(YOLO_MODEL)
+        _yolo_model = YOLO(str(resolve_yolo_weight(YOLO_MODEL)))
         _yolo_model.to(device)
         dummy = np.zeros((640, 640, 3), dtype=np.uint8)
         _yolo_model.predict(dummy, verbose=False)
@@ -41,9 +42,12 @@ def get_clip_model():
     global _clip_model, _clip_preprocess
     if _clip_model is None:
         import clip
+        from backend.core.model_paths import clip_download_root
         device = get_device()
         logger.info(f"Loading CLIP model: {CLIP_MODEL} on {device}")
-        _clip_model, _clip_preprocess = clip.load(CLIP_MODEL, device=device)
+        _clip_model, _clip_preprocess = clip.load(
+            CLIP_MODEL, device=device, download_root=str(clip_download_root())
+        )
         logger.info("CLIP model loaded")
     return _clip_model, _clip_preprocess
 

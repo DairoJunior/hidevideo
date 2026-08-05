@@ -21,6 +21,9 @@ model_weights/
 backend/uploads/
 backend/jobs/
 
+# Auth data (users store + signing secret) — NEVER commit
+backend/auth/data/
+
 # IDE
 .vscode/
 .idea/
