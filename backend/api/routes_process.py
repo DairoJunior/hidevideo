@@ -147,13 +147,17 @@ async def start_processing(
     if not video_meta:
         raise HTTPException(status_code=404, detail=f"Video {request.video_id} not found")
 
+    # Per-user access: only the uploader (or an admin) may process the video.
+    if not user.is_admin and video_meta.get("owner_id") != user.id:
+        raise HTTPException(status_code=404, detail=f"Video {request.video_id} not found")
+
     video_path = video_meta["path"]
 
     # Create job config
     config = request.model_dump()
 
-    # Create job
-    job = job_manager.create_job(request.video_id, config)
+    # Create job (owned by the requesting user for per-user result access)
+    job = job_manager.create_job(request.video_id, config, owner_id=user.id)
     job_manager.mark_processing(job.job_id)
 
     # Run pipeline in background thread (not separate process, to share state)

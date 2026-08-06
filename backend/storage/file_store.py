@@ -17,15 +17,19 @@ class FileStore:
     def __init__(self):
         self._files = {}
 
-    def save_upload(self, filename: str, content: bytes) -> dict:
+    def save_upload(
+        self, filename: str, content: bytes, owner_id: Optional[str] = None
+    ) -> dict:
         """Save an uploaded file and return metadata.
 
         Args:
             filename: Original filename.
             content: File bytes.
+            owner_id: Id of the user who uploaded the file. Used to enforce
+                per-user access so one user cannot stream another's upload.
 
         Returns:
-            Dict with video_id, path, filename, size.
+            Dict with video_id, path, filename, size, owner_id.
         """
         video_id = str(uuid.uuid4())[:8]
         ext = Path(filename).suffix or ".mp4"
@@ -40,6 +44,7 @@ class FileStore:
             "filename": filename,
             "size": len(content),
             "size_mb": round(len(content) / (1024 * 1024), 2),
+            "owner_id": owner_id,
         }
 
         self._files[video_id] = metadata
@@ -99,6 +104,16 @@ class FileStore:
         if UPLOAD_DIR.exists():
             for f in UPLOAD_DIR.iterdir():
                 f.unlink(missing_ok=True)
+
+    def total_upload_bytes(self) -> int:
+        """Return the total size (bytes) of tracked uploads on disk."""
+        total = 0
+        for meta in self._files.values():
+            try:
+                total += Path(meta["path"]).stat().st_size
+            except OSError:
+                pass
+        return total
 
 
 # Global singleton

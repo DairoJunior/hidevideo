@@ -13,6 +13,7 @@ import hmac
 import json
 import secrets
 import time
+import uuid
 from typing import Optional, Tuple
 
 from backend.auth import settings
@@ -74,6 +75,8 @@ def create_token(user_id: str, username: str, role: str) -> str:
         "role": role,
         "iat": now,
         "exp": now + settings.TOKEN_TTL_SECONDS,
+        # Unique token id so a specific session can be revoked at logout.
+        "jti": uuid.uuid4().hex,
     }
     segments = [
         _b64url_encode(json.dumps(header, separators=(",", ":")).encode()),
@@ -106,5 +109,11 @@ def decode_token(token: str) -> Optional[dict]:
     except Exception:
         return None
     if int(payload.get("exp", 0)) < int(time.time()):
+        return None
+    # Reject tokens explicitly revoked at logout. Imported lazily to avoid a
+    # circular import (the denylist module only depends on settings).
+    from backend.auth.token_denylist import is_revoked
+
+    if is_revoked(payload.get("jti", "")):
         return None
     return payload

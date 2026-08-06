@@ -20,6 +20,14 @@ MAX_VIDEO_DURATION_SEC = 300  # 5 minutes
 MAX_VIDEO_SIZE_MB = 500
 SUPPORTED_FORMATS = {".mp4", ".avi", ".mov", ".mkv"}
 
+# Storage limits (defense against storage-exhaustion DoS). Override via env.
+# Total bytes allowed across uploads + jobs before new uploads are rejected.
+MAX_TOTAL_STORAGE_MB = int(os.environ.get("ADVERSARIAL_VIDEO_MAX_STORAGE_MB", "5000"))
+# Remove finished jobs (and their uploads) older than this many seconds.
+JOB_RETENTION_SEC = int(os.environ.get("ADVERSARIAL_VIDEO_JOB_RETENTION_SEC", "3600"))
+# How often the background janitor runs.
+CLEANUP_INTERVAL_SEC = int(os.environ.get("ADVERSARIAL_VIDEO_CLEANUP_INTERVAL_SEC", "600"))
+
 # Model settings
 YOLO_MODEL = "yolov8n.pt"
 CLIP_MODEL = "ViT-B/32"

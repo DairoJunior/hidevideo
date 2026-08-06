@@ -22,8 +22,19 @@ async def websocket_progress(websocket: WebSocket, job_id: str):
     Sends JSON messages: {percent, stage, status, frame_current, frame_total}
     """
     token = websocket.cookies.get(settings.COOKIE_NAME)
-    if not token or not decode_token(token):
+    payload = decode_token(token) if token else None
+    if not payload:
         await websocket.close(code=1008)  # policy violation
+        return
+
+    # Per-user access: only the job's owner (or an admin) may watch its
+    # progress. The token carries the user id (``sub``) and role, so we can
+    # enforce this without a repository lookup.
+    requester_id = payload.get("sub")
+    is_admin = payload.get("role") == "admin"
+    owned_job = job_manager.get_job(job_id)
+    if owned_job is None or (not is_admin and owned_job.owner_id != requester_id):
+        await websocket.close(code=1008)  # policy violation (no id probing)
         return
 
     await websocket.accept()

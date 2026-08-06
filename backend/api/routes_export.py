@@ -5,10 +5,12 @@ import subprocess
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
+from backend.auth.dependencies import get_current_user
+from backend.auth.models import User
 from backend.core.ffmpeg_path import get_ffmpeg
 from backend.core.job_manager import job_manager
 from backend.storage.file_store import file_store
@@ -43,10 +45,14 @@ _VALID_RESOLUTIONS = {
 }
 
 
-def _get_completed_job(job_id: str):
-    """Get a completed job or raise HTTP error."""
+def _get_completed_job(job_id: str, user: User):
+    """Get a completed job (owned by ``user``) or raise HTTP error.
+
+    Ownership is enforced first: a job owned by another user is reported as
+    404, identical to a missing job, so ids cannot be probed (IDOR).
+    """
     job = job_manager.get_job(job_id)
-    if not job:
+    if not job or (not user.is_admin and job.owner_id != user.id):
         raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
 
     if job.status.value != "completed":
@@ -98,12 +104,13 @@ def _rescale_video(input_path: Path, resolution: str, job_id: str) -> Path:
 async def export_video(
     job_id: str,
     resolution: Optional[str] = Query(default=None),
+    user: User = Depends(get_current_user),
 ):
     """Download the perturbed output video (Content-Disposition: attachment).
 
     Optional query param: resolution=WxH (e.g. 1080x1920 for Reels Full HD).
     """
-    job, output_path = _get_completed_job(job_id)
+    job, output_path = _get_completed_job(job_id, user)
 
     # Build filename from original upload name
     original_name = "video"
@@ -135,9 +142,9 @@ async def export_video(
 
 
 @router.get("/api/stream/{job_id}")
-async def stream_video(job_id: str):
+async def stream_video(job_id: str, user: User = Depends(get_current_user)):
     """Stream the perturbed video for inline playback (no download header)."""
-    _, output_path = _get_completed_job(job_id)
+    _, output_path = _get_completed_job(job_id, user)
 
     return FileResponse(
         path=str(output_path),
@@ -146,10 +153,15 @@ async def stream_video(job_id: str):
 
 
 @router.get("/api/video/original/{video_id}")
-async def stream_original_video(video_id: str):
+async def stream_original_video(
+    video_id: str, user: User = Depends(get_current_user)
+):
     """Stream the original uploaded video for inline playback."""
     file_info = file_store.get_file(video_id)
     if not file_info:
+        raise HTTPException(status_code=404, detail=f"Video {video_id} not found")
+    # Per-user access: only the uploader (or an admin) may stream it.
+    if not user.is_admin and file_info.get("owner_id") != user.id:
         raise HTTPException(status_code=404, detail=f"Video {video_id} not found")
 
     file_path = Path(file_info["path"])

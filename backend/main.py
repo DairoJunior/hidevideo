@@ -1,5 +1,6 @@
 """FastAPI application entry point."""
 
+import asyncio
 import logging
 import os
 import sys
@@ -25,6 +26,7 @@ from backend.api.routes_process import router as process_router
 from backend.api.routes_results import router as results_router
 from backend.api.routes_export import router as export_router
 from backend.api.websocket_progress import router as ws_router
+from backend.auth import settings
 from backend.auth.dependencies import ensure_initial_admin, get_current_user
 
 # Configure logging
@@ -62,6 +64,49 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# --- security headers ----------------------------------------------------
+# Content Security Policy. Scripts/styles are local, but the pages use inline
+# <script>/<style> and inline handlers, so 'unsafe-inline' is required to
+# avoid breaking the UI. The only external resource is the 2FA QR image from
+# api.qrserver.com; videos/previews use blob:/data:. WebSocket + fetch stay
+# on the same origin.
+_CSP = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob: https://api.qrserver.com; "
+    "media-src 'self' blob:; "
+    "connect-src 'self'; "
+    "font-src 'self' data:; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "frame-ancestors 'none'"
+)
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    """Add defensive HTTP security headers to every response.
+
+    Mitigates clickjacking (frame-ancestors / X-Frame-Options), MIME sniffing
+    (X-Content-Type-Options) and referrer leakage. HSTS is only emitted when
+    the app is served over HTTPS (i.e. cookies are marked Secure), so local
+    HTTP development is not broken.
+    """
+    response = await call_next(request)
+    response.headers["Content-Security-Policy"] = _CSP
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+    if settings.COOKIE_SECURE:
+        response.headers["Strict-Transport-Security"] = (
+            "max-age=63072000; includeSubDomains"
+        )
+    return response
+
 
 # Auth dependency applied to all protected API routers. Requires a valid session.
 _auth = [Depends(get_current_user)]
@@ -133,6 +178,24 @@ if frontend_dir.exists():
     )
 
 
+async def _cleanup_loop():
+    """Background janitor: periodically remove old finished jobs and their
+    uploads so storage does not grow unbounded (DoS protection)."""
+    from backend.config import CLEANUP_INTERVAL_SEC, JOB_RETENTION_SEC
+    from backend.core.job_manager import job_manager
+
+    while True:
+        try:
+            await asyncio.sleep(CLEANUP_INTERVAL_SEC)
+            removed = job_manager.cleanup_old_jobs(JOB_RETENTION_SEC)
+            if removed:
+                logger.info("Janitor removed %d old job(s).", removed)
+        except asyncio.CancelledError:
+            break
+        except Exception as e:  # never let the janitor crash the loop
+            logger.warning("Janitor error: %s", e)
+
+
 @app.on_event("startup")
 async def startup_event():
     """Initialize device and pre-load models on startup."""
@@ -145,6 +208,9 @@ async def startup_event():
     # Seed the first admin account if the user store is empty.
     ensure_initial_admin()
 
+    # Start the background storage janitor.
+    app.state.cleanup_task = asyncio.create_task(_cleanup_loop())
+
     # Optionally pre-load models
     # Uncomment to load models at startup (takes ~10-15s but speeds up first job):
     # from backend.models.model_cache import get_yolo_model, get_clip_model
@@ -156,6 +222,9 @@ async def startup_event():
 @app.on_event("shutdown")
 async def shutdown_event():
     logger.info("Shutting down...")
+    task = getattr(app.state, "cleanup_task", None)
+    if task is not None:
+        task.cancel()
     from backend.models.model_cache import unload_models
     unload_models()
 

@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from backend.auth import settings, totp
 from backend.auth.dependencies import (
+    _extract_token,
     get_current_user,
     get_user_repository,
     require_admin,
@@ -19,9 +20,11 @@ from backend.auth.models import ALL_MODULES, ROLE_USER, VALID_ROLES, User
 from backend.auth.rate_limit import rate_limiter
 from backend.auth.security import (
     create_token,
+    decode_token,
     hash_password,
     verify_password,
 )
+from backend.auth.token_denylist import revoke
 
 logger = logging.getLogger(__name__)
 
@@ -141,7 +144,14 @@ async def login(payload: LoginRequest, request: Request, response: Response):
 
 
 @router.post("/logout")
-async def logout(response: Response):
+async def logout(request: Request, response: Response):
+    # Revoke the current session token server-side so it cannot be reused
+    # before its natural expiry (defense against leaked/stolen tokens).
+    token = _extract_token(request)
+    if token:
+        payload = decode_token(token)
+        if payload and payload.get("jti"):
+            revoke(payload["jti"], int(payload.get("exp", 0)))
     response.delete_cookie(key=settings.COOKIE_NAME, path="/")
     return {"ok": True}
 

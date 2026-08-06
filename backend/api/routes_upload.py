@@ -4,10 +4,18 @@ import logging
 import subprocess
 from pathlib import Path
 
-from fastapi import APIRouter, File, UploadFile, HTTPException
+from fastapi import APIRouter, Depends, File, UploadFile, HTTPException
 
-from backend.config import MAX_VIDEO_SIZE_MB, SUPPORTED_FORMATS
+from backend.auth.dependencies import get_current_user
+from backend.auth.models import User
+from backend.config import (
+    JOB_RETENTION_SEC,
+    MAX_TOTAL_STORAGE_MB,
+    MAX_VIDEO_SIZE_MB,
+    SUPPORTED_FORMATS,
+)
 from backend.core.ffmpeg_path import get_ffmpeg
+from backend.core.job_manager import job_manager
 from backend.core.video_io import get_video_info
 from backend.storage.file_store import file_store
 
@@ -17,7 +25,9 @@ router = APIRouter()
 
 
 @router.post("/api/upload")
-async def upload_video(file: UploadFile = File(...)):
+async def upload_video(
+    file: UploadFile = File(...), user: User = Depends(get_current_user)
+):
     """Upload a video file.
 
     Returns video_id and metadata.
@@ -40,8 +50,23 @@ async def upload_video(file: UploadFile = File(...)):
             detail=f"File too large ({size_mb:.1f} MB). Max: {MAX_VIDEO_SIZE_MB} MB",
         )
 
-    # Save file
-    metadata = file_store.save_upload(file.filename, content)
+    # Storage quota (DoS protection): if accepting this upload would exceed the
+    # total budget, try to free space by removing old finished jobs first; if
+    # it still would not fit, reject with 507 Insufficient Storage.
+    limit_bytes = MAX_TOTAL_STORAGE_MB * 1024 * 1024
+    if file_store.total_upload_bytes() + len(content) > limit_bytes:
+        job_manager.cleanup_old_jobs(JOB_RETENTION_SEC)
+    if file_store.total_upload_bytes() + len(content) > limit_bytes:
+        raise HTTPException(
+            status_code=507,
+            detail=(
+                "Armazenamento cheio. Tente novamente mais tarde ou remova "
+                "trabalhos antigos."
+            ),
+        )
+
+    # Save file (tagged with the uploader's id for per-user access control)
+    metadata = file_store.save_upload(file.filename, content, owner_id=user.id)
 
     # Get video info
     try:
@@ -55,7 +80,7 @@ async def upload_video(file: UploadFile = File(...)):
 
 
 @router.post("/api/compress/{video_id}")
-async def compress_video(video_id: str):
+async def compress_video(video_id: str, user: User = Depends(get_current_user)):
     """Re-encode an already-uploaded video to reduce its file size.
 
     Uses H.264 (libx264) with CRF 18 for a visually-lossless result.
@@ -64,6 +89,9 @@ async def compress_video(video_id: str):
     """
     file_info = file_store.get_file(video_id)
     if not file_info:
+        raise HTTPException(status_code=404, detail=f"Video {video_id} not found")
+    # Per-user access: only the uploader (or an admin) may compress it.
+    if not user.is_admin and file_info.get("owner_id") != user.id:
         raise HTTPException(status_code=404, detail=f"Video {video_id} not found")
 
     src_path = Path(file_info["path"])
@@ -143,7 +171,9 @@ _SUPPORTED_IMAGE_FORMATS = {".jpg", ".jpeg", ".png"}
 
 
 @router.post("/api/upload-reference-face")
-async def upload_reference_face(file: UploadFile = File(...)):
+async def upload_reference_face(
+    file: UploadFile = File(...), user: User = Depends(get_current_user)
+):
     """Upload a reference face image for targeted face attack.
 
     Extracts face embedding and saves it for later use during processing.
@@ -161,8 +191,8 @@ async def upload_reference_face(file: UploadFile = File(...)):
     if size_mb > 20:
         raise HTTPException(status_code=400, detail="Imagem muito grande. Max: 20 MB")
 
-    # Save the image file
-    metadata = file_store.save_upload(file.filename, content)
+    # Save the image file (tagged with the uploader's id).
+    metadata = file_store.save_upload(file.filename, content, owner_id=user.id)
     ref_id = metadata["video_id"]  # reuse video_id as reference_id
     image_path = metadata["path"]
 

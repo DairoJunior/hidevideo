@@ -5,17 +5,28 @@ from fastapi import APIRouter, Depends, HTTPException
 from backend.auth.dependencies import get_current_user
 from backend.auth.labels import sanitize_for_user
 from backend.auth.models import User
-from backend.core.job_manager import job_manager
+from backend.core.job_manager import Job, job_manager
 
 router = APIRouter()
 
 
-@router.get("/api/status/{job_id}")
-async def get_job_status(job_id: str):
-    """Get current job status and progress."""
+def _get_owned_job(job_id: str, user: User) -> Job:
+    """Fetch a job and enforce per-user ownership.
+
+    Returns the job only if it exists AND belongs to ``user`` (or ``user`` is
+    an admin). Otherwise raises 404 — the same status whether the job is
+    missing or owned by someone else, so IDs cannot be probed.
+    """
     job = job_manager.get_job(job_id)
-    if not job:
+    if not job or (not user.is_admin and job.owner_id != user.id):
         raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
+    return job
+
+
+@router.get("/api/status/{job_id}")
+async def get_job_status(job_id: str, user: User = Depends(get_current_user)):
+    """Get current job status and progress."""
+    job = _get_owned_job(job_id, user)
 
     return {
         "job_id": job.job_id,
@@ -39,9 +50,7 @@ async def get_job_results(job_id: str, user: User = Depends(get_current_user)):
     replaced with generic labels on the server before serialization, so the
     real names never reach the client.
     """
-    job = job_manager.get_job(job_id)
-    if not job:
-        raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
+    job = _get_owned_job(job_id, user)
 
     if job.status.value == "processing":
         return {
