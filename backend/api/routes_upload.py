@@ -16,6 +16,7 @@ from backend.config import (
 )
 from backend.core.ffmpeg_path import get_ffmpeg
 from backend.core.job_manager import job_manager
+from backend.core.magic_bytes import is_valid_signature
 from backend.core.video_io import get_video_info
 from backend.storage.file_store import file_store
 
@@ -48,6 +49,14 @@ async def upload_video(
         raise HTTPException(
             status_code=400,
             detail=f"File too large ({size_mb:.1f} MB). Max: {MAX_VIDEO_SIZE_MB} MB",
+        )
+
+    # Magic-byte check: reject content whose real signature does not match the
+    # claimed extension (e.g. a script renamed to .mp4) before it ever hits disk.
+    if not is_valid_signature(ext, content, "video"):
+        raise HTTPException(
+            status_code=400,
+            detail="O conteudo do arquivo nao corresponde a um video valido.",
         )
 
     # Storage quota (DoS protection): if accepting this upload would exceed the
@@ -190,6 +199,14 @@ async def upload_reference_face(
     size_mb = len(content) / (1024 * 1024)
     if size_mb > 20:
         raise HTTPException(status_code=400, detail="Imagem muito grande. Max: 20 MB")
+
+    # Magic-byte check: reject content whose real signature does not match the
+    # claimed image extension before it ever hits disk.
+    if not is_valid_signature(ext, content, "image"):
+        raise HTTPException(
+            status_code=400,
+            detail="O conteudo do arquivo nao corresponde a uma imagem valida.",
+        )
 
     # Save the image file (tagged with the uploader's id).
     metadata = file_store.save_upload(file.filename, content, owner_id=user.id)
