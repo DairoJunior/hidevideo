@@ -1,0 +1,75 @@
+# Hide Video — deploy por container.
+#
+#   cp .env.example .env    # e defina AUTH_SECRET_KEY, ADMIN_PASSWORD, AUTH_COOKIE_SECURE
+#   docker compose up -d --build
+#   docker compose logs -f app
+#
+# Na primeira subida, capture a senha do admin no log (ela só é impressa uma vez,
+# e apenas se ADMIN_PASSWORD estiver vazio).
+
+services:
+  app:
+    build: .
+    image: hidevideo:latest
+    container_name: hidevideo
+
+    # É assim que o .env passa a ter efeito: a aplicação NÃO carrega .env sozinha
+    # (não há python-dotenv no projeto). O Compose injeta as variáveis no processo.
+    env_file:
+      - .env
+
+    environment:
+      # CORS precisa listar a origem real de onde o frontend é servido.
+      # Sobrescrito pelo .env se você definir lá.
+      ADVERSARIAL_VIDEO_ALLOWED_ORIGINS: ${ADVERSARIAL_VIDEO_ALLOWED_ORIGINS:-http://127.0.0.1:8000,http://localhost:8000}
+
+    # Publicado apenas no loopback: o nginx (deploy/nginx.conf) é quem termina TLS
+    # e encara a internet. Para expor direto — só em rede confiável — troque por
+    # "8000:8000".
+    ports:
+      - "127.0.0.1:8000:8000"
+
+    volumes:
+      # Sem estes volumes: os usuários e o segredo de assinatura somem a cada
+      # restart, e os ~14 modelos (vários GB) são baixados de novo.
+      - authdata:/data/auth
+      - models:/data/models
+      - uploads:/data/uploads
+      - jobs:/data/jobs
+
+    restart: unless-stopped
+
+    # Uploads são bufferizados inteiros na RAM antes da checagem de tamanho
+    # (backend/api/routes_upload.py:45), e o pipeline HV1 carrega modelos de visão.
+    # Dimensione com folga; abaixo de ~4G o processo é morto em vídeos grandes.
+    # deploy:
+    #   resources:
+    #     limits:
+    #       memory: 8G
+
+    # GPU (exige nvidia-container-toolkit e a imagem base CUDA — ver Dockerfile):
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+# Uso do CLI na mesma imagem (monte um diretório do host para entrada/saída):
+#
+#   docker compose run --rm \
+#     -v "$PWD/videos:/work" app \
+#     python cli.py -i /work/entrada.mp4 -o /work/saida.mp4 --hide-mode hide_video_2
+
+volumes:
+  authdata:
+  models:
+  uploads:
+  jobs:

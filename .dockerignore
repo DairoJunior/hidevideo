@@ -1,0 +1,54 @@
+# Mantém o contexto de build pequeno. Tudo aqui é recriado em runtime,
+# baixado sob demanda, ou irrelevante para o servidor.
+
+# Controle de versão / metadados
+.git/
+.gitignore
+.github/
+
+# Ambiente virtual local
+venv/
+.venv/
+env/
+
+# Dados de runtime (recriados na primeira execução; nunca devem entrar na imagem)
+backend/uploads/
+backend/jobs/
+backend/auth/data/
+backend/model_weights/
+model_weights/
+data/
+
+# Pesos de modelo (baixados sob demanda para ADVERSARIAL_VIDEO_MODEL_DIR)
+*.pt
+*.pth
+*.onnx
+
+# Artefatos de build do desktop — não usados pela imagem do servidor
+dist/
+build/
+packaging/
+desktop/
+
+# Documentação e planos
+docs/
+*.md
+!README.md
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+
+# Editores / SO
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Segredos e logs — nunca copiar para a imagem
+.env
+.env.local
+*.log
