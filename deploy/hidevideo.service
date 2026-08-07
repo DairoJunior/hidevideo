@@ -1,0 +1,75 @@
+# Hide Video — unit systemd para deploy em VPS bare-metal.
+#
+# Instalação:
+#   sudo useradd -r -s /usr/sbin/nologin -d /opt/hidevideo hidevideo
+#   sudo git clone <repo> /opt/hidevideo && sudo chown -R hidevideo: /opt/hidevideo
+#   sudo -u hidevideo /opt/hidevideo/scripts/setup.sh
+#   sudo cp deploy/hidevideo.service /etc/systemd/system/
+#   sudo cp .env.example /etc/hidevideo.env && sudo chmod 600 /etc/hidevideo.env
+#   sudo $EDITOR /etc/hidevideo.env      # AUTH_SECRET_KEY, AUTH_COOKIE_SECURE=1, ...
+#   sudo systemctl daemon-reload && sudo systemctl enable --now hidevideo
+#   sudo journalctl -u hidevideo -f      # capture aqui a senha inicial do admin
+
+[Unit]
+Description=Hide Video - adversarial video/audio perturbation service
+Documentation=file:///opt/hidevideo/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=hidevideo
+Group=hidevideo
+WorkingDirectory=/opt/hidevideo
+
+# A aplicação não lê .env sozinha (não há python-dotenv). É esta linha que faz
+# as variáveis chegarem ao processo.
+EnvironmentFile=/etc/hidevideo.env
+
+# Escuta apenas no loopback: o nginx (deploy/nginx.conf) é o único processo que
+# encara a internet, e é onde TLS e client_max_body_size são aplicados.
+#
+# UM único worker, obrigatoriamente. JobManager, FileStore, o rate limiter de
+# login e o repositório de usuários são estado em memória por processo — com mais
+# de um worker, uploads e jobs desaparecem entre requisições.
+ExecStart=/opt/hidevideo/venv/bin/python -m uvicorn backend.main:app \
+    --host 127.0.0.1 \
+    --port 8000 \
+    --log-level info
+
+Restart=on-failure
+RestartSec=5s
+
+# Jobs longos: dê tempo para o shutdown limpo (o janitor é cancelado no shutdown).
+TimeoutStopSec=60
+
+# --- hardening ----------------------------------------------------------
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+
+# ProtectSystem=strict deixa tudo somente-leitura; libere só o que a aplicação
+# escreve. Ajuste se você mover os diretórios por ADVERSARIAL_VIDEO_*_DIR.
+ReadWritePaths=/opt/hidevideo/backend/uploads
+ReadWritePaths=/opt/hidevideo/backend/jobs
+ReadWritePaths=/opt/hidevideo/backend/auth/data
+ReadWritePaths=/opt/hidevideo/backend/model_weights
+
+# O cache de modelos do torch/whisper cai no HOME do usuário de serviço quando
+# ADVERSARIAL_VIDEO_MODEL_DIR não está definido. ProtectHome=yes bloqueia isso —
+# defina ADVERSARIAL_VIDEO_MODEL_DIR no /etc/hidevideo.env apontando para um dos
+# caminhos acima, ou remova ProtectHome.
+
+# Vídeos grandes + modelos de visão. Descomente e ajuste ao seu host.
+# MemoryMax=8G
+
+[Install]
+WantedBy=multi-user.target
