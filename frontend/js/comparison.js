@@ -5,6 +5,24 @@
 function displayComparison(results) {
     if (!results) return;
 
+    // Image modules produce a still PNG, not a video. Render <img> previews and
+    // skip the video-only sync/autoplay path entirely.
+    if (results.is_image) {
+        _showImagePreview('video-original', `/api/video/original/${APP_STATE.videoId}`);
+        _showImagePreview('video-perturbed', `/api/stream/${APP_STATE.jobId}`);
+        displayYoloResults(results);
+        displayClipResults(results);
+        displaySummary(results);
+        return;
+    }
+
+    // Video path: make sure any leftover image previews from a prior image
+    // run are hidden and the <video> elements are visible again.
+    ['video-original', 'video-perturbed'].forEach(id => {
+        document.getElementById(`${id}-img`)?.classList.add('hidden');
+        document.getElementById(id)?.classList.remove('hidden');
+    });
+
     // Set video sources
     const videoOriginal = document.getElementById('video-original');
     const videoPerturbed = document.getElementById('video-perturbed');
@@ -31,6 +49,29 @@ function displayComparison(results) {
         displayClipResults(results);
         displaySummary(results);
     }
+}
+
+// Replace a <video> preview with an <img> in the same wrapper (image modules).
+// Hides the original <video> so it doesn't try to load a PNG as a movie.
+function _showImagePreview(videoElemId, src) {
+    const videoEl = document.getElementById(videoElemId);
+    if (!videoEl) return;
+    const wrapper = videoEl.closest('.video-wrapper') || videoEl.parentElement;
+    videoEl.pause?.();
+    videoEl.removeAttribute('src');
+    videoEl.classList.add('hidden');
+
+    const imgId = `${videoElemId}-img`;
+    let img = document.getElementById(imgId);
+    if (!img) {
+        img = document.createElement('img');
+        img.id = imgId;
+        img.className = 'comparison-image';
+        img.alt = videoElemId === 'video-original' ? 'Imagem original' : 'Imagem processada';
+        wrapper?.appendChild(img);
+    }
+    img.classList.remove('hidden');
+    img.src = src;
 }
 
 function displayHV4Results(result) {

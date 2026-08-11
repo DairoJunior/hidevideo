@@ -910,12 +910,17 @@ function initModeSelector() {
             document.getElementById('config-hv2')?.classList.toggle('hidden', mode !== 'hide_video_2');
             document.getElementById('config-hv3')?.classList.toggle('hidden', mode !== 'hide_video_3');
             document.getElementById('config-hv4')?.classList.toggle('hidden', mode !== 'hide_video_4');
+            document.getElementById('config-himg1')?.classList.toggle('hidden', mode !== 'hide_image_1');
+            document.getElementById('config-himg2')?.classList.toggle('hidden', mode !== 'hide_image_2');
 
-            // HV4 owns its audio path; the shared perturbation panel is for HV1-3.
+            // Image modes have no audio/metadata (those are video-only). HV4 owns
+            // its own audio path; the shared perturbation panel is for HV1-3.
+            const isImage = mode === 'hide_image_1' || mode === 'hide_image_2';
             if (APP_STATE.videoId) {
-                if (mode === 'hide_video_4') hideSection('audio-section');
+                if (mode === 'hide_video_4' || isImage) hideSection('audio-section');
                 else showSection('audio-section');
-                showSection('metadata-section');
+                if (isImage) hideSection('metadata-section');
+                else showSection('metadata-section');
             }
 
             // HV3: auto-enable audio + OCR
@@ -1518,6 +1523,18 @@ function initProcessButtons() {
         btnHV4.addEventListener('click', () => startProcessing('hide_video_4'));
     }
 
+    // Hide Image 1 button
+    const btnHImg1 = document.getElementById('btn-process-himg1');
+    if (btnHImg1) {
+        btnHImg1.addEventListener('click', () => startProcessing('hide_image_1'));
+    }
+
+    // Hide Image 2 button
+    const btnHImg2 = document.getElementById('btn-process-himg2');
+    if (btnHImg2) {
+        btnHImg2.addEventListener('click', () => startProcessing('hide_image_2'));
+    }
+
     // Retry button on the error banner: re-run the current mode
     const btnRetry = document.getElementById('process-error-retry');
     if (btnRetry) {
@@ -1532,18 +1549,22 @@ function _getProcessButton(hideMode) {
     if (hideMode === 'hide_video_1') return document.getElementById('btn-process-hv1');
     if (hideMode === 'hide_video_2') return document.getElementById('btn-process-hv2');
     if (hideMode === 'hide_video_3') return document.getElementById('btn-process-hv3');
+    if (hideMode === 'hide_image_1') return document.getElementById('btn-process-himg1');
+    if (hideMode === 'hide_image_2') return document.getElementById('btn-process-himg2');
     return document.getElementById('btn-process-hv4');
 }
 
 function _getProcessButtonLabel(hideMode) {
     if (hideMode === 'hide_video_2') return 'Processar com Hide Video 2';
     if (hideMode === 'hide_video_4') return 'Executar experimento HV4';
+    if (hideMode === 'hide_image_1' || hideMode === 'hide_image_2') return 'Processar Imagem';
     return 'Processar Vídeo(s)';
 }
 
 // Re-enable all process buttons with their correct labels (single source of truth).
 function resetProcessButtons() {
-    ['hide_video_1', 'hide_video_2', 'hide_video_3', 'hide_video_4'].forEach(mode => {
+    ['hide_video_1', 'hide_video_2', 'hide_video_3', 'hide_video_4',
+     'hide_image_1', 'hide_image_2'].forEach(mode => {
         const btn = _getProcessButton(mode);
         if (btn) {
             btn.disabled = false;
@@ -1630,6 +1651,35 @@ function _syncModeConfig(hideMode) {
         });
         Object.assign(APP_STATE.config, fields);
     }
+
+    // Hide Image 1: adversarial perturbation on a single image (YOLO + CLIP).
+    if (hideMode === 'hide_image_1') {
+        APP_STATE.config.target_model = 'both';
+        const clipTarget = document.getElementById('himg1-clip-target');
+        if (clipTarget) APP_STATE.config.clip_target_text = clipTarget.value;
+        const methodBtn = document.querySelector('[data-field="himg1_method"].active');
+        if (methodBtn) APP_STATE.config.method = methodBtn.dataset.value;
+        // Image modes never carry audio/metadata pipelines.
+        APP_STATE.config.audio_perturb = false;
+        APP_STATE.config.face_attack = false;
+        APP_STATE.config.ocr_attack = false;
+        APP_STATE.config.nsfw_attack = false;
+        APP_STATE.config.hash_attack = false;
+    }
+
+    // Hide Image 2: all attacks combined on a single image (Face/OCR/NSFW/Hash).
+    if (hideMode === 'hide_image_2') {
+        APP_STATE.config.target_model = 'both';
+        APP_STATE.config.audio_perturb = false;
+        const faceToggle = document.getElementById('himg2-face-toggle');
+        const ocrToggle = document.getElementById('himg2-ocr-toggle');
+        const nsfwToggle = document.getElementById('himg2-nsfw-toggle');
+        const hashToggle = document.getElementById('himg2-hash-toggle');
+        APP_STATE.config.face_attack = faceToggle ? faceToggle.checked : true;
+        APP_STATE.config.ocr_attack = ocrToggle ? ocrToggle.checked : true;
+        APP_STATE.config.nsfw_attack = nsfwToggle ? nsfwToggle.checked : true;
+        APP_STATE.config.hash_attack = hashToggle ? hashToggle.checked : true;
+    }
 }
 
 async function startProcessing(hideMode) {
@@ -1673,10 +1723,14 @@ async function startProcessing(hideMode) {
             return;
         }
 
-        // Get CLIP target text
-        const clipInput = document.getElementById('clip-target');
-        if (clipInput) {
-            APP_STATE.config.clip_target_text = clipInput.value.trim() || 'an empty room';
+        // Get CLIP target text (video modes only; image modes read their own
+        // #himg1-clip-target in _syncModeConfig, so don't overwrite it here).
+        const isImageMode = hideMode === 'hide_image_1' || hideMode === 'hide_image_2';
+        if (!isImageMode) {
+            const clipInput = document.getElementById('clip-target');
+            if (clipInput) {
+                APP_STATE.config.clip_target_text = clipInput.value.trim() || 'an empty room';
+            }
         }
 
         // Disable buttons
@@ -1725,8 +1779,11 @@ async function startProcessing(hideMode) {
     }
 }
 
-// === Batch Processing (Parallel) ===
-const MAX_CONCURRENT = 3;
+// === Batch Processing ===
+// One video at a time: each adversarial pipeline is very CPU/RAM heavy, so
+// running several in parallel freezes the machine. The backend also enforces
+// a single-job queue; keeping this at 1 keeps the UI in sync with real state.
+const MAX_CONCURRENT = 1;
 let batchCompletedCount = 0;
 let batchTotalCount = 0;
 const batchResults = [];
@@ -2015,13 +2072,24 @@ function downloadAllBatch() {
     }
     const select = document.getElementById('batch-export-resolution');
     const resolution = select ? select.value : 'original';
+    // Use a programmatically-clicked <a download> per file instead of
+    // window.open(): browsers block multiple window.open() calls from a single
+    // user gesture (popup blocker), which is why only the first video was
+    // downloading. Anchor-based downloads are not treated as popups. A short
+    // stagger avoids the browser coalescing simultaneous downloads.
     completed.forEach((r, i) => {
         setTimeout(() => {
             const url = resolution === 'original'
                 ? `/api/export/${r.jobId}`
                 : `/api/export/${r.jobId}?resolution=${resolution}`;
-            window.open(url, '_blank');
-        }, i * 500);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = '';  // hint the browser to download rather than navigate
+            a.style.display = 'none';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        }, i * 800);
     });
 
     // Mark all individual download links as downloaded
@@ -2158,14 +2226,18 @@ function initExportButtons() {
     if (btnExport) {
         btnExport.addEventListener('click', () => {
             if (!APP_STATE.jobId) return;
+            const isImage = APP_STATE.isImageResult;
             const select = document.getElementById('export-resolution');
             const resolution = select ? select.value : 'original';
-            const url = resolution === 'original'
+            // Images ignore resolution (no ffmpeg rescale); always plain export.
+            const url = (isImage || resolution === 'original')
                 ? `/api/export/${APP_STATE.jobId}`
                 : `/api/export/${APP_STATE.jobId}?resolution=${resolution}`;
             window.open(url, '_blank');
             btnExport.classList.add('downloaded');
-            btnExport.innerHTML = 'Video Baixado com Sucesso';
+            btnExport.innerHTML = isImage
+                ? 'Imagem Baixada com Sucesso'
+                : 'Video Baixado com Sucesso';
         });
     }
 
@@ -2259,17 +2331,38 @@ async function fetchAndDisplayResults(jobId) {
         if (data.status === 'completed' && data.results) {
             showSection('results-section');
 
+            // Remember whether this result is a still image (PNG) so the
+            // export button knows to skip resolution and label it correctly.
+            APP_STATE.isImageResult = !!data.results.is_image;
+
             // Show mode badge
             const badge = document.getElementById('results-mode-badge');
             if (badge) {
                 const mode = data.results.hide_mode || APP_STATE.hideMode;
-                if (mode === 'hide_video_1') {
+                if (mode === 'hide_image_1') {
+                    badge.innerHTML = '<span class="badge badge-hv1">Hide Image 1 — Adversarial Perturbation</span>';
+                } else if (mode === 'hide_image_2') {
+                    badge.innerHTML = '<span class="badge badge-hv2">Hide Image 2 — Ataques Combinados</span>';
+                } else if (mode === 'hide_video_1') {
                     badge.innerHTML = '<span class="badge badge-hv1">Hide Video 1 — Adversarial Perturbation</span>';
                 } else if (mode === 'hide_video_3') {
                     badge.innerHTML = '<span class="badge badge-hv3">Hide Video 3 — Audio + OCR Attack</span>';
                 } else {
                     badge.innerHTML = '<span class="badge badge-hv2">Hide Video 2 — LSB Steganography</span>';
                 }
+            }
+
+            // Resolution rescale is video-only; hide it for image results.
+            const resWrap = document.getElementById('export-resolution')?.closest('.export-resolution-wrap')
+                || document.getElementById('export-resolution');
+            if (resWrap) resWrap.classList.toggle('hidden', APP_STATE.isImageResult);
+
+            // Label the export button for the correct medium.
+            const btnExport = document.getElementById('btn-export');
+            if (btnExport && !btnExport.classList.contains('downloaded')) {
+                btnExport.innerHTML = APP_STATE.isImageResult
+                    ? 'Baixar Imagem Processada <span class="info-icon" data-tooltip="Baixa a imagem PNG com as perturbacoes aplicadas.">i</span>'
+                    : 'Baixar Video Processado <span class="info-icon" data-tooltip="Baixa o video processado com as perturbacoes aplicadas.">i</span>';
             }
 
             // Show processing time info

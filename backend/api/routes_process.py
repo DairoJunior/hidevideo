@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -17,10 +17,16 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
+# Dedicated single-worker executor so that adversarial pipelines run ONE AT A
+# TIME. Each pipeline (PGD/FGSM, YOLO/CLIP, ASR) is very CPU/RAM intensive;
+# running several concurrently exhausts the machine and freezes it. New jobs
+# submitted while one is running simply wait in this executor's internal queue.
+_pipeline_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pipeline")
+
 
 class ProcessRequest(BaseModel):
     video_id: str
-    hide_mode: str = Field(default="hide_video_1", pattern="^(hide_video_1|hide_video_2|hide_video_3|hide_video_4)$")
+    hide_mode: str = Field(default="hide_video_1", pattern="^(hide_video_[1-4]|hide_image_[12])$")
     # Hide Video 1 (adversarial perturbation) settings
     target_model: str = Field(default="both", pattern="^(yolo|clip|both)$")
     method: str = Field(default="pgd", pattern="^(fgsm|pgd)$")
@@ -119,6 +125,10 @@ def _run_pipeline_sync(job_id: str, video_path: str, config: dict):
         # Recreate job in this process (since it's in-process, state is shared)
         return
 
+    # Only now, when the single worker actually starts this job, flip it to
+    # PROCESSING. While it was waiting in the executor queue it stayed PENDING.
+    job_manager.mark_processing(job_id)
+
     try:
         run_pipeline(job, video_path)
     except Exception as e:
@@ -156,14 +166,16 @@ async def start_processing(
     # Create job config
     config = request.model_dump()
 
-    # Create job (owned by the requesting user for per-user result access)
+    # Create job (owned by the requesting user for per-user result access).
+    # It starts as PENDING (queued); the single worker flips it to PROCESSING
+    # only when it actually begins running.
     job = job_manager.create_job(request.video_id, config, owner_id=user.id)
-    job_manager.mark_processing(job.job_id)
 
-    # Run pipeline in background thread (not separate process, to share state)
+    # Run pipeline in the dedicated single-worker executor so only one job runs
+    # at a time; additional jobs queue instead of overwhelming the machine.
     loop = asyncio.get_event_loop()
     future = loop.run_in_executor(
-        None,  # Default thread pool
+        _pipeline_executor,
         _run_pipeline_sync,
         job.job_id,
         video_path,

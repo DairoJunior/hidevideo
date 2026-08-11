@@ -408,6 +408,12 @@ input[type="range"]::-webkit-slider-thumb {
     display: block;
 }
 
+/* Image-module previews (PNG) share the video wrapper. */
+.video-wrapper .comparison-image {
+    width: 100%;
+    display: block;
+}
+
 /* === Classification Results === */
 .classification-results {
     display: flex;
@@ -1154,21 +1160,26 @@ input[type="checkbox"] {
 }
 
 .time-estimate-value {
-    font-size: 1.3rem;
+    font-size: 1.35rem;
     font-weight: 700;
     color: var(--accent);
-    margin-bottom: 0.4rem;
+    margin-bottom: 0.5rem;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
 }
 
 .time-estimate-breakdown {
-    font-size: 0.75rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 1rem;
+    font-size: 0.78rem;
     color: var(--text-muted);
-    line-height: 1.6;
+    line-height: 1.5;
 }
 
 .time-estimate-breakdown span {
     display: inline-block;
-    margin-right: 1rem;
+    white-space: nowrap;
 }
 
 /* === Process Buttons Row === */

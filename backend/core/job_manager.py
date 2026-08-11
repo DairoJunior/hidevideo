@@ -66,6 +66,10 @@ class Job:
     def output_video_path(self) -> Path:
         return self.job_dir / "output.mp4"
 
+    @property
+    def output_image_path(self) -> Path:
+        return self.job_dir / "output.png"
+
 
 class JobManager:
     """In-memory job store."""

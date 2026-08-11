@@ -1,9 +1,20 @@
 /**
  * Video upload with drag-and-drop support.
- * Supports single or batch (up to 20 videos).
+ * Supports single or batch (up to 10 videos).
  */
 
-const MAX_BATCH_SIZE = 20;
+const MAX_BATCH_SIZE = 10;
+
+// True for the image formats the image modules accept (JPG/PNG). Images are
+// routed to /api/upload-image instead of /api/upload.
+function _isImageFile(file) {
+    return file.type === 'image/jpeg' || file.type === 'image/png';
+}
+
+// Accept a file if it is a supported video OR a supported image.
+function _isAcceptedFile(file) {
+    return file.type.startsWith('video/') || _isImageFile(file);
+}
 
 // Batch state — accessible from app.js
 const BATCH_STATE = {
@@ -34,9 +45,9 @@ document.addEventListener('DOMContentLoaded', () => {
         e.preventDefault();
         dropZone.classList.remove('dragover');
 
-        const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith('video/'));
+        const files = Array.from(e.dataTransfer.files).filter(_isAcceptedFile);
         if (files.length === 0) {
-            alert('Nenhum arquivo de vídeo encontrado.');
+            alert('Nenhum arquivo de vídeo ou imagem encontrado.');
             return;
         }
         handleFiles(files);
@@ -44,7 +55,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // File input change (supports multiple)
     fileInput.addEventListener('change', () => {
-        const files = Array.from(fileInput.files).filter(f => f.type.startsWith('video/'));
+        const files = Array.from(fileInput.files).filter(_isAcceptedFile);
         if (files.length > 0) {
             handleFiles(files);
         }
@@ -188,8 +199,11 @@ async function uploadBatch() {
         renderBatchList();
 
         try {
-            const videoId = await uploadSingleFile(entry.file);
-            entry.videoId = videoId;
+            const result = await uploadSingleFile(entry.file);
+            entry.videoId = result.videoId;
+            // Keep the per-file metadata (dimensions, frames, duration) so the
+            // time estimate can be computed for the batch preview below.
+            entry.videoInfo = result.videoInfo || null;
             entry.status = 'uploaded';
         } catch (err) {
             entry.status = 'failed';
@@ -214,7 +228,7 @@ async function uploadBatch() {
         videoOriginal.src = `/api/video/original/${first.videoId}`;
     }
 
-    onUploadComplete(first.videoId, null);
+    onUploadComplete(first.videoId, first.videoInfo || null);
 }
 
 function uploadSingleFile(file) {
@@ -222,13 +236,19 @@ function uploadSingleFile(file) {
         const formData = new FormData();
         formData.append('file', file);
 
+        const endpoint = _isImageFile(file) ? '/api/upload-image' : '/api/upload';
         const xhr = new XMLHttpRequest();
-        xhr.open('POST', '/api/upload');
+        xhr.open('POST', endpoint);
 
         xhr.onload = () => {
             if (xhr.status >= 200 && xhr.status < 300) {
                 const data = JSON.parse(xhr.responseText);
-                resolve(data.video_id);
+                // Return both the id and the metadata so callers can drive the
+                // time estimate. Images expose image_info instead of video_info.
+                resolve({
+                    videoId: data.video_id,
+                    videoInfo: data.video_info || data.image_info || null,
+                });
             } else {
                 try {
                     const error = JSON.parse(xhr.responseText);
@@ -245,11 +265,13 @@ function uploadSingleFile(file) {
 }
 
 async function handleFile(file) {
-    // Validate type
-    if (!file.type.startsWith('video/')) {
-        alert('Por favor selecione um arquivo de vídeo.');
+    // Validate type (video or supported image)
+    if (!_isAcceptedFile(file)) {
+        alert('Por favor selecione um arquivo de vídeo ou imagem (JPG/PNG).');
         return;
     }
+
+    const isImage = _isImageFile(file);
 
     // Show file info
     const uploadInfo = document.getElementById('upload-info');
@@ -263,17 +285,22 @@ async function handleFile(file) {
     if (fileName) fileName.textContent = file.name;
     if (fileSize) fileSize.textContent = `${(file.size / 1024 / 1024).toFixed(1)} MB`;
 
-    // Get duration from video element
-    const videoUrl = URL.createObjectURL(file);
-    const tempVideo = document.createElement('video');
-    tempVideo.src = videoUrl;
-    tempVideo.addEventListener('loadedmetadata', () => {
-        const duration = tempVideo.duration;
-        const mins = Math.floor(duration / 60);
-        const secs = Math.floor(duration % 60);
-        if (fileDuration) fileDuration.textContent = `${mins}:${secs.toString().padStart(2, '0')}`;
-        URL.revokeObjectURL(videoUrl);
-    });
+    if (isImage) {
+        // Images have no duration.
+        if (fileDuration) fileDuration.textContent = '\u2014';
+    } else {
+        // Get duration from video element
+        const videoUrl = URL.createObjectURL(file);
+        const tempVideo = document.createElement('video');
+        tempVideo.src = videoUrl;
+        tempVideo.addEventListener('loadedmetadata', () => {
+            const duration = tempVideo.duration;
+            const mins = Math.floor(duration / 60);
+            const secs = Math.floor(duration % 60);
+            if (fileDuration) fileDuration.textContent = `${mins}:${secs.toString().padStart(2, '0')}`;
+            URL.revokeObjectURL(videoUrl);
+        });
+    }
 
     // Show progress bar
     if (uploadProgress) uploadProgress.classList.remove('hidden');
@@ -283,6 +310,7 @@ async function handleFile(file) {
         const formData = new FormData();
         formData.append('file', file);
 
+        const endpoint = isImage ? '/api/upload-image' : '/api/upload';
         const xhr = new XMLHttpRequest();
 
         xhr.upload.addEventListener('progress', (e) => {
@@ -293,7 +321,7 @@ async function handleFile(file) {
         });
 
         const response = await new Promise((resolve, reject) => {
-            xhr.open('POST', '/api/upload');
+            xhr.open('POST', endpoint);
 
             xhr.onload = () => {
                 if (xhr.status >= 200 && xhr.status < 300) {
@@ -313,12 +341,16 @@ async function handleFile(file) {
         // Remember uploaded id for single-file compression
         SINGLE_UPLOAD.videoId = response.video_id;
 
-        // Show the "Compactar" button now that the file is on the server
+        // Compression is a video-only (ffmpeg) feature. Hide it for images.
         const compressBtn = document.getElementById('btn-compress');
         if (compressBtn) {
-            compressBtn.classList.remove('hidden');
-            compressBtn.disabled = false;
-            compressBtn.textContent = 'Compactar';
+            if (isImage) {
+                compressBtn.classList.add('hidden');
+            } else {
+                compressBtn.classList.remove('hidden');
+                compressBtn.disabled = false;
+                compressBtn.textContent = 'Compactar';
+            }
         }
         const compressStatus = document.getElementById('compress-status');
         if (compressStatus) {
@@ -326,14 +358,16 @@ async function handleFile(file) {
             compressStatus.textContent = '';
         }
 
-        // Set original video for preview (use server URL for reliable playback)
+        // Preview: images use the original-video URL too (the backend serves
+        // /api/video/original/{id} with an image media type). The comparison
+        // view renders <img> vs <video> based on results.is_image.
         const videoOriginal = document.getElementById('video-original');
         if (videoOriginal) {
             videoOriginal.src = `/api/video/original/${response.video_id}`;
         }
 
-        // Notify app
-        onUploadComplete(response.video_id, response.video_info);
+        // Notify app (image uploads return image_info; videos return video_info)
+        onUploadComplete(response.video_id, response.video_info || response.image_info);
 
     } catch (err) {
         alert(`Erro no upload: ${err.message}`);

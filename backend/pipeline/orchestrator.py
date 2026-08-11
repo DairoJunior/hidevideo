@@ -4,9 +4,10 @@ import logging
 import traceback
 from typing import Any, Callable, Dict, List, Optional
 
+import cv2
 import numpy as np
 
-from backend.config import QUALITY_PRESETS, DEFAULT_CLIP_PROMPTS
+from backend.config import QUALITY_PRESETS, DEFAULT_CLIP_PROMPTS, PROCESSING_MAX_LONG_SIDE
 from backend.core.video_io import extract_frames, get_video_info
 from backend.core.metadata_cleaner import process_metadata
 from backend.core.job_manager import job_manager, Job
@@ -57,6 +58,12 @@ def run_pipeline(
         # HV4: adversarial ASR audio attack — audio-only, bypasses frame pipeline.
         if hide_mode == "hide_video_4":
             return _run_hv4_pipeline(job, video_path, config, progress)
+
+        # Image modules: a single still image is a "1-frame video". Route it to
+        # the dedicated (much simpler) image pipeline that reuses the same
+        # adversarial engine on one frame and writes a PNG.
+        if hide_mode in ("hide_image_1", "hide_image_2"):
+            return _run_image_pipeline(job, video_path, config, progress)
 
         # Resolve quality preset
         quality = config.get("quality", "standard")
@@ -191,11 +198,32 @@ def run_pipeline(
         video_info = get_video_info(video_path)
         logger.info(f"Video info: {video_info}")
 
+        # Auto-downscale very large videos to Full HD before loading frames into
+        # memory. A 1440x2560 clip decoded at full size needs tens of GB of RAM
+        # (and freezes the machine); fitting the longest side to 1920 keeps good
+        # quality while making it processable. Normal <=1080p videos are untouched.
+        src_w = video_info["width"]
+        src_h = video_info["height"]
+        long_side = max(src_w, src_h)
+        resize_dims = None
+        if long_side > PROCESSING_MAX_LONG_SIDE:
+            scale = PROCESSING_MAX_LONG_SIDE / long_side
+            # Keep dimensions even (H.264 requires it).
+            new_w = int(round(src_w * scale)) & ~1
+            new_h = int(round(src_h * scale)) & ~1
+            resize_dims = (new_w, new_h)
+            logger.info(
+                f"Downscaling {src_w}x{src_h} -> {new_w}x{new_h} "
+                f"(long side {long_side} > {PROCESSING_MAX_LONG_SIDE})"
+            )
+
         frames = []
         frame_indices = []
         total_frames = video_info["total_frames"]
 
         for idx, frame in extract_frames(video_path):
+            if resize_dims is not None:
+                frame = cv2.resize(frame, resize_dims, interpolation=cv2.INTER_AREA)
             frames.append(frame)
             frame_indices.append(idx)
 
@@ -207,6 +235,10 @@ def run_pipeline(
 
         progress(10, f"Extracted {len(frames)} frames")
         logger.info(f"Extracted {len(frames)} frames")
+
+        # Record the actual processed resolution so the results reflect reality.
+        if resize_dims is not None:
+            video_info = {**video_info, "width": resize_dims[0], "height": resize_dims[1]}
 
         # ── Sample frames for classification (much faster than classifying all) ──
         max_classify_frames = config.get("max_classify_frames", 30)
@@ -429,6 +461,144 @@ def run_pipeline(
         logger.error(f"Pipeline failed: {error_msg}")
         job_manager.mark_failed(job.job_id, error_msg)
         raise
+
+
+def _run_image_pipeline(
+    job: "Job",
+    image_path: str,
+    config: dict,
+    progress,
+) -> dict:
+    """Run the adversarial pipeline on a single still image.
+
+    A still image is treated as a one-frame video: the same attack engine used
+    for video (``create_attack`` + ``attack.perturb_frames``) is applied to the
+    single frame, and the result is written as a lossless PNG.
+
+    - ``hide_image_1``: adversarial perturbation vs. YOLO + CLIP (like HV1).
+    - ``hide_image_2``: all combined attacks (Face + OCR + NSFW + Hash).
+    """
+    import cv2
+
+    hide_mode = config.get("hide_mode", "hide_image_1")
+
+    # ── Stage 1: Load image ──
+    progress(0, "Carregando imagem...")
+    img = cv2.imread(image_path)
+    if img is None:
+        raise ValueError(f"Nao foi possivel ler a imagem: {image_path}")
+
+    # ── Build attack config (reuse the video config keys) ──
+    quality = config.get("quality", "standard")
+    preset = QUALITY_PRESETS.get(quality, QUALITY_PRESETS["standard"])
+    method = config.get("method", preset["method"])
+    steps = config.get("steps", preset["pgd_steps"])
+
+    attack_config = {
+        # Both image modes drive the same adversarial engine as HV1.
+        "hide_mode": "hide_video_1",
+        "target_model": "both",
+        "method": method,
+        "eps": config.get("eps", 4 / 255),
+        "alpha": config.get("alpha", 1 / 255),
+        "steps": steps,
+        "yolo_mode": config.get("yolo_mode", "suppress"),
+        "yolo_target_class": config.get("yolo_target_class"),
+        "clip_target_text": config.get("clip_target_text", "an empty room"),
+        "clip_original_text": config.get("clip_original_text"),
+        "lambda_yolo": config.get("lambda_yolo", 0.5),
+        "lambda_clip": config.get("lambda_clip", 0.5),
+        "_original_hide_mode": hide_mode,
+    }
+
+    if hide_mode == "hide_image_2":
+        # Option 2: all combined attacks, no YOLO/CLIP objective.
+        attack_config["lambda_yolo"] = 0.0
+        attack_config["lambda_clip"] = 0.0
+        attack_config["face_attack"] = config.get("face_attack", True)
+        attack_config["lambda_face"] = config.get("lambda_face", 0.5)
+        attack_config["face_feature_weight"] = config.get("face_feature_weight", 0.5)
+        attack_config["face_mode"] = config.get("face_mode", "disrupt")
+        attack_config["face_reference_id"] = config.get("face_reference_id")
+        attack_config["face_ensemble"] = config.get("face_ensemble", False)
+        attack_config["face_freq_attack"] = config.get("face_freq_attack", False)
+        attack_config["face_makeup_attack"] = config.get("face_makeup_attack", False)
+        attack_config["ocr_attack"] = config.get("ocr_attack", True)
+        attack_config["lambda_ocr"] = config.get("lambda_ocr", 0.5)
+        attack_config["ocr_feature_weight"] = config.get("ocr_feature_weight", 0.5)
+        attack_config["nsfw_attack"] = config.get("nsfw_attack", True)
+        attack_config["lambda_nsfw"] = config.get("lambda_nsfw", 0.4)
+        attack_config["nsfw_feature_weight"] = config.get("nsfw_feature_weight", 0.5)
+        attack_config["hash_attack"] = config.get("hash_attack", True)
+        attack_config["lambda_hash"] = config.get("lambda_hash", 0.3)
+        # Give the combined attack more steps by default (single image is cheap).
+        attack_config["steps"] = config.get("steps", max(steps, 20))
+
+    text_prompts = config.get("text_prompts", DEFAULT_CLIP_PROMPTS)
+    target_text = attack_config["clip_target_text"]
+    if target_text not in text_prompts:
+        text_prompts = [target_text] + text_prompts
+
+    # ── Stage 2: Original classification ──
+    original_summary = {}
+    original_results = {"yolo": [], "clip": []}
+    skip_verify = quality in ("preview", "fast")
+    if not skip_verify:
+        progress(15, "Classificando imagem original...")
+        original_results = classify_frames(
+            [img], text_prompts=text_prompts, batch_size=1,
+            progress_base=15, progress_range=10,
+        )
+        original_summary = format_classification_summary(original_results)
+
+    # ── Stage 3: Perturbation (single frame) ──
+    progress(30, "Gerando perturbacao adversarial...")
+    attack = create_attack(attack_config)
+    perturbed = attack.perturb_frames([img])[0]
+    progress(80, "Perturbacao gerada")
+
+    # ── Stage 4: Verification classification ──
+    perturbed_summary = {"note": "Verification skipped for speed"}
+    perturbed_results = {"yolo": [], "clip": []}
+    robustness_metrics = {}
+    if not skip_verify:
+        progress(85, "Verificando imagem protegida...")
+        perturbed_results = classify_frames(
+            [perturbed], text_prompts=text_prompts, batch_size=1,
+            progress_base=85, progress_range=8,
+        )
+        perturbed_summary = format_classification_summary(perturbed_results)
+        robustness_metrics = _compute_robustness_metrics(
+            [img], [perturbed], attack_config,
+        )
+
+    # ── Stage 5: Save PNG (lossless) ──
+    progress(95, "Salvando imagem...")
+    output_path = str(job.output_image_path)
+    cv2.imwrite(output_path, perturbed)
+
+    progress(100, "Concluido!")
+
+    results = {
+        "hide_mode": hide_mode,
+        "is_image": True,
+        "image_info": {"width": int(img.shape[1]), "height": int(img.shape[0])},
+        "original": {
+            "summary": original_summary,
+            "per_frame": _sample_results(original_results, max_frames=1),
+        },
+        "perturbed": {
+            "summary": perturbed_summary,
+            "per_frame": _sample_results(perturbed_results, max_frames=1),
+        },
+        "attack_config": attack_config,
+        "output_image": output_path,
+    }
+    if robustness_metrics:
+        results["robustness_metrics"] = robustness_metrics
+
+    job_manager.mark_completed(job.job_id, results)
+    return results
 
 
 def _run_hv4_pipeline(

@@ -40,10 +40,10 @@
                         <polyline points="17 8 12 3 7 8"/>
                         <line x1="12" y1="3" x2="12" y2="15"/>
                     </svg>
-                    <p>Arraste vídeos aqui ou <span class="link">clique para selecionar</span> <span class="info-icon" data-tooltip="Arraste ou clique para enviar vídeos. Suporta até 20 vídeos simultâneos. Formatos: MP4, AVI, MOV, MKV até 500MB cada.">i</span></p>
-                    <p class="small">Até 20 vídeos | MP4, AVI, MOV, MKV | Máx: 500 MB cada</p>
+                    <p>Arraste vídeos aqui ou <span class="link">clique para selecionar</span> <span class="info-icon" data-tooltip="Arraste ou clique para enviar vídeos. Suporta até 10 vídeos simultâneos. Formatos: MP4, AVI, MOV, MKV até 500MB cada.">i</span></p>
+                    <p class="small">Até 10 vídeos | MP4, AVI, MOV, MKV | Máx: 500 MB cada</p>
                 </div>
-                <input type="file" id="file-input" accept="video/*" multiple hidden>
+                <input type="file" id="file-input" accept="video/*,image/jpeg,image/png" multiple hidden>
             </div>
             <!-- Single upload info (used when 1 file) -->
             <div id="upload-info" class="upload-info hidden">
@@ -130,6 +130,43 @@
                     <div class="mode-tags">
                         <span class="tag">Somente local</span>
                         <span class="tag tag-warn">Experimental</span>
+                    </div>
+                </div>
+                <div class="mode-card" data-mode="hide_image_1" id="mode-himg1">
+                    <div class="mode-icon">
+                        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                            <circle cx="8.5" cy="8.5" r="1.5"/>
+                            <polyline points="21 15 16 10 5 21"/>
+                        </svg>
+                    </div>
+                    <h3>Hide Image 1 <!--A--><span class="info-icon" data-tooltip="Aplica a uma imagem única a mesma perturbação adversarial do Hide Video 1 (gradientes de YOLO e CLIP). Muda o que a IA entende da imagem sem alterar o que você vê.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Altera uma imagem de forma imperceptível para confundir a leitura automática que os sistemas fazem dela.">i</span><!--/U--></h3>
+                    <!--A--><p class="mode-subtitle">Imagem — Adversarial Perturbation</p><!--/A--><!--U--><p class="mode-subtitle">Imagem — Proteção Completa</p><!--/U-->
+                    <!--A--><p class="mode-desc">Perturbação em uma imagem baseada nos gradientes dos modelos YOLO e CLIP. Muda diretamente como a IA classifica a imagem, permanecendo imperceptível ao olho humano.</p><!--/A--><!--U--><p class="mode-desc">Protege uma imagem única. Ajusta a imagem de forma invisível para dificultar a análise automática, mantendo a qualidade original.</p><!--/U-->
+                    <div class="mode-tags">
+                        <span class="tag">Imagem</span>
+                        <span class="tag tag-warn">Em Teste</span>
+                        <!--A--><span class="tag">YOLO</span>
+                        <span class="tag">CLIP</span><!--/A--><!--U--><span class="tag">Mais forte</span><!--/U-->
+                    </div>
+                </div>
+                <div class="mode-card" data-mode="hide_image_2" id="mode-himg2">
+                    <div class="mode-icon">
+                        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                            <path d="M3 15l4-4 4 4 4-5 6 6"/>
+                            <circle cx="8" cy="8" r="1.5"/>
+                        </svg>
+                    </div>
+                    <h3>Hide Image 2 <!--A--><span class="info-icon" data-tooltip="Aplica a uma imagem única todos os ataques combinados: rosto (Face), texto (OCR), NSFW e hash perceptual. Ideal para proteger fotos com rosto e texto.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Proteção máxima para uma imagem: protege rosto, texto e a assinatura da imagem ao mesmo tempo.">i</span><!--/U--></h3>
+                    <!--A--><p class="mode-subtitle">Imagem — Todos os Ataques</p><!--/A--><!--U--><p class="mode-subtitle">Imagem — Proteção Máxima</p><!--/U-->
+                    <!--A--><p class="mode-desc">Ataque combinado sobre uma imagem: Face (identidade), OCR (texto), NSFW e Hash perceptual. Sem objetivo YOLO/CLIP; foco em rosto, texto e fingerprint.</p><!--/A--><!--U--><p class="mode-desc">Protege uma imagem contra vários tipos de análise ao mesmo tempo: rosto, texto e a assinatura da imagem. Use quando quiser a proteção mais completa.</p><!--/U-->
+                    <div class="mode-tags">
+                        <span class="tag">Imagem</span>
+                        <!--A--><span class="tag">Face</span>
+                        <span class="tag">OCR</span>
+                        <span class="tag">NSFW</span>
+                        <span class="tag">Hash</span><!--/A--><!--U--><span class="tag">Máximo</span><!--/U-->
                     </div>
                 </div>
             </div>
@@ -655,6 +692,67 @@
 
             <div class="process-buttons-row">
                 <button id="btn-process-hv4" class="btn-primary">Executar experimento HV4</button>
+            </div>
+        </section>
+
+        <!-- Config Section - Hide Image 1 (single-image adversarial perturbation) -->
+        <section id="config-himg1" class="card hidden">
+            <!--A--><h2>3. Hide Image 1 — Perturbação Adversarial</h2><!--/A--><!--U--><h2>3. Proteger Imagem</h2><!--/U-->
+            <p class="hint" style="margin-bottom: 1rem;">Envie uma imagem (JPG ou PNG) e proteja-a com uma perturbação imperceptível.</p>
+
+            <div class="config-grid">
+                <div class="config-group">
+                    <!--A--><label>O que a IA deve "ver" na imagem <span class="info-icon" data-tooltip="Descreva em inglês o que a IA deve classificar a imagem como sendo. Ex: 'a person walking on the beach'.">i</span></label><!--/A--><!--U--><label>Descrição alvo (em inglês) <span class="info-icon" data-tooltip="Descreva em inglês o que os sistemas devem entender da imagem. Ex: 'a person walking on the beach'.">i</span></label><!--/U-->
+                    <input type="text" id="himg1-clip-target" placeholder="Ex: a dolphin swimming in the ocean" value="a person walking on the beach">
+                </div>
+                <div class="config-group">
+                    <!--A--><label>Método <span class="info-icon" data-tooltip="PGD é iterativo (mais forte). FGSM é um passo único (mais rápido).">i</span></label><!--/A--><!--U--><label>Intensidade da proteção</label><!--/U-->
+                    <div class="button-group">
+                        <button class="btn-toggle active" data-field="himg1_method" data-value="pgd"><!--A-->PGD (forte)<!--/A--><!--U-->Forte<!--/U--></button>
+                        <button class="btn-toggle" data-field="himg1_method" data-value="fgsm"><!--A-->FGSM (rápido)<!--/A--><!--U-->Rápida<!--/U--></button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="process-buttons-row">
+                <button id="btn-process-himg1" class="btn-primary">Proteger Imagem</button>
+            </div>
+        </section>
+
+        <!-- Config Section - Hide Image 2 (single-image combined attacks) -->
+        <section id="config-himg2" class="card hidden">
+            <!--A--><h2>3. Hide Image 2 — Todos os Ataques</h2><!--/A--><!--U--><h2>3. Proteção Máxima da Imagem</h2><!--/U-->
+            <p class="hint" style="margin-bottom: 1rem;">Envie uma imagem (JPG ou PNG). Escolha o que proteger nela.</p>
+
+            <div class="config-grid">
+                <div class="config-group">
+                    <label>
+                        <input type="checkbox" id="himg2-face-toggle" checked>
+                        <!--A-->Proteger rosto (Face)<!--/A--><!--U-->Proteger rosto<!--/U-->
+                    </label>
+                </div>
+                <div class="config-group">
+                    <label>
+                        <input type="checkbox" id="himg2-ocr-toggle" checked>
+                        <!--A-->Proteger texto (OCR)<!--/A--><!--U-->Proteger texto<!--/U-->
+                    </label>
+                </div>
+                <div class="config-group">
+                    <label>
+                        <input type="checkbox" id="himg2-nsfw-toggle" checked>
+                        <!--A-->Suprimir detecção NSFW<!--/A--><!--U-->Proteção de conteúdo<!--/U-->
+                    </label>
+                </div>
+                <div class="config-group">
+                    <label>
+                        <input type="checkbox" id="himg2-hash-toggle" checked>
+                        <!--A-->Alterar hash perceptual<!--/A--><!--U-->Alterar assinatura da imagem<!--/U-->
+                    </label>
+                </div>
+            </div>
+
+            <div class="process-buttons-row">
+                <button id="btn-process-himg2" class="btn-primary">Proteger Imagem</button>
             </div>
         </section>
 

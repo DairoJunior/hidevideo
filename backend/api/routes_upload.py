@@ -179,6 +179,72 @@ async def compress_video(video_id: str, user: User = Depends(get_current_user)):
 _SUPPORTED_IMAGE_FORMATS = {".jpg", ".jpeg", ".png"}
 
 
+@router.post("/api/upload-image")
+async def upload_image(
+    file: UploadFile = File(...), user: User = Depends(get_current_user)
+):
+    """Upload a still image (JPG/PNG) to be processed by the image modules.
+
+    Mirrors ``upload_video`` but for a single image: validates extension and
+    magic bytes, enforces the storage quota, and confirms the bytes actually
+    decode as an image before returning. Reuses ``video_id`` as the id so the
+    rest of the pipeline/export flow is unchanged.
+    """
+    ext = "." + file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else ""
+    if ext not in _SUPPORTED_IMAGE_FORMATS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Formato nao suportado '{ext}'. Use: {sorted(_SUPPORTED_IMAGE_FORMATS)}",
+        )
+
+    content = await file.read()
+    size_mb = len(content) / (1024 * 1024)
+    if size_mb > 20:
+        raise HTTPException(status_code=400, detail="Imagem muito grande. Max: 20 MB")
+
+    # Magic-byte check: reject content whose real signature does not match the
+    # claimed image extension before it ever hits disk.
+    if not is_valid_signature(ext, content, "image"):
+        raise HTTPException(
+            status_code=400,
+            detail="O conteudo do arquivo nao corresponde a uma imagem valida.",
+        )
+
+    # Storage quota (DoS protection), same policy as video upload.
+    limit_bytes = MAX_TOTAL_STORAGE_MB * 1024 * 1024
+    if file_store.total_upload_bytes() + len(content) > limit_bytes:
+        job_manager.cleanup_old_jobs(JOB_RETENTION_SEC)
+    if file_store.total_upload_bytes() + len(content) > limit_bytes:
+        raise HTTPException(
+            status_code=507,
+            detail=(
+                "Armazenamento cheio. Tente novamente mais tarde ou remova "
+                "trabalhos antigos."
+            ),
+        )
+
+    # Save file (tagged with the uploader's id for per-user access control).
+    metadata = file_store.save_upload(file.filename, content, owner_id=user.id)
+
+    # Confirm the bytes actually decode as an image (analogous to get_video_info).
+    try:
+        import cv2
+        import numpy as np
+        img = cv2.imdecode(np.frombuffer(content, np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            raise ValueError("cv2 could not decode the image")
+        h, w = img.shape[:2]
+        metadata["image_info"] = {"width": int(w), "height": int(h)}
+    except HTTPException:
+        raise
+    except Exception as e:
+        file_store.delete_file(metadata["video_id"])
+        raise HTTPException(status_code=400, detail=f"Imagem invalida: {e}")
+
+    metadata["is_image"] = True
+    return metadata
+
+
 @router.post("/api/upload-reference-face")
 async def upload_reference_face(
     file: UploadFile = File(...), user: User = Depends(get_current_user)

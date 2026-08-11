@@ -45,11 +45,19 @@ _VALID_RESOLUTIONS = {
 }
 
 
+def _job_is_image(job) -> bool:
+    """True if the job produced a still image instead of a video."""
+    return bool(job.results and job.results.get("is_image"))
+
+
 def _get_completed_job(job_id: str, user: User):
     """Get a completed job (owned by ``user``) or raise HTTP error.
 
     Ownership is enforced first: a job owned by another user is reported as
     404, identical to a missing job, so ids cannot be probed (IDOR).
+
+    The returned output path is the image PNG for image jobs, or the video MP4
+    otherwise.
     """
     job = job_manager.get_job(job_id)
     if not job or (not user.is_admin and job.owner_id != user.id):
@@ -61,9 +69,9 @@ def _get_completed_job(job_id: str, user: User):
             detail=f"Job {job_id} is {job.status.value}, not completed",
         )
 
-    output_path = job.output_video_path
+    output_path = job.output_image_path if _job_is_image(job) else job.output_video_path
     if not output_path.exists():
-        raise HTTPException(status_code=404, detail="Output video file not found")
+        raise HTTPException(status_code=404, detail="Output file not found")
 
     return job, output_path
 
@@ -119,6 +127,17 @@ async def export_video(
         stem = Path(file_info["filename"]).stem
         original_name = stem
 
+    # Image jobs: return the PNG directly (no rescale / ffmpeg for images).
+    if _job_is_image(job):
+        return FileResponse(
+            path=str(output_path),
+            media_type="image/png",
+            filename=f"approved_{original_name}.png",
+            background=BackgroundTask(
+                _cleanup_after_download, job.job_id, job.video_id
+            ),
+        )
+
     # Rescale if resolution requested
     if resolution and resolution != "original":
         if resolution not in _VALID_RESOLUTIONS:
@@ -143,12 +162,16 @@ async def export_video(
 
 @router.get("/api/stream/{job_id}")
 async def stream_video(job_id: str, user: User = Depends(get_current_user)):
-    """Stream the perturbed video for inline playback (no download header)."""
-    _, output_path = _get_completed_job(job_id, user)
+    """Stream the perturbed output for inline preview (no download header).
 
+    Serves a PNG for image jobs and an MP4 for video jobs.
+    """
+    job, output_path = _get_completed_job(job_id, user)
+
+    media_type = "image/png" if _job_is_image(job) else "video/mp4"
     return FileResponse(
         path=str(output_path),
-        media_type="video/mp4",
+        media_type=media_type,
     )
 
 
@@ -166,9 +189,13 @@ async def stream_original_video(
 
     file_path = Path(file_info["path"])
     if not file_path.exists():
-        raise HTTPException(status_code=404, detail="Original video file not found")
+        raise HTTPException(status_code=404, detail="Original file not found")
 
+    # Serve images with an image media type so <img> previews work; default to
+    # video/mp4 for everything else.
+    _img_media = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
+    media_type = _img_media.get(file_path.suffix.lower(), "video/mp4")
     return FileResponse(
         path=str(file_path),
-        media_type="video/mp4",
+        media_type=media_type,
     )

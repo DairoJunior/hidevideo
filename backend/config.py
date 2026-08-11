@@ -20,6 +20,12 @@ MAX_VIDEO_DURATION_SEC = 300  # 5 minutes
 MAX_VIDEO_SIZE_MB = 500
 SUPPORTED_FORMATS = {".mp4", ".avi", ".mov", ".mkv"}
 
+# Auto-downscale cap. Videos whose longest side exceeds this are scaled down to
+# fit (aspect ratio preserved) BEFORE frames are loaded into memory. This keeps
+# very large videos (e.g. 1440x2560) from exhausting RAM and freezing the
+# machine, while normal 1080p videos pass through untouched. 1920 = Full HD.
+PROCESSING_MAX_LONG_SIDE = int(os.environ.get("ADVERSARIAL_VIDEO_MAX_LONG_SIDE", "1920"))
+
 # Storage limits (defense against storage-exhaustion DoS). Override via env.
 # Total bytes allowed across uploads + jobs before new uploads are rejected.
 MAX_TOTAL_STORAGE_MB = int(os.environ.get("ADVERSARIAL_VIDEO_MAX_STORAGE_MB", "5000"))

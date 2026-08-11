@@ -9,8 +9,11 @@ ROLE_ADMIN = "admin"
 ROLE_USER = "user"
 VALID_ROLES = {ROLE_ADMIN, ROLE_USER}
 
-# HIDE VIDEO modules a regular user may be granted access to.
-ALL_MODULES = ["hide_video_1", "hide_video_2", "hide_video_3", "hide_video_4"]
+# HIDE VIDEO / HIDE IMAGE modules a regular user may be granted access to.
+ALL_MODULES = [
+    "hide_video_1", "hide_video_2", "hide_video_3", "hide_video_4",
+    "hide_image_1", "hide_image_2",
+]
 
 
 @dataclass
