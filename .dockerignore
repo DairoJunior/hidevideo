@@ -1,0 +1,40 @@
+# Mantém a imagem enxuta e impede vazar segredos/pesos/dados pro contexto build.
+
+# Ambientes e caches locais
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Segredos e dados locais — NUNCA vão para a imagem
+.env
+backend/auth/data/
+backend/uploads/
+backend/jobs/
+backend/model_weights/
+
+# Pesos de modelos (baixados em runtime para o volume de cache)
+*.pt
+*.pth
+*.onnx
+
+# Artefatos de empacotamento desktop (não pertencem ao servidor)
+build/
+dist/
+desktop/
+packaging/
+models/
+cli.py
+
+# Controle de versão e metadados
+.git/
+.gitignore
+.DS_Store
+
+# Testes e docs (não precisam ir para a imagem de runtime)
+tests/
+docs/

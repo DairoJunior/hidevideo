@@ -1,0 +1,57 @@
+# Orquestração local/produção: app (web) + PostgreSQL (db).
+#
+# O motor roda dentro do serviço `web`. Os dados que precisam sobreviver a
+# restart ficam em volumes nomeados. Todos os segredos vêm do arquivo .env
+# (copie de .env.example e preencha).
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-adversarial}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+      POSTGRES_DB: ${POSTGRES_DB:-adversarial}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-adversarial}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  web:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      # Exponha só localmente; o proxy TLS (Fase 1) é quem publica na internet.
+      - "127.0.0.1:8000:8000"
+    environment:
+      # --- Banco (Fase 3): se AUTH_DB_URL estiver setado, usa Postgres. ---
+      AUTH_DB_URL: postgresql://${POSTGRES_USER:-adversarial}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-adversarial}
+      # --- Auth / sessão ---
+      AUTH_SECRET_KEY: ${AUTH_SECRET_KEY:?defina AUTH_SECRET_KEY no .env}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-1}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADVERSARIAL_VIDEO_ALLOWED_ORIGINS: ${ADVERSARIAL_VIDEO_ALLOWED_ORIGINS:-}
+      # --- Stripe (Fase 2) ---
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_PRICE_ID: ${STRIPE_PRICE_ID:-}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+    volumes:
+      # Uploads e jobs em disco (persistem entre restarts).
+      - uploads:/app/backend/uploads
+      - jobs:/app/backend/jobs
+      # Cache de pesos de modelos (evita rebaixar ~1GB a cada container).
+      - models:/data
+
+volumes:
+  pgdata:
+  uploads:
+  jobs:
+  models:
