@@ -1,6 +1,7 @@
 """Pipeline orchestrator: coordinates the full 5-stage processing pipeline."""
 
 import logging
+import shutil
 import traceback
 from typing import Any, Callable, Dict, List, Optional
 
@@ -9,6 +10,8 @@ import numpy as np
 
 from backend.config import QUALITY_PRESETS, DEFAULT_CLIP_PROMPTS, PROCESSING_MAX_LONG_SIDE
 from backend.core.video_io import extract_frames, get_video_info
+from backend.core.visual_noise import visual_noise_from_config
+from backend.core.image_metadata import process_image_metadata
 from backend.core.metadata_cleaner import process_metadata
 from backend.core.job_manager import job_manager, Job
 from backend.pipeline.classifier import classify_frames, format_classification_summary
@@ -16,6 +19,36 @@ from backend.pipeline.perturbation_engine import create_attack, perturb_frames_b
 from backend.pipeline.video_reconstructor import reconstruct_from_frames, reconstruct_streaming
 
 logger = logging.getLogger(__name__)
+
+
+def apply_visual_noise_to_video(
+    video_path: str,
+    config: dict,
+    progress_callback: Optional[Callable] = None,
+) -> str:
+    """Stream visual noise over a completed video while preserving its audio."""
+    if not config.get("visual_noise_enabled", False):
+        return video_path
+
+    source = str(video_path)
+    temp_output = source + ".visual_noise.mp4"
+    info = get_video_info(source)
+    try:
+        reconstruct_streaming(
+            video_path=source,
+            output_path=temp_output,
+            fps=info["fps"],
+            apply_fn=lambda frame: visual_noise_from_config(frame, config),
+            original_video_path=source,
+            progress_callback=progress_callback,
+            progress_base=90,
+            progress_range=8,
+        )
+        shutil.move(temp_output, source)
+        return source
+    finally:
+        from pathlib import Path
+        Path(temp_output).unlink(missing_ok=True)
 
 
 def run_pipeline(
@@ -90,6 +123,9 @@ def run_pipeline(
             "lsb_mode": config.get("lsb_mode", "cloak"),
             "lsb_intensity": config.get("lsb_intensity", 0.8),
             "lsb_affect_bits": config.get("lsb_affect_bits", 1),
+            "visual_noise_enabled": config.get("visual_noise_enabled", False),
+            "visual_noise_type": config.get("visual_noise_type", "gaussian"),
+            "visual_noise_intensity": config.get("visual_noise_intensity", 0.5),
         }
 
         # Robustness features
@@ -368,6 +404,11 @@ def run_pipeline(
                 progress_base=25,
                 progress_range=55,
             )
+        if config.get("visual_noise_enabled", False):
+            progress(79, "Applying visual pixel noise...")
+            perturbed_frames = [
+                visual_noise_from_config(frame, config) for frame in perturbed_frames
+            ]
         progress(80, "Perturbations generated")
 
         # ── Stage 4: Verification classification (sampled, skip for fast modes) ──
@@ -555,6 +596,9 @@ def _run_image_pipeline(
     progress(30, "Gerando perturbacao adversarial...")
     attack = create_attack(attack_config)
     perturbed = attack.perturb_frames([img])[0]
+    if config.get("visual_noise_enabled", False):
+        progress(78, "Aplicando ruido visual...")
+        perturbed = visual_noise_from_config(perturbed, config)
     progress(80, "Perturbacao gerada")
 
     # ── Stage 4: Verification classification ──
@@ -575,7 +619,31 @@ def _run_image_pipeline(
     # ── Stage 5: Save PNG (lossless) ──
     progress(95, "Salvando imagem...")
     output_path = str(job.output_image_path)
-    cv2.imwrite(output_path, perturbed)
+    if not cv2.imwrite(output_path, perturbed):
+        raise OSError(f"Nao foi possivel salvar a imagem: {output_path}")
+
+    # ── Stage 6: Optional metadata processing ──
+    metadata_result = {"enabled": False}
+    if config.get("metadata_clean", True):
+        metadata_mode = config.get("metadata_mode", "strip")
+        progress(98, f"Processando metadados ({metadata_mode})...")
+        temp_metadata_path = output_path + ".metadata.png"
+        try:
+            success = process_image_metadata(
+                output_path,
+                temp_metadata_path,
+                mode=metadata_mode,
+            )
+            if success:
+                shutil.move(temp_metadata_path, output_path)
+            metadata_result = {
+                "enabled": True,
+                "mode": metadata_mode,
+                "success": success,
+            }
+        finally:
+            from pathlib import Path
+            Path(temp_metadata_path).unlink(missing_ok=True)
 
     progress(100, "Concluido!")
 
@@ -592,6 +660,7 @@ def _run_image_pipeline(
             "per_frame": _sample_results(perturbed_results, max_frames=1),
         },
         "attack_config": attack_config,
+        "metadata": metadata_result,
         "output_image": output_path,
     }
     if robustness_metrics:
@@ -634,6 +703,14 @@ def _run_hv4_pipeline(
         progress_callback=progress,
         verify=True,
     )
+
+    if config.get("visual_noise_enabled", False):
+        progress(90, "Applying visual pixel noise...")
+        apply_visual_noise_to_video(
+            output_path,
+            config,
+            progress_callback=lambda p, m: progress(p, m),
+        )
 
     # Optional metadata processing (consistent with other modes).
     metadata_result = {"enabled": False}
@@ -750,11 +827,15 @@ def _run_uap_pipeline(
     # Collect a few frames for verification
     verify_indices = set(sorted(sample_indices_set)[:min(10, len(sample_indices_set))])
 
+    def apply_uap_and_noise(frame):
+        perturbed = attack.apply_perturbation(frame)
+        return visual_noise_from_config(perturbed, attack_config)
+
     _, verify_frames = reconstruct_streaming(
         video_path=video_path,
         output_path=output_path,
         fps=video_info["fps"],
-        apply_fn=attack.apply_perturbation,
+        apply_fn=apply_uap_and_noise,
         original_video_path=video_path,
         progress_callback=lambda p, m: progress(p, m),
         progress_base=70,

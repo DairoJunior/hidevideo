@@ -42,6 +42,29 @@ class HV4FrontendMarkupTests(unittest.TestCase):
         html = (ROOT / "frontend/index.html").read_text()
         self.assertIn('href="/css/styles.css?v=2"', html)
 
+    def test_shared_visual_noise_panel_exposes_all_requested_controls(self):
+        html = (ROOT / "frontend/index.html").read_text()
+        for element_id in (
+            "visual-noise-section",
+            "visual-noise-toggle",
+            "visual-noise-intensity",
+            "visual-noise-gaussian",
+            "visual-noise-uniform",
+            "visual-noise-salt-pepper",
+        ):
+            self.assertIn(f'id="{element_id}"', html)
+        self.assertIn("Ruído Gaussiano", html)
+        self.assertIn("Ruído Uniforme", html)
+        self.assertIn("Sal e Pimenta", html)
+
+    def test_every_visual_module_has_a_visual_noise_mount_point(self):
+        html = (ROOT / "frontend/index.html").read_text()
+        for mode in ("hv1", "hv2", "hv3", "hv4", "himg1", "himg2"):
+            self.assertIn(
+                f'class="visual-noise-slot" data-visual-noise-mode="{mode}"',
+                html,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

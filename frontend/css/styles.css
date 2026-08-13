@@ -1936,6 +1936,92 @@ input[type="checkbox"] {
 }
 
 /* === Hide Video 4: local ASR lab === */
+.visual-noise-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1.5rem;
+}
+
+.visual-noise-slot {
+    margin: 1.5rem 0;
+}
+
+.visual-noise-panel {
+    padding: 1.25rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface-subtle, rgba(148, 163, 184, 0.06));
+}
+
+.section-kicker {
+    margin: 0 0 0.35rem;
+    color: var(--accent);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+}
+
+.noise-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.65rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.visual-noise-config {
+    margin-top: 1.25rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--border);
+}
+
+.noise-slider-row {
+    display: grid;
+    grid-template-columns: auto minmax(12rem, 1fr) auto;
+    align-items: center;
+    gap: 0.8rem;
+    color: var(--text-muted);
+    font-size: 0.85rem;
+}
+
+.noise-slider-row input { width: 100%; }
+
+.noise-type-group {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+    margin: 1.15rem 0 0;
+    padding: 0;
+    border: 0;
+}
+
+.noise-type-group legend {
+    margin-bottom: 0.6rem;
+    font-weight: 700;
+}
+
+.noise-type-option {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+    padding: 0.85rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.noise-type-option:has(input:checked) {
+    border-color: var(--accent);
+    background: rgba(99, 102, 241, 0.07);
+}
+
+.noise-type-option span { display: grid; gap: 0.18rem; }
+.noise-type-option small { color: var(--text-muted); line-height: 1.35; }
+
 .hv4-notice {
     margin-bottom: 1rem;
     padding: 0.85rem 1rem;
@@ -1983,6 +2069,8 @@ input[type="checkbox"] {
 
 /* === Responsive === */
 @media (max-width: 768px) {
+    .visual-noise-heading { flex-direction: column; }
+    .noise-type-group { grid-template-columns: 1fr; }
     .workflow-rail {
         display: flex;
         gap: 0.5rem;

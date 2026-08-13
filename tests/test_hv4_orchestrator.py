@@ -46,6 +46,29 @@ class HV4DispatchTests(unittest.TestCase):
         self.assertTrue(result["hv4"]["target_matched"])
         self.assertEqual(result["video_info"]["total_frames"], 12)
 
+    def test_hv4_applies_visual_noise_to_the_audio_attack_output(self):
+        job = FakeJob("/tmp")
+        job.config.update({
+            "visual_noise_enabled": True,
+            "visual_noise_type": "uniform",
+            "visual_noise_intensity": 0.4,
+        })
+        attack_result = {"target_text": "receitas", "target_matched": True}
+        with patch(
+            "backend.audio.asr_attack.attack_video_audio", return_value=attack_result
+        ), patch(
+            "backend.pipeline.orchestrator.apply_visual_noise_to_video"
+        ) as apply_noise, patch(
+            "backend.pipeline.orchestrator.get_video_info", return_value={"total_frames": 12}
+        ), patch("backend.pipeline.orchestrator.job_manager"):
+            run_pipeline(job, "/tmp/input.mp4")
+
+        apply_noise.assert_called_once_with(
+            str(job.output_video_path),
+            job.config,
+            progress_callback=unittest.mock.ANY,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -24,6 +24,39 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
+_UPLOAD_CHUNK_SIZE = 1024 * 1024
+
+
+async def _save_upload_streaming(
+    upload: UploadFile,
+    store,
+    owner_id: str,
+    max_bytes: int,
+):
+    """Stream an upload to disk in bounded chunks and return its signature."""
+    video_id, destination = store.allocate_upload(upload.filename)
+    total = 0
+    signature = bytearray()
+    try:
+        with destination.open("wb") as output:
+            while True:
+                chunk = await upload.read(_UPLOAD_CHUNK_SIZE)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > max_bytes:
+                    raise ValueError("Upload exceeds maximum allowed size")
+                if len(signature) < 32:
+                    signature.extend(chunk[: 32 - len(signature)])
+                output.write(chunk)
+        metadata = store.register_disk_upload(
+            video_id, destination, upload.filename, owner_id=owner_id
+        )
+        return metadata, bytes(signature)
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
+
 
 @router.post("/api/upload")
 async def upload_video(
@@ -41,31 +74,14 @@ async def upload_video(
             detail=f"Unsupported format '{ext}'. Supported: {SUPPORTED_FORMATS}",
         )
 
-    # Read file content
-    content = await file.read()
-    size_mb = len(content) / (1024 * 1024)
-
-    if size_mb > MAX_VIDEO_SIZE_MB:
-        raise HTTPException(
-            status_code=400,
-            detail=f"File too large ({size_mb:.1f} MB). Max: {MAX_VIDEO_SIZE_MB} MB",
-        )
-
-    # Magic-byte check: reject content whose real signature does not match the
-    # claimed extension (e.g. a script renamed to .mp4) before it ever hits disk.
-    if not is_valid_signature(ext, content, "video"):
-        raise HTTPException(
-            status_code=400,
-            detail="O conteudo do arquivo nao corresponde a um video valido.",
-        )
-
-    # Storage quota (DoS protection): if accepting this upload would exceed the
-    # total budget, try to free space by removing old finished jobs first; if
-    # it still would not fit, reject with 507 Insufficient Storage.
+    # Storage quota and streaming upload. The browser/server never holds the
+    # complete (up to 500 MB) file in RAM.
     limit_bytes = MAX_TOTAL_STORAGE_MB * 1024 * 1024
-    if file_store.total_upload_bytes() + len(content) > limit_bytes:
+    max_file_bytes = MAX_VIDEO_SIZE_MB * 1024 * 1024
+    if file_store.total_upload_bytes() + max_file_bytes > limit_bytes:
         job_manager.cleanup_old_jobs(JOB_RETENTION_SEC)
-    if file_store.total_upload_bytes() + len(content) > limit_bytes:
+    available_bytes = limit_bytes - file_store.total_upload_bytes()
+    if available_bytes <= 0:
         raise HTTPException(
             status_code=507,
             detail=(
@@ -74,8 +90,25 @@ async def upload_video(
             ),
         )
 
-    # Save file (tagged with the uploader's id for per-user access control)
-    metadata = file_store.save_upload(file.filename, content, owner_id=user.id)
+    try:
+        metadata, signature = await _save_upload_streaming(
+            file,
+            file_store,
+            owner_id=user.id,
+            max_bytes=min(max_file_bytes, available_bytes),
+        )
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail=f"File too large. Max: {MAX_VIDEO_SIZE_MB} MB",
+        )
+
+    if not is_valid_signature(ext, signature, "video"):
+        file_store.delete_file(metadata["video_id"])
+        raise HTTPException(
+            status_code=400,
+            detail="O conteudo do arquivo nao corresponde a um video valido.",
+        )
 
     # Get video info
     try:

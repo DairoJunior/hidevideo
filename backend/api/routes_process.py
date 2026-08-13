@@ -50,6 +50,12 @@ class ProcessRequest(BaseModel):
     audio_perturb: bool = Field(default=False)
     audio_intensity: float = Field(default=0.5, ge=0.1, le=1.0)
     audio_mode: str = Field(default="combined")
+    # Optional pixel noise shared by all video modules.
+    visual_noise_enabled: bool = Field(default=False)
+    visual_noise_type: str = Field(
+        default="gaussian", pattern="^(gaussian|uniform|salt_pepper)$"
+    )
+    visual_noise_intensity: float = Field(default=0.5, ge=0, le=1)
     # Robustness features
     compression_robust: bool = Field(default=False)
     hash_attack: bool = Field(default=False)

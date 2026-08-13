@@ -430,6 +430,8 @@
                 <div class="time-estimate-breakdown" id="time-estimate-breakdown-hv1"></div>
             </div>
 
+            <div class="visual-noise-slot" data-visual-noise-mode="hv1"></div>
+
             <div class="process-buttons-row">
                 <button id="btn-process-hv1" class="btn-primary">Processar Vídeo(s)</button>
                 <button id="btn-voltar" class="btn-secondary" onclick="restoreConfig()">Resetar Config</button>
@@ -558,6 +560,8 @@
                 <div class="time-estimate-breakdown" id="time-estimate-breakdown-hv2"></div>
             </div>
 
+            <div class="visual-noise-slot" data-visual-noise-mode="hv2"></div>
+
             <button id="btn-process-hv2" class="btn-primary">Processar com Hide Video 2 <!--A--><span class="info-icon" data-tooltip="Inicia a esteganografia LSB. Muito rápido, não requer GPU.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Inicia o processamento. Muito rápido e não exige placa de vídeo.">i</span><!--/U--></button>
         </section>
 
@@ -634,6 +638,8 @@
                 <div class="time-estimate-breakdown" id="time-estimate-breakdown-hv3"></div>
             </div>
 
+            <div class="visual-noise-slot" data-visual-noise-mode="hv3"></div>
+
             <div class="process-buttons-row">
                 <button id="btn-process-hv3" class="btn-primary">Processar Vídeo(s)</button>
             </div>
@@ -690,6 +696,8 @@
                 </div>
             </details>
 
+            <div class="visual-noise-slot" data-visual-noise-mode="hv4"></div>
+
             <div class="process-buttons-row">
                 <button id="btn-process-hv4" class="btn-primary">Executar experimento HV4</button>
             </div>
@@ -713,6 +721,8 @@
                     </div>
                 </div>
             </div>
+
+            <div class="visual-noise-slot" data-visual-noise-mode="himg1"></div>
 
             <div class="process-buttons-row">
                 <button id="btn-process-himg1" class="btn-primary">Proteger Imagem</button>
@@ -751,8 +761,50 @@
                 </div>
             </div>
 
+            <div class="visual-noise-slot" data-visual-noise-mode="himg2"></div>
+
             <div class="process-buttons-row">
                 <button id="btn-process-himg2" class="btn-primary">Proteger Imagem</button>
+            </div>
+        </section>
+
+        <!-- Visual pixel noise shared by every Hide Video and Hide Image module -->
+        <section id="visual-noise-section" class="visual-noise-panel hidden">
+            <div class="visual-noise-heading">
+                <div>
+                    <p class="section-kicker">CAMADA VISUAL OPCIONAL</p>
+                    <h2>Configurações de ruído</h2>
+                    <p class="hint">Adicione uma variação controlada aos pixels depois do processamento do módulo selecionado.</p>
+                </div>
+                <label class="noise-switch">
+                    <input type="checkbox" id="visual-noise-toggle">
+                    <span>Ativar ruído visual</span>
+                </label>
+            </div>
+            <div id="visual-noise-config" class="visual-noise-config hidden">
+                <div class="config-group noise-intensity-group">
+                    <label for="visual-noise-intensity">Intensidade do ruído: <strong id="visual-noise-intensity-value">50%</strong></label>
+                    <div class="noise-slider-row">
+                        <span>Baixa</span>
+                        <input type="range" id="visual-noise-intensity" min="0" max="100" value="50" step="5">
+                        <span>Alta</span>
+                    </div>
+                </div>
+                <fieldset class="noise-type-group">
+                    <legend>Tipo de ruído</legend>
+                    <label class="noise-type-option">
+                        <input type="radio" id="visual-noise-gaussian" name="visual-noise-type" value="gaussian" checked>
+                        <span><strong>Ruído Gaussiano</strong><small>Distribuição normal de pixels</small></span>
+                    </label>
+                    <label class="noise-type-option">
+                        <input type="radio" id="visual-noise-uniform" name="visual-noise-type" value="uniform">
+                        <span><strong>Ruído Uniforme</strong><small>Distribuição uniforme de pixels</small></span>
+                    </label>
+                    <label class="noise-type-option">
+                        <input type="radio" id="visual-noise-salt-pepper" name="visual-noise-type" value="salt_pepper">
+                        <span><strong>Sal e Pimenta</strong><small>Pixels pretos e brancos aleatórios</small></span>
+                    </label>
+                </fieldset>
             </div>
         </section>
 
@@ -801,9 +853,9 @@
             </details>
         </section>
 
-        <!-- Metadata Cleaner (independent of mode) -->
+        <!-- Metadata Cleaner (shared by video and image modes) -->
         <section id="metadata-section" class="card hidden">
-            <h2>Metadados <span class="info-icon" data-tooltip="Vídeos contêm metadados que podem identificar dispositivo, localização e software usado. Limpar ou falsificar esses dados ajuda a evitar detecção por análise de metadados.">i</span></h2>
+            <h2>Metadados <span class="info-icon" data-tooltip="Vídeos e imagens podem conter dados que identificam dispositivo, localização e software. Limpar ou falsificar esses dados reduz essa exposição.">i</span></h2>
             <details id="metadata-details" class="info-details">
                 <summary>
                     <span><strong>Configurações de metadados</strong><small>Limpeza e substituição de informações</small></span>
@@ -814,7 +866,7 @@
                     <label>
                         <input type="checkbox" id="metadata-clean-toggle" checked> Limpar Metadados
                     </label>
-                    <p class="hint">Remove ou falsifica GPS, data, câmera, software, copyright e outros dados embutidos.</p>
+                    <p class="hint" id="metadata-description">Remove ou falsifica GPS, data, câmera, software, copyright e outros dados embutidos.</p>
                 </div>
 
                 <div id="metadata-config">
@@ -824,7 +876,7 @@
                             <button class="btn-toggle active" data-field="metadata_mode" data-value="strip">Limpar Tudo</button>
                             <button class="btn-toggle" data-field="metadata_mode" data-value="spoof">Falsificar</button>
                         </div>
-                        <p class="hint" id="metadata-mode-hint">Remove todos os metadados do vídeo (GPS, câmera, data, software).</p>
+                        <p class="hint" id="metadata-mode-hint">Remove todos os metadados do vídeo (GPS, câmera, data e software).</p>
                     </div>
                 </div>
             </div>
@@ -1117,7 +1169,9 @@
         });
     </script>
     <script src="/js/hv4.js?v=1"></script>
-    <script src="/js/app.js?v=21"></script>
+    <script src="/js/metadata-controls.js?v=1"></script>
+    <script src="/js/visual-noise.js?v=2"></script>
+    <script src="/js/app.js?v=25"></script>
     <script src="/js/upload.js?v=6"></script>
     <script src="/js/websocket.js?v=6"></script>
     <script src="/js/comparison.js?v=7"></script>

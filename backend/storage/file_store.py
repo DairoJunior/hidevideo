@@ -51,6 +51,36 @@ class FileStore:
         logger.info(f"Saved upload: {filename} -> {safe_name} ({metadata['size_mb']} MB)")
         return metadata
 
+    def allocate_upload(self, filename: str) -> tuple[str, Path]:
+        """Allocate an id and destination path for a streaming upload."""
+        video_id = str(uuid.uuid4())[:8]
+        ext = Path(filename).suffix or ".mp4"
+        return video_id, UPLOAD_DIR / f"{video_id}{ext}"
+
+    def register_disk_upload(
+        self,
+        video_id: str,
+        file_path: Path,
+        filename: str,
+        owner_id: Optional[str] = None,
+    ) -> dict:
+        """Register an upload already streamed to ``file_path``."""
+        size = file_path.stat().st_size
+        metadata = {
+            "video_id": video_id,
+            "path": str(file_path),
+            "filename": filename,
+            "size": size,
+            "size_mb": round(size / (1024 * 1024), 2),
+            "owner_id": owner_id,
+        }
+        self._files[video_id] = metadata
+        logger.info(
+            f"Saved streamed upload: {filename} -> {file_path.name} "
+            f"({metadata['size_mb']} MB)"
+        )
+        return metadata
+
     def replace_content(self, video_id: str, new_path: str) -> Optional[dict]:
         """Replace an uploaded file's content with a new file and refresh size metadata.
 

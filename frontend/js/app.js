@@ -22,6 +22,9 @@ const PREVIOUS_CONFIG = {
     audio_perturb: false,
     audio_intensity: 0.5,
     audio_mode: 'combined',
+    visual_noise_enabled: false,
+    visual_noise_type: 'gaussian',
+    visual_noise_intensity: 0.5,
     compression_robust: false,
     hash_attack: false,
     lambda_hash: 0.3,
@@ -75,6 +78,9 @@ const APP_STATE = {
         audio_perturb: false,
         audio_intensity: 0.5,
         audio_mode: 'combined',
+        visual_noise_enabled: false,
+        visual_noise_type: 'gaussian',
+        visual_noise_intensity: 0.5,
         // Robustness features
         compression_robust: false,
         hash_attack: false,
@@ -879,6 +885,45 @@ function initHV4Controls() {
     }
 }
 
+function initVisualNoiseControls() {
+    const toggle = document.getElementById('visual-noise-toggle');
+    const config = document.getElementById('visual-noise-config');
+    if (!toggle) return;
+
+    const sync = () => {
+        config?.classList.toggle('hidden', !toggle.checked);
+        const intensity = document.getElementById('visual-noise-intensity')?.value || '50';
+        const intensityValue = document.getElementById('visual-noise-intensity-value');
+        if (intensityValue) intensityValue.textContent = `${intensity}%`;
+        const fields = VisualNoise.buildVisualNoiseFields({
+            enabled: toggle.checked,
+            type: document.querySelector('input[name="visual-noise-type"]:checked')?.value,
+            intensity,
+        });
+        Object.assign(APP_STATE.config, fields);
+    };
+    toggle.addEventListener('change', sync);
+    document.getElementById('visual-noise-intensity')?.addEventListener('input', sync);
+    document.querySelectorAll('input[name="visual-noise-type"]').forEach(input => {
+        input.addEventListener('change', sync);
+    });
+    sync();
+}
+
+function mountVisualNoisePanel(mode) {
+    const panel = document.getElementById('visual-noise-section');
+    if (!panel) return;
+    const match = /^hide_(video|image)_([1-4])$/.exec(mode || '');
+    if (!match) {
+        panel.classList.add('hidden');
+        return;
+    }
+    const prefix = match[1] === 'video' ? 'hv' : 'himg';
+    const slot = document.querySelector(`[data-visual-noise-mode="${prefix}${match[2]}"]`);
+    if (slot && panel.parentElement !== slot) slot.appendChild(panel);
+    panel.classList.remove('hidden');
+}
+
 // === Initialize ===
 document.addEventListener('DOMContentLoaded', () => {
     initModeSelector();
@@ -891,6 +936,8 @@ document.addEventListener('DOMContentLoaded', () => {
     initMetadataControls();
     initHV3Controls();
     initHV4Controls();
+    initVisualNoiseControls();
+    mountVisualNoisePanel(APP_STATE.hideMode);
     initProcessButtons();
     initExportButtons();
 });
@@ -906,6 +953,7 @@ function initModeSelector() {
 
             // Show/hide config sections based on mode
             const mode = APP_STATE.hideMode;
+            mountVisualNoisePanel(mode);
             document.getElementById('config-hv1')?.classList.toggle('hidden', mode !== 'hide_video_1');
             document.getElementById('config-hv2')?.classList.toggle('hidden', mode !== 'hide_video_2');
             document.getElementById('config-hv3')?.classList.toggle('hidden', mode !== 'hide_video_3');
@@ -913,14 +961,16 @@ function initModeSelector() {
             document.getElementById('config-himg1')?.classList.toggle('hidden', mode !== 'hide_image_1');
             document.getElementById('config-himg2')?.classList.toggle('hidden', mode !== 'hide_image_2');
 
-            // Image modes have no audio/metadata (those are video-only). HV4 owns
-            // its own audio path; the shared perturbation panel is for HV1-3.
+            // Image modes have no audio. Metadata is shared by every visual mode.
+            // HV4 owns its own audio path; the shared perturbation panel is HV1-3.
             const isImage = mode === 'hide_image_1' || mode === 'hide_image_2';
             if (APP_STATE.videoId) {
                 if (mode === 'hide_video_4' || isImage) hideSection('audio-section');
                 else showSection('audio-section');
-                if (isImage) hideSection('metadata-section');
-                else showSection('metadata-section');
+                if (MetadataControls.isMetadataAvailableForMode(mode)) {
+                    showSection('metadata-section');
+                    syncMetadataPresentation();
+                } else hideSection('metadata-section');
             }
 
             // HV3: auto-enable audio + OCR
@@ -1463,20 +1513,27 @@ function initMetadataControls() {
         metaConfig.classList.toggle('hidden', !toggle.checked);
     });
 
-    // Mode hint update
-    const modeHint = document.getElementById('metadata-mode-hint');
-    const modeHints = {
-        strip: 'Remove todos os metadados do vídeo (GPS, câmera, data, software).',
-        spoof: 'Substitui metadados por dados falsos: dispositivo comum (iPhone, Samsung, Pixel), cidade movimentada e data recente.',
-    };
-
     // Listen to metadata mode button group
     document.querySelectorAll('[data-field="metadata_mode"]').forEach(btn => {
         btn.addEventListener('click', () => {
             APP_STATE.config.metadata_mode = btn.dataset.value;
-            if (modeHint) modeHint.textContent = modeHints[btn.dataset.value] || '';
+            syncMetadataPresentation();
         });
     });
+    syncMetadataPresentation();
+}
+
+function syncMetadataPresentation() {
+    const presentation = MetadataControls.buildMetadataPresentation(
+        APP_STATE.hideMode,
+        APP_STATE.config.metadata_mode,
+    );
+    const modeHint = document.getElementById('metadata-mode-hint');
+    if (modeHint) modeHint.textContent = presentation.hint;
+    const description = document.getElementById('metadata-description');
+    if (description) {
+        description.textContent = `Remove ou falsifica GPS, data, câmera, software, copyright e outros dados embutidos na ${presentation.noun}.`;
+    }
 }
 
 // === Process Buttons ===
@@ -1597,6 +1654,13 @@ function clearProcessError() {
 }
 
 function _syncModeConfig(hideMode) {
+    if (hideMode.startsWith('hide_video_') || hideMode.startsWith('hide_image_')) {
+        Object.assign(APP_STATE.config, VisualNoise.buildVisualNoiseFields({
+            enabled: document.getElementById('visual-noise-toggle')?.checked,
+            type: document.querySelector('input[name="visual-noise-type"]:checked')?.value,
+            intensity: document.getElementById('visual-noise-intensity')?.value || '50',
+        }));
+    }
     // For HV2, sync toggle states from DOM right before sending
     if (hideMode === 'hide_video_2') {
         const hv2Ocr = document.getElementById('hv2-ocr-attack-toggle');
@@ -1659,7 +1723,7 @@ function _syncModeConfig(hideMode) {
         if (clipTarget) APP_STATE.config.clip_target_text = clipTarget.value;
         const methodBtn = document.querySelector('[data-field="himg1_method"].active');
         if (methodBtn) APP_STATE.config.method = methodBtn.dataset.value;
-        // Image modes never carry audio/metadata pipelines.
+        // Image modes never carry an audio pipeline; metadata remains available.
         APP_STATE.config.audio_perturb = false;
         APP_STATE.config.face_attack = false;
         APP_STATE.config.ocr_attack = false;
@@ -1703,6 +1767,12 @@ async function startProcessing(hideMode) {
                 alert(hv4Error);
                 return;
             }
+        }
+
+        const visualNoiseError = VisualNoise.validateVisualNoiseConfig(APP_STATE.config);
+        if (visualNoiseError) {
+            alert(visualNoiseError);
+            return;
         }
 
         // Validate face impersonation requires reference image (after mode sync, since HV3 disables face_attack)
@@ -2289,10 +2359,17 @@ function onUploadComplete(videoId, videoInfo) {
     document.getElementById('config-hv3')?.classList.toggle('hidden', mode !== 'hide_video_3');
     document.getElementById('config-hv4')?.classList.toggle('hidden', mode !== 'hide_video_4');
 
+    // Visual noise is shared by all video modes, including HV4.
+    mountVisualNoisePanel(mode);
+
     // HV4 has a dedicated audio path; other modes keep the existing shared panel.
-    if (mode === 'hide_video_4') hideSection('audio-section');
+    const isImage = mode === 'hide_image_1' || mode === 'hide_image_2';
+    if (mode === 'hide_video_4' || isImage) hideSection('audio-section');
     else showSection('audio-section');
-    showSection('metadata-section');
+    if (MetadataControls.isMetadataAvailableForMode(mode)) {
+        showSection('metadata-section');
+        syncMetadataPresentation();
+    }
 
     // Update time estimate
     updateTimeEstimate();
