@@ -1,0 +1,144 @@
+"""PostgreSQL job, progress, event, and result persistence."""
+
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import delete, insert, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+from backend.core.job_manager import Job, JobProgress, JobStatus
+from backend.persistence.models import job_events, job_results, jobs
+
+
+def _timestamp(value):
+    return value.timestamp() if value else None
+
+
+class PostgresJobRepository:
+    def __init__(self, database, retention_hours=24):
+        self.database = database
+        self.retention = timedelta(hours=retention_hours)
+
+    def _load(self, row):
+        if not row:
+            return None
+        result_payload = row.get("result_payload")
+        results = dict(result_payload or {})
+        results.pop("schema_version", None)
+        return Job(
+            job_id=str(row["id"]), video_id=str(row["upload_id"]), owner_id=str(row["owner_id"]),
+            status=JobStatus(row["state"]),
+            progress=JobProgress(
+                percent=float(row["progress_percent"]), stage=row["stage"] or "",
+                frame_current=row["processed_frames"] or 0, frame_total=row["total_frames"] or 0,
+                message=row["message"] or "",
+            ),
+            config=dict(row["config"]), results=results or None, error=row["error_summary"],
+            created_at=_timestamp(row["created_at"]), completed_at=_timestamp(row["completed_at"]),
+        )
+
+    def _select(self):
+        return select(jobs, job_results.c.payload.label("result_payload")).outerjoin(
+            job_results, job_results.c.job_id == jobs.c.id
+        )
+
+    def create(self, job):
+        now = datetime.now(timezone.utc)
+        with self.database.get_session() as session:
+            session.execute(insert(jobs).values(
+                id=uuid.UUID(job.job_id), owner_id=uuid.UUID(job.owner_id),
+                upload_id=uuid.UUID(job.video_id), module_id=job.config.get("hide_mode", "unknown"),
+                state=job.status.value, priority=0, queue_sequence=time.time_ns(),
+                progress_percent=0, config=job.config, queued_at=now, created_at=now, updated_at=now,
+            ))
+            session.execute(insert(job_events).values(
+                job_id=uuid.UUID(job.job_id), event_type="created",
+                payload={"schema_version": 1, "state": job.status.value}, created_at=now,
+            ))
+        return job
+
+    def get(self, job_id):
+        with self.database.get_session() as session:
+            row = session.execute(self._select().where(
+                jobs.c.id == uuid.UUID(job_id)
+            )).mappings().first()
+            return self._load(row)
+
+    def list(self):
+        with self.database.get_session() as session:
+            rows = session.execute(self._select().order_by(jobs.c.created_at)).mappings().all()
+            return [self._load(row) for row in rows]
+
+    def save(self, job):
+        now = datetime.now(timezone.utc)
+        job_uuid = uuid.UUID(job.job_id)
+        values = {
+            "state": job.status.value, "progress_percent": int(max(0, min(100, job.progress.percent))),
+            "stage": job.progress.stage, "processed_frames": job.progress.frame_current,
+            "total_frames": job.progress.frame_total, "message": job.progress.message,
+            "error_summary": job.error, "updated_at": now,
+        }
+        if job.status in {JobStatus.COMPLETED, JobStatus.FAILED}:
+            values.update(completed_at=now, lease_expires_at=None)
+        with self.database.get_session() as session:
+            previous = session.execute(select(
+                jobs.c.state, jobs.c.progress_percent, jobs.c.started_at
+            ).where(jobs.c.id == job_uuid)).mappings().one()
+            if job.status == JobStatus.PROCESSING:
+                values.update(worker_id="gpu-primary", lease_expires_at=now + timedelta(minutes=5))
+                if previous["started_at"] is None:
+                    values["started_at"] = now
+            session.execute(update(jobs).where(jobs.c.id == job_uuid).values(**values))
+            if job.results is not None:
+                payload = dict(job.results)
+                payload.setdefault("schema_version", 1)
+                statement = pg_insert(job_results).values(
+                    job_id=job_uuid, payload=payload,
+                    artifact_state="available", created_at=now, expires_at=now + self.retention,
+                ).on_conflict_do_update(
+                    index_elements=[job_results.c.job_id],
+                    set_={"payload": payload, "artifact_state": "available", "expires_at": now + self.retention},
+                )
+                session.execute(statement)
+            state_changed = previous["state"] != job.status.value
+            crossed_milestone = (
+                values["progress_percent"] // 10
+                != int(previous["progress_percent"] or 0) // 10
+            )
+            if state_changed or crossed_milestone:
+                session.execute(insert(job_events).values(
+                    job_id=job_uuid, event_type=job.status.value,
+                    payload={"schema_version": 1, "progress": values["progress_percent"]}, created_at=now,
+                ))
+
+    def interrupt_stale(self):
+        """Mark non-terminal work interrupted instead of silently replaying it."""
+        now = datetime.now(timezone.utc)
+        with self.database.get_session() as session:
+            stale_ids = session.execute(select(jobs.c.id).where(
+                jobs.c.state.in_((JobStatus.PENDING.value, JobStatus.PROCESSING.value))
+            )).scalars().all()
+            if not stale_ids:
+                return 0
+            session.execute(update(jobs).where(jobs.c.id.in_(stale_ids)).values(
+                state=JobStatus.INTERRUPTED.value, interrupted_at=now,
+                lease_expires_at=None, worker_id=None, updated_at=now,
+                message="Processamento interrompido por reinício seguro do servidor.",
+            ))
+            session.execute(insert(job_events), [{
+                "job_id": job_id, "event_type": JobStatus.INTERRUPTED.value,
+                "payload": {"schema_version": 1, "reason": "server_restart"},
+                "created_at": now,
+            } for job_id in stale_ids])
+            return len(stale_ids)
+
+    def delete(self, job_id):
+        with self.database.get_session() as session:
+            result = session.execute(update(jobs).where(jobs.c.id == uuid.UUID(job_id)).values(
+                state="expired", updated_at=datetime.now(timezone.utc)
+            ))
+            session.execute(update(job_results).where(
+                job_results.c.job_id == uuid.UUID(job_id)
+            ).values(artifact_state="expired"))
+            return result.rowcount == 1

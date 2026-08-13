@@ -237,6 +237,10 @@ async def startup_event():
     # Seed the first admin account if the user store is empty.
     try:
         ensure_initial_admin()
+        from backend.core.job_manager import job_manager
+        interrupted = job_manager.interrupt_stale_jobs()
+        if interrupted:
+            logger.warning("Marked %d stale job(s) interrupted after restart.", interrupted)
     except Exception as exc:
         logger.error("Database unavailable at startup; security maintenance active: %s", exc)
 

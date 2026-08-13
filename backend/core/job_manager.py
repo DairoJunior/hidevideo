@@ -18,6 +18,9 @@ class JobStatus(str, Enum):
     PROCESSING = "processing"
     COMPLETED = "completed"
     FAILED = "failed"
+    INTERRUPTED = "interrupted"
+    EXPIRED = "expired"
+    CANCELLED = "cancelled"
 
 
 @dataclass
@@ -72,10 +75,18 @@ class Job:
 
 
 class JobManager:
-    """In-memory job store."""
+    """Job lifecycle facade backed by a durable repository."""
 
-    def __init__(self):
-        self._jobs: Dict[str, Job] = {}
+    def __init__(self, repository=None):
+        self._repository = repository
+
+    @property
+    def repository(self):
+        if self._repository is None:
+            from backend.persistence.database import get_database
+            from backend.storage.job_repository import PostgresJobRepository
+            self._repository = PostgresJobRepository(get_database())
+        return self._repository
 
     def create_job(
         self,
@@ -83,16 +94,18 @@ class JobManager:
         config: Dict[str, Any],
         owner_id: Optional[str] = None,
     ) -> Job:
-        job_id = str(uuid.uuid4())[:8]
+        job_id = str(uuid.uuid4())
+        config = dict(config)
+        config.setdefault("schema_version", 1)
         job = Job(
             job_id=job_id, video_id=video_id, config=config, owner_id=owner_id
         )
-        self._jobs[job_id] = job
+        self.repository.create(job)
         logger.info(f"Created job {job_id} for video {video_id}")
         return job
 
     def get_job(self, job_id: str) -> Optional[Job]:
-        return self._jobs.get(job_id)
+        return self.repository.get(job_id)
 
     def update_progress(
         self,
@@ -103,7 +116,7 @@ class JobManager:
         frame_total: int = 0,
         message: str = "",
     ):
-        job = self._jobs.get(job_id)
+        job = self.get_job(job_id)
         if job:
             job.progress = JobProgress(
                 percent=percent,
@@ -112,42 +125,51 @@ class JobManager:
                 frame_total=frame_total,
                 message=message,
             )
+            self.repository.save(job)
 
     def mark_processing(self, job_id: str):
-        job = self._jobs.get(job_id)
+        job = self.get_job(job_id)
         if job:
             job.status = JobStatus.PROCESSING
+            self.repository.save(job)
 
     def mark_completed(self, job_id: str, results: Dict[str, Any]):
-        job = self._jobs.get(job_id)
+        job = self.get_job(job_id)
         if job:
             job.status = JobStatus.COMPLETED
             job.results = results
             job.completed_at = time.time()
             logger.info(f"Job {job_id} completed")
+            self.repository.save(job)
 
     def mark_failed(self, job_id: str, error: str):
-        job = self._jobs.get(job_id)
+        job = self.get_job(job_id)
         if job:
             job.status = JobStatus.FAILED
             job.error = error
             job.completed_at = time.time()
             logger.error(f"Job {job_id} failed: {error}")
+            self.repository.save(job)
 
     def list_jobs(self) -> List[Job]:
-        return list(self._jobs.values())
+        return self.repository.list()
+
+    def interrupt_stale_jobs(self) -> int:
+        """Conservatively stop jobs whose worker disappeared on restart."""
+        return self.repository.interrupt_stale()
 
     def delete_job(self, job_id: str) -> bool:
         """Remove a single job from memory and delete its files.
 
         Returns True if the job existed and was removed.
         """
-        job = self._jobs.pop(job_id, None)
+        job = self.get_job(job_id)
         if not job:
             return False
         import shutil
         if job.job_dir.exists():
             shutil.rmtree(job.job_dir, ignore_errors=True)
+        self.repository.delete(job_id)
         logger.info(f"Deleted job {job_id}")
         return True
 
@@ -159,7 +181,7 @@ class JobManager:
         """
         now = time.time()
         to_remove = [
-            jid for jid, job in self._jobs.items()
+            job.job_id for job in self.list_jobs()
             if job.completed_at and (now - job.completed_at) > max_age_sec
         ]
         # Import here to avoid a module-level dependency cycle.
@@ -167,7 +189,9 @@ class JobManager:
         import shutil
 
         for jid in to_remove:
-            job = self._jobs.pop(jid)
+            job = self.get_job(jid)
+            if not job:
+                continue
             if job.job_dir.exists():
                 shutil.rmtree(job.job_dir, ignore_errors=True)
             # Remove the source upload too (best-effort).
@@ -176,6 +200,7 @@ class JobManager:
             except Exception:
                 pass
             logger.info(f"Cleaned up job {jid}")
+            self.repository.delete(jid)
         return len(to_remove)
 
 

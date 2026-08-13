@@ -7,7 +7,6 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
-from starlette.background import BackgroundTask
 
 from backend.auth.dependencies import get_current_user
 from backend.auth.models import User
@@ -133,9 +132,6 @@ async def export_video(
             path=str(output_path),
             media_type="image/png",
             filename=f"approved_{original_name}.png",
-            background=BackgroundTask(
-                _cleanup_after_download, job.job_id, job.video_id
-            ),
         )
 
     # Rescale if resolution requested
@@ -154,9 +150,6 @@ async def export_video(
         path=str(output_path),
         media_type="video/mp4",
         filename=filename,
-        background=BackgroundTask(
-            _cleanup_after_download, job.job_id, job.video_id
-        ),
     )
 
 
