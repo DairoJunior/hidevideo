@@ -1,7 +1,6 @@
 """FastAPI dependencies for authentication and authorization.
 
-Also owns the single ``UserRepository`` instance. To switch to PostgreSQL,
-change only ``get_user_repository()`` here (and provide the implementation).
+Also owns the mandatory PostgreSQL ``UserRepository`` instance.
 """
 
 import logging
@@ -14,10 +13,11 @@ from typing import Optional
 from fastapi import Depends, HTTPException, Request, status
 
 from backend.auth import settings
-from backend.auth.file_user_repository import FileUserRepository
 from backend.auth.models import ROLE_ADMIN, User
+from backend.auth.postgres_user_repository import PostgresUserRepository
 from backend.auth.security import decode_token, hash_password
 from backend.auth.user_repository import UserRepository
+from backend.persistence.database import get_database
 
 logger = logging.getLogger(__name__)
 
@@ -25,18 +25,10 @@ _repository: Optional[UserRepository] = None
 
 
 def get_user_repository() -> UserRepository:
-    """Return the process-wide user repository (local JSON file by default).
-
-    When ``AUTH_DB_URL`` is set and a Postgres implementation is wired in, this
-    is the single place to switch backends.
-    """
+    """Return the process-wide mandatory PostgreSQL repository."""
     global _repository
     if _repository is None:
-        # if settings.AUTH_DB_URL:
-        #     from backend.auth.postgres_user_repository import PostgresUserRepository
-        #     _repository = PostgresUserRepository(settings.AUTH_DB_URL)
-        # else:
-        _repository = FileUserRepository(settings.USERS_FILE)
+        _repository = PostgresUserRepository(get_database())
     return _repository
 
 

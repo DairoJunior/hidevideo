@@ -151,7 +151,7 @@ async def logout(request: Request, response: Response):
     if token:
         payload = decode_token(token)
         if payload and payload.get("jti"):
-            revoke(payload["jti"], int(payload.get("exp", 0)))
+            revoke(payload["jti"], int(payload.get("exp", 0)), payload.get("sub", ""))
     response.delete_cookie(key=settings.COOKIE_NAME, path="/")
     return {"ok": True}
 
