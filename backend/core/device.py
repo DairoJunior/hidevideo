@@ -1,4 +1,4 @@
-"""Device detection with MPS support and CPU fallback."""
+"""Device detection with CUDA/MPS support and CPU fallback."""
 
 import logging
 import torch
@@ -26,14 +26,17 @@ def _mps_smoke_test() -> bool:
 def get_device() -> torch.device:
     """Detect the best available compute device.
 
-    Priority: MPS (Apple Silicon) -> CPU
+    Priority: CUDA (NVIDIA) -> MPS (Apple Silicon) -> CPU
     Includes a runtime smoke test for MPS to handle macOS compatibility issues.
     """
     global _device
     if _device is not None:
         return _device
 
-    if (
+    if torch.cuda.is_available():
+        _device = torch.device("cuda")
+        logger.info("Using CUDA (NVIDIA GPU)")
+    elif (
         hasattr(torch.backends, "mps")
         and torch.backends.mps.is_available()
         and torch.backends.mps.is_built()
