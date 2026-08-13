@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, insert, select, update
 
 from backend.persistence.database import Database
-from backend.persistence.models import uploads
+from backend.persistence.models import jobs, uploads
 
 
 def _record(row):
@@ -56,6 +56,17 @@ class UploadRepository:
         with self._database.get_session() as session:
             return _record(session.execute(select(uploads).where(*conditions)).mappings().first())
 
+    def latest_available(self, owner_id, now=None):
+        """Return the owner's newest upload that is still inside retention."""
+        now = now or datetime.now(timezone.utc)
+        with self._database.get_session() as session:
+            row = session.execute(select(uploads).where(
+                uploads.c.owner_id == uuid.UUID(owner_id),
+                uploads.c.state == "available",
+                uploads.c.expires_at > now,
+            ).order_by(uploads.c.created_at.desc()).limit(1)).mappings().first()
+            return _record(row)
+
     def advance_offset(self, upload_id, owner_id, expected_offset, received_size):
         with self._database.get_session() as session:
             row = session.execute(update(uploads).where(
@@ -76,6 +87,17 @@ class UploadRepository:
         with self._database.get_session() as session:
             rows = session.execute(select(uploads).where(
                 uploads.c.state == "missing", uploads.c.expires_at <= now,
+            )).mappings().all()
+            return [_record(row) for row in rows]
+
+    def expired_unreferenced(self, now):
+        """Find completed uploads past retention that were never used by a job."""
+        has_job = select(jobs.c.id).where(jobs.c.upload_id == uploads.c.id).exists()
+        with self._database.get_session() as session:
+            rows = session.execute(select(uploads).where(
+                uploads.c.state == "available",
+                uploads.c.expires_at <= now,
+                ~has_job,
             )).mappings().all()
             return [_record(row) for row in rows]
 

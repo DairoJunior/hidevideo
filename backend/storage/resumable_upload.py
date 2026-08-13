@@ -109,6 +109,7 @@ class ResumableUploadService:
 
     def cleanup_expired(self, now):
         rows = self.repository.expired_incomplete(now)
+        rows.extend(self.repository.expired_unreferenced(now))
         for row in rows:
             final, partial = self._paths(row)
             partial.unlink(missing_ok=True)

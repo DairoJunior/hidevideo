@@ -4,6 +4,47 @@
  */
 
 const MAX_BATCH_SIZE = 10;
+const LAST_UPLOAD_KEY = 'hidevideo.lastUploadId';
+
+function rememberUpload(uploadId) {
+    if (uploadId) sessionStorage.setItem(LAST_UPLOAD_KEY, uploadId);
+}
+
+async function restoreRecentUpload() {
+    const remembered = sessionStorage.getItem(LAST_UPLOAD_KEY);
+    const endpoint = remembered ? `/api/uploads/${remembered}` : '/api/uploads/latest';
+    const response = await fetch(endpoint);
+    if (response.status === 401 || response.status === 404) {
+        if (remembered) sessionStorage.removeItem(LAST_UPLOAD_KEY);
+        return;
+    }
+    const upload = await _jsonResponse(response);
+    if (upload.state !== 'available') return;
+
+    rememberUpload(upload.upload_id);
+    SINGLE_UPLOAD.videoId = upload.upload_id;
+    const isImage = upload.kind === 'image';
+    const info = upload.media_info || {};
+    const uploadInfo = document.getElementById('upload-info');
+    uploadInfo?.classList.remove('hidden');
+    const name = document.getElementById('file-name');
+    const size = document.getElementById('file-size');
+    const duration = document.getElementById('file-duration');
+    if (name) name.textContent = upload.filename;
+    if (size) size.textContent = `${((upload.size || 0) / 1024 / 1024).toFixed(1)} MB`;
+    if (duration) {
+        const seconds = Number(info.duration || 0);
+        duration.textContent = isImage ? '\u2014' : `${Math.floor(seconds / 60)}:${Math.floor(seconds % 60).toString().padStart(2, '0')}`;
+    }
+    const fill = document.getElementById('upload-fill');
+    if (fill) fill.style.width = '100%';
+    document.getElementById('upload-progress')?.classList.remove('hidden');
+    const compress = document.getElementById('btn-compress');
+    if (compress) compress.classList.toggle('hidden', isImage);
+    const original = document.getElementById('video-original');
+    if (original) original.src = `/api/video/original/${upload.upload_id}`;
+    onUploadComplete(upload.upload_id, info);
+}
 
 // True for the image formats the image modules accept (JPG/PNG). Images are
 // routed to /api/upload-image instead of /api/upload.
@@ -61,6 +102,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         fileInput.value = '';
     });
+
+    restoreRecentUpload().catch(error => console.warn('Nao foi possivel restaurar o upload:', error));
 });
 
 function handleFiles(files) {
@@ -237,6 +280,7 @@ async function uploadBatch() {
 
     // Show mode selection — use first uploaded video for preview
     const first = BATCH_STATE.files.find(f => f.status === 'uploaded');
+    rememberUpload(first.videoId);
     APP_STATE.videoId = first.videoId;
 
     const videoOriginal = document.getElementById('video-original');
@@ -260,6 +304,7 @@ async function retryBatchUpload(index) {
             renderBatchList();
         });
         entry.videoId = result.videoId;
+        rememberUpload(entry.videoId);
         entry.videoInfo = result.videoInfo;
         entry.status = 'uploaded';
         onUploadComplete(entry.videoId, entry.videoInfo);
@@ -414,6 +459,7 @@ async function handleFile(file) {
 
         // Remember uploaded id for single-file compression
         SINGLE_UPLOAD.videoId = response.video_id;
+        rememberUpload(response.video_id);
 
         // Compression is a video-only (ffmpeg) feature. Hide it for images.
         const compressBtn = document.getElementById('btn-compress');
@@ -560,4 +606,5 @@ function clearBatch() {
     // Reset file input
     const fileInput = document.getElementById('file-input');
     if (fileInput) fileInput.value = '';
+    sessionStorage.removeItem(LAST_UPLOAD_KEY);
 }

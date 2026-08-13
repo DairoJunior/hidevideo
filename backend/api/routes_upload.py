@@ -64,10 +64,31 @@ async def start_resumable_upload(payload: StartUploadRequest, user: User = Depen
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+def _upload_status_payload(row):
+    return {
+        "upload_id": row["upload_id"],
+        "filename": row["filename"],
+        "kind": row["kind"],
+        "size": row["size"],
+        "committed_offset": row["received_size"],
+        "expected_size": row["expected_size"],
+        "state": row["state"],
+        "media_info": row["video_info"] or {},
+    }
+
+
+@router.get("/api/uploads/latest")
+async def latest_available_upload(user: User = Depends(get_current_user)):
+    row = file_store.repository.latest_available(user.id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Nenhum upload recente")
+    return _upload_status_payload(row)
+
+
 @router.get("/api/uploads/{upload_id}")
 async def resumable_upload_status(upload_id: str, user: User = Depends(get_current_user)):
     row = _owned_or_404(_resumable_service(), upload_id, user.id)
-    return {"upload_id": upload_id, "committed_offset": row["received_size"], "expected_size": row["expected_size"], "state": row["state"]}
+    return _upload_status_payload(row)
 
 
 @router.put("/api/uploads/{upload_id}/chunk")
