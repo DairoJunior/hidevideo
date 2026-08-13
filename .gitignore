@@ -23,6 +23,7 @@ backend/jobs/
 
 # Auth data (users store + signing secret) — NEVER commit
 backend/auth/data/
+users.imported.backup.json
 
 # IDE
 .vscode/
