@@ -1,150 +1,133 @@
-"""File storage management for uploads and processing artifacts."""
+"""Disk streaming backed by a durable PostgreSQL upload catalog."""
 
-import logging
+import hashlib
+import mimetypes
 import shutil
 import uuid
 from pathlib import Path
 from typing import Optional
 
 from backend.config import UPLOAD_DIR
-
-logger = logging.getLogger(__name__)
+from backend.persistence.database import get_database
+from backend.storage.upload_repository import UploadRepository
 
 
 class FileStore:
-    """Manages uploaded video files."""
+    def __init__(self, repository=None, upload_root=None):
+        self._repository = repository
+        self._root = Path(upload_root or UPLOAD_DIR).resolve()
+        self._root.mkdir(parents=True, exist_ok=True)
 
-    def __init__(self):
-        self._files = {}
+    @property
+    def repository(self):
+        if self._repository is None:
+            self._repository = UploadRepository(get_database())
+        return self._repository
 
-    def save_upload(
-        self, filename: str, content: bytes, owner_id: Optional[str] = None
-    ) -> dict:
-        """Save an uploaded file and return metadata.
+    def _resolve_relative(self, relative: str) -> Path:
+        candidate = (self._root / relative).resolve()
+        if candidate != self._root and self._root not in candidate.parents:
+            raise ValueError("Upload path escapes configured storage root")
+        return candidate
 
-        Args:
-            filename: Original filename.
-            content: File bytes.
-            owner_id: Id of the user who uploaded the file. Used to enforce
-                per-user access so one user cannot stream another's upload.
+    def allocate_upload(self, filename, owner_id=None, kind="video"):
+        upload_id = str(uuid.uuid4())
+        ext = Path(filename).suffix.lower() or ".mp4"
+        relative = f"{upload_id}{ext}"
+        if owner_id:
+            self.repository.create_pending(
+                upload_id=upload_id, owner_id=owner_id, filename=filename,
+                media_type=mimetypes.guess_type(filename)[0] or "application/octet-stream",
+                path=relative, kind=kind,
+            )
+        return upload_id, self._resolve_relative(relative)
 
-        Returns:
-            Dict with video_id, path, filename, size, owner_id.
-        """
-        video_id = str(uuid.uuid4())[:8]
-        ext = Path(filename).suffix or ".mp4"
-        safe_name = f"{video_id}{ext}"
-        file_path = UPLOAD_DIR / safe_name
+    @staticmethod
+    def _checksum(path):
+        digest = hashlib.sha256()
+        with Path(path).open("rb") as source:
+            for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
 
-        file_path.write_bytes(content)
-
-        metadata = {
-            "video_id": video_id,
-            "path": str(file_path),
-            "filename": filename,
-            "size": len(content),
-            "size_mb": round(len(content) / (1024 * 1024), 2),
-            "owner_id": owner_id,
-        }
-
-        self._files[video_id] = metadata
-        logger.info(f"Saved upload: {filename} -> {safe_name} ({metadata['size_mb']} MB)")
-        return metadata
-
-    def allocate_upload(self, filename: str) -> tuple[str, Path]:
-        """Allocate an id and destination path for a streaming upload."""
-        video_id = str(uuid.uuid4())[:8]
-        ext = Path(filename).suffix or ".mp4"
-        return video_id, UPLOAD_DIR / f"{video_id}{ext}"
-
-    def register_disk_upload(
-        self,
-        video_id: str,
-        file_path: Path,
-        filename: str,
-        owner_id: Optional[str] = None,
-    ) -> dict:
-        """Register an upload already streamed to ``file_path``."""
-        size = file_path.stat().st_size
-        metadata = {
-            "video_id": video_id,
-            "path": str(file_path),
-            "filename": filename,
-            "size": size,
-            "size_mb": round(size / (1024 * 1024), 2),
-            "owner_id": owner_id,
-        }
-        self._files[video_id] = metadata
-        logger.info(
-            f"Saved streamed upload: {filename} -> {file_path.name} "
-            f"({metadata['size_mb']} MB)"
+    def register_disk_upload(self, video_id, file_path, filename, owner_id=None):
+        path = Path(file_path).resolve()
+        if self._root not in path.parents:
+            raise ValueError("Upload path escapes configured storage root")
+        relative = str(path.relative_to(self._root))
+        # Tests may call allocation without an owner; create the record here.
+        if not self.repository.get(video_id):
+            self.repository.create_pending(
+                upload_id=video_id, owner_id=owner_id, filename=filename,
+                media_type=mimetypes.guess_type(filename)[0] or "application/octet-stream",
+                path=relative, kind="image" if Path(filename).suffix.lower() in {".jpg", ".jpeg", ".png"} else "video",
+            )
+        record = self.repository.mark_available(
+            video_id, size=path.stat().st_size, checksum=self._checksum(path), media_facts={}
         )
-        return metadata
+        record = dict(record)
+        record["path"] = str(path)
+        return record
 
-    def replace_content(self, video_id: str, new_path: str) -> Optional[dict]:
-        """Replace an uploaded file's content with a new file and refresh size metadata.
+    def save_upload(self, filename, content, owner_id=None):
+        video_id, path = self.allocate_upload(filename, owner_id, kind="image")
+        path.write_bytes(content)
+        return self.register_disk_upload(video_id, path, filename, owner_id)
 
-        The original file at the stored path is overwritten by the file at
-        ``new_path``. The extension/path in metadata is kept the same.
-
-        Args:
-            video_id: Existing upload id.
-            new_path: Path to the new (e.g. compressed) file.
-
-        Returns:
-            Updated metadata dict, or None if the id is unknown.
-        """
-        meta = self._files.get(video_id)
-        if not meta:
+    def get_file(self, video_id):
+        record = self.repository.get(video_id)
+        if not record:
             return None
+        record = dict(record)
+        record["path"] = str(self._resolve_relative(record["path"]))
+        return record
 
-        dest = Path(meta["path"])
-        shutil.move(str(new_path), str(dest))
+    def get_path(self, video_id):
+        record = self.get_file(video_id)
+        return record["path"] if record else None
 
-        size = dest.stat().st_size
-        meta["size"] = size
-        meta["size_mb"] = round(size / (1024 * 1024), 2)
-        logger.info(f"Replaced content for {video_id} -> {meta['size_mb']} MB")
-        return meta
+    def replace_content(self, video_id, new_path):
+        record = self.get_file(video_id)
+        if not record:
+            return None
+        destination = Path(record["path"])
+        shutil.move(str(new_path), str(destination))
+        updated = self.repository.replace_content(
+            video_id, size=destination.stat().st_size, checksum=self._checksum(destination),
+            media_facts=record.get("video_info", {}),
+        )
+        if updated:
+            updated = dict(updated)
+            updated["path"] = str(destination)
+        return updated
 
-    def get_file(self, video_id: str) -> Optional[dict]:
-        return self._files.get(video_id)
+    def update_media_facts(self, video_id, facts):
+        record = self.get_file(video_id)
+        if not record:
+            return None
+        path = Path(record["path"])
+        updated = self.repository.mark_available(
+            video_id, size=path.stat().st_size, checksum=self._checksum(path), media_facts=facts
+        )
+        updated = dict(updated)
+        updated["path"] = str(path)
+        return updated
 
-    def get_path(self, video_id: str) -> Optional[str]:
-        meta = self._files.get(video_id)
-        return meta["path"] if meta else None
-
-    def delete_file(self, video_id: str):
-        meta = self._files.pop(video_id, None)
-        if meta:
-            path = Path(meta["path"])
-            if path.exists():
-                path.unlink()
-            # Also clean up associated .pt embedding file (face reference)
-            pt_path = path.with_suffix(".pt")
-            if pt_path.exists():
-                pt_path.unlink()
-            logger.info(f"Deleted file: {video_id}")
+    def delete_file(self, video_id):
+        record = self.get_file(video_id)
+        if record:
+            path = Path(record["path"])
+            path.unlink(missing_ok=True)
+            path.with_suffix(".pt").unlink(missing_ok=True)
+        self.repository.mark_deleted(video_id)
 
     def cleanup_all(self):
-        """Remove all uploaded files."""
-        for video_id in list(self._files.keys()):
-            self.delete_file(video_id)
-        # Also clean orphaned files
-        if UPLOAD_DIR.exists():
-            for f in UPLOAD_DIR.iterdir():
-                f.unlink(missing_ok=True)
+        for path in self._root.iterdir():
+            if path.is_file():
+                path.unlink(missing_ok=True)
 
-    def total_upload_bytes(self) -> int:
-        """Return the total size (bytes) of tracked uploads on disk."""
-        total = 0
-        for meta in self._files.values():
-            try:
-                total += Path(meta["path"]).stat().st_size
-            except OSError:
-                pass
-        return total
+    def total_upload_bytes(self):
+        return self.repository.total_available_bytes()
 
 
-# Global singleton
 file_store = FileStore()

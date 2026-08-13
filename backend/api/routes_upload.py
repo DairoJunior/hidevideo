@@ -34,7 +34,7 @@ async def _save_upload_streaming(
     max_bytes: int,
 ):
     """Stream an upload to disk in bounded chunks and return its signature."""
-    video_id, destination = store.allocate_upload(upload.filename)
+    video_id, destination = store.allocate_upload(upload.filename, owner_id)
     total = 0
     signature = bytearray()
     try:
@@ -114,6 +114,7 @@ async def upload_video(
     try:
         video_info = get_video_info(metadata["path"])
         metadata["video_info"] = video_info
+        file_store.update_media_facts(metadata["video_id"], video_info)
     except Exception as e:
         file_store.delete_file(metadata["video_id"])
         raise HTTPException(status_code=400, detail=f"Invalid video file: {e}")
@@ -268,6 +269,7 @@ async def upload_image(
             raise ValueError("cv2 could not decode the image")
         h, w = img.shape[:2]
         metadata["image_info"] = {"width": int(w), "height": int(h)}
+        file_store.update_media_facts(metadata["video_id"], metadata["image_info"])
     except HTTPException:
         raise
     except Exception as e:
