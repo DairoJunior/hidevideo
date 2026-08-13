@@ -50,6 +50,15 @@ class AsyncBytes:
         return self.data
 
 
+class StreamOnly:
+    def __init__(self, chunks):
+        self.chunks = chunks
+
+    async def stream(self):
+        for chunk in self.chunks:
+            yield chunk
+
+
 class ResumableUploadServiceTests(unittest.TestCase):
     def test_chunks_append_and_retry_is_idempotent(self):
         repo = MemoryRepository()
@@ -68,6 +77,16 @@ class ResumableUploadServiceTests(unittest.TestCase):
             started = service.start("u1", "movie.mp4", 12, "video/mp4")
             with self.assertRaises(OffsetConflict):
                 asyncio.run(service.append(started["upload_id"], "u1", 4, AsyncBytes(b"abcd")))
+
+    def test_starlette_request_stream_is_supported(self):
+        repo = MemoryRepository()
+        with tempfile.TemporaryDirectory() as tmp:
+            service = ResumableUploadService(repo, Path(tmp), chunk_size=8)
+            started = service.start("u1", "movie.mp4", 8, "video/mp4")
+            result = asyncio.run(service.append(
+                started["upload_id"], "u1", 0, StreamOnly([b"1234", b"5678"])
+            ))
+            self.assertEqual(result["received_size"], 8)
 
 
 if __name__ == "__main__":

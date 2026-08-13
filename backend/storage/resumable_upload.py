@@ -53,11 +53,19 @@ class ResumableUploadService:
             raise OffsetConflict(committed)
         final, partial = self._paths(row)
         written = 0
+        async def incoming_chunks():
+            if hasattr(stream, "read"):
+                while True:
+                    value = await stream.read(min(1024 * 1024, self.chunk_size + 1))
+                    if not value:
+                        break
+                    yield value
+            else:
+                async for value in stream.stream():
+                    if value:
+                        yield value
         with partial.open("ab") as output:
-            while True:
-                chunk = await stream.read(min(1024 * 1024, self.chunk_size - written + 1))
-                if not chunk:
-                    break
+            async for chunk in incoming_chunks():
                 written += len(chunk)
                 if written > self.chunk_size or committed + written > row["expected_size"]:
                     output.truncate(committed)
