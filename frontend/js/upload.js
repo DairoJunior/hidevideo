@@ -107,7 +107,10 @@ function renderBatchList() {
         let statusIcon = '';
         let statusClass = '';
         if (f.status === 'uploading') {
-            statusIcon = '...';
+            statusIcon = `${Math.round(f.progress || 0)}%`;
+            statusClass = 'batch-item-uploading';
+        } else if (f.status === 'finalizing') {
+            statusIcon = 'Finalizando…';
             statusClass = 'batch-item-uploading';
         } else if (f.status === 'uploaded') {
             statusIcon = '\u2713';
@@ -134,11 +137,19 @@ function renderBatchList() {
         const compressNote = f.compressNote
             ? `<span class="batch-item-compress-note">${f.compressNote}</span>`
             : '';
+        const retryBtn = f.status === 'failed'
+            ? `<button type="button" class="btn-small" onclick="retryBatchUpload(${i})">Tentar novamente</button>`
+            : '';
+        const uploadError = f.status === 'failed' && f.error
+            ? `<span class="batch-item-compress-note">${String(f.error).replace(/[<>&"]/g, '')}</span>`
+            : '';
         return `<div class="batch-item ${statusClass}" data-index="${i}">
             <span class="batch-item-name">${f.name}</span>
             <span class="batch-item-size" data-size-index="${i}">${sizeMB} MB</span>
             ${compressBtn}
             ${compressNote}
+            ${uploadError}
+            ${retryBtn}
             <span class="batch-item-status">${statusIcon}</span>
         </div>`;
     }).join('');
@@ -199,7 +210,11 @@ async function uploadBatch() {
         renderBatchList();
 
         try {
-            const result = await uploadSingleFile(entry.file);
+            const result = await uploadSingleFile(entry.file, (percent, phase) => {
+                entry.progress = percent;
+                if (phase === 'finalizing') entry.status = 'finalizing';
+                renderBatchList();
+            });
             entry.videoId = result.videoId;
             // Keep the per-file metadata (dimensions, frames, duration) so the
             // time estimate can be computed for the batch preview below.
@@ -207,6 +222,7 @@ async function uploadBatch() {
             entry.status = 'uploaded';
         } catch (err) {
             entry.status = 'failed';
+            entry.error = err.message;
             console.error(`Upload failed for ${entry.name}:`, err);
         }
         renderBatchList();
@@ -231,7 +247,85 @@ async function uploadBatch() {
     onUploadComplete(first.videoId, first.videoInfo || null);
 }
 
-function uploadSingleFile(file) {
+async function retryBatchUpload(index) {
+    const entry = BATCH_STATE.files[index];
+    if (!entry || entry.status !== 'failed') return;
+    entry.status = 'uploading';
+    entry.error = '';
+    renderBatchList();
+    try {
+        const result = await uploadSingleFile(entry.file, (percent, phase) => {
+            entry.progress = percent;
+            entry.status = phase === 'finalizing' ? 'finalizing' : 'uploading';
+            renderBatchList();
+        });
+        entry.videoId = result.videoId;
+        entry.videoInfo = result.videoInfo;
+        entry.status = 'uploaded';
+        onUploadComplete(entry.videoId, entry.videoInfo);
+    } catch (error) {
+        entry.status = 'failed';
+        entry.error = error.message;
+    }
+    renderBatchList();
+}
+
+const RESUMABLE_CHUNK_SIZE = 8 * 1024 * 1024;
+
+async function _jsonResponse(response) {
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        const detail = typeof data.detail === 'string' ? data.detail : data.detail?.message;
+        const error = new Error(detail || `Falha no upload (${response.status})`);
+        error.status = response.status;
+        error.data = data;
+        throw error;
+    }
+    return data;
+}
+
+async function uploadFileResumable(file, onProgress = () => {}) {
+    const started = await _jsonResponse(await fetch('/api/uploads/start', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filename: file.name, size: file.size, media_type: file.type || 'application/octet-stream' }),
+    }));
+    let offset = started.committed_offset || 0;
+    const chunkSize = Math.min(started.chunk_size || RESUMABLE_CHUNK_SIZE, RESUMABLE_CHUNK_SIZE);
+    while (offset < file.size) {
+        const end = Math.min(offset + chunkSize, file.size);
+        const body = file.slice(offset, end);
+        let response;
+        for (let retry = 0; retry < 3; retry++) {
+            try {
+                response = await fetch(`/api/uploads/${started.upload_id}/chunk?offset=${offset}`, {
+                    method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body,
+                });
+                if (response.status === 409) {
+                    const conflict = await response.json();
+                    offset = conflict.detail?.committed_offset ?? offset;
+                    response = null;
+                    break;
+                }
+                const committed = await _jsonResponse(response);
+                offset = committed.committed_offset;
+                onProgress((offset / file.size) * 100, 'uploading');
+                break;
+            } catch (error) {
+                if (retry === 2) throw error;
+                await new Promise(resolve => setTimeout(resolve, 500 * (retry + 1)));
+            }
+        }
+        if (response === null) continue;
+    }
+    onProgress(100, 'finalizing');
+    const completed = await _jsonResponse(await fetch(`/api/uploads/${started.upload_id}/complete`, { method: 'POST' }));
+    return { videoId: completed.upload_id || completed.video_id, videoInfo: completed.video_info || completed.image_info || null };
+}
+
+function uploadSingleFile(file, onProgress = () => {}) {
+    if (!_isImageFile(file) || file.size > RESUMABLE_CHUNK_SIZE) {
+        return uploadFileResumable(file, onProgress);
+    }
     return new Promise((resolve, reject) => {
         const formData = new FormData();
         formData.append('file', file);
@@ -260,6 +354,9 @@ function uploadSingleFile(file) {
         };
 
         xhr.onerror = () => reject(new Error('Erro de rede'));
+        xhr.upload.onprogress = (event) => {
+            if (event.lengthComputable) onProgress((event.loaded / event.total) * 100, 'uploading');
+        };
         xhr.send(formData);
     });
 }
@@ -307,34 +404,11 @@ async function handleFile(file) {
 
     // Upload
     try {
-        const formData = new FormData();
-        formData.append('file', file);
-
-        const endpoint = isImage ? '/api/upload-image' : '/api/upload';
-        const xhr = new XMLHttpRequest();
-
-        xhr.upload.addEventListener('progress', (e) => {
-            if (e.lengthComputable && uploadFill) {
-                const percent = (e.loaded / e.total) * 100;
-                uploadFill.style.width = `${percent}%`;
-            }
+        const result = await uploadSingleFile(file, (percent, phase) => {
+            if (uploadFill) uploadFill.style.width = `${percent}%`;
+            if (fileDuration && phase === 'finalizing') fileDuration.textContent = 'Finalizando…';
         });
-
-        const response = await new Promise((resolve, reject) => {
-            xhr.open('POST', endpoint);
-
-            xhr.onload = () => {
-                if (xhr.status >= 200 && xhr.status < 300) {
-                    resolve(JSON.parse(xhr.responseText));
-                } else {
-                    const error = JSON.parse(xhr.responseText);
-                    reject(new Error(error.detail || 'Upload falhou'));
-                }
-            };
-
-            xhr.onerror = () => reject(new Error('Erro de rede'));
-            xhr.send(formData);
-        });
+        const response = { video_id: result.videoId, video_info: result.videoInfo };
 
         if (uploadFill) uploadFill.style.width = '100%';
 

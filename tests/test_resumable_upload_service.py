@@ -1,0 +1,74 @@
+import asyncio
+import tempfile
+import unittest
+from pathlib import Path
+
+from backend.storage.resumable_upload import OffsetConflict, ResumableUploadService
+
+
+class MemoryRepository:
+    def __init__(self):
+        self.rows = {}
+
+    def reserve(self, **row):
+        self.rows[row["upload_id"]] = dict(row, received_size=0, state="missing")
+        return dict(self.rows[row["upload_id"]])
+
+    def get_owned(self, upload_id, owner_id, include_incomplete=True):
+        row = self.rows.get(upload_id)
+        return dict(row) if row and row["owner_id"] == owner_id else None
+
+    def advance_offset(self, upload_id, owner_id, expected_offset, received_size):
+        row = self.rows.get(upload_id)
+        if not row or row["owner_id"] != owner_id or row["received_size"] != expected_offset:
+            return None
+        row["received_size"] = received_size
+        return dict(row)
+
+    def mark_available(self, upload_id, size, checksum, media_facts=None, **extra):
+        row = self.rows[upload_id]
+        row.update(size=size, received_size=size, state="available", video_info=media_facts or {})
+        return dict(row)
+
+    def abort(self, upload_id, owner_id):
+        row = self.get_owned(upload_id, owner_id)
+        if row:
+            row["state"] = "deleted"
+            return True
+        return False
+
+
+class AsyncBytes:
+    def __init__(self, data):
+        self.data = data
+        self.used = False
+
+    async def read(self, size):
+        if self.used:
+            return b""
+        self.used = True
+        return self.data
+
+
+class ResumableUploadServiceTests(unittest.TestCase):
+    def test_chunks_append_and_retry_is_idempotent(self):
+        repo = MemoryRepository()
+        with tempfile.TemporaryDirectory() as tmp:
+            service = ResumableUploadService(repo, Path(tmp), chunk_size=8)
+            started = service.start("u1", "movie.mp4", 12, "video/mp4")
+            first = asyncio.run(service.append(started["upload_id"], "u1", 0, AsyncBytes(b"12345678")))
+            retried = asyncio.run(service.append(started["upload_id"], "u1", 0, AsyncBytes(b"12345678")))
+            second = asyncio.run(service.append(started["upload_id"], "u1", 8, AsyncBytes(b"abcd")))
+            self.assertEqual((first["received_size"], retried["received_size"], second["received_size"]), (8, 8, 12))
+
+    def test_wrong_forward_offset_is_rejected(self):
+        repo = MemoryRepository()
+        with tempfile.TemporaryDirectory() as tmp:
+            service = ResumableUploadService(repo, Path(tmp), chunk_size=8)
+            started = service.start("u1", "movie.mp4", 12, "video/mp4")
+            with self.assertRaises(OffsetConflict):
+                asyncio.run(service.append(started["upload_id"], "u1", 4, AsyncBytes(b"abcd")))
+
+
+if __name__ == "__main__":
+    unittest.main()

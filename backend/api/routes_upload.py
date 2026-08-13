@@ -4,7 +4,8 @@ import logging
 import subprocess
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, UploadFile, HTTPException
+from fastapi import APIRouter, Depends, File, UploadFile, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 
 from backend.auth.dependencies import get_current_user
 from backend.auth.models import User
@@ -13,18 +14,123 @@ from backend.config import (
     MAX_TOTAL_STORAGE_MB,
     MAX_VIDEO_SIZE_MB,
     SUPPORTED_FORMATS,
+    UPLOAD_DIR,
 )
 from backend.core.ffmpeg_path import get_ffmpeg
 from backend.core.job_manager import job_manager
 from backend.core.magic_bytes import is_valid_signature
 from backend.core.video_io import get_video_info
 from backend.storage.file_store import file_store
+from backend.storage.resumable_upload import OffsetConflict, ResumableUploadService
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
 _UPLOAD_CHUNK_SIZE = 1024 * 1024
+_RESUMABLE_CHUNK_SIZE = 8 * 1024 * 1024
+
+
+class StartUploadRequest(BaseModel):
+    filename: str = Field(min_length=1, max_length=512)
+    size: int = Field(gt=0, le=500 * 1024 * 1024)
+    media_type: str = Field(default="application/octet-stream", max_length=128)
+
+
+def _resumable_service():
+    return ResumableUploadService(file_store.repository, UPLOAD_DIR, _RESUMABLE_CHUNK_SIZE)
+
+
+def _owned_or_404(service, upload_id, owner_id):
+    row = service.status(upload_id, owner_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Upload nao encontrado")
+    return row
+
+
+@router.post("/api/uploads/start")
+async def start_resumable_upload(payload: StartUploadRequest, user: User = Depends(get_current_user)):
+    ext = Path(payload.filename).suffix.lower()
+    is_image = ext in {".jpg", ".jpeg", ".png"}
+    if not is_image and ext not in SUPPORTED_FORMATS:
+        raise HTTPException(status_code=400, detail="Formato de arquivo nao suportado")
+    try:
+        row = _resumable_service().start(
+            user.id, payload.filename, payload.size, payload.media_type,
+            kind="image" if is_image else "video",
+        )
+        return {"upload_id": row["upload_id"], "chunk_size": row["chunk_size"], "committed_offset": 0}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/api/uploads/{upload_id}")
+async def resumable_upload_status(upload_id: str, user: User = Depends(get_current_user)):
+    row = _owned_or_404(_resumable_service(), upload_id, user.id)
+    return {"upload_id": upload_id, "committed_offset": row["received_size"], "expected_size": row["expected_size"], "state": row["state"]}
+
+
+@router.put("/api/uploads/{upload_id}/chunk")
+async def append_resumable_chunk(
+    upload_id: str, request: Request, offset: int = Query(ge=0),
+    user: User = Depends(get_current_user),
+):
+    service = _resumable_service()
+    _owned_or_404(service, upload_id, user.id)
+    try:
+        row = await service.append(upload_id, user.id, offset, request)
+        return {"upload_id": upload_id, "committed_offset": row["received_size"]}
+    except OffsetConflict as exc:
+        raise HTTPException(status_code=409, detail={"message": "Offset divergente", "committed_offset": exc.committed_offset})
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/api/uploads/{upload_id}/complete")
+async def complete_resumable_upload(upload_id: str, user: User = Depends(get_current_user)):
+    service = _resumable_service()
+    row = _owned_or_404(service, upload_id, user.id)
+    try:
+        metadata = service.complete(upload_id, user.id)
+        path = Path(metadata["path"])
+        with path.open("rb") as source:
+            signature = source.read(32)
+        ext = path.suffix.lower()
+        kind = row["kind"]
+        if not is_valid_signature(ext, signature, kind):
+            service.abort(upload_id, user.id)
+            raise HTTPException(status_code=400, detail="Conteudo do arquivo invalido")
+        if kind == "video":
+            facts = get_video_info(str(path))
+            metadata["video_info"] = facts
+        else:
+            import cv2
+            image = cv2.imread(str(path))
+            if image is None:
+                raise ValueError("Imagem invalida")
+            facts = {"width": image.shape[1], "height": image.shape[0]}
+            metadata["image_info"] = facts
+            metadata["is_image"] = True
+        file_store.update_media_facts(upload_id, facts)
+        return metadata
+    except HTTPException:
+        raise
+    except OffsetConflict as exc:
+        raise HTTPException(status_code=409, detail={"message": "Upload incompleto", "committed_offset": exc.committed_offset})
+    except Exception as exc:
+        try:
+            service.abort(upload_id, user.id)
+        except Exception:
+            pass
+        raise HTTPException(status_code=400, detail=f"Arquivo invalido: {exc}")
+
+
+@router.delete("/api/uploads/{upload_id}")
+async def abort_resumable_upload(upload_id: str, user: User = Depends(get_current_user)):
+    service = _resumable_service()
+    _owned_or_404(service, upload_id, user.id)
+    service.abort(upload_id, user.id)
+    return {"ok": True}
 
 
 async def _save_upload_streaming(

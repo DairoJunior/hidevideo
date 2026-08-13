@@ -18,6 +18,7 @@ def _record(row):
         "path": row["storage_path"], "size": row["byte_size"],
         "size_mb": round(row["byte_size"] / (1024 * 1024), 2),
         "video_info": row["media_facts"], "state": row["state"], "kind": row["kind"],
+        "expected_size": row.get("expected_size"), "received_size": row.get("received_size", 0),
     }
 
 
@@ -36,11 +37,47 @@ class UploadRepository:
                 created_at=now, updated_at=now, expires_at=now + self._retention,
             ))
 
+    def reserve(self, upload_id, owner_id, filename, media_type, path, kind, expected_size):
+        now = datetime.now(timezone.utc)
+        with self._database.get_session() as session:
+            row = session.execute(insert(uploads).values(
+                id=uuid.UUID(upload_id), owner_id=uuid.UUID(owner_id), kind=kind,
+                original_filename=filename, media_type=media_type, storage_path=path,
+                byte_size=0, expected_size=expected_size, received_size=0,
+                content_hash="0" * 64, media_facts={}, state="missing",
+                created_at=now, updated_at=now, expires_at=now + self._retention,
+            ).returning(uploads)).mappings().one()
+            return _record(row)
+
+    def get_owned(self, upload_id, owner_id, include_incomplete=True):
+        conditions = [uploads.c.id == uuid.UUID(upload_id), uploads.c.owner_id == uuid.UUID(owner_id)]
+        if not include_incomplete:
+            conditions.append(uploads.c.state == "available")
+        with self._database.get_session() as session:
+            return _record(session.execute(select(uploads).where(*conditions)).mappings().first())
+
+    def advance_offset(self, upload_id, owner_id, expected_offset, received_size):
+        with self._database.get_session() as session:
+            row = session.execute(update(uploads).where(
+                uploads.c.id == uuid.UUID(upload_id), uploads.c.owner_id == uuid.UUID(owner_id),
+                uploads.c.state == "missing", uploads.c.received_size == expected_offset,
+                uploads.c.expected_size >= received_size,
+            ).values(received_size=received_size, updated_at=datetime.now(timezone.utc)).returning(uploads)).mappings().first()
+            return _record(row)
+
+    def abort(self, upload_id, owner_id):
+        with self._database.get_session() as session:
+            result = session.execute(update(uploads).where(
+                uploads.c.id == uuid.UUID(upload_id), uploads.c.owner_id == uuid.UUID(owner_id),
+            ).values(state="deleted", updated_at=datetime.now(timezone.utc)))
+            return result.rowcount == 1
+
     def mark_available(self, upload_id, size, checksum, media_facts=None, **_extra):
         with self._database.get_session() as session:
             row = session.execute(update(uploads).where(uploads.c.id == uuid.UUID(upload_id)).values(
                 byte_size=size, content_hash=checksum, media_facts=media_facts or {},
-                state="available", updated_at=datetime.now(timezone.utc),
+                received_size=size, state="available", upload_completed_at=datetime.now(timezone.utc),
+                updated_at=datetime.now(timezone.utc),
             ).returning(uploads)).mappings().one()
             return _record(row)
 

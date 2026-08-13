@@ -78,6 +78,9 @@ uploads = Table(
     Column("media_type", String(128), nullable=False),
     Column("storage_path", Text, nullable=False, unique=True),
     Column("byte_size", BigInteger, nullable=False),
+    Column("expected_size", BigInteger),
+    Column("received_size", BigInteger, nullable=False, server_default="0"),
+    Column("upload_completed_at", DateTime(timezone=True)),
     Column("content_hash", String(64), nullable=False),
     Column("media_facts", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
     Column("state", String(16), nullable=False, server_default="available"),
@@ -86,6 +89,8 @@ uploads = Table(
     CheckConstraint("kind in ('video', 'image', 'face_reference')", name="ck_uploads_kind"),
     CheckConstraint("state in ('available', 'expired', 'deleted', 'missing')", name="ck_uploads_state"),
     CheckConstraint("byte_size >= 0", name="ck_uploads_byte_size"),
+    CheckConstraint("expected_size is null or expected_size between 0 and 524288000", name="ck_uploads_expected_size"),
+    CheckConstraint("received_size >= 0", name="ck_uploads_received_size"),
     schema=SCHEMA,
 )
 Index("ix_uploads_owner_id", uploads.c.owner_id)
