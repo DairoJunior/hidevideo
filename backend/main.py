@@ -17,6 +17,7 @@ if local_bin not in os.environ.get("PATH", ""):
     os.environ["PATH"] = local_bin + os.pathsep + os.environ.get("PATH", "")
 
 from fastapi import Depends, FastAPI
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -26,8 +27,11 @@ from backend.api.routes_process import router as process_router
 from backend.api.routes_results import router as results_router
 from backend.api.routes_export import router as export_router
 from backend.api.websocket_progress import router as ws_router
+from backend.api.routes_health import router as health_router
 from backend.auth import settings
 from backend.auth.dependencies import ensure_initial_admin, get_current_user
+from backend.persistence.database import get_database
+from backend.persistence.maintenance import MaintenanceController, is_maintenance_exempt
 
 # Configure logging
 logging.basicConfig(
@@ -64,6 +68,30 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+_maintenance = None
+
+
+@app.middleware("http")
+async def database_maintenance(request, call_next):
+    global _maintenance
+    if is_maintenance_exempt(request.url.path):
+        return await call_next(request)
+    if _maintenance is None:
+        try:
+            _maintenance = MaintenanceController(get_database())
+        except Exception:
+            _maintenance = False
+    unavailable = _maintenance is False or _maintenance.active()
+    if unavailable:
+        if request.url.path.startswith("/api/"):
+            return JSONResponse(
+                {"detail": "Estamos em manutenção de segurança. Tente novamente em alguns minutos."},
+                status_code=503,
+            )
+        maintenance_page = Path(__file__).parent.parent / "frontend" / "maintenance.html"
+        return FileResponse(maintenance_page, status_code=503)
+    return await call_next(request)
 
 # --- security headers ----------------------------------------------------
 # Content Security Policy. Scripts/styles are local, but the pages use inline
@@ -113,6 +141,7 @@ _auth = [Depends(get_current_user)]
 
 # Public auth routes (login/logout/me/2fa/user-mgmt handle their own checks).
 app.include_router(auth_router)
+app.include_router(health_router)
 
 # Protected API routes (require authentication).
 app.include_router(upload_router, dependencies=_auth)
@@ -206,7 +235,10 @@ async def startup_event():
     logger.info(f"Compute device: {device}")
 
     # Seed the first admin account if the user store is empty.
-    ensure_initial_admin()
+    try:
+        ensure_initial_admin()
+    except Exception as exc:
+        logger.error("Database unavailable at startup; security maintenance active: %s", exc)
 
     # Start the background storage janitor.
     app.state.cleanup_task = asyncio.create_task(_cleanup_loop())
