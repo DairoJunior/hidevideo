@@ -51,6 +51,13 @@ class UploadRepository:
             )).mappings().first()
             return _record(row)
 
+    def exists(self, upload_id):
+        """Return whether an upload reservation exists in any lifecycle state."""
+        with self._database.get_session() as session:
+            return session.execute(select(uploads.c.id).where(
+                uploads.c.id == uuid.UUID(upload_id)
+            )).first() is not None
+
     def replace_content(self, upload_id, size, checksum, media_facts=None):
         return self.mark_available(upload_id, size=size, checksum=checksum, media_facts=media_facts)
 

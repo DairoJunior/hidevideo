@@ -9,8 +9,12 @@ from backend.storage.file_store import FileStore
 class _MemoryRepository:
     def __init__(self):
         self.records = {}
+        self.create_calls = 0
 
     def create_pending(self, **record):
+        self.create_calls += 1
+        if record["upload_id"] in self.records:
+            raise ValueError("duplicate upload id")
         self.records[record["upload_id"]] = dict(record, state="pending")
 
     def mark_available(self, upload_id, **changes):
@@ -18,7 +22,11 @@ class _MemoryRepository:
         return self.records[upload_id]
 
     def get(self, upload_id):
-        return self.records.get(upload_id)
+        record = self.records.get(upload_id)
+        return record if record and record["state"] == "available" else None
+
+    def exists(self, upload_id):
+        return upload_id in self.records
 
     def mark_deleted(self, upload_id):
         if upload_id in self.records:
@@ -32,6 +40,23 @@ class _MemoryRepository:
 
 
 class PersistentFileStoreTests(unittest.TestCase):
+    def test_finalizing_reserved_upload_does_not_insert_it_twice(self):
+        repository = _MemoryRepository()
+        with tempfile.TemporaryDirectory() as directory:
+            store = FileStore(repository=repository, upload_root=directory)
+            upload_id, destination = store.allocate_upload(
+                "movie.mp4", "00000000-0000-0000-0000-000000000001"
+            )
+            destination.write_bytes(b"video")
+
+            result = store.register_disk_upload(
+                upload_id, destination, "movie.mp4",
+                "00000000-0000-0000-0000-000000000001",
+            )
+
+        self.assertEqual(repository.create_calls, 1)
+        self.assertEqual(result["state"], "available")
+
     def test_full_uuid_and_record_survive_store_reconstruction(self):
         repository = _MemoryRepository()
         with tempfile.TemporaryDirectory() as directory:

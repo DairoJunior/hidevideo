@@ -18,6 +18,9 @@ class MemoryUploadRepository:
     def get(self, upload_id):
         return self.records.get(upload_id)
 
+    def exists(self, upload_id):
+        return upload_id in self.records
+
     def mark_available(self, upload_id, **changes):
         self.records[upload_id].update(changes, state="available")
         return self.records[upload_id]

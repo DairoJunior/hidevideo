@@ -56,7 +56,7 @@ class FileStore:
             raise ValueError("Upload path escapes configured storage root")
         relative = str(path.relative_to(self._root))
         # Tests may call allocation without an owner; create the record here.
-        if not self.repository.get(video_id):
+        if not self.repository.exists(video_id):
             self.repository.create_pending(
                 upload_id=video_id, owner_id=owner_id, filename=filename,
                 media_type=mimetypes.guess_type(filename)[0] or "application/octet-stream",
