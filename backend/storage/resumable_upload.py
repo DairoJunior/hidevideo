@@ -106,3 +106,12 @@ class ResumableUploadService:
         partial.unlink(missing_ok=True)
         final.unlink(missing_ok=True)
         self.repository.abort(upload_id, owner_id)
+
+    def cleanup_expired(self, now):
+        rows = self.repository.expired_incomplete(now)
+        for row in rows:
+            final, partial = self._paths(row)
+            partial.unlink(missing_ok=True)
+            final.unlink(missing_ok=True)
+            self.repository.abort(row["upload_id"], row["owner_id"])
+        return len(rows)

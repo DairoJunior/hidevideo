@@ -1,6 +1,7 @@
 import asyncio
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 from backend.storage.resumable_upload import OffsetConflict, ResumableUploadService
@@ -36,6 +37,9 @@ class MemoryRepository:
             row["state"] = "deleted"
             return True
         return False
+
+    def expired_incomplete(self, now):
+        return [dict(row) for row in self.rows.values() if row.get("expired") and row["state"] == "missing"]
 
 
 class AsyncBytes:
@@ -87,6 +91,15 @@ class ResumableUploadServiceTests(unittest.TestCase):
                 started["upload_id"], "u1", 0, StreamOnly([b"1234", b"5678"])
             ))
             self.assertEqual(result["received_size"], 8)
+
+    def test_expired_partial_files_are_deleted(self):
+        repo = MemoryRepository()
+        with tempfile.TemporaryDirectory() as tmp:
+            service = ResumableUploadService(repo, Path(tmp), chunk_size=8)
+            started = service.start("u1", "movie.mp4", 8, "video/mp4")
+            repo.rows[started["upload_id"]]["expired"] = True
+            self.assertEqual(service.cleanup_expired(datetime.now(timezone.utc)), 1)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
 
 
 if __name__ == "__main__":

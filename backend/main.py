@@ -220,15 +220,22 @@ if frontend_dir.exists():
 async def _cleanup_loop():
     """Background janitor: periodically remove old finished jobs and their
     uploads so storage does not grow unbounded (DoS protection)."""
-    from backend.config import CLEANUP_INTERVAL_SEC, JOB_RETENTION_SEC
+    from backend.config import CLEANUP_INTERVAL_SEC, JOB_RETENTION_SEC, UPLOAD_DIR
     from backend.core.job_manager import job_manager
+    from backend.storage.file_store import file_store
+    from backend.storage.resumable_upload import ResumableUploadService
+    from datetime import datetime, timezone
+    resumable = ResumableUploadService(file_store.repository, UPLOAD_DIR)
 
     while True:
         try:
             await asyncio.sleep(CLEANUP_INTERVAL_SEC)
             removed = job_manager.cleanup_old_jobs(JOB_RETENTION_SEC)
+            removed_partials = resumable.cleanup_expired(datetime.now(timezone.utc))
             if removed:
                 logger.info("Janitor removed %d old job(s).", removed)
+            if removed_partials:
+                logger.info("Janitor removed %d abandoned upload(s).", removed_partials)
         except asyncio.CancelledError:
             break
         except Exception as e:  # never let the janitor crash the loop

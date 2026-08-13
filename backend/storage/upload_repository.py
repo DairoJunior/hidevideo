@@ -72,6 +72,13 @@ class UploadRepository:
             ).values(state="deleted", updated_at=datetime.now(timezone.utc)))
             return result.rowcount == 1
 
+    def expired_incomplete(self, now):
+        with self._database.get_session() as session:
+            rows = session.execute(select(uploads).where(
+                uploads.c.state == "missing", uploads.c.expires_at <= now,
+            )).mappings().all()
+            return [_record(row) for row in rows]
+
     def mark_available(self, upload_id, size, checksum, media_facts=None, **_extra):
         with self._database.get_session() as session:
             row = session.execute(update(uploads).where(uploads.c.id == uuid.UUID(upload_id)).values(
