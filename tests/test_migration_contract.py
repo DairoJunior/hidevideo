@@ -1,6 +1,7 @@
 import importlib
 import os
 import subprocess
+import sys
 import unittest
 
 
@@ -58,7 +59,7 @@ class MigrationContractTests(unittest.TestCase):
             MIGRATION_DATABASE_URL="postgresql+psycopg://migrate:pw@localhost/app",
         )
         result = subprocess.run(
-            ["../../venv/bin/alembic", "upgrade", "head", "--sql"],
+            [sys.executable, "-m", "alembic", "upgrade", "head", "--sql"],
             cwd=os.getcwd(),
             env=environment,
             capture_output=True,

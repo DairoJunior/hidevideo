@@ -5,12 +5,12 @@
 # local/macOS e quebrariam a imagem Docker Linux do servidor.
 
 # --- Web / API ---
-fastapi==0.128.8
-starlette==0.49.3
+fastapi==0.141.1
+starlette==1.6.0
 uvicorn==0.39.0
 anyio==4.12.1
 h11==0.16.0
-python-multipart==0.0.20
+python-multipart==0.0.32
 aiofiles==25.1.0
 websockets==15.0.1
 Jinja2==3.1.6
@@ -30,13 +30,13 @@ ultralytics==8.4.14
 ultralytics-thop==2.0.18
 opencv-python-headless==4.13.0.92
 numpy==2.0.2
-pillow==11.3.0
+pillow==12.3.0
 scipy==1.13.1
 matplotlib==3.9.4
 networkx==3.2.1
 sympy==1.14.0
 mpmath==1.3.0
-filelock==3.19.1
+filelock==3.20.3
 fsspec==2025.10.0
 
 # CLIP (instalado a partir do repositório oficial; no venv local vinha de
@@ -54,15 +54,16 @@ llvmlite==0.43.0
 imageio-ffmpeg==0.6.0
 
 # --- Utilidades ---
-requests==2.32.5
-urllib3==2.6.3
+requests==2.33.0
+urllib3==2.7.0
 certifi==2026.1.4
 charset-normalizer==3.4.4
-idna==3.11
+idna==3.15
 tqdm==4.67.3
-click==8.1.8
+click==8.3.3
 PyYAML==6.0.3
 python-dateutil==2.9.0.post0
+qrcode[pil]==8.2
 six==1.17.0
 packaging==26.0
 psutil==7.2.2
@@ -75,4 +76,4 @@ psycopg[binary]==3.2.9
 psycopg-pool==3.2.6
 stripe==11.4.1           # SDK oficial de pagamentos (Fase 2)
 alembic==1.16.4
-cryptography==45.0.6
+cryptography==50.0.0

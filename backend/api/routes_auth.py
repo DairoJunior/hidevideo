@@ -1,6 +1,8 @@
 """Authentication routes: login (with TOTP 2FA), logout, current user,
 2FA enrollment, and admin user management."""
 
+import base64
+import io
 import logging
 import uuid
 from datetime import datetime, timezone
@@ -8,6 +10,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
+import qrcode
 
 from backend.auth import settings, totp
 from backend.auth.dependencies import (
@@ -173,7 +176,11 @@ async def totp_setup(user: User = Depends(get_current_user)):
     user.totp_enabled = False
     get_user_repository().update(user)
     uri = totp.provisioning_uri(secret, user.username)
-    return {"secret": secret, "otpauth_uri": uri}
+    qr = qrcode.make(uri)
+    buffer = io.BytesIO()
+    qr.save(buffer, format="PNG")
+    qr_data_uri = "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+    return {"secret": secret, "otpauth_uri": uri, "qr_data_uri": qr_data_uri}
 
 
 @router.post("/2fa/verify")

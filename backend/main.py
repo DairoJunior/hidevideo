@@ -20,6 +20,7 @@ from fastapi import Depends, FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend.api.routes_auth import router as auth_router
 from backend.api.routes_upload import router as upload_router
@@ -47,6 +48,16 @@ app = FastAPI(
     description="Educational tool for adversarial perturbation research on videos",
     version="1.0.0",
 )
+
+_allowed_hosts = [
+    host.strip()
+    for host in os.environ.get(
+        "ADVERSARIAL_VIDEO_ALLOWED_HOSTS",
+        "hidevideo.pro,www.hidevideo.pro,127.0.0.1,localhost",
+    ).split(",")
+    if host.strip()
+]
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts)
 
 # CORS. With credentialed cookies, wildcard origins are unsafe, so restrict to
 # explicit local origins (override via ADVERSARIAL_VIDEO_ALLOWED_ORIGINS,
@@ -96,14 +107,13 @@ async def database_maintenance(request, call_next):
 # --- security headers ----------------------------------------------------
 # Content Security Policy. Scripts/styles are local, but the pages use inline
 # <script>/<style> and inline handlers, so 'unsafe-inline' is required to
-# avoid breaking the UI. The only external resource is the 2FA QR image from
-# api.qrserver.com; videos/previews use blob:/data:. WebSocket + fetch stay
-# on the same origin.
+# avoid breaking the UI. Videos/previews and the locally generated 2FA QR use
+# blob:/data:. WebSocket + fetch stay on the same origin.
 _CSP = (
     "default-src 'self'; "
     "script-src 'self' 'unsafe-inline'; "
     "style-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data: blob: https://api.qrserver.com; "
+    "img-src 'self' data: blob:; "
     "media-src 'self' blob:; "
     "connect-src 'self'; "
     "font-src 'self' data:; "

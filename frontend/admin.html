@@ -363,10 +363,8 @@
                 const data = await resp.json().catch(() => ({}));
                 if (!resp.ok) { setMsg(msg, data.detail || 'Falha ao iniciar 2FA.', 'error'); return; }
                 document.getElementById('twofa-secret').textContent = data.secret;
-                // Render QR via a public QR image service using the otpauth URI.
-                const qrSrc = 'https://api.qrserver.com/v1/create-qr-code/?size=180x180&data='
-                    + encodeURIComponent(data.otpauth_uri);
-                document.getElementById('twofa-qr').src = qrSrc;
+                // Rendered locally: the TOTP secret never reaches a third party.
+                document.getElementById('twofa-qr').src = data.qr_data_uri;
                 document.getElementById('twofa-off').classList.add('hidden');
                 document.getElementById('twofa-setup').classList.remove('hidden');
             } catch (e) {
