@@ -70,6 +70,9 @@ reportlab==5.0.0
 polars==1.36.1
 
 # --- Novas libs desta feature (SaaS) ---
-psycopg[binary]==3.2.3   # driver PostgreSQL (Fase 3)
+SQLAlchemy==2.0.43
+psycopg[binary]==3.2.9
+psycopg-pool==3.2.6
 stripe==11.4.1           # SDK oficial de pagamentos (Fase 2)
-alembic==1.14.0          # migrações de schema (Fase 3, opcional)
+alembic==1.16.4
+cryptography==45.0.6
