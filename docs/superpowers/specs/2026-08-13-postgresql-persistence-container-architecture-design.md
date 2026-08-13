@@ -5,7 +5,7 @@
 
 ## 1. Objective
 
-Replace process-local and JSON-backed operational state with durable PostgreSQL persistence while preserving the application's disk-streaming media architecture. The local installation and web deployment use separate databases but share the same schema, migrations, containers, and application behavior.
+Replace process-local and JSON-backed operational state with durable PostgreSQL persistence while preserving the application's disk-streaming media architecture. The local installation uses containerized PostgreSQL; the web test deployment uses Supabase Database from the GPU Brasil application server. The databases remain separate but share the same schema, migrations, repository interfaces, and application behavior.
 
 The design must provide durable users, sessions, uploads, processing history, queue state, results, audit events, retention state, and schema history. Media files and model weights remain outside PostgreSQL in persistent volumes.
 
@@ -39,12 +39,22 @@ PostgreSQL is mandatory in both environments. There is no automatic JSON or in-m
 
 Local and web deployments use separate PostgreSQL instances:
 
-- Local data stays on the user's machine and can operate without a remote database.
-- Web data stays in the server environment.
+- Local data stays on the user's machine in a Docker PostgreSQL volume and can operate without a remote database.
+- Web data stays in a Supabase PostgreSQL project; GPU Brasil stores only application code, models, and 24-hour media artifacts.
 - Both databases use identical Alembic migration files and application repository interfaces.
 - Each database records its current revision in `alembic_version`.
+- The GPU Brasil runtime uses the Supavisor session pooler when its network is IPv4-only. Direct PostgreSQL is used only when IPv6 connectivity is confirmed.
+- Runtime and migration credentials are separate. Runtime uses a least-privilege application role; Alembic uses the migration role only in the explicit migrate service/command.
+- All database connections require TLS. The Supabase project enables SSL enforcement.
+- When GPU Brasil provides a stable public egress IP, Supabase Network Restrictions allow only that `/32` address plus explicitly approved administrative addresses.
 
 Environment files provide distinct credentials and URLs. A local database is never automatically synchronized with the web database.
+
+### Supabase product scope
+
+This phase uses **Supabase Database only**. Supabase Auth, Storage, Realtime, Edge Functions, and browser SDKs are out of scope.
+
+The existing application authentication remains authoritative because it already provides password hashing, HttpOnly/SameSite cookies, durable token revocation, login throttling, per-module authorization, administrator controls, and TOTP. The frontend never receives a Supabase publishable, secret, or service-role key. A future Supabase Auth migration requires its own security design and explicit user approval.
 
 ## 5. Data Ownership
 
@@ -209,7 +219,7 @@ When PostgreSQL is unavailable or the schema is not at the expected revision:
 - `/health/ready` reports database connectivity and migration readiness;
 - connection pools retry/recover without requiring a data fallback.
 
-The database port is not publicly exposed in the web deployment.
+GPU Brasil does not run or expose PostgreSQL. Its inbound firewall denies TCP 5432; the application only initiates an outbound TLS connection to Supabase. Supabase database credentials exist only in server-side secrets/environment configuration.
 
 ## 10. Legacy User Import: Strict One-Time Behavior
 
@@ -249,7 +259,7 @@ Alembic owns all schema changes. The application does not create or alter tables
 
 ## 12. Container Architecture
 
-Common services:
+Common local services:
 
 - `db`: PostgreSQL 16 with a persistent data volume and healthcheck.
 - `migrate`: runs `alembic upgrade head` and exits.
@@ -258,6 +268,8 @@ Common services:
 - `janitor`: retention and storage reconciliation.
 
 The web, worker, janitor, and migrate services use the same application image with different commands.
+
+The GPU Brasil web-test deployment omits the `db` service and supplies Supabase runtime/migration connection strings as secrets. It still runs `migrate`, `web`, `worker`, and `janitor`, with persistent local volumes only for models and 24-hour media artifacts.
 
 ### Dependency isolation and development reload
 
@@ -322,6 +334,9 @@ Progress updates are throttled/coalesced before persistence so per-frame work do
 - User deletion is soft by default to preserve audit history.
 - Paths are normalized relative paths and checked against configured storage roots.
 - PostgreSQL credentials and encryption keys differ between local and web environments.
+- The Supabase runtime role has access only to the private application schema and cannot create schemas, roles, or extensions.
+- Application tables live in a private, non-Data-API schema. No `anon` or `authenticated` grants are created.
+- Supabase Auth and service-role keys are not used by this deployment.
 - Backup and restore procedures use `pg_dump`/`pg_restore` and include migration revision verification.
 
 ## 15. Testing and Acceptance Criteria
@@ -341,7 +356,9 @@ Implementation is accepted when automated tests prove:
 - retention expires physical artifacts after 24 hours while retaining textual history;
 - missing files are reconciled without deleting history;
 - database loss activates the maintenance response and never activates fallback storage;
-- local and web compose variants run the same migration/schema version;
+- local PostgreSQL and Supabase run the same migration/schema version;
+- GPU Brasil can connect through Supavisor session mode with TLS while TCP 5432 remains blocked inbound;
+- the browser bundle contains no Supabase database credentials or privileged API keys;
 - development source reload does not rebuild or reinstall dependency layers;
 - authentication, authorization, IDOR protection, streaming uploads, image/video metadata, and current module tests remain green.
 
@@ -359,4 +376,3 @@ Implementation should proceed in dependency order:
 8. history APIs/UI and retry-from-zero workflow;
 9. backup, restore, and operator documentation;
 10. complete integration, restart, retention, and failure testing.
-
