@@ -19,6 +19,12 @@ MODELS_DIR.mkdir(parents=True, exist_ok=True)
 # Video constraints
 MAX_VIDEO_DURATION_SEC = 300  # 5 minutes
 MAX_VIDEO_SIZE_MB = 500
+MAX_DECODED_VIDEO_BYTES = int(
+    os.environ.get("ADVERSARIAL_VIDEO_MAX_DECODED_BYTES", str(32 * 1024**3))
+)
+MAX_IMAGE_SIZE_MB = int(os.environ.get("ADVERSARIAL_VIDEO_MAX_IMAGE_MB", "20"))
+MAX_IMAGE_DIMENSION = int(os.environ.get("ADVERSARIAL_VIDEO_MAX_IMAGE_DIMENSION", "8192"))
+MAX_IMAGE_PIXELS = int(os.environ.get("ADVERSARIAL_VIDEO_MAX_IMAGE_PIXELS", "40000000"))
 SUPPORTED_FORMATS = {".mp4", ".avi", ".mov", ".mkv"}
 
 # Auto-downscale cap. Videos whose longest side exceeds this are scaled down to
@@ -26,6 +32,12 @@ SUPPORTED_FORMATS = {".mp4", ".avi", ".mov", ".mkv"}
 # very large videos (e.g. 1440x2560) from exhausting RAM and freezing the
 # machine, while normal 1080p videos pass through untouched. 1920 = Full HD.
 PROCESSING_MAX_LONG_SIDE = int(os.environ.get("ADVERSARIAL_VIDEO_MAX_LONG_SIDE", "1920"))
+USE_DISTRIBUTED_WORKERS = os.environ.get("HIDEVIDEO_DISTRIBUTED_WORKERS", "0") == "1"
+MAX_ACTIVE_JOBS_PER_USER = int(os.environ.get("HIDEVIDEO_MAX_ACTIVE_JOBS_PER_USER", "2"))
+MAX_PENDING_JOBS_GLOBAL = int(os.environ.get("HIDEVIDEO_MAX_PENDING_JOBS_GLOBAL", "100"))
+MAX_INCOMPLETE_UPLOADS_PER_USER = int(
+    os.environ.get("HIDEVIDEO_MAX_INCOMPLETE_UPLOADS_PER_USER", "3")
+)
 
 # Storage limits (defense against storage-exhaustion DoS). Override via env.
 # Total bytes allowed across uploads + jobs before new uploads are rejected.

@@ -11,6 +11,11 @@ import cv2
 import numpy as np
 
 from backend.core.ffmpeg_path import get_ffmpeg
+from backend.config import (
+    MAX_DECODED_VIDEO_BYTES,
+    MAX_VIDEO_DURATION_SEC,
+    PROCESSING_MAX_LONG_SIDE,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -21,15 +26,34 @@ def get_video_info(video_path: str) -> dict:
     if not cap.isOpened():
         raise ValueError(f"Cannot open video: {video_path}")
 
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     info = {
-        "fps": cap.get(cv2.CAP_PROP_FPS),
+        "fps": fps,
         "width": int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
         "height": int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)),
-        "total_frames": int(cap.get(cv2.CAP_PROP_FRAME_COUNT)),
-        "duration_sec": cap.get(cv2.CAP_PROP_FRAME_COUNT) / cap.get(cv2.CAP_PROP_FPS),
+        "total_frames": total_frames,
+        "duration_sec": total_frames / fps if fps > 0 else 0,
         "codec": int(cap.get(cv2.CAP_PROP_FOURCC)),
     }
     cap.release()
+    return info
+
+
+def validate_video_facts(info: dict) -> dict:
+    fps = float(info.get("fps") or 0)
+    width = int(info.get("width") or 0)
+    height = int(info.get("height") or 0)
+    frames = int(info.get("total_frames") or 0)
+    duration = float(info.get("duration_sec") or 0)
+    if fps <= 0 or width <= 0 or height <= 0 or frames <= 0 or duration <= 0:
+        raise ValueError("Invalid video stream metadata")
+    if duration > MAX_VIDEO_DURATION_SEC:
+        raise ValueError(f"Video exceeds {MAX_VIDEO_DURATION_SEC} second limit")
+    scale = min(1.0, PROCESSING_MAX_LONG_SIDE / max(width, height))
+    decoded_bytes = int(width * scale) * int(height * scale) * 3 * frames
+    if decoded_bytes > MAX_DECODED_VIDEO_BYTES:
+        raise ValueError("Decoded video exceeds processing memory budget")
     return info
 
 

@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from backend.api.routes_upload import _save_upload_streaming
+from backend.api.routes_upload import _read_upload_bounded, _save_upload_streaming
 from backend.storage.file_store import FileStore
 
 
@@ -74,6 +74,17 @@ class StreamingUploadTests(unittest.TestCase):
                     _save_upload_streaming(upload, store, owner_id="user-1", max_bytes=20)
                 )
             self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_image_body_reader_never_requests_the_whole_upload(self):
+        upload = ChunkOnlyUpload([b"a" * 8, b"b" * 8])
+        content = asyncio.run(_read_upload_bounded(upload, 20))
+        self.assertEqual(content, b"a" * 8 + b"b" * 8)
+        self.assertTrue(all(size > 0 for size in upload.read_sizes))
+
+    def test_image_body_reader_stops_at_the_limit(self):
+        upload = ChunkOnlyUpload([b"a" * 12, b"b" * 12])
+        with self.assertRaisesRegex(ValueError, "exceeds maximum"):
+            asyncio.run(_read_upload_bounded(upload, 20))
 
 
 if __name__ == "__main__":

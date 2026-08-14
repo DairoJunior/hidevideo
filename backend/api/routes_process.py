@@ -11,6 +11,8 @@ from pydantic import BaseModel, Field, field_validator
 from backend.auth.dependencies import get_current_user
 from backend.auth.models import User
 from backend.core.job_manager import job_manager, JobStatus
+from backend.config import USE_DISTRIBUTED_WORKERS
+from backend.storage.job_repository import JobQueueFull
 from backend.storage.file_store import file_store
 
 logger = logging.getLogger(__name__)
@@ -167,6 +169,13 @@ async def start_processing(
     if not user.is_admin and video_meta.get("owner_id") != user.id:
         raise HTTPException(status_code=404, detail=f"Video {request.video_id} not found")
 
+    if request.face_reference_id:
+        reference = file_store.get_file(request.face_reference_id)
+        if not reference or (not user.is_admin and reference.get("owner_id") != user.id):
+            raise HTTPException(status_code=404, detail="Face reference not found")
+        if reference.get("kind") not in {"image", "face_reference"}:
+            raise HTTPException(status_code=400, detail="Invalid face reference")
+
     video_path = video_meta["path"]
 
     # Create job config
@@ -175,29 +184,32 @@ async def start_processing(
     # Create job (owned by the requesting user for per-user result access).
     # It starts as PENDING (queued); the single worker flips it to PROCESSING
     # only when it actually begins running.
-    job = job_manager.create_job(request.video_id, config, owner_id=user.id)
+    try:
+        job = job_manager.create_job(request.video_id, config, owner_id=user.id)
+    except JobQueueFull as exc:
+        raise HTTPException(status_code=429, detail=str(exc))
 
     # Run pipeline in the dedicated single-worker executor so only one job runs
     # at a time; additional jobs queue instead of overwhelming the machine.
-    loop = asyncio.get_event_loop()
-    future = loop.run_in_executor(
-        _pipeline_executor,
-        _run_pipeline_sync,
-        job.job_id,
-        video_path,
-        config,
-    )
+    if not USE_DISTRIBUTED_WORKERS:
+        loop = asyncio.get_event_loop()
+        future = loop.run_in_executor(
+            _pipeline_executor,
+            _run_pipeline_sync,
+            job.job_id,
+            video_path,
+            config,
+        )
 
-    def _on_pipeline_done(fut):
-        exc = fut.exception()
-        if exc:
-            logger.error(f"Pipeline thread exception for job {job.job_id}: {exc}")
-            job_manager.mark_failed(job.job_id, str(exc))
-
-    future.add_done_callback(_on_pipeline_done)
+        def _on_pipeline_done(fut):
+            exc = fut.exception()
+            if exc:
+                logger.error(f"Pipeline thread exception for job {job.job_id}: {exc}")
+                job_manager.mark_failed(job.job_id, str(exc))
+        future.add_done_callback(_on_pipeline_done)
 
     return {
         "job_id": job.job_id,
         "status": job.status.value,
-        "message": "Processing started",
+        "message": "Processing queued" if USE_DISTRIBUTED_WORKERS else "Processing started",
     }

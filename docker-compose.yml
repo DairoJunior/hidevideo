@@ -30,13 +30,13 @@ services:
       # Exponha só localmente; o proxy TLS (Fase 1) é quem publica na internet.
       - "127.0.0.1:8000:8000"
     environment:
-      # --- Banco (Fase 3): se AUTH_DB_URL estiver setado, usa Postgres. ---
-      AUTH_DB_URL: postgresql://${POSTGRES_USER:-adversarial}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-adversarial}
+      # Banco interno: a porta não é publicada no host.
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-adversarial}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-adversarial}
       # --- Auth / sessão ---
       AUTH_SECRET_KEY: ${AUTH_SECRET_KEY:?defina AUTH_SECRET_KEY no .env}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-1}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?defina ADMIN_PASSWORD no .env}
       ADVERSARIAL_VIDEO_ALLOWED_ORIGINS: ${ADVERSARIAL_VIDEO_ALLOWED_ORIGINS:-}
       # --- Stripe (Fase 2) ---
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}

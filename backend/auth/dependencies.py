@@ -5,7 +5,6 @@ Also owns the mandatory PostgreSQL ``UserRepository`` instance.
 
 import logging
 import os
-import secrets
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
@@ -36,10 +35,8 @@ def ensure_initial_admin() -> Optional[str]:
     """Seed the first admin account if no users exist.
 
     The initial credentials come from ``ADMIN_USERNAME`` / ``ADMIN_PASSWORD``
-    env vars. If a password is not supplied, a strong random one is generated
-    and logged ONCE so the operator can capture it. This avoids shipping a
-    hardcoded default password.
-    Returns the generated password if one was generated, else None.
+    env vars. A password is mandatory: reusable administrator credentials are
+    never generated into application logs.
     """
     repo = get_user_repository()
     if repo.count() > 0:
@@ -47,10 +44,10 @@ def ensure_initial_admin() -> Optional[str]:
 
     username = os.environ.get("ADMIN_USERNAME", "admin").strip() or "admin"
     password = os.environ.get("ADMIN_PASSWORD", "").strip()
-    generated = None
     if not password:
-        password = secrets.token_urlsafe(12)
-        generated = password
+        raise RuntimeError(
+            "ADMIN_PASSWORD is required when creating the initial administrator"
+        )
 
     admin = User(
         id=str(uuid.uuid4()),
@@ -61,16 +58,8 @@ def ensure_initial_admin() -> Optional[str]:
         active=True,
     )
     repo.create(admin)
-    if generated:
-        logger.warning(
-            "No users found. Created initial admin '%s' with a GENERATED "
-            "password: %s  (set ADMIN_PASSWORD to control this)",
-            username,
-            generated,
-        )
-    else:
-        logger.info("Created initial admin '%s' from ADMIN_PASSWORD.", username)
-    return generated
+    logger.info("Created initial admin '%s' from protected configuration.", username)
+    return None
 
 
 # --- request-time dependencies -------------------------------------------

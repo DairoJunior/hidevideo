@@ -15,6 +15,11 @@ from backend.workers.lease import (
     renew_lease_statement,
     requeue_expired_statement,
 )
+from backend.config import MAX_ACTIVE_JOBS_PER_USER, MAX_PENDING_JOBS_GLOBAL
+
+
+class JobQueueFull(RuntimeError):
+    pass
 
 
 def _timestamp(value):
@@ -44,6 +49,7 @@ class PostgresJobRepository:
             created_at=_timestamp(row["created_at"]), completed_at=_timestamp(row["completed_at"]),
             result_object_key=row.get("result_object_key"),
             result_storage_backend=row.get("result_storage_backend"),
+            attempt_count=int(row.get("attempt_count") or 0),
         )
 
     def _select(self):
@@ -59,6 +65,25 @@ class PostgresJobRepository:
     def create(self, job):
         now = datetime.now(timezone.utc)
         with self.database.get_session() as session:
+            session.execute(select(func.pg_advisory_xact_lock(884211)))
+            active_states = ("pending", "processing")
+            owner_active = session.execute(select(func.count()).select_from(jobs).where(
+                jobs.c.owner_id == uuid.UUID(job.owner_id), jobs.c.state.in_(active_states)
+            )).scalar_one()
+            total_active = session.execute(select(func.count()).select_from(jobs).where(
+                jobs.c.state.in_(active_states)
+            )).scalar_one()
+            duplicate = session.execute(select(jobs.c.id).where(
+                jobs.c.owner_id == uuid.UUID(job.owner_id),
+                jobs.c.upload_id == uuid.UUID(job.video_id),
+                jobs.c.state.in_(active_states),
+            ).limit(1)).first()
+            if duplicate:
+                raise JobQueueFull("This upload already has an active job")
+            if owner_active >= MAX_ACTIVE_JOBS_PER_USER:
+                raise JobQueueFull("Too many active jobs for this account")
+            if total_active >= MAX_PENDING_JOBS_GLOBAL:
+                raise JobQueueFull("Processing queue is temporarily full")
             session.execute(insert(jobs).values(
                 id=uuid.UUID(job.job_id), owner_id=uuid.UUID(job.owner_id),
                 upload_id=uuid.UUID(job.video_id), module_id=job.config.get("hide_mode", "unknown"),

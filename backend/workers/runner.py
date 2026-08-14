@@ -87,7 +87,10 @@ class WorkerRunner:
                 if not output.is_file():
                     raise FileNotFoundError(output)
                 suffix = output.suffix or ".bin"
-                result_key = f"results/{job.owner_id}/{job.job_id}/output{suffix}"
+                result_key = (
+                    f"results/{job.owner_id}/{job.job_id}/"
+                    f"attempt-{job.attempt_count}/output{suffix}"
+                )
                 self.store.put_file(result_key, output)
                 digest = hashlib.sha256()
                 with output.open("rb") as result_file:

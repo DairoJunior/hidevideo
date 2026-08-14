@@ -79,6 +79,7 @@ class WorkerRunnerTests(unittest.TestCase):
 
         self.assertEqual(repository.completed, [(self._job().job_id, "gpu-a4500-01")])
         self.assertEqual(store.uploaded[0][1], b"result")
+        self.assertIn("/attempt-0/output.mp4", store.uploaded[0][0])
 
     def test_lost_lease_cancels_before_pipeline(self):
         from backend.workers.runner import WorkerRunner, LeaseLost

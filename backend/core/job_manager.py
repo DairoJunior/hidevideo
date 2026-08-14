@@ -49,6 +49,7 @@ class Job:
     workspace_root: Optional[Path] = field(default=None, repr=False, compare=False)
     result_object_key: Optional[str] = field(default=None, repr=False, compare=False)
     result_storage_backend: Optional[str] = field(default=None, repr=False, compare=False)
+    attempt_count: int = field(default=0, repr=False, compare=False)
 
     @property
     def job_dir(self) -> Path:

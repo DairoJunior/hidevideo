@@ -3,10 +3,11 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, insert, select, update
+from sqlalchemy import case, func, insert, select, update
 
 from backend.persistence.database import Database
 from backend.persistence.models import jobs, uploads
+from backend.config import MAX_INCOMPLETE_UPLOADS_PER_USER, MAX_TOTAL_STORAGE_MB
 
 
 def _record(row):
@@ -41,6 +42,18 @@ class UploadRepository:
     def reserve(self, upload_id, owner_id, filename, media_type, path, kind, expected_size):
         now = datetime.now(timezone.utc)
         with self._database.get_session() as session:
+            session.execute(select(func.pg_advisory_xact_lock(884212)))
+            reserved = session.execute(select(func.coalesce(func.sum(case(
+                (uploads.c.state == "missing", uploads.c.expected_size),
+                else_=uploads.c.byte_size,
+            )), 0)).where(uploads.c.state.in_(("missing", "available")))).scalar_one()
+            incomplete = session.execute(select(func.count()).select_from(uploads).where(
+                uploads.c.owner_id == uuid.UUID(owner_id), uploads.c.state == "missing"
+            )).scalar_one()
+            if incomplete >= MAX_INCOMPLETE_UPLOADS_PER_USER:
+                raise ValueError("Too many incomplete uploads for this account")
+            if int(reserved or 0) + expected_size > MAX_TOTAL_STORAGE_MB * 1024 * 1024:
+                raise ValueError("Storage quota exceeded")
             row = session.execute(insert(uploads).values(
                 id=uuid.UUID(upload_id), owner_id=uuid.UUID(owner_id), kind=kind,
                 original_filename=filename, media_type=media_type, storage_path=path,

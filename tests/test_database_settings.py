@@ -24,6 +24,24 @@ class DatabaseSettingsTests(unittest.TestCase):
         self.assertNotEqual(settings.database_url, settings.migration_database_url)
         self.assertEqual(settings.schema, "hidevideo")
 
+    def test_remote_database_requires_verified_tls_and_ca(self):
+        from backend.persistence.settings import DatabaseSettings
+
+        with patch.dict(os.environ, {
+            "DATABASE_URL": "postgresql+psycopg://app:pw@remote.example/app?sslmode=require",
+        }, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "verify-full"):
+                DatabaseSettings.from_env()
+
+    def test_remote_database_accepts_verify_full(self):
+        from backend.persistence.settings import DatabaseSettings
+
+        with patch.dict(os.environ, {
+            "DATABASE_URL": "postgresql+psycopg://app:pw@remote.example/app?sslmode=verify-full",
+            "PGSSLROOTCERT": "/secure/ca.crt",
+        }, clear=True):
+            self.assertIn("verify-full", DatabaseSettings.from_env().database_url)
+
 
 if __name__ == "__main__":
     unittest.main()

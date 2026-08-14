@@ -7,6 +7,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from backend.auth import settings
 from backend.auth.security import decode_token
+from backend.auth.dependencies import get_user_repository
 from backend.core.job_manager import job_manager
 
 router = APIRouter()
@@ -31,7 +32,11 @@ async def websocket_progress(websocket: WebSocket, job_id: str):
     # progress. The token carries the user id (``sub``) and role, so we can
     # enforce this without a repository lookup.
     requester_id = payload.get("sub")
-    is_admin = payload.get("role") == "admin"
+    requester = get_user_repository().get_by_id(requester_id or "")
+    if not requester or not requester.active:
+        await websocket.close(code=1008)
+        return
+    is_admin = requester.is_admin
     owned_job = job_manager.get_job(job_id)
     if owned_job is None or (not is_admin and owned_job.owner_id != requester_id):
         await websocket.close(code=1008)  # policy violation (no id probing)

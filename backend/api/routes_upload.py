@@ -11,6 +11,7 @@ from backend.auth.dependencies import get_current_user
 from backend.auth.models import User
 from backend.config import (
     JOB_RETENTION_SEC,
+    MAX_IMAGE_SIZE_MB,
     MAX_TOTAL_STORAGE_MB,
     MAX_VIDEO_SIZE_MB,
     SUPPORTED_FORMATS,
@@ -19,7 +20,8 @@ from backend.config import (
 from backend.core.ffmpeg_path import get_ffmpeg
 from backend.core.job_manager import job_manager
 from backend.core.magic_bytes import is_valid_signature
-from backend.core.video_io import get_video_info
+from backend.core.image_safety import validate_image_bytes, validate_image_file
+from backend.core.video_io import get_video_info, validate_video_facts
 from backend.storage.file_store import file_store
 from backend.storage.resumable_upload import OffsetConflict, ResumableUploadService
 
@@ -122,9 +124,10 @@ async def complete_resumable_upload(upload_id: str, user: User = Depends(get_cur
             service.abort(upload_id, user.id)
             raise HTTPException(status_code=400, detail="Conteudo do arquivo invalido")
         if kind == "video":
-            facts = get_video_info(str(path))
+            facts = validate_video_facts(get_video_info(str(path)))
             metadata["video_info"] = facts
         else:
+            validate_image_file(path)
             import cv2
             image = cv2.imread(str(path))
             if image is None:
@@ -189,6 +192,19 @@ async def _save_upload_streaming(
         raise
 
 
+async def _read_upload_bounded(upload: UploadFile, max_bytes: int) -> bytes:
+    chunks = []
+    total = 0
+    while True:
+        chunk = await upload.read(_UPLOAD_CHUNK_SIZE)
+        if not chunk:
+            return b"".join(chunks)
+        total += len(chunk)
+        if total > max_bytes:
+            raise ValueError("Upload exceeds maximum allowed size")
+        chunks.append(chunk)
+
+
 @router.post("/api/upload")
 async def upload_video(
     file: UploadFile = File(...), user: User = Depends(get_current_user)
@@ -243,7 +259,7 @@ async def upload_video(
 
     # Get video info
     try:
-        video_info = get_video_info(metadata["path"])
+        video_info = validate_video_facts(get_video_info(metadata["path"]))
         metadata["video_info"] = video_info
         file_store.update_media_facts(metadata["video_id"], video_info)
     except Exception as e:
@@ -362,9 +378,9 @@ async def upload_image(
             detail=f"Formato nao suportado '{ext}'. Use: {sorted(_SUPPORTED_IMAGE_FORMATS)}",
         )
 
-    content = await file.read()
-    size_mb = len(content) / (1024 * 1024)
-    if size_mb > 20:
+    try:
+        content = await _read_upload_bounded(file, MAX_IMAGE_SIZE_MB * 1024 * 1024)
+    except ValueError:
         raise HTTPException(status_code=400, detail="Imagem muito grande. Max: 20 MB")
 
     # Magic-byte check: reject content whose real signature does not match the
@@ -374,6 +390,10 @@ async def upload_image(
             status_code=400,
             detail="O conteudo do arquivo nao corresponde a uma imagem valida.",
         )
+    try:
+        validate_image_bytes(content)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Imagem invalida: {exc}")
 
     # Storage quota (DoS protection), same policy as video upload.
     limit_bytes = MAX_TOTAL_STORAGE_MB * 1024 * 1024
@@ -427,9 +447,9 @@ async def upload_reference_face(
             detail=f"Formato nao suportado '{ext}'. Use: {sorted(_SUPPORTED_IMAGE_FORMATS)}",
         )
 
-    content = await file.read()
-    size_mb = len(content) / (1024 * 1024)
-    if size_mb > 20:
+    try:
+        content = await _read_upload_bounded(file, MAX_IMAGE_SIZE_MB * 1024 * 1024)
+    except ValueError:
         raise HTTPException(status_code=400, detail="Imagem muito grande. Max: 20 MB")
 
     # Magic-byte check: reject content whose real signature does not match the
@@ -439,6 +459,10 @@ async def upload_reference_face(
             status_code=400,
             detail="O conteudo do arquivo nao corresponde a uma imagem valida.",
         )
+    try:
+        validate_image_bytes(content)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Imagem invalida: {exc}")
 
     # Save the image file (tagged with the uploader's id).
     metadata = file_store.save_upload(file.filename, content, owner_id=user.id)

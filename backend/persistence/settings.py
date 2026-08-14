@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from urllib.parse import parse_qs, urlsplit
 
 
 def _positive_int(name: str, default: int) -> int:
@@ -15,6 +16,18 @@ def _positive_int(name: str, default: int) -> int:
     if value < 0:
         raise RuntimeError(f"{name} must not be negative")
     return value
+
+
+def _require_verified_tls(database_url: str) -> None:
+    parsed = urlsplit(database_url)
+    host = (parsed.hostname or "").lower()
+    if host in {"", "localhost", "127.0.0.1", "::1", "db"}:
+        return
+    sslmode = parse_qs(parsed.query).get("sslmode", [os.environ.get("PGSSLMODE", "")])[-1]
+    if sslmode != "verify-full":
+        raise RuntimeError("Remote DATABASE_URL requires sslmode=verify-full")
+    if not (os.environ.get("PGSSLROOTCERT", "").strip()):
+        raise RuntimeError("Remote DATABASE_URL requires PGSSLROOTCERT")
 
 
 @dataclass(frozen=True)
@@ -31,6 +44,7 @@ class DatabaseSettings:
         database_url = os.environ.get("DATABASE_URL", "").strip()
         if not database_url:
             raise RuntimeError("DATABASE_URL is required")
+        _require_verified_tls(database_url)
 
         migration_url = os.environ.get("MIGRATION_DATABASE_URL", "").strip()
         return cls(
