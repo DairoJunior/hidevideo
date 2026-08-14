@@ -368,7 +368,7 @@ async function uploadFileResumable(file, onProgress = () => {}) {
     return { videoId: completed.upload_id || completed.video_id, videoInfo: completed.video_info || completed.image_info || null };
 }
 
-function uploadSingleFile(file, onProgress = () => {}) {
+function uploadSingleFileLegacy(file, onProgress = () => {}) {
     if (!_isImageFile(file) || file.size > RESUMABLE_CHUNK_SIZE) {
         return uploadFileResumable(file, onProgress);
     }
@@ -405,6 +405,25 @@ function uploadSingleFile(file, onProgress = () => {}) {
         };
         xhr.send(formData);
     });
+}
+
+const DIRECT_MULTIPART_UPLOADER = window.HideVideoMultipart
+    ? window.HideVideoMultipart.createMultipartUploader()
+    : null;
+
+function uploadSingleFile(file, onProgress = () => {}) {
+    if (!DIRECT_MULTIPART_UPLOADER || !window.HideVideoMultipart) {
+        return uploadSingleFileLegacy(file, onProgress);
+    }
+    return window.HideVideoMultipart.uploadWithDirectFallback(
+        () => DIRECT_MULTIPART_UPLOADER.upload(file, {
+            onProgress: event => onProgress(event.percent, event.phase),
+        }).then(data => ({
+            videoId: data.upload_id,
+            videoInfo: data.media_info || null,
+        })),
+        () => uploadSingleFileLegacy(file, onProgress),
+    );
 }
 
 async function handleFile(file) {

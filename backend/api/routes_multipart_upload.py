@@ -132,6 +132,7 @@ async def complete_multipart(
             "upload_id": row["upload_id"],
             "state": row["multipart_state"],
             "size": row["size"],
+            "media_info": row.get("video_info") or {},
         }
     except Exception as error:
         return _translate(error)

@@ -37,7 +37,8 @@ class _Service:
 
     def validate_completed(self, upload_id, owner_id):
         self.calls.append(("validate", upload_id, owner_id))
-        return {"upload_id": upload_id, "multipart_state": "available", "size": 20}
+        return {"upload_id": upload_id, "multipart_state": "available", "size": 20,
+                "video_info": {"duration_sec": 10}}
 
     def abort(self, upload_id, owner_id):
         self.calls.append(("abort", upload_id, owner_id))
@@ -94,6 +95,7 @@ class MultipartUploadApiTests(unittest.TestCase):
 
         self.assertEqual(signed["parts"][0]["part_number"], 1)
         self.assertEqual(completed["state"], "available")
+        self.assertEqual(completed["media_info"], {"duration_sec": 10})
         self.assertEqual(self.service.calls[0][2], self.user.id)
         self.assertEqual(self.service.calls[1][2], self.user.id)
         self.assertEqual(self.service.calls[2][2], self.user.id)
