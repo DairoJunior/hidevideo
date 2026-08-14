@@ -29,6 +29,7 @@ from backend.api.routes_results import router as results_router
 from backend.api.routes_export import router as export_router
 from backend.api.websocket_progress import router as ws_router
 from backend.api.routes_health import router as health_router
+from backend.api.routes_workers import router as workers_router
 from backend.auth import settings
 from backend.auth.dependencies import ensure_initial_admin, get_current_user
 from backend.persistence.database import get_database
@@ -152,6 +153,7 @@ _auth = [Depends(get_current_user)]
 # Public auth routes (login/logout/me/2fa/user-mgmt handle their own checks).
 app.include_router(auth_router)
 app.include_router(health_router)
+app.include_router(workers_router)
 
 # Protected API routes (require authentication).
 app.include_router(upload_router, dependencies=_auth)

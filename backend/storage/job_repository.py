@@ -212,6 +212,31 @@ class PostgresJobRepository:
             result = session.execute(requeue_expired_statement(now))
             return result.rowcount
 
+    def worker_status(self):
+        with self.database.get_session() as session:
+            pending = session.execute(select(func.count()).select_from(jobs).where(
+                jobs.c.state == "pending"
+            )).scalar_one()
+            rows = session.execute(select(
+                jobs.c.worker_id,
+                func.count().label("active_jobs"),
+                func.max(jobs.c.lease_expires_at).label("lease_expires_at"),
+            ).where(
+                jobs.c.state == "processing", jobs.c.worker_id.is_not(None),
+            ).group_by(jobs.c.worker_id)).mappings().all()
+            return {
+                "pending_jobs": int(pending),
+                "workers": [
+                    {
+                        "worker_id": row["worker_id"],
+                        "active_jobs": int(row["active_jobs"]),
+                        "lease_expires_at": row["lease_expires_at"].isoformat()
+                        if row["lease_expires_at"] else None,
+                    }
+                    for row in rows
+                ],
+            }
+
     def delete(self, job_id):
         with self.database.get_session() as session:
             result = session.execute(update(jobs).where(jobs.c.id == uuid.UUID(job_id)).values(

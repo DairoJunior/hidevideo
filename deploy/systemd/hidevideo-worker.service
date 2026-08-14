@@ -1,0 +1,26 @@
+[Unit]
+Description=HideVideo private GPU worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hidevideo-worker
+Group=hidevideo-worker
+WorkingDirectory=/opt/hidevideo/app
+EnvironmentFile=/opt/hidevideo/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/hidevideo/venv/bin/python -m backend.workers.cli --worker-id ${HIDEVIDEO_WORKER_ID} --device-index ${HIDEVIDEO_DEVICE_INDEX}
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+MemoryMax=14G
+TasksMax=1024
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/hidevideo
+
+[Install]
+WantedBy=multi-user.target
