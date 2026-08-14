@@ -35,6 +35,10 @@ class _Service:
         self.calls.append(("complete", upload_id, owner_id, parts))
         return {"upload_id": upload_id, "multipart_state": "uploaded_unverified", "size": 20}
 
+    def validate_completed(self, upload_id, owner_id):
+        self.calls.append(("validate", upload_id, owner_id))
+        return {"upload_id": upload_id, "multipart_state": "available", "size": 20}
+
     def abort(self, upload_id, owner_id):
         self.calls.append(("abort", upload_id, owner_id))
         return True
@@ -89,9 +93,10 @@ class MultipartUploadApiTests(unittest.TestCase):
         ))
 
         self.assertEqual(signed["parts"][0]["part_number"], 1)
-        self.assertEqual(completed["state"], "uploaded_unverified")
+        self.assertEqual(completed["state"], "available")
         self.assertEqual(self.service.calls[0][2], self.user.id)
         self.assertEqual(self.service.calls[1][2], self.user.id)
+        self.assertEqual(self.service.calls[2][2], self.user.id)
 
     def test_service_ownership_failures_become_not_found(self):
         class Missing(_Service):

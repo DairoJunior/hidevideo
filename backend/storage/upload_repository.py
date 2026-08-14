@@ -188,6 +188,38 @@ class UploadRepository:
             ))
             return result.rowcount == 1
 
+    def mark_multipart_available(self, upload_id, owner_id, size, checksum, media_facts):
+        with self._database.get_session() as session:
+            row = session.execute(update(uploads).where(
+                uploads.c.id == uuid.UUID(upload_id),
+                uploads.c.owner_id == uuid.UUID(owner_id),
+                uploads.c.multipart_state == "uploaded_unverified",
+            ).values(
+                byte_size=size,
+                received_size=size,
+                content_hash=checksum,
+                media_facts=media_facts,
+                state="available",
+                multipart_state="available",
+                validation_error=None,
+                updated_at=datetime.now(timezone.utc),
+            ).returning(uploads)).mappings().first()
+            return _record(row)
+
+    def mark_validation_failed(self, upload_id, owner_id, message):
+        with self._database.get_session() as session:
+            row = session.execute(update(uploads).where(
+                uploads.c.id == uuid.UUID(upload_id),
+                uploads.c.owner_id == uuid.UUID(owner_id),
+                uploads.c.multipart_state == "uploaded_unverified",
+            ).values(
+                state="deleted",
+                multipart_state="rejected",
+                validation_error=message,
+                updated_at=datetime.now(timezone.utc),
+            ).returning(uploads)).mappings().first()
+            return _record(row)
+
     def latest_available(self, owner_id, now=None):
         """Return the owner's newest upload that is still inside retention."""
         now = now or datetime.now(timezone.utc)

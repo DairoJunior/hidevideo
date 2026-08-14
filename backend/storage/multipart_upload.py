@@ -11,7 +11,9 @@ from backend.config import (
     MULTIPART_PART_SIZE_BYTES,
     MULTIPART_URL_TTL_SEC,
     SUPPORTED_FORMATS,
+    UPLOAD_DIR,
 )
+from backend.core.media_inspection import inspect_object
 
 
 _IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
@@ -19,9 +21,11 @@ _IDEMPOTENCY_RE = re.compile(r"^[A-Za-z0-9._:-]{8,128}$")
 
 
 class MultipartUploadService:
-    def __init__(self, repository, object_store):
+    def __init__(self, repository, object_store, inspector=inspect_object, workspace_root=None):
         self.repository = repository
         self.object_store = object_store
+        self.inspector = inspector
+        self.workspace_root = Path(workspace_root or (UPLOAD_DIR / "validation"))
 
     def _declaration(self, row):
         return row["filename"], int(row["expected_size"]), row["kind"]
@@ -145,3 +149,30 @@ class MultipartUploadService:
         elif row.get("object_key"):
             self.object_store.delete(row["object_key"])
         return self.repository.mark_multipart_aborted(upload_id, owner_id)
+
+    def validate_completed(self, upload_id, owner_id):
+        row = self.repository.get_owned(upload_id, owner_id)
+        if not row:
+            raise FileNotFoundError(upload_id)
+        if row.get("multipart_state") == "available":
+            return row
+        if row.get("multipart_state") != "uploaded_unverified":
+            raise ValueError("Multipart upload is not ready for validation")
+        try:
+            inspection = self.inspector(row, self.object_store, self.workspace_root)
+            available = self.repository.mark_multipart_available(
+                upload_id,
+                owner_id,
+                inspection.byte_size,
+                inspection.sha256,
+                inspection.media_facts,
+            )
+            if not available:
+                raise ValueError("Multipart validation state changed concurrently")
+            return available
+        except Exception as error:
+            try:
+                self.object_store.delete(row["object_key"])
+            finally:
+                self.repository.mark_validation_failed(upload_id, owner_id, str(error)[:500])
+            raise

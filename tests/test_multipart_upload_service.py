@@ -48,6 +48,19 @@ class _Repository:
         row.update(state="deleted", multipart_state="deleted")
         return True
 
+    def mark_multipart_available(self, upload_id, owner_id, size, checksum, media_facts):
+        row = self.get_owned(upload_id, owner_id)
+        if not row or row["multipart_state"] != "uploaded_unverified":
+            return None
+        row.update(size=size, received_size=size, content_hash=checksum,
+                   video_info=media_facts, state="available", multipart_state="available")
+        return row
+
+    def mark_validation_failed(self, upload_id, owner_id, message):
+        row = self.get_owned(upload_id, owner_id)
+        row.update(state="deleted", multipart_state="rejected", validation_error=message)
+        return row
+
 
 class _Metadata:
     def __init__(self, key, size=20 * 1024 * 1024):
@@ -62,6 +75,7 @@ class _Store:
         self.signed = []
         self.aborted = []
         self.completed = []
+        self.deleted = []
         self.parts = {}
 
     def create_multipart(self, key, content_type):
@@ -83,6 +97,10 @@ class _Store:
     def abort_multipart(self, key, upload_id):
         self.aborted.append((key, upload_id))
 
+    def delete(self, key):
+        self.deleted.append(key)
+        return True
+
 
 class MultipartUploadServiceTests(unittest.TestCase):
     def setUp(self):
@@ -91,7 +109,16 @@ class MultipartUploadServiceTests(unittest.TestCase):
         self.owner = str(uuid.uuid4())
         self.repository = _Repository()
         self.store = _Store()
-        self.service = MultipartUploadService(self.repository, self.store)
+        self.inspection = type("Inspection", (), {
+            "byte_size": 20 * 1024 * 1024,
+            "sha256": "a" * 64,
+            "media_facts": {"duration_sec": 10},
+        })()
+        self.service = MultipartUploadService(
+            self.repository,
+            self.store,
+            inspector=lambda row, store, root: self.inspection,
+        )
 
     def test_start_generates_opaque_server_key_and_is_idempotent(self):
         first = self.service.start(
@@ -149,6 +176,21 @@ class MultipartUploadServiceTests(unittest.TestCase):
         self.assertTrue(self.service.abort(started["upload_id"], self.owner))
         self.assertTrue(self.service.abort(started["upload_id"], self.owner))
         self.assertEqual(len(self.store.aborted), 1)
+
+    def test_validation_is_required_before_upload_becomes_available(self):
+        started = self.service.start(
+            self.owner, "movie.mp4", 20 * 1024 * 1024, "video/mp4", "video", "validate-key"
+        )
+        self.service.complete(started["upload_id"], self.owner, [
+            {"part_number": 1, "etag": "etag-1"},
+            {"part_number": 2, "etag": "etag-2"},
+        ])
+
+        available = self.service.validate_completed(started["upload_id"], self.owner)
+
+        self.assertEqual(available["state"], "available")
+        self.assertEqual(available["multipart_state"], "available")
+        self.assertEqual(available["content_hash"], "a" * 64)
 
 
 if __name__ == "__main__":

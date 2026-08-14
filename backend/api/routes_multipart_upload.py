@@ -4,6 +4,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from backend.auth.dependencies import get_current_user
 from backend.auth.models import User
@@ -120,9 +121,13 @@ async def complete_multipart(
     service=Depends(_multipart_service),
 ):
     try:
-        row = service.complete(
-            upload_id, user.id, [part.model_dump() for part in payload.parts]
+        await run_in_threadpool(
+            service.complete,
+            upload_id,
+            user.id,
+            [part.model_dump() for part in payload.parts],
         )
+        row = await run_in_threadpool(service.validate_completed, upload_id, user.id)
         return {
             "upload_id": row["upload_id"],
             "state": row["multipart_state"],
