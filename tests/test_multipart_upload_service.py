@@ -35,6 +35,13 @@ class _Repository:
         row["multipart_state"] = "multipart_completing"
         return row
 
+    def reopen_multipart(self, upload_id, owner_id):
+        row = self.get_owned(upload_id, owner_id)
+        if row and row["multipart_state"] == "multipart_completing":
+            row["multipart_state"] = "multipart_uploading"
+            return row
+        return None
+
     def mark_uploaded_unverified(self, upload_id, owner_id, size, parts):
         row = self.get_owned(upload_id, owner_id)
         row.update(size=size, received_size=size, multipart_parts=parts,
@@ -77,6 +84,8 @@ class _Store:
         self.completed = []
         self.deleted = []
         self.parts = {}
+        self.fail_complete = False
+        self.completed_metadata = None
 
     def create_multipart(self, key, content_type):
         upload_id = f"r2-{len(self.created) + 1}"
@@ -91,8 +100,13 @@ class _Store:
         return list(self.parts.get(upload_id, []))
 
     def complete_multipart(self, key, upload_id, parts):
+        if self.fail_complete:
+            raise OSError("connection lost")
         self.completed.append((key, upload_id, list(parts)))
         return _Metadata(key)
+
+    def head(self, key):
+        return self.completed_metadata
 
     def abort_multipart(self, key, upload_id):
         self.aborted.append((key, upload_id))
@@ -191,6 +205,35 @@ class MultipartUploadServiceTests(unittest.TestCase):
         self.assertEqual(available["state"], "available")
         self.assertEqual(available["multipart_state"], "available")
         self.assertEqual(available["content_hash"], "a" * 64)
+
+    def test_failed_completion_reopens_session_when_r2_has_no_object(self):
+        started = self.service.start(
+            self.owner, "movie.mp4", 20 * 1024 * 1024, "video/mp4", "video", "retry-complete"
+        )
+        self.store.fail_complete = True
+        with self.assertRaisesRegex(OSError, "connection lost"):
+            self.service.complete(started["upload_id"], self.owner, [
+                {"part_number": 1, "etag": "etag-1"},
+                {"part_number": 2, "etag": "etag-2"},
+            ])
+        self.assertEqual(
+            self.repository.rows[started["upload_id"]]["multipart_state"],
+            "multipart_uploading",
+        )
+
+    def test_lost_completion_response_accepts_object_already_present_in_r2(self):
+        started = self.service.start(
+            self.owner, "movie.mp4", 20 * 1024 * 1024, "video/mp4", "video", "lost-response"
+        )
+        self.store.fail_complete = True
+        self.store.completed_metadata = _Metadata(
+            self.repository.rows[started["upload_id"]]["object_key"]
+        )
+        completed = self.service.complete(started["upload_id"], self.owner, [
+            {"part_number": 1, "etag": "etag-1"},
+            {"part_number": 2, "etag": "etag-2"},
+        ])
+        self.assertEqual(completed["multipart_state"], "uploaded_unverified")
 
 
 if __name__ == "__main__":

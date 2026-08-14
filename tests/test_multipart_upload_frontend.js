@@ -6,6 +6,7 @@ const {
     createMultipartUploader,
     fileFingerprint,
     uploadWithDirectFallback,
+    runBounded,
 } = require('../frontend/js/multipart-upload.js');
 
 
@@ -162,4 +163,19 @@ test('legacy transport is used only when direct storage is explicitly unavailabl
         error => error.status === 401,
     );
     assert.equal(legacyCalls, 1);
+});
+
+
+test('batch scheduler runs no more than two files concurrently', async () => {
+    let active = 0;
+    let maximum = 0;
+    const results = await runBounded([1, 2, 3, 4, 5], 2, async value => {
+        active += 1;
+        maximum = Math.max(maximum, active);
+        await new Promise(resolve => setTimeout(resolve, 3));
+        active -= 1;
+        return value * 2;
+    });
+    assert.equal(maximum, 2);
+    assert.deepEqual(results, [2, 4, 6, 8, 10]);
 });

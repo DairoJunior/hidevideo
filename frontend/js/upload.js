@@ -248,7 +248,16 @@ async function compressBatchItem(index) {
 }
 
 async function uploadBatch() {
-    for (let i = 0; i < BATCH_STATE.files.length; i++) {
+    const indexes = BATCH_STATE.files.map((_, index) => index);
+    const runBounded = window.HideVideoMultipart?.runBounded
+        || (async (items, _limit, task) => {
+            const results = [];
+            for (let index = 0; index < items.length; index += 1) {
+                results.push(await task(items[index], index));
+            }
+            return results;
+        });
+    await runBounded(indexes, 2, async (i) => {
         const entry = BATCH_STATE.files[i];
         entry.status = 'uploading';
         renderBatchList();
@@ -270,7 +279,7 @@ async function uploadBatch() {
             console.error(`Upload failed for ${entry.name}:`, err);
         }
         renderBatchList();
-    }
+    });
 
     // Check how many uploaded successfully
     const uploadedCount = BATCH_STATE.files.filter(f => f.status === 'uploaded').length;

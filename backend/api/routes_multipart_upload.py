@@ -80,10 +80,16 @@ async def start_multipart(
     service=Depends(_multipart_service),
 ):
     try:
-        return _public_start(service.start(
-            user.id, payload.filename, payload.size, payload.media_type,
-            payload.kind, payload.idempotency_key,
-        ))
+        row = await run_in_threadpool(
+            service.start,
+            user.id,
+            payload.filename,
+            payload.size,
+            payload.media_type,
+            payload.kind,
+            payload.idempotency_key,
+        )
+        return _public_start(row)
     except Exception as error:
         return _translate(error)
 
@@ -96,7 +102,10 @@ async def sign_multipart_parts(
     service=Depends(_multipart_service),
 ):
     try:
-        return {"parts": service.sign_parts(upload_id, user.id, payload.part_numbers)}
+        parts = await run_in_threadpool(
+            service.sign_parts, upload_id, user.id, payload.part_numbers
+        )
+        return {"parts": parts}
     except Exception as error:
         return _translate(error)
 
@@ -108,7 +117,8 @@ async def multipart_status(
     service=Depends(_multipart_service),
 ):
     try:
-        return _public_start(service.status(upload_id, user.id))
+        row = await run_in_threadpool(service.status, upload_id, user.id)
+        return _public_start(row)
     except Exception as error:
         return _translate(error)
 
@@ -145,6 +155,7 @@ async def abort_multipart(
     service=Depends(_multipart_service),
 ):
     try:
-        return {"ok": bool(service.abort(upload_id, user.id))}
+        result = await run_in_threadpool(service.abort, upload_id, user.id)
+        return {"ok": bool(result)}
     except Exception as error:
         return _translate(error)

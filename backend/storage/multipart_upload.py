@@ -1,6 +1,7 @@
 """Control-plane orchestration for direct private R2 multipart uploads."""
 
 import math
+import logging
 import re
 import uuid
 from pathlib import Path
@@ -18,6 +19,7 @@ from backend.core.media_inspection import inspect_object
 
 _IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
 _IDEMPOTENCY_RE = re.compile(r"^[A-Za-z0-9._:-]{8,128}$")
+logger = logging.getLogger(__name__)
 
 
 class MultipartUploadService:
@@ -126,9 +128,15 @@ class MultipartUploadService:
             if not owned:
                 raise FileNotFoundError(upload_id)
             raise ValueError("Multipart upload is not in a completable state")
-        metadata = self.object_store.complete_multipart(
-            row["object_key"], row["multipart_upload_id"], parts
-        )
+        try:
+            metadata = self.object_store.complete_multipart(
+                row["object_key"], row["multipart_upload_id"], parts
+            )
+        except Exception:
+            metadata = self.object_store.head(row["object_key"])
+            if metadata is None or metadata.size != int(row["expected_size"]):
+                self.repository.reopen_multipart(upload_id, owner_id)
+                raise
         if metadata.size != int(row["expected_size"]):
             self.object_store.delete(row["object_key"])
             self.repository.mark_multipart_aborted(upload_id, owner_id)
@@ -176,3 +184,20 @@ class MultipartUploadService:
             finally:
                 self.repository.mark_validation_failed(upload_id, owner_id, str(error)[:500])
             raise
+
+    def cleanup_expired(self, now, limit=100):
+        removed = 0
+        for row in self.repository.list_expired_multipart(now, limit=limit):
+            try:
+                self.object_store.abort_multipart(
+                    row["object_key"], row["multipart_upload_id"]
+                )
+            except Exception as error:
+                logger.warning(
+                    "Unable to abort expired multipart upload %s: %s",
+                    row["upload_id"], type(error).__name__,
+                )
+                continue
+            if self.repository.mark_multipart_aborted(row["upload_id"], row["owner_id"]):
+                removed += 1
+        return removed

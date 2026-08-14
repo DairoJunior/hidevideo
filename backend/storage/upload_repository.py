@@ -160,6 +160,18 @@ class UploadRepository:
             ).returning(uploads)).mappings().first()
             return _record(row)
 
+    def reopen_multipart(self, upload_id, owner_id):
+        with self._database.get_session() as session:
+            row = session.execute(update(uploads).where(
+                uploads.c.id == uuid.UUID(upload_id),
+                uploads.c.owner_id == uuid.UUID(owner_id),
+                uploads.c.multipart_state == "multipart_completing",
+            ).values(
+                multipart_state="multipart_uploading",
+                updated_at=datetime.now(timezone.utc),
+            ).returning(uploads)).mappings().first()
+            return _record(row)
+
     def mark_uploaded_unverified(self, upload_id, owner_id, size, parts):
         with self._database.get_session() as session:
             row = session.execute(update(uploads).where(
@@ -250,8 +262,19 @@ class UploadRepository:
     def expired_incomplete(self, now):
         with self._database.get_session() as session:
             rows = session.execute(select(uploads).where(
-                uploads.c.state == "missing", uploads.c.expires_at <= now,
+                uploads.c.state == "missing",
+                uploads.c.multipart_state.is_(None),
+                uploads.c.expires_at <= now,
             )).mappings().all()
+            return [_record(row) for row in rows]
+
+    def list_expired_multipart(self, now, limit=100):
+        active = ("multipart_pending", "multipart_uploading", "multipart_completing")
+        with self._database.get_session() as session:
+            rows = session.execute(select(uploads).where(
+                uploads.c.multipart_state.in_(active),
+                uploads.c.expires_at <= now,
+            ).order_by(uploads.c.expires_at).limit(max(1, min(int(limit), 500)))).mappings().all()
             return [_record(row) for row in rows]
 
     def expired_unreferenced(self, now):

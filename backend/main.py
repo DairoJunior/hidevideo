@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import os
+from urllib.parse import urlsplit
 import sys
 from pathlib import Path
 
@@ -111,13 +112,19 @@ async def database_maintenance(request, call_next):
 # <script>/<style> and inline handlers, so 'unsafe-inline' is required to
 # avoid breaking the UI. Videos/previews and the locally generated 2FA QR use
 # blob:/data:. WebSocket + fetch stay on the same origin.
+_r2_endpoint = os.environ.get("R2_ENDPOINT_URL", "").strip()
+_r2_url = urlsplit(_r2_endpoint)
+_r2_connect_origin = (
+    f" {_r2_url.scheme}://{_r2_url.netloc}"
+    if _r2_url.scheme == "https" and _r2_url.netloc else ""
+)
 _CSP = (
     "default-src 'self'; "
     "script-src 'self' 'unsafe-inline'; "
     "style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: blob:; "
     "media-src 'self' blob:; "
-    "connect-src 'self'; "
+    f"connect-src 'self'{_r2_connect_origin}; "
     "font-src 'self' data:; "
     "object-src 'none'; "
     "base-uri 'self'; "
@@ -228,6 +235,9 @@ async def _cleanup_loop():
     from backend.core.job_manager import job_manager
     from backend.storage.file_store import file_store
     from backend.storage.resumable_upload import ResumableUploadService
+    from backend.config import DIRECT_R2_UPLOAD_ENABLED
+    from backend.storage.multipart_upload import MultipartUploadService
+    from backend.storage.object_store import ObjectStore
     from datetime import datetime, timezone
     resumable = ResumableUploadService(
         file_store.repository, UPLOAD_DIR, object_store=file_store.object_store
@@ -238,10 +248,20 @@ async def _cleanup_loop():
             await asyncio.sleep(CLEANUP_INTERVAL_SEC)
             removed = job_manager.cleanup_old_jobs(JOB_RETENTION_SEC)
             removed_partials = resumable.cleanup_expired(datetime.now(timezone.utc))
+            removed_multipart = 0
+            if DIRECT_R2_UPLOAD_ENABLED:
+                try:
+                    removed_multipart = MultipartUploadService(
+                        file_store.repository, ObjectStore.from_environment()
+                    ).cleanup_expired(datetime.now(timezone.utc), limit=100)
+                except Exception as error:
+                    logger.warning("Multipart janitor unavailable: %s", type(error).__name__)
             if removed:
                 logger.info("Janitor removed %d old job(s).", removed)
             if removed_partials:
                 logger.info("Janitor removed %d abandoned upload(s).", removed_partials)
+            if removed_multipart:
+                logger.info("Janitor aborted %d abandoned multipart upload(s).", removed_multipart)
         except asyncio.CancelledError:
             break
         except Exception as e:  # never let the janitor crash the loop

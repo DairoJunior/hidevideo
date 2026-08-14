@@ -219,12 +219,30 @@
         }
     }
 
+    async function runBounded(items, limit, task) {
+        const values = Array.from(items);
+        const results = new Array(values.length);
+        let next = 0;
+        const workerCount = Math.max(1, Math.min(Number(limit) || 1, values.length || 1));
+        const workers = Array.from({ length: workerCount }, async () => {
+            while (true) {
+                const index = next;
+                next += 1;
+                if (index >= values.length) return;
+                results[index] = await task(values[index], index);
+            }
+        });
+        await Promise.all(workers);
+        return results;
+    }
+
     const api = {
         AdaptiveConcurrency,
         MultipartUploadError,
         createMultipartUploader,
         fileFingerprint,
         uploadWithDirectFallback,
+        runBounded,
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     root.HideVideoMultipart = api;

@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Response, status
 
 from backend.persistence.database import get_database
+from backend.config import DIRECT_R2_UPLOAD_ENABLED
 
 router = APIRouter()
 
@@ -17,4 +18,9 @@ def ready(response: Response):
     readiness = get_database().check_ready()
     if not readiness.ready:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
-    return {"ready": readiness.ready, "reason": readiness.reason, "revision": readiness.revision}
+    return {
+        "ready": readiness.ready,
+        "reason": readiness.reason,
+        "revision": readiness.revision,
+        "direct_r2_upload": DIRECT_R2_UPLOAD_ENABLED,
+    }
