@@ -52,6 +52,100 @@ class ObjectStore:
             raise RuntimeError("R2 upload completed but object metadata is unavailable")
         return metadata
 
+    def create_multipart(self, key: str, content_type: str) -> str:
+        safe_key = _validate_key(key)
+        response = self._client.create_multipart_upload(
+            Bucket=self._bucket,
+            Key=safe_key,
+            ContentType=content_type or "application/octet-stream",
+        )
+        upload_id = str(response.get("UploadId", "")).strip()
+        if not upload_id:
+            raise RuntimeError("R2 did not return a multipart upload id")
+        return upload_id
+
+    def presign_upload_part(
+        self,
+        key: str,
+        upload_id: str,
+        part_number: int,
+        expires_sec: int,
+    ) -> str:
+        safe_key = _validate_key(key)
+        if not 1 <= int(part_number) <= 10000:
+            raise ValueError("Multipart part number must be between 1 and 10000")
+        if not 1 <= int(expires_sec) <= 604800:
+            raise ValueError("Presigned URL lifetime must be between 1 and 604800 seconds")
+        return self._client.generate_presigned_url(
+            "upload_part",
+            Params={
+                "Bucket": self._bucket,
+                "Key": safe_key,
+                "UploadId": upload_id,
+                "PartNumber": int(part_number),
+            },
+            ExpiresIn=int(expires_sec),
+        )
+
+    def complete_multipart(self, key: str, upload_id: str, parts: list[dict]) -> ObjectMetadata:
+        safe_key = _validate_key(key)
+        normalized = []
+        seen = set()
+        for part in parts:
+            number = int(part["part_number"])
+            if not 1 <= number <= 10000:
+                raise ValueError("Multipart part number must be between 1 and 10000")
+            if number in seen:
+                raise ValueError("Multipart completion contains a duplicate part number")
+            etag = str(part["etag"]).strip().strip('"')
+            if not etag:
+                raise ValueError("Multipart ETag cannot be empty")
+            seen.add(number)
+            normalized.append({"PartNumber": number, "ETag": etag})
+        if not normalized:
+            raise ValueError("Multipart completion requires at least one part")
+        normalized.sort(key=lambda item: item["PartNumber"])
+        self._client.complete_multipart_upload(
+            Bucket=self._bucket,
+            Key=safe_key,
+            UploadId=upload_id,
+            MultipartUpload={"Parts": normalized},
+        )
+        metadata = self.head(safe_key)
+        if metadata is None:
+            raise RuntimeError("R2 multipart completed but object metadata is unavailable")
+        return metadata
+
+    def abort_multipart(self, key: str, upload_id: str) -> None:
+        safe_key = _validate_key(key)
+        self._client.abort_multipart_upload(
+            Bucket=self._bucket,
+            Key=safe_key,
+            UploadId=upload_id,
+        )
+
+    def list_uploaded_parts(self, key: str, upload_id: str) -> list[dict]:
+        safe_key = _validate_key(key)
+        marker = None
+        parts = []
+        while True:
+            params = {"Bucket": self._bucket, "Key": safe_key, "UploadId": upload_id}
+            if marker is not None:
+                params["PartNumberMarker"] = marker
+            response = self._client.list_parts(**params)
+            for part in response.get("Parts", []):
+                parts.append({
+                    "part_number": int(part["PartNumber"]),
+                    "etag": str(part.get("ETag", "")).strip('"'),
+                    "size": int(part.get("Size", 0)),
+                })
+            if not response.get("IsTruncated"):
+                break
+            marker = response.get("NextPartNumberMarker")
+            if marker is None:
+                raise RuntimeError("R2 multipart listing was truncated without a continuation marker")
+        return sorted(parts, key=lambda item: item["part_number"])
+
     def download_file(self, key: str, destination: Path) -> ObjectMetadata:
         safe_key = _validate_key(key)
         metadata = self.head(safe_key)
