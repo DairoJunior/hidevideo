@@ -21,6 +21,8 @@ class MigrationContractTests(unittest.TestCase):
                 "hidevideo.users",
                 "hidevideo.user_module_permissions",
                 "hidevideo.sessions",
+                "hidevideo.desktop_authorizations",
+                "hidevideo.desktop_sessions",
                 "hidevideo.login_attempts",
                 "hidevideo.uploads",
                 "hidevideo.jobs",

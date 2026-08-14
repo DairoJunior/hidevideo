@@ -56,6 +56,48 @@ sessions = Table(
 Index("ix_sessions_user_id", sessions.c.user_id)
 Index("ix_sessions_expiry", sessions.c.expires_at)
 
+desktop_authorizations = Table(
+    "desktop_authorizations", metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("user_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.users.id", ondelete="CASCADE"), nullable=False),
+    Column("code_hash", String(64), nullable=False, unique=True),
+    Column("pkce_challenge", String(128), nullable=False),
+    Column("public_key", String(128), nullable=False),
+    Column("state_hash", String(64), nullable=False),
+    Column("callback_uri", Text, nullable=False),
+    Column("client_name", String(128), nullable=False),
+    Column("state", String(16), nullable=False, server_default="pending"),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("consumed_at", DateTime(timezone=True)),
+    CheckConstraint("state in ('pending','consumed','expired')", name="ck_desktop_authorizations_state"),
+    schema=SCHEMA,
+)
+Index("ix_desktop_authorizations_expiry", desktop_authorizations.c.expires_at)
+Index("ix_desktop_authorizations_user", desktop_authorizations.c.user_id)
+
+desktop_sessions = Table(
+    "desktop_sessions", metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("family_id", UUID(as_uuid=True), nullable=False),
+    Column("user_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.users.id", ondelete="CASCADE"), nullable=False),
+    Column("public_key", String(128), nullable=False),
+    Column("client_name", String(128), nullable=False),
+    Column("refresh_token_hash", String(64), nullable=False, unique=True),
+    Column("refresh_history", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
+    Column("state", String(16), nullable=False, server_default="active"),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("last_used_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("revoked_at", DateTime(timezone=True)),
+    Column("revoked_reason", Text),
+    CheckConstraint("state in ('active','revoked','expired')", name="ck_desktop_sessions_state"),
+    schema=SCHEMA,
+)
+Index("ix_desktop_sessions_family", desktop_sessions.c.family_id)
+Index("ix_desktop_sessions_user", desktop_sessions.c.user_id)
+Index("ix_desktop_sessions_expiry", desktop_sessions.c.expires_at)
+
 login_attempts = Table(
     "login_attempts", metadata,
     Column("id", BigInteger, primary_key=True, autoincrement=True),
