@@ -115,6 +115,27 @@ class WorkerRunnerTests(unittest.TestCase):
 
         self.assertGreaterEqual(repository.renewals, 2)
 
+    def test_pipeline_result_payload_is_persisted_with_artifact(self):
+        from backend.workers.runner import WorkerRunner
+
+        repository = FakeJobRepository(self._job())
+
+        def image_pipeline(job, source, workspace):
+            output = Path(workspace) / "output.png"
+            output.write_bytes(b"image-result")
+            return {"output_path": str(output), "is_image": True, "score": 0.9}
+
+        with tempfile.TemporaryDirectory() as root:
+            WorkerRunner(
+                worker_id="gpu-a4500-01", job_repository=repository,
+                upload_repository=FakeUploadRepository(), object_store=FakeObjectStore(),
+                pipeline=image_pipeline, workspace_root=Path(root), empty_device_cache=lambda: None,
+            ).run_once()
+
+        self.assertTrue(repository.artifact["payload"]["is_image"])
+        self.assertEqual(repository.artifact["payload"]["score"], 0.9)
+        self.assertEqual(repository.artifact["payload"]["schema_version"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

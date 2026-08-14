@@ -71,9 +71,19 @@ class WorkerRunner:
                     self.jobs, job.job_id, self.worker_id,
                     self.lease_seconds, self.heartbeat_seconds,
                 ) as lease_lost:
-                    output = Path(self.pipeline(job, source, workspace))
+                    pipeline_result = self.pipeline(job, source, workspace)
                 if lease_lost.is_set():
                     raise LeaseLost(job.job_id)
+                if isinstance(pipeline_result, dict):
+                    payload = dict(pipeline_result)
+                    output_value = payload.pop("output_path", None)
+                    if not output_value:
+                        raise ValueError("Pipeline result is missing output_path")
+                    output = Path(output_value)
+                else:
+                    output = Path(pipeline_result)
+                    payload = {}
+                payload.setdefault("schema_version", 1)
                 if not output.is_file():
                     raise FileNotFoundError(output)
                 suffix = output.suffix or ".bin"
@@ -86,7 +96,7 @@ class WorkerRunner:
                 if not self.jobs.complete_owned(
                     job.job_id, self.worker_id, result_key=result_key,
                     byte_size=output.stat().st_size, checksum=digest.hexdigest(),
-                    payload={"schema_version": 1},
+                    payload=payload,
                 ):
                     self.store.delete(result_key)
                     raise LeaseLost(job.job_id)
@@ -111,10 +121,14 @@ def run_worker(worker_id, device_index, stop_event):
 
     def pipeline(job, source, workspace):
         result = run_pipeline(job, str(source))
-        output = result.get("output_path")
-        if not output:
-            output = job.output_image_path if job.config.get("hide_mode", "").startswith("hide_image") else job.output_video_path
-        return Path(output)
+        if not result.get("output_path"):
+            result = dict(result)
+            result["output_path"] = str(
+                job.output_image_path
+                if job.config.get("hide_mode", "").startswith("hide_image")
+                else job.output_video_path
+            )
+        return result
 
     runner = WorkerRunner(
         worker_id=worker_id,
