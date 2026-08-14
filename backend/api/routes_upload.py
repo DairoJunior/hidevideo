@@ -35,7 +35,7 @@ _RESUMABLE_CHUNK_SIZE = 8 * 1024 * 1024
 
 class StartUploadRequest(BaseModel):
     filename: str = Field(min_length=1, max_length=512)
-    size: int = Field(gt=0, le=500 * 1024 * 1024)
+    size: int = Field(gt=0, le=MAX_VIDEO_SIZE_MB * 1024 * 1024)
     media_type: str = Field(default="application/octet-stream", max_length=128)
 
 

@@ -4,6 +4,7 @@
  */
 
 const MAX_BATCH_SIZE = 10;
+const MAX_VIDEO_SIZE_BYTES = 300 * 1024 * 1024;
 const LAST_UPLOAD_KEY = 'hidevideo.lastUploadId';
 
 function rememberUpload(uploadId) {
@@ -414,6 +415,10 @@ async function handleFile(file) {
     }
 
     const isImage = _isImageFile(file);
+    if (!isImage && file.size > MAX_VIDEO_SIZE_BYTES) {
+        alert('O vídeo excede o limite de 300 MB.');
+        return;
+    }
 
     // Show file info
     const uploadInfo = document.getElementById('upload-info');

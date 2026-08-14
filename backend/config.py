@@ -17,8 +17,8 @@ JOBS_DIR.mkdir(parents=True, exist_ok=True)
 MODELS_DIR.mkdir(parents=True, exist_ok=True)
 
 # Video constraints
-MAX_VIDEO_DURATION_SEC = 300  # 5 minutes
-MAX_VIDEO_SIZE_MB = 500
+MAX_VIDEO_DURATION_SEC = int(os.environ.get("HIDEVIDEO_MAX_VIDEO_DURATION_SEC", "120"))
+MAX_VIDEO_SIZE_MB = int(os.environ.get("HIDEVIDEO_MAX_VIDEO_SIZE_MB", "300"))
 MAX_DECODED_VIDEO_BYTES = int(
     os.environ.get("ADVERSARIAL_VIDEO_MAX_DECODED_BYTES", str(32 * 1024**3))
 )
@@ -38,6 +38,17 @@ MAX_PENDING_JOBS_GLOBAL = int(os.environ.get("HIDEVIDEO_MAX_PENDING_JOBS_GLOBAL"
 MAX_INCOMPLETE_UPLOADS_PER_USER = int(
     os.environ.get("HIDEVIDEO_MAX_INCOMPLETE_UPLOADS_PER_USER", "3")
 )
+MULTIPART_PART_SIZE_BYTES = int(
+    os.environ.get("HIDEVIDEO_MULTIPART_PART_BYTES", str(16 * 1024**2))
+)
+MULTIPART_URL_TTL_SEC = int(os.environ.get("HIDEVIDEO_MULTIPART_URL_TTL_SEC", "1800"))
+MULTIPART_MAX_ACTIVE_FILES_PER_USER = int(
+    os.environ.get("HIDEVIDEO_MULTIPART_ACTIVE_FILES", "2")
+)
+MULTIPART_MAX_ACTIVE_PARTS_PER_USER = int(
+    os.environ.get("HIDEVIDEO_MULTIPART_ACTIVE_PARTS", "8")
+)
+DIRECT_R2_UPLOAD_ENABLED = os.environ.get("HIDEVIDEO_DIRECT_R2_UPLOAD", "0") == "1"
 
 # Storage limits (defense against storage-exhaustion DoS). Override via env.
 # Total bytes allowed across uploads + jobs before new uploads are rejected.
