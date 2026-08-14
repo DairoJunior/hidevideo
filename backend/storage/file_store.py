@@ -83,6 +83,10 @@ class FileStore:
             object_key=object_key, storage_backend=storage_backend,
         )
         record = dict(record)
+        # Keep the public API's historical field name while the persistence
+        # layer uses the clearer ``upload_id`` name internally.
+        record.setdefault("upload_id", video_id)
+        record["video_id"] = video_id
         record["path"] = str(path)
         return record
 

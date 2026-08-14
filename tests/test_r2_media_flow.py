@@ -59,6 +59,8 @@ class R2MediaFlowTests(unittest.TestCase):
             record = store.register_disk_upload(upload_id, path, "clip.mp4", "owner-1")
 
         self.assertEqual(record["storage_backend"], "r2")
+        self.assertEqual(record["video_id"], upload_id)
+        self.assertEqual(record["upload_id"], upload_id)
         self.assertEqual(object_store.objects[record["object_key"]], b"video-bytes")
 
     def test_missing_local_file_is_restored_from_private_object_store(self):
