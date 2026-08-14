@@ -245,3 +245,15 @@ class DesktopPairingService:
         if row is None:
             raise ValueError("session_not_found")
         return row
+
+    def list_sessions(self, user_id):
+        rows = self.repository.list_user_sessions(user_id)
+        return [{
+            "session_id": str(row["id"]),
+            "client_name": row["client_name"],
+            "state": row["state"],
+            "created_at": row["created_at"].isoformat(),
+            "last_used_at": row["last_used_at"].isoformat(),
+            "expires_at": row["expires_at"].isoformat(),
+            "revoked_at": row["revoked_at"].isoformat() if row.get("revoked_at") else None,
+        } for row in rows]

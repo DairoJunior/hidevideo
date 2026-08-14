@@ -24,6 +24,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend.api.routes_auth import router as auth_router
+from backend.api.routes_desktop_auth import router as desktop_auth_router
 from backend.api.routes_upload import router as upload_router
 from backend.api.routes_multipart_upload import router as multipart_upload_router
 from backend.api.routes_process import router as process_router
@@ -160,6 +161,7 @@ _auth = [Depends(get_current_user)]
 
 # Public auth routes (login/logout/me/2fa/user-mgmt handle their own checks).
 app.include_router(auth_router)
+app.include_router(desktop_auth_router)
 app.include_router(health_router)
 app.include_router(workers_router)
 

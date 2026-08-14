@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Autorizar HideVideo Desktop</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body class="auth-page">
+  <main class="login-card" aria-labelledby="desktop-auth-title">
+    <p class="eyebrow">CONEXÃO SEGURA</p>
+    <h1 id="desktop-auth-title">Autorizar {{client_name}}</h1>
+    <p>Conecte o aplicativo local à conta <strong>{{username}}</strong>. Sua senha e seu código 2FA não serão enviados ao aplicativo.</p>
+    <form method="post" action="/desktop/authorize">
+      <input type="hidden" name="pkce_challenge" value="{{pkce_challenge}}">
+      <input type="hidden" name="public_key" value="{{public_key}}">
+      <input type="hidden" name="state_hash" value="{{state_hash}}">
+      <input type="hidden" name="callback_uri" value="{{callback_uri}}">
+      <input type="hidden" name="client_name" value="{{client_name}}">
+      <button class="btn btn-primary" type="submit">Autorizar este aplicativo</button>
+    </form>
+    <p class="form-hint">A autorização expira em 60 segundos e só pode ser usada uma vez.</p>
+  </main>
+</body>
+</html>
