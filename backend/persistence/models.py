@@ -139,7 +139,11 @@ uploads = Table(
     CheckConstraint("kind in ('video', 'image', 'face_reference')", name="ck_uploads_kind"),
     CheckConstraint("state in ('available', 'expired', 'deleted', 'missing')", name="ck_uploads_state"),
     CheckConstraint("byte_size >= 0", name="ck_uploads_byte_size"),
-    CheckConstraint("expected_size is null or expected_size between 0 and 314572800", name="ck_uploads_expected_size"),
+    CheckConstraint(
+        "expected_size is null or expected_size between 0 and 314572800 "
+        "or upload_completed_at is not null or state in ('deleted', 'expired')",
+        name="ck_uploads_expected_size",
+    ),
     CheckConstraint("received_size >= 0", name="ck_uploads_received_size"),
     CheckConstraint(
         "multipart_state is null or multipart_state in "

@@ -55,7 +55,8 @@ def upgrade():
     op.create_check_constraint(
         "ck_uploads_expected_size",
         "uploads",
-        "expected_size is null or expected_size between 0 and 314572800",
+        "expected_size is null or expected_size between 0 and 314572800 "
+        "or upload_completed_at is not null or state in ('deleted', 'expired')",
         schema=SCHEMA,
     )
 

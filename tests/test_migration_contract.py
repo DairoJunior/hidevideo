@@ -73,6 +73,10 @@ class MigrationContractTests(unittest.TestCase):
         baseline_sql = result.stdout.split("-- Running upgrade 0001 -> 0002", 1)[0]
         self.assertNotIn("expected_size", baseline_sql)
         self.assertNotIn("desktop_sessions", baseline_sql)
+        self.assertIn(
+            "expected_size between 0 and 314572800 or upload_completed_at is not null",
+            result.stdout.lower(),
+        )
 
 
 if __name__ == "__main__":
