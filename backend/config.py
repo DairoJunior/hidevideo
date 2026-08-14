@@ -1,6 +1,7 @@
 """Global configuration for the adversarial video tool."""
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
 
 # Paths
@@ -33,6 +34,36 @@ MAX_TOTAL_STORAGE_MB = int(os.environ.get("ADVERSARIAL_VIDEO_MAX_STORAGE_MB", "5
 JOB_RETENTION_SEC = int(os.environ.get("ADVERSARIAL_VIDEO_JOB_RETENTION_SEC", "3600"))
 # How often the background janitor runs.
 CLEANUP_INTERVAL_SEC = int(os.environ.get("ADVERSARIAL_VIDEO_CLEANUP_INTERVAL_SEC", "600"))
+
+
+@dataclass(frozen=True)
+class R2Settings:
+    endpoint_url: str
+    bucket: str
+    access_key_id: str
+    secret_access_key: str
+    region: str = "auto"
+
+
+def get_r2_settings() -> R2Settings:
+    """Load a complete private R2 configuration without leaking secret values."""
+    names = (
+        "R2_ENDPOINT_URL",
+        "R2_BUCKET",
+        "R2_ACCESS_KEY_ID",
+        "R2_SECRET_ACCESS_KEY",
+    )
+    values = {name: os.environ.get(name, "").strip() for name in names}
+    missing = [name for name, value in values.items() if not value]
+    if missing:
+        raise ValueError(f"Missing required R2 configuration: {', '.join(missing)}")
+    return R2Settings(
+        endpoint_url=values["R2_ENDPOINT_URL"],
+        bucket=values["R2_BUCKET"],
+        access_key_id=values["R2_ACCESS_KEY_ID"],
+        secret_access_key=values["R2_SECRET_ACCESS_KEY"],
+        region=os.environ.get("R2_REGION", "auto").strip() or "auto",
+    )
 
 # Model settings
 YOLO_MODEL = "yolov8n.pt"
