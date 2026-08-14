@@ -65,7 +65,15 @@ def _b64url_decode(data: str) -> bytes:
     return base64.urlsafe_b64decode(data + pad)
 
 
-def create_token(user_id: str, username: str, role: str) -> str:
+def create_token(
+    user_id: str,
+    username: str,
+    role: str,
+    *,
+    ttl_seconds: Optional[int] = None,
+    client_type: str = "web",
+    session_id: Optional[str] = None,
+) -> str:
     """Create a signed HS256 token carrying the user's id, name and role."""
     now = int(time.time())
     header = {"alg": "HS256", "typ": "JWT"}
@@ -74,10 +82,13 @@ def create_token(user_id: str, username: str, role: str) -> str:
         "username": username,
         "role": role,
         "iat": now,
-        "exp": now + settings.TOKEN_TTL_SECONDS,
+        "exp": now + (settings.TOKEN_TTL_SECONDS if ttl_seconds is None else ttl_seconds),
+        "client_type": client_type,
         # Unique token id so a specific session can be revoked at logout.
         "jti": uuid.uuid4().hex,
     }
+    if session_id:
+        payload["desktop_session_id"] = session_id
     segments = [
         _b64url_encode(json.dumps(header, separators=(",", ":")).encode()),
         _b64url_encode(json.dumps(payload, separators=(",", ":")).encode()),
