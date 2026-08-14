@@ -60,6 +60,17 @@ class DatabaseHealthTests(unittest.TestCase):
         self.assertFalse(readiness.ready)
         self.assertEqual(readiness.reason, "migration_required")
 
+    def test_default_expected_revision_tracks_current_migration_head(self):
+        from backend.persistence.database import Database
+
+        settings = DatabaseSettings(
+            database_url="postgresql+psycopg://app:pw@db/app",
+            migration_database_url="postgresql+psycopg://migrate:pw@db/app",
+        )
+        readiness = Database(settings, engine=_Engine(_Connection("0003"))).check_ready()
+
+        self.assertTrue(readiness.ready)
+
 
 if __name__ == "__main__":
     unittest.main()
