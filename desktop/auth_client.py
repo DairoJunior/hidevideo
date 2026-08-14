@@ -27,6 +27,13 @@ def _hash(value):
 
 
 class JsonHttpClient:
+    def get_json(self, url, headers=None):
+        request_headers = {"Accept": "application/json"}
+        request_headers.update(headers or {})
+        request = urllib.request.Request(url, headers=request_headers, method="GET")
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return json.loads(response.read())
+
     def post_json(self, url, payload, headers=None):
         request_headers = {"Content-Type": "application/json", "Accept": "application/json"}
         request_headers.update(headers or {})
@@ -136,6 +143,15 @@ class DesktopAuthClient:
         self.credential_store.save(json.dumps(stored, separators=(",", ":")))
         self.access_token = credentials["access_token"]
         return self.access_token
+
+    def current_user(self):
+        if not self.access_token:
+            raise ValueError("Desktop access token is not available")
+        response = self.http.get_json(
+            self.base_url + "/api/auth/me",
+            headers={"Authorization": "Bearer " + self.access_token},
+        )
+        return response["user"]
 
     def logout(self):
         try:

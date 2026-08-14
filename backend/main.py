@@ -34,6 +34,7 @@ from backend.api.websocket_progress import router as ws_router
 from backend.api.routes_health import router as health_router
 from backend.api.routes_workers import router as workers_router
 from backend.auth import settings
+from backend.auth.loopback_guard import LoopbackGuardMiddleware
 from backend.auth.dependencies import ensure_initial_admin, get_current_user
 from backend.persistence.database import get_database
 from backend.persistence.maintenance import MaintenanceController, is_maintenance_exempt
@@ -62,6 +63,14 @@ _allowed_hosts = [
     if host.strip()
 ]
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts)
+
+_desktop_launch_secret = os.environ.get("HIDEVIDEO_DESKTOP_LAUNCH_TOKEN", "")
+if _desktop_launch_secret:
+    app.add_middleware(
+        LoopbackGuardMiddleware,
+        launch_secret=_desktop_launch_secret,
+        allowed_host="127.0.0.1",
+    )
 
 # CORS. With credentialed cookies, wildcard origins are unsafe, so restrict to
 # explicit local origins (override via ADVERSARIAL_VIDEO_ALLOWED_ORIGINS,

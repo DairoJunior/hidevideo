@@ -1,4 +1,5 @@
 import os
+import json
 import socket
 import tempfile
 import unittest
@@ -7,6 +8,54 @@ from unittest.mock import patch
 
 
 class DesktopRuntimeTests(unittest.TestCase):
+    def test_authenticate_desktop_refreshes_or_logs_in_and_exports_only_public_user(self):
+        from desktop.launcher import authenticate_desktop
+
+        class Paths:
+            data_root = Path("/private/tmp/hidevideo-test-data")
+
+        class Client:
+            def __init__(self, base_url, credential_store):
+                self.base_url = base_url
+                self.credential_store = credential_store
+                self.logged_in = False
+
+            def refresh(self):
+                raise ValueError("no session")
+
+            def login(self):
+                self.logged_in = True
+
+            def current_user(self):
+                return {
+                    "id": "22222222-2222-2222-2222-222222222222",
+                    "username": "owner@example.com",
+                    "role": "user",
+                    "active": True,
+                    "allowed_modules": ["hide_video_1"],
+                }
+
+        client = None
+
+        def client_factory(base_url, credential_store):
+            nonlocal client
+            client = Client(base_url, credential_store)
+            return client
+
+        with patch.dict(os.environ, {"HIDEVIDEO_WEB_URL": "https://hidevideo.pro"}, clear=False):
+            result = authenticate_desktop(
+                Paths(),
+                client_factory=client_factory,
+                store_factory=lambda **_kwargs: object(),
+            )
+            exported = json.loads(os.environ["HIDEVIDEO_DESKTOP_USER_JSON"])
+
+        self.assertIs(result, client)
+        self.assertTrue(client.logged_in)
+        self.assertEqual(exported["username"], "owner@example.com")
+        self.assertNotIn("access_token", exported)
+        self.assertNotIn("refresh_token", exported)
+
     def test_configure_runtime_uses_external_writable_data_directories(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             resource_root = Path(temp_dir) / "resources"

@@ -66,6 +66,16 @@ class _Http:
             return {"ok": True}
         raise AssertionError(url)
 
+    def get_json(self, url, headers=None):
+        self.calls.append((url, None, dict(headers or {})))
+        return {"user": {
+            "id": "22222222-2222-2222-2222-222222222222",
+            "username": "owner@example.com",
+            "role": "user",
+            "active": True,
+            "allowed_modules": ["hide_video_1", "hide_image_1"],
+        }}
+
 
 class DesktopAuthClientTests(unittest.TestCase):
     def setUp(self):
@@ -126,6 +136,16 @@ class DesktopAuthClientTests(unittest.TestCase):
         self.client.logout()
         self.assertIsNone(self.vault.value)
         self.assertIsNone(self.client.access_token)
+
+    def test_current_user_uses_memory_access_token_without_persisting_it(self):
+        self.client.login()
+        user = self.client.current_user()
+
+        self.assertEqual(user["username"], "owner@example.com")
+        self.assertEqual(
+            self.http.calls[-1][2]["Authorization"], "Bearer memory-access"
+        )
+        self.assertNotIn("access_token", self.vault.saved[-1])
 
     def test_failed_or_timed_out_login_always_closes_listener_and_saves_nothing(self):
         class Timeout(_Listener):

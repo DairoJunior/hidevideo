@@ -184,7 +184,7 @@ Run: `../../venv/bin/python -m unittest tests.test_desktop_loopback_security -v`
 
 - [ ] **Step 3: Implement the guard and launcher integration**
 
-Generate 32 random bytes at launch, inject them only through an HttpOnly Strict cookie set during native window initialization, bind Uvicorn only to `127.0.0.1`, and destroy tokens/session keys when the window closes.
+Generate 32 random bytes at launch and bind Uvicorn only to `127.0.0.1`. Open a dedicated bootstrap document with no external content; inject the launch secret from native memory using the webview bridge (never a URL), exchange it once for an HttpOnly SameSite=Strict cookie, erase the bootstrap document and native launch secret, then open the application. Destroy remaining access/session keys when the window closes.
 
 - [ ] **Step 4: Run the tests and verify GREEN**
 

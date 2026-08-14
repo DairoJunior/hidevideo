@@ -3,6 +3,7 @@
 Also owns the mandatory PostgreSQL ``UserRepository`` instance.
 """
 
+import json
 import logging
 import os
 import uuid
@@ -12,7 +13,7 @@ from typing import Optional
 from fastapi import Depends, HTTPException, Request, status
 
 from backend.auth import settings
-from backend.auth.models import ROLE_ADMIN, User
+from backend.auth.models import ALL_MODULES, ROLE_ADMIN, User
 from backend.auth.postgres_user_repository import PostgresUserRepository
 from backend.auth.security import decode_token, hash_password
 from backend.auth.user_repository import UserRepository
@@ -80,6 +81,25 @@ def get_current_user(request: Request) -> User:
     Raises 401 if missing/invalid/expired, or if the account no longer exists
     or is inactive.
     """
+    if getattr(request.state, "desktop_launch_authenticated", False):
+        try:
+            value = json.loads(os.environ.get("HIDEVIDEO_DESKTOP_USER_JSON", ""))
+            if not value.get("active", False):
+                raise ValueError("inactive")
+            uuid.UUID(value["id"])
+            if value.get("role") not in {"admin", "user"}:
+                raise ValueError("role")
+            allowed = [module for module in value.get("allowed_modules", []) if module in ALL_MODULES]
+            return User(
+                id=value["id"], username=value["username"], password_hash="",
+                role=value["role"], active=True, allowed_modules=allowed,
+            )
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Desktop account context is unavailable",
+            )
+
     token = _extract_token(request)
     if not token:
         raise HTTPException(
