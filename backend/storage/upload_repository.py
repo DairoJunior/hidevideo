@@ -132,8 +132,14 @@ class UploadRepository:
                 uploads.c.id == uuid.UUID(upload_id)
             )).first() is not None
 
-    def replace_content(self, upload_id, size, checksum, media_facts=None):
-        return self.mark_available(upload_id, size=size, checksum=checksum, media_facts=media_facts)
+    def replace_content(
+        self, upload_id, size, checksum, media_facts=None,
+        object_key=None, storage_backend=None,
+    ):
+        return self.mark_available(
+            upload_id, size=size, checksum=checksum, media_facts=media_facts,
+            object_key=object_key, storage_backend=storage_backend,
+        )
 
     def mark_deleted(self, upload_id):
         with self._database.get_session() as session:

@@ -42,10 +42,17 @@ class PostgresJobRepository:
             ),
             config=dict(row["config"]), results=results or None, error=row["error_summary"],
             created_at=_timestamp(row["created_at"]), completed_at=_timestamp(row["completed_at"]),
+            result_object_key=row.get("result_object_key"),
+            result_storage_backend=row.get("result_storage_backend"),
         )
 
     def _select(self):
-        return select(jobs, job_results.c.payload.label("result_payload")).outerjoin(
+        return select(
+            jobs,
+            job_results.c.payload.label("result_payload"),
+            job_results.c.object_key.label("result_object_key"),
+            job_results.c.storage_backend.label("result_storage_backend"),
+        ).outerjoin(
             job_results, job_results.c.job_id == jobs.c.id
         )
 
@@ -170,11 +177,34 @@ class PostgresJobRepository:
             )
             return result.rowcount == 1
 
-    def complete_owned(self, job_id: str, worker_id: str) -> bool:
+    def complete_owned(
+        self, job_id: str, worker_id: str, *, result_key=None,
+        byte_size=None, checksum=None, payload=None,
+    ) -> bool:
         now = datetime.now(timezone.utc)
         with self.database.get_session() as session:
             result = session.execute(complete_owned_statement(job_id, worker_id, now))
-            return result.rowcount == 1
+            if result.rowcount != 1:
+                return False
+            if result_key:
+                result_payload = dict(payload or {})
+                result_payload.setdefault("schema_version", 1)
+                session.execute(pg_insert(job_results).values(
+                    job_id=uuid.UUID(job_id), payload=result_payload,
+                    object_key=result_key, storage_backend="r2",
+                    byte_size=byte_size, checksum=checksum,
+                    artifact_state="available", created_at=now,
+                    expires_at=now + self.retention,
+                ).on_conflict_do_update(
+                    index_elements=[job_results.c.job_id],
+                    set_={
+                        "payload": result_payload, "object_key": result_key,
+                        "storage_backend": "r2", "byte_size": byte_size,
+                        "checksum": checksum, "artifact_state": "available",
+                        "expires_at": now + self.retention,
+                    },
+                ))
+            return True
 
     def requeue_expired(self, now=None) -> int:
         now = now or datetime.now(timezone.utc)

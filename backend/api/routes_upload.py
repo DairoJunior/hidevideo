@@ -133,6 +133,10 @@ async def complete_resumable_upload(upload_id: str, user: User = Depends(get_cur
             metadata["image_info"] = facts
             metadata["is_image"] = True
         file_store.update_media_facts(upload_id, facts)
+        shared = file_store.publish_shared(upload_id)
+        if shared:
+            metadata["object_key"] = shared.get("object_key")
+            metadata["storage_backend"] = shared.get("storage_backend")
         return metadata
     except HTTPException:
         raise

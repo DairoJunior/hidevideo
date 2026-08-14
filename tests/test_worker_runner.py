@@ -21,8 +21,9 @@ class FakeJobRepository:
         self.renewals += 1
         return self.renew
 
-    def complete_owned(self, job_id, worker_id):
+    def complete_owned(self, job_id, worker_id, **artifact):
         self.completed.append((job_id, worker_id))
+        self.artifact = artifact
         return True
 
 

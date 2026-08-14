@@ -69,6 +69,12 @@ def _get_completed_job(job_id: str, user: User):
         )
 
     output_path = job.output_image_path if _job_is_image(job) else job.output_video_path
+    if not output_path.exists() and job.result_object_key:
+        try:
+            from backend.storage.object_store import ObjectStore
+            ObjectStore.from_environment().download_file(job.result_object_key, output_path)
+        except Exception as exc:
+            logger.warning("Unable to restore private result %s: %s", job_id, exc)
     if not output_path.exists():
         raise HTTPException(status_code=404, detail="Output file not found")
 

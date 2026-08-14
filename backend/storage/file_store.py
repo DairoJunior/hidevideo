@@ -2,6 +2,7 @@
 
 import hashlib
 import mimetypes
+import os
 import shutil
 import uuid
 from pathlib import Path
@@ -13,10 +14,18 @@ from backend.storage.upload_repository import UploadRepository
 
 
 class FileStore:
-    def __init__(self, repository=None, upload_root=None):
+    def __init__(self, repository=None, upload_root=None, object_store=None):
         self._repository = repository
+        self._object_store = object_store
         self._root = Path(upload_root or UPLOAD_DIR).resolve()
         self._root.mkdir(parents=True, exist_ok=True)
+
+    @property
+    def object_store(self):
+        if self._object_store is None and os.environ.get("R2_ENDPOINT_URL"):
+            from backend.storage.object_store import ObjectStore
+            self._object_store = ObjectStore.from_environment()
+        return self._object_store
 
     @property
     def repository(self):
@@ -62,8 +71,16 @@ class FileStore:
                 media_type=mimetypes.guess_type(filename)[0] or "application/octet-stream",
                 path=relative, kind="image" if Path(filename).suffix.lower() in {".jpg", ".jpeg", ".png"} else "video",
             )
+        object_key = None
+        storage_backend = None
+        if self.object_store is not None:
+            suffix = Path(filename).suffix.lower() or ".bin"
+            object_key = f"uploads/{owner_id}/{video_id}/source{suffix}"
+            self.object_store.put_file(object_key, path)
+            storage_backend = "r2"
         record = self.repository.mark_available(
-            video_id, size=path.stat().st_size, checksum=self._checksum(path), media_facts={}
+            video_id, size=path.stat().st_size, checksum=self._checksum(path), media_facts={},
+            object_key=object_key, storage_backend=storage_backend,
         )
         record = dict(record)
         record["path"] = str(path)
@@ -79,8 +96,30 @@ class FileStore:
         if not record:
             return None
         record = dict(record)
-        record["path"] = str(self._resolve_relative(record["path"]))
+        local_path = self._resolve_relative(record["path"])
+        if not local_path.exists() and record.get("object_key") and self.object_store is not None:
+            self.object_store.download_file(record["object_key"], local_path)
+        record["path"] = str(local_path)
         return record
+
+    def publish_shared(self, video_id):
+        record = self.repository.get(video_id)
+        if not record:
+            return None
+        if self.object_store is None:
+            return record
+        path = self._resolve_relative(record["path"])
+        if not path.is_file():
+            raise FileNotFoundError(path)
+        object_key = record.get("object_key") or (
+            f"uploads/{record['owner_id']}/{video_id}/source{path.suffix.lower() or '.bin'}"
+        )
+        self.object_store.put_file(object_key, path)
+        return self.repository.mark_available(
+            video_id, size=path.stat().st_size, checksum=self._checksum(path),
+            media_facts=record.get("video_info", {}), object_key=object_key,
+            storage_backend="r2",
+        )
 
     def get_path(self, video_id):
         record = self.get_file(video_id)
@@ -95,7 +134,10 @@ class FileStore:
         updated = self.repository.replace_content(
             video_id, size=destination.stat().st_size, checksum=self._checksum(destination),
             media_facts=record.get("video_info", {}),
+            object_key=record.get("object_key"), storage_backend=record.get("storage_backend"),
         )
+        if record.get("object_key") and self.object_store is not None:
+            self.object_store.put_file(record["object_key"], destination)
         if updated:
             updated = dict(updated)
             updated["path"] = str(destination)
@@ -114,11 +156,13 @@ class FileStore:
         return updated
 
     def delete_file(self, video_id):
-        record = self.get_file(video_id)
+        record = self.repository.get(video_id)
         if record:
-            path = Path(record["path"])
+            path = self._resolve_relative(record["path"])
             path.unlink(missing_ok=True)
             path.with_suffix(".pt").unlink(missing_ok=True)
+            if record.get("object_key") and self.object_store is not None:
+                self.object_store.delete(record["object_key"])
         self.repository.mark_deleted(video_id)
 
     def cleanup_all(self):

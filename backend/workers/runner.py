@@ -2,6 +2,7 @@
 
 import logging
 import threading
+import hashlib
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -78,7 +79,15 @@ class WorkerRunner:
                 suffix = output.suffix or ".bin"
                 result_key = f"results/{job.owner_id}/{job.job_id}/output{suffix}"
                 self.store.put_file(result_key, output)
-                if not self.jobs.complete_owned(job.job_id, self.worker_id):
+                digest = hashlib.sha256()
+                with output.open("rb") as result_file:
+                    for chunk in iter(lambda: result_file.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                if not self.jobs.complete_owned(
+                    job.job_id, self.worker_id, result_key=result_key,
+                    byte_size=output.stat().st_size, checksum=digest.hexdigest(),
+                    payload={"schema_version": 1},
+                ):
                     self.store.delete(result_key)
                     raise LeaseLost(job.job_id)
                 return True
