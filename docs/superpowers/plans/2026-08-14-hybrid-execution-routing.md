@@ -25,35 +25,35 @@
 
 **Files:** Create `backend/core/capabilities.py`, `backend/core/execution_policy.py`; Test `tests/test_execution_policy.py`.
 
-- [ ] Write failing tests for privacy fields, weak/strong machines, all six modules and explicit overrides.
-- [ ] Run RED: `../../venv/bin/python -m unittest tests.test_execution_policy -v`.
-- [ ] Implement coarse capability collection, module profiles and explainable `recommend_route`.
-- [ ] Run GREEN and commit `feat: add hybrid execution policy`.
+- [x] Write failing tests for privacy fields, weak/strong machines, all six modules and explicit overrides.
+- [x] Run RED: `../../venv/bin/python -m unittest tests.test_execution_policy -v`.
+- [x] Implement coarse capability collection, module profiles and explainable `recommend_route`.
+- [x] Run GREEN and commit `feat: add hybrid execution policy`.
 
 ### Task 2: Enforce execution routes in the API and queue
 
 **Files:** Create `backend/api/routes_runtime.py`; Modify `backend/api/routes_process.py`, `backend/main.py`; Test `tests/test_execution_routing_api.py`.
 
-- [ ] Write failing tests for runtime report, web/local rejection, automatic resolution, authorization and persisted route/reasons.
-- [ ] Run RED.
-- [ ] Add authenticated `/api/runtime/capabilities` and `/api/runtime/recommend`; add `execution_route` to `ProcessRequest`; resolve and persist route before queueing.
-- [ ] Run GREEN and commit `feat: enforce hybrid execution routes`.
+- [x] Write failing tests for runtime report, web/local rejection, automatic resolution, authorization and persisted route/reasons.
+- [x] Run RED.
+- [x] Add authenticated `/api/runtime/capabilities` and `/api/runtime/recommend`; add `execution_route` to `ProcessRequest`; resolve and persist route before queueing.
+- [x] Run GREEN and commit `feat: enforce hybrid execution routes`.
 
 ### Task 3: Show route controls before upload completes
 
 **Files:** Modify `frontend/index.html`, `frontend/js/app.js`, `frontend/css/styles.css`; Create `frontend/js/execution-routing.js`; Test `tests/test_execution_routing_frontend.js`.
 
-- [ ] Write failing node tests for three routes, explanation text, desktop/web constraints and configuration visibility during upload.
-- [ ] Run RED: `node --test tests/test_execution_routing_frontend.js`.
-- [ ] Implement accessible route cards and recommendation rendering; serialize `execution_route`; do not hide module controls while multipart upload runs.
-- [ ] Run GREEN and commit `feat: add hybrid route controls`.
+- [x] Write failing node tests for three routes, explanation text, desktop/web constraints and configuration visibility during upload.
+- [x] Run RED: `node --test tests/test_execution_routing_frontend.js`.
+- [x] Implement accessible route cards and recommendation rendering; serialize `execution_route`; do not hide module controls while multipart upload runs.
+- [x] Run GREEN and commit `feat: add hybrid route controls`.
 
 ### Task 4: Verify the hybrid slice
 
 **Files:** Modify this plan.
 
-- [ ] Run focused policy/API/frontend tests.
-- [ ] Run all Python and JavaScript suites, compilation and `git diff --check`.
-- [ ] Verify weak-machine fallbacks, bounded single-worker local execution and no fingerprint fields.
-- [ ] Keep cloud/local rollout flags conservative until production migration and desktop packaging smoke pass.
-- [ ] Commit `docs: verify hybrid execution routing`.
+- [x] Run focused policy/API/frontend tests.
+- [x] Run all Python and JavaScript suites, compilation and `git diff --check`.
+- [x] Verify weak-machine fallbacks, bounded single-worker local execution and no fingerprint fields.
+- [x] Keep cloud/local rollout flags conservative until production migration and desktop packaging smoke pass.
+- [x] Commit `docs: verify hybrid execution routing`.
