@@ -1,7 +1,9 @@
 import tempfile
 import time
 import unittest
+import os
 from pathlib import Path
+from unittest.mock import patch
 
 from backend.core.job_manager import Job
 
@@ -135,6 +137,39 @@ class WorkerRunnerTests(unittest.TestCase):
         self.assertTrue(repository.artifact["payload"]["is_image"])
         self.assertEqual(repository.artifact["payload"]["score"], 0.9)
         self.assertEqual(repository.artifact["payload"]["schema_version"], 1)
+
+    def test_worker_configures_shared_model_cache_before_loading_pipeline(self):
+        from backend.workers.runner import _configure_worker_environment
+
+        with tempfile.TemporaryDirectory() as model_root, patch.dict(
+            os.environ,
+            {"ADVERSARIAL_VIDEO_MODEL_DIR": model_root},
+            clear=False,
+        ):
+            os.environ.pop("TORCH_HOME", None)
+            _configure_worker_environment(2)
+
+            self.assertEqual(os.environ["CUDA_VISIBLE_DEVICES"], "2")
+            self.assertEqual(
+                os.environ["TORCH_HOME"], str(Path(model_root).resolve() / "torch")
+            )
+
+    def test_distributed_pipeline_does_not_mutate_legacy_job_lifecycle(self):
+        from backend.workers.runner import _run_job_pipeline
+
+        job = self._job()
+        observed = {}
+
+        def pipeline_runner(received_job, source, **kwargs):
+            observed.update(kwargs)
+            return {"output_path": "/tmp/result.mp4"}
+
+        result = _run_job_pipeline(
+            job, Path("/tmp/input.mp4"), Path("/tmp/work"), pipeline_runner
+        )
+
+        self.assertFalse(observed["manage_job_lifecycle"])
+        self.assertEqual(result["output_path"], "/tmp/result.mp4")
 
 
 if __name__ == "__main__":

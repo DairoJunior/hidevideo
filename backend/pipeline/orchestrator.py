@@ -55,6 +55,7 @@ def run_pipeline(
     job: Job,
     video_path: str,
     progress_callback: Optional[Callable] = None,
+    manage_job_lifecycle: bool = True,
 ) -> Dict[str, Any]:
     """Execute the full adversarial perturbation pipeline.
 
@@ -78,11 +79,12 @@ def run_pipeline(
     def progress(pct, msg):
         if progress_callback:
             progress_callback(pct, msg)
-        job_manager.update_progress(
-            job.job_id,
-            percent=pct,
-            stage=msg,
-        )
+        if manage_job_lifecycle:
+            job_manager.update_progress(
+                job.job_id,
+                percent=pct,
+                stage=msg,
+            )
 
     try:
         hide_mode = config.get("hide_mode", "hide_video_1")
@@ -90,13 +92,17 @@ def run_pipeline(
 
         # HV4: adversarial ASR audio attack — audio-only, bypasses frame pipeline.
         if hide_mode == "hide_video_4":
-            return _run_hv4_pipeline(job, video_path, config, progress)
+            return _run_hv4_pipeline(
+                job, video_path, config, progress, manage_job_lifecycle
+            )
 
         # Image modules: a single still image is a "1-frame video". Route it to
         # the dedicated (much simpler) image pipeline that reuses the same
         # adversarial engine on one frame and writes a PNG.
         if hide_mode in ("hide_image_1", "hide_image_2"):
-            return _run_image_pipeline(job, video_path, config, progress)
+            return _run_image_pipeline(
+                job, video_path, config, progress, manage_job_lifecycle
+            )
 
         # Resolve quality preset
         quality = config.get("quality", "standard")
@@ -223,6 +229,7 @@ def run_pipeline(
                 job, video_path, attack_config, text_prompts,
                 batch_size, progress, audio_perturb_config,
                 metadata_config=metadata_config,
+                manage_job_lifecycle=manage_job_lifecycle,
             )
 
         # For Hide Video 2 (LSB), process every frame (fast, no GPU)
@@ -494,13 +501,15 @@ def run_pipeline(
         if robustness_metrics:
             results["robustness_metrics"] = robustness_metrics
 
-        job_manager.mark_completed(job.job_id, results)
+        if manage_job_lifecycle:
+            job_manager.mark_completed(job.job_id, results)
         return results
 
     except Exception as e:
         error_msg = f"{type(e).__name__}: {str(e)}\n{traceback.format_exc()}"
         logger.error(f"Pipeline failed: {error_msg}")
-        job_manager.mark_failed(job.job_id, error_msg)
+        if manage_job_lifecycle:
+            job_manager.mark_failed(job.job_id, error_msg)
         raise
 
 
@@ -509,6 +518,7 @@ def _run_image_pipeline(
     image_path: str,
     config: dict,
     progress,
+    manage_job_lifecycle: bool = True,
 ) -> dict:
     """Run the adversarial pipeline on a single still image.
 
@@ -666,7 +676,8 @@ def _run_image_pipeline(
     if robustness_metrics:
         results["robustness_metrics"] = robustness_metrics
 
-    job_manager.mark_completed(job.job_id, results)
+    if manage_job_lifecycle:
+        job_manager.mark_completed(job.job_id, results)
     return results
 
 
@@ -675,6 +686,7 @@ def _run_hv4_pipeline(
     video_path: str,
     config: dict,
     progress,
+    manage_job_lifecycle: bool = True,
 ) -> dict:
     """Run the HV4 pipeline: targeted adversarial ASR attack on the audio.
 
@@ -735,7 +747,8 @@ def _run_hv4_pipeline(
         "metadata": metadata_result,
         "output_video": output_path,
     }
-    job_manager.mark_completed(job.job_id, results)
+    if manage_job_lifecycle:
+        job_manager.mark_completed(job.job_id, results)
     return results
 
 
@@ -748,6 +761,7 @@ def _run_uap_pipeline(
     progress,
     audio_perturb_config: dict = None,
     metadata_config: dict = None,
+    manage_job_lifecycle: bool = True,
 ) -> dict:
     """Run the UAP (Universal Adversarial Perturbation) pipeline.
 
@@ -914,7 +928,8 @@ def _run_uap_pipeline(
     if robustness_metrics:
         results["robustness_metrics"] = robustness_metrics
 
-    job_manager.mark_completed(job.job_id, results)
+    if manage_job_lifecycle:
+        job_manager.mark_completed(job.job_id, results)
     return results
 
 
