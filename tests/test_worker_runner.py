@@ -1,0 +1,119 @@
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from backend.core.job_manager import Job
+
+
+class FakeJobRepository:
+    def __init__(self, job, renew=True):
+        self.job = job
+        self.renew = renew
+        self.completed = []
+        self.renewals = 0
+
+    def claim_next(self, worker_id, lease_seconds):
+        job, self.job = self.job, None
+        return job
+
+    def renew_lease(self, job_id, worker_id, lease_seconds):
+        self.renewals += 1
+        return self.renew
+
+    def complete_owned(self, job_id, worker_id):
+        self.completed.append((job_id, worker_id))
+        return True
+
+
+class FakeUploadRepository:
+    def get(self, upload_id):
+        return {"object_key": f"uploads/{upload_id}/source.mp4"}
+
+
+class FakeObjectStore:
+    def __init__(self):
+        self.uploaded = []
+
+    def download_file(self, key, destination):
+        Path(destination).parent.mkdir(parents=True, exist_ok=True)
+        Path(destination).write_bytes(b"input")
+
+    def put_file(self, key, path):
+        self.uploaded.append((key, Path(path).read_bytes()))
+
+
+class WorkerRunnerTests(unittest.TestCase):
+    def _job(self):
+        return Job(
+            job_id="00000000-0000-0000-0000-000000000020",
+            video_id="00000000-0000-0000-0000-000000000010",
+            owner_id="00000000-0000-0000-0000-000000000001",
+            config={"schema_version": 1, "hide_mode": "hide_video_4"},
+        )
+
+    def test_claim_download_process_upload_complete_and_cleanup(self):
+        from backend.workers.runner import WorkerRunner
+
+        repository = FakeJobRepository(self._job())
+        store = FakeObjectStore()
+        observed_workspace = []
+
+        def pipeline(job, source, workspace):
+            observed_workspace.append(Path(workspace))
+            output = Path(workspace) / "output.mp4"
+            output.write_bytes(b"result")
+            return output
+
+        with tempfile.TemporaryDirectory() as root:
+            runner = WorkerRunner(
+                worker_id="gpu-a4500-01", job_repository=repository,
+                upload_repository=FakeUploadRepository(), object_store=store,
+                pipeline=pipeline, workspace_root=Path(root), empty_device_cache=lambda: None,
+            )
+            self.assertTrue(runner.run_once())
+            self.assertFalse(observed_workspace[0].exists())
+
+        self.assertEqual(repository.completed, [(self._job().job_id, "gpu-a4500-01")])
+        self.assertEqual(store.uploaded[0][1], b"result")
+
+    def test_lost_lease_cancels_before_pipeline(self):
+        from backend.workers.runner import WorkerRunner, LeaseLost
+
+        repository = FakeJobRepository(self._job(), renew=False)
+        with tempfile.TemporaryDirectory() as root:
+            runner = WorkerRunner(
+                worker_id="gpu-a4500-02", job_repository=repository,
+                upload_repository=FakeUploadRepository(), object_store=FakeObjectStore(),
+                pipeline=lambda *_: self.fail("pipeline must not run after lease loss"),
+                workspace_root=Path(root), empty_device_cache=lambda: None,
+            )
+            with self.assertRaises(LeaseLost):
+                runner.run_once()
+            self.assertEqual(list(Path(root).iterdir()), [])
+
+    def test_heartbeat_renews_lease_during_processing(self):
+        from backend.workers.runner import WorkerRunner
+
+        repository = FakeJobRepository(self._job())
+
+        def slow_pipeline(job, source, workspace):
+            time.sleep(0.05)
+            output = Path(workspace) / "output.mp4"
+            output.write_bytes(b"result")
+            return output
+
+        with tempfile.TemporaryDirectory() as root:
+            runner = WorkerRunner(
+                worker_id="gpu-a4500-01", job_repository=repository,
+                upload_repository=FakeUploadRepository(), object_store=FakeObjectStore(),
+                pipeline=slow_pipeline, workspace_root=Path(root),
+                empty_device_cache=lambda: None, heartbeat_seconds=0.01,
+            )
+            runner.run_once()
+
+        self.assertGreaterEqual(repository.renewals, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

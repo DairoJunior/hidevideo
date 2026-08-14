@@ -46,10 +46,11 @@ class Job:
     error: Optional[str] = None
     created_at: float = field(default_factory=time.time)
     completed_at: Optional[float] = None
+    workspace_root: Optional[Path] = field(default=None, repr=False, compare=False)
 
     @property
     def job_dir(self) -> Path:
-        path = JOBS_DIR / self.job_id
+        path = (self.workspace_root or JOBS_DIR) / self.job_id
         path.mkdir(parents=True, exist_ok=True)
         return path
 

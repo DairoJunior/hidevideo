@@ -1,0 +1,125 @@
+"""Standalone single-job GPU worker using R2 files and PostgreSQL leases."""
+
+import logging
+import threading
+from contextlib import contextmanager
+from pathlib import Path
+
+from backend.workers.workspace import job_workspace
+
+logger = logging.getLogger(__name__)
+
+
+class LeaseLost(RuntimeError):
+    pass
+
+
+@contextmanager
+def _heartbeat(repository, job_id, worker_id, lease_seconds, interval):
+    stopped = threading.Event()
+    lost = threading.Event()
+
+    def renew():
+        while not stopped.wait(interval):
+            if not repository.renew_lease(job_id, worker_id, lease_seconds):
+                lost.set()
+                return
+
+    thread = threading.Thread(target=renew, name=f"lease-{job_id}", daemon=True)
+    thread.start()
+    try:
+        yield lost
+    finally:
+        stopped.set()
+        thread.join(timeout=max(1.0, interval * 2))
+
+
+class WorkerRunner:
+    def __init__(
+        self, *, worker_id, job_repository, upload_repository, object_store,
+        pipeline, workspace_root=Path("/var/lib/hidevideo/work"),
+        empty_device_cache=None, lease_seconds=300, heartbeat_seconds=None,
+    ):
+        if not worker_id.strip():
+            raise ValueError("worker_id is required")
+        self.worker_id = worker_id
+        self.jobs = job_repository
+        self.uploads = upload_repository
+        self.store = object_store
+        self.pipeline = pipeline
+        self.workspace_root = Path(workspace_root)
+        self.empty_device_cache = empty_device_cache or (lambda: None)
+        self.lease_seconds = lease_seconds
+        self.heartbeat_seconds = heartbeat_seconds or max(1.0, lease_seconds / 3)
+
+    def run_once(self) -> bool:
+        job = self.jobs.claim_next(self.worker_id, self.lease_seconds)
+        if job is None:
+            return False
+        try:
+            with job_workspace(self.workspace_root, job.job_id) as workspace:
+                upload = self.uploads.get(job.video_id)
+                if not upload or not upload.get("object_key"):
+                    raise FileNotFoundError(f"Upload {job.video_id} has no shared object")
+                source = workspace / "input"
+                self.store.download_file(upload["object_key"], source)
+                if not self.jobs.renew_lease(job.job_id, self.worker_id, self.lease_seconds):
+                    raise LeaseLost(job.job_id)
+                job.workspace_root = workspace
+                with _heartbeat(
+                    self.jobs, job.job_id, self.worker_id,
+                    self.lease_seconds, self.heartbeat_seconds,
+                ) as lease_lost:
+                    output = Path(self.pipeline(job, source, workspace))
+                if lease_lost.is_set():
+                    raise LeaseLost(job.job_id)
+                if not output.is_file():
+                    raise FileNotFoundError(output)
+                suffix = output.suffix or ".bin"
+                result_key = f"results/{job.owner_id}/{job.job_id}/output{suffix}"
+                self.store.put_file(result_key, output)
+                if not self.jobs.complete_owned(job.job_id, self.worker_id):
+                    self.store.delete(result_key)
+                    raise LeaseLost(job.job_id)
+                return True
+        finally:
+            self.empty_device_cache()
+
+
+def run_worker(worker_id, device_index, stop_event):
+    """Run one bounded job at a time until systemd requests shutdown."""
+    import os
+    os.environ["CUDA_VISIBLE_DEVICES"] = str(device_index)
+
+    from backend.core.device import empty_cache
+    from backend.persistence.database import get_database
+    from backend.pipeline.orchestrator import run_pipeline
+    from backend.storage.job_repository import PostgresJobRepository
+    from backend.storage.object_store import ObjectStore
+    from backend.storage.upload_repository import UploadRepository
+
+    database = get_database()
+
+    def pipeline(job, source, workspace):
+        result = run_pipeline(job, str(source))
+        output = result.get("output_path")
+        if not output:
+            output = job.output_image_path if job.config.get("hide_mode", "").startswith("hide_image") else job.output_video_path
+        return Path(output)
+
+    runner = WorkerRunner(
+        worker_id=worker_id,
+        job_repository=PostgresJobRepository(database),
+        upload_repository=UploadRepository(database),
+        object_store=ObjectStore.from_environment(),
+        pipeline=pipeline,
+        empty_device_cache=empty_cache,
+    )
+    while not stop_event.is_set():
+        try:
+            worked = runner.run_once()
+        except Exception:
+            logger.exception("Worker job failed")
+            worked = True
+        if not worked:
+            stop_event.wait(2)
