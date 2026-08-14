@@ -12,6 +12,7 @@ from backend.auth.dependencies import get_current_user
 from backend.auth.models import User
 from backend.core.job_manager import job_manager, JobStatus
 from backend.config import USE_DISTRIBUTED_WORKERS
+from backend.api.routes_runtime import is_desktop_runtime, resolve_execution_route
 from backend.storage.job_repository import JobQueueFull
 from backend.storage.file_store import file_store
 
@@ -29,6 +30,7 @@ _pipeline_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pipel
 class ProcessRequest(BaseModel):
     video_id: str
     hide_mode: str = Field(default="hide_video_1", pattern="^(hide_video_[1-4]|hide_image_[12])$")
+    execution_route: str = Field(default="auto", pattern="^(auto|local|cloud)$")
     # Hide Video 1 (adversarial perturbation) settings
     target_model: str = Field(default="both", pattern="^(yolo|clip|both)$")
     method: str = Field(default="pgd", pattern="^(fgsm|pgd)$")
@@ -143,6 +145,14 @@ def _run_pipeline_sync(job_id: str, video_path: str, config: dict):
         job_manager.mark_failed(job_id, str(e))
 
 
+def apply_execution_decision(config, decision):
+    config["execution_route_requested"] = decision["requested_route"]
+    config["execution_route"] = decision["selected_route"]
+    config["execution_policy_version"] = decision["policy_version"]
+    config["execution_reasons"] = list(decision["reasons"])
+    return config
+
+
 @router.post("/api/process")
 async def start_processing(
     request: ProcessRequest, user: User = Depends(get_current_user)
@@ -159,6 +169,21 @@ async def start_processing(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have access to this module.",
         )
+
+    desktop_runtime = is_desktop_runtime()
+    decision = resolve_execution_route(
+        request.hide_mode, request.execution_route, desktop_runtime
+    )
+    if decision["selected_route"] == "cloud" and not USE_DISTRIBUTED_WORKERS:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "Abra o HideVideo Web para executar este módulo na nuvem.",
+                "decision": decision,
+            },
+        )
+    if decision["selected_route"] == "local" and USE_DISTRIBUTED_WORKERS:
+        raise HTTPException(status_code=409, detail="Local execution is unavailable on web")
 
     # Validate video exists
     video_meta = file_store.get_file(request.video_id)
@@ -180,6 +205,7 @@ async def start_processing(
 
     # Create job config
     config = request.model_dump()
+    apply_execution_decision(config, decision)
 
     # Create job (owned by the requesting user for per-user result access).
     # It starts as PENDING (queued); the single worker flips it to PROCESSING
@@ -212,4 +238,6 @@ async def start_processing(
         "job_id": job.job_id,
         "status": job.status.value,
         "message": "Processing queued" if USE_DISTRIBUTED_WORKERS else "Processing started",
+        "execution_route": decision["selected_route"],
+        "execution_reasons": decision["reasons"],
     }

@@ -1,0 +1,68 @@
+import asyncio
+import unittest
+
+from fastapi import HTTPException
+
+
+class ExecutionRoutingApiTests(unittest.TestCase):
+    def test_runtime_router_exposes_authenticated_capabilities_and_recommendation(self):
+        from backend.api import routes_runtime
+
+        paths = {(route.path, method) for route in routes_runtime.router.routes for method in route.methods}
+        self.assertIn(("/api/runtime/capabilities", "GET"), paths)
+        self.assertIn(("/api/runtime/recommend", "POST"), paths)
+
+    def test_web_report_never_exposes_server_hardware_as_client_capability(self):
+        from backend.api.routes_runtime import runtime_capabilities
+
+        response = asyncio.run(runtime_capabilities(desktop_runtime=False))
+        self.assertEqual(response["client_type"], "web")
+        self.assertEqual(response["cpu_class"], 0)
+        self.assertEqual(response["memory_class_gib"], 0)
+        self.assertEqual(response["models"], [])
+
+    def test_automatic_route_resolves_local_on_supported_runtime_and_cloud_on_web(self):
+        from backend.api.routes_runtime import resolve_execution_route
+
+        local = resolve_execution_route(
+            "hide_image_1", "auto", desktop_runtime=True,
+            report={
+                "schema_version": 1, "client_type": "desktop", "cpu_class": 8,
+                "memory_class_gib": 8, "disk_class_gib": 16,
+                "accelerator": "cpu", "vram_class_gib": 0,
+                "ffmpeg": True, "encoders": [], "models": [],
+            },
+        )
+        web = resolve_execution_route("hide_image_1", "auto", desktop_runtime=False)
+        self.assertEqual(local["selected_route"], "local")
+        self.assertEqual(web["selected_route"], "cloud")
+
+    def test_explicit_unsupported_local_route_is_rejected(self):
+        from backend.api.routes_runtime import resolve_execution_route
+
+        with self.assertRaises(HTTPException) as raised:
+            resolve_execution_route("hide_video_4", "local", desktop_runtime=False)
+        self.assertEqual(raised.exception.status_code, 409)
+
+    def test_process_contract_persists_requested_selected_route_and_reasons(self):
+        from backend.api.routes_process import ProcessRequest, apply_execution_decision
+
+        payload = ProcessRequest(video_id="video-1", hide_mode="hide_image_1", execution_route="auto")
+        config = payload.model_dump()
+        decision = {
+            "policy_version": 1,
+            "requested_route": "auto",
+            "selected_route": "local",
+            "local_supported": True,
+            "reasons": ["Execução local evita upload."],
+        }
+        apply_execution_decision(config, decision)
+
+        self.assertEqual(config["execution_route_requested"], "auto")
+        self.assertEqual(config["execution_route"], "local")
+        self.assertEqual(config["execution_policy_version"], 1)
+        self.assertEqual(config["execution_reasons"], decision["reasons"])
+
+
+if __name__ == "__main__":
+    unittest.main()
