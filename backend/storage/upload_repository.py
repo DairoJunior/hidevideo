@@ -16,6 +16,7 @@ def _record(row):
         "upload_id": str(row["id"]), "owner_id": str(row["owner_id"]),
         "filename": row["original_filename"], "media_type": row["media_type"],
         "path": row["storage_path"], "size": row["byte_size"],
+        "object_key": row.get("object_key"), "storage_backend": row.get("storage_backend"),
         "size_mb": round(row["byte_size"] / (1024 * 1024), 2),
         "video_info": row["media_facts"], "state": row["state"], "kind": row["kind"],
         "expected_size": row.get("expected_size"), "received_size": row.get("received_size", 0),
@@ -101,13 +102,20 @@ class UploadRepository:
             )).mappings().all()
             return [_record(row) for row in rows]
 
-    def mark_available(self, upload_id, size, checksum, media_facts=None, **_extra):
+    def mark_available(self, upload_id, size, checksum, media_facts=None, object_key=None, storage_backend=None, **_extra):
+        values = dict(
+            byte_size=size, content_hash=checksum, media_facts=media_facts or {},
+            received_size=size, state="available", upload_completed_at=datetime.now(timezone.utc),
+            updated_at=datetime.now(timezone.utc),
+        )
+        if object_key is not None:
+            values["object_key"] = object_key
+        if storage_backend is not None:
+            values["storage_backend"] = storage_backend
         with self._database.get_session() as session:
-            row = session.execute(update(uploads).where(uploads.c.id == uuid.UUID(upload_id)).values(
-                byte_size=size, content_hash=checksum, media_facts=media_facts or {},
-                received_size=size, state="available", upload_completed_at=datetime.now(timezone.utc),
-                updated_at=datetime.now(timezone.utc),
-            ).returning(uploads)).mappings().one()
+            row = session.execute(update(uploads).where(
+                uploads.c.id == uuid.UUID(upload_id)
+            ).values(**values).returning(uploads)).mappings().one()
             return _record(row)
 
     def get(self, upload_id):

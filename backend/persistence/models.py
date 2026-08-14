@@ -77,6 +77,8 @@ uploads = Table(
     Column("original_filename", Text, nullable=False),
     Column("media_type", String(128), nullable=False),
     Column("storage_path", Text, nullable=False, unique=True),
+    Column("object_key", Text, unique=True),
+    Column("storage_backend", String(16)),
     Column("byte_size", BigInteger, nullable=False),
     Column("expected_size", BigInteger),
     Column("received_size", BigInteger, nullable=False, server_default="0"),
@@ -107,6 +109,8 @@ jobs = Table(
     Column("queue_sequence", BigInteger, nullable=False, autoincrement=True),
     Column("worker_id", Text),
     Column("lease_expires_at", DateTime(timezone=True)),
+    Column("attempt_count", Integer, nullable=False, server_default="0"),
+    Column("max_attempts", Integer, nullable=False, server_default="3"),
     Column("progress_percent", Integer, nullable=False, server_default="0"),
     Column("stage", Text), Column("processed_frames", Integer), Column("total_frames", Integer),
     Column("message", Text), Column("config", JSONB, nullable=False), Column("error_summary", Text),
@@ -115,12 +119,15 @@ jobs = Table(
     Column("interrupted_at", DateTime(timezone=True)), *timestamps(),
     CheckConstraint("state in ('pending','processing','completed','failed','interrupted','expired','cancelled')", name="ck_jobs_state"),
     CheckConstraint("progress_percent between 0 and 100", name="ck_jobs_progress"),
+    CheckConstraint("attempt_count >= 0 and attempt_count <= max_attempts", name="ck_jobs_attempt_count"),
+    CheckConstraint("max_attempts between 1 and 10", name="ck_jobs_max_attempts"),
     CheckConstraint("config ? 'schema_version'", name="ck_jobs_config_schema_version"),
     schema=SCHEMA,
 )
 Index("ix_jobs_owner_id", jobs.c.owner_id)
 Index("ix_jobs_upload_id", jobs.c.upload_id)
 Index("ix_jobs_claimable", jobs.c.priority.desc(), jobs.c.queue_sequence, postgresql_where=text("state = 'pending'"))
+Index("ix_jobs_expired_lease", jobs.c.lease_expires_at, postgresql_where=text("state = 'processing' and lease_expires_at is not null"))
 
 job_events = Table(
     "job_events", metadata,
@@ -134,7 +141,9 @@ Index("ix_job_events_job_id", job_events.c.job_id, job_events.c.id)
 job_results = Table(
     "job_results", metadata,
     Column("job_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.jobs.id", ondelete="CASCADE"), primary_key=True),
-    Column("payload", JSONB, nullable=False), Column("output_path", Text), Column("byte_size", BigInteger),
+    Column("payload", JSONB, nullable=False), Column("output_path", Text),
+    Column("object_key", Text, unique=True), Column("storage_backend", String(16)),
+    Column("byte_size", BigInteger),
     Column("checksum", String(64)), Column("artifact_state", String(16), nullable=False, server_default="available"),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")), Column("expires_at", DateTime(timezone=True)),
     CheckConstraint("payload ? 'schema_version'", name="ck_job_results_payload_schema_version"),
