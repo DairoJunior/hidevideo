@@ -1,9 +1,12 @@
 """Bounded, disk-backed resumable uploads for Cloudflare-sized requests."""
 
 import hashlib
+import logging
 import mimetypes
 import uuid
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 class OffsetConflict(Exception):
@@ -12,12 +15,14 @@ class OffsetConflict(Exception):
 
 
 class ResumableUploadService:
-    def __init__(self, repository, upload_root, chunk_size=8 * 1024 * 1024, max_size=500 * 1024 * 1024):
+    def __init__(self, repository, upload_root, chunk_size=8 * 1024 * 1024,
+                 max_size=500 * 1024 * 1024, object_store=None):
         self.repository = repository
         self.root = Path(upload_root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.chunk_size = chunk_size
         self.max_size = max_size
+        self.object_store = object_store
 
     def _paths(self, row):
         final = (self.root / row["path"]).resolve()
@@ -110,9 +115,19 @@ class ResumableUploadService:
     def cleanup_expired(self, now):
         rows = self.repository.expired_incomplete(now)
         rows.extend(self.repository.expired_unreferenced(now))
+        removed = 0
         for row in rows:
+            try:
+                if row.get("object_key") and self.object_store is not None:
+                    self.object_store.delete(row["object_key"])
+            except Exception as exc:
+                # Leave the database row available so the next janitor pass can
+                # retry; never orphan a private cloud object silently.
+                logger.warning("Unable to delete expired R2 upload %s: %s", row["upload_id"], exc)
+                continue
             final, partial = self._paths(row)
             partial.unlink(missing_ok=True)
             final.unlink(missing_ok=True)
             self.repository.abort(row["upload_id"], row["owner_id"])
-        return len(rows)
+            removed += 1
+        return removed

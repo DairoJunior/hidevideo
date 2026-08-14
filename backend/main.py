@@ -227,7 +227,9 @@ async def _cleanup_loop():
     from backend.storage.file_store import file_store
     from backend.storage.resumable_upload import ResumableUploadService
     from datetime import datetime, timezone
-    resumable = ResumableUploadService(file_store.repository, UPLOAD_DIR)
+    resumable = ResumableUploadService(
+        file_store.repository, UPLOAD_DIR, object_store=file_store.object_store
+    )
 
     while True:
         try:

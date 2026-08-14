@@ -1,4 +1,5 @@
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -30,6 +31,24 @@ class MemoryJobRepository:
     def interrupt_stale(self):
         self.interrupted = True
         return 2
+
+
+class MemoryObjectStore:
+    def __init__(self):
+        self.deleted = []
+
+    def delete(self, key):
+        self.deleted.append(key)
+        return True
+
+
+class MemoryFileStore:
+    def __init__(self):
+        self.object_store = MemoryObjectStore()
+        self.deleted_uploads = []
+
+    def delete_file(self, upload_id):
+        self.deleted_uploads.append(upload_id)
 
 
 class PersistentJobManagerTests(unittest.TestCase):
@@ -70,6 +89,25 @@ class PersistentJobManagerTests(unittest.TestCase):
 
         self.assertEqual(manager.interrupt_stale_jobs(), 2)
         self.assertTrue(repository.interrupted)
+
+    def test_retention_deletes_result_and_source_objects(self):
+        repository = MemoryJobRepository()
+        manager = JobManager(repository=repository)
+        job = manager.create_job(
+            "00000000-0000-0000-0000-000000000010", {},
+            owner_id="00000000-0000-0000-0000-000000000001",
+        )
+        job.status = JobStatus.COMPLETED
+        job.completed_at = time.time() - 100
+        job.result_object_key = "results/owner/job/attempt-0/output.mp4"
+        fake_files = MemoryFileStore()
+
+        with patch("backend.storage.file_store.file_store", fake_files):
+            self.assertEqual(manager.cleanup_old_jobs(max_age_sec=10), 1)
+
+        self.assertEqual(fake_files.object_store.deleted, [job.result_object_key])
+        self.assertEqual(fake_files.deleted_uploads, [job.video_id])
+        self.assertNotIn(job.job_id, repository.jobs)
 
 
 if __name__ == "__main__":

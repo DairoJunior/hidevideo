@@ -67,6 +67,18 @@ class StreamOnly:
             yield chunk
 
 
+class MemoryObjectStore:
+    def __init__(self, fail=False):
+        self.deleted = []
+        self.fail = fail
+
+    def delete(self, key):
+        if self.fail:
+            raise RuntimeError("offline")
+        self.deleted.append(key)
+        return True
+
+
 class ResumableUploadServiceTests(unittest.TestCase):
     def test_chunks_append_and_retry_is_idempotent(self):
         repo = MemoryRepository()
@@ -117,6 +129,34 @@ class ResumableUploadServiceTests(unittest.TestCase):
             self.assertEqual(service.cleanup_expired(datetime.now(timezone.utc)), 1)
             self.assertEqual(repo.rows[started["upload_id"]]["state"], "deleted")
             self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_expired_cloud_upload_is_deleted_before_catalog_row(self):
+        repo = MemoryRepository()
+        objects = MemoryObjectStore()
+        with tempfile.TemporaryDirectory() as tmp:
+            service = ResumableUploadService(repo, Path(tmp), chunk_size=8, object_store=objects)
+            started = service.start("u1", "movie.mp4", 8, "video/mp4")
+            asyncio.run(service.append(started["upload_id"], "u1", 0, AsyncBytes(b"12345678")))
+            service.complete(started["upload_id"], "u1")
+            repo.rows[started["upload_id"]].update(expired=True, object_key="uploads/u1/source.mp4")
+
+            self.assertEqual(service.cleanup_expired(datetime.now(timezone.utc)), 1)
+            self.assertEqual(objects.deleted, ["uploads/u1/source.mp4"])
+            self.assertEqual(repo.rows[started["upload_id"]]["state"], "deleted")
+
+    def test_failed_cloud_delete_is_retried_without_orphaning_object(self):
+        repo = MemoryRepository()
+        with tempfile.TemporaryDirectory() as tmp:
+            service = ResumableUploadService(
+                repo, Path(tmp), chunk_size=8, object_store=MemoryObjectStore(fail=True)
+            )
+            started = service.start("u1", "movie.mp4", 8, "video/mp4")
+            asyncio.run(service.append(started["upload_id"], "u1", 0, AsyncBytes(b"12345678")))
+            service.complete(started["upload_id"], "u1")
+            repo.rows[started["upload_id"]].update(expired=True, object_key="uploads/u1/source.mp4")
+
+            self.assertEqual(service.cleanup_expired(datetime.now(timezone.utc)), 0)
+            self.assertEqual(repo.rows[started["upload_id"]]["state"], "available")
 
     def test_expired_complete_upload_with_job_is_preserved(self):
         repo = MemoryRepository()

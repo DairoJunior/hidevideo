@@ -170,7 +170,10 @@ class JobManager:
         job = self.get_job(job_id)
         if not job:
             return False
+        from backend.storage.file_store import file_store
         import shutil
+        if job.result_object_key and file_store.object_store is not None:
+            file_store.object_store.delete(job.result_object_key)
         if job.job_dir.exists():
             shutil.rmtree(job.job_dir, ignore_errors=True)
         self.repository.delete(job_id)
@@ -195,6 +198,12 @@ class JobManager:
         for jid in to_remove:
             job = self.get_job(jid)
             if not job:
+                continue
+            try:
+                if job.result_object_key and file_store.object_store is not None:
+                    file_store.object_store.delete(job.result_object_key)
+            except Exception as exc:
+                logger.warning("Unable to delete expired R2 result %s: %s", jid, exc)
                 continue
             if job.job_dir.exists():
                 shutil.rmtree(job.job_dir, ignore_errors=True)
