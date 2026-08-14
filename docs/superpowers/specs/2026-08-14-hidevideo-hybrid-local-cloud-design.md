@@ -209,6 +209,37 @@ No installer is described as inviolable. Release guarantees are **signed, notari
 - Logs exclude cookies, passwords, TOTP secrets, database URLs, R2 credentials, presigned query strings, and media contents.
 - Local loopback endpoints use an unguessable per-launch token and reject non-loopback hosts and untrusted origins.
 
+### 11.1 Web-to-desktop authentication pairing
+
+The desktop application never embeds a shared static authentication key and never receives the user's password. Each login creates a new high-entropy, single-use authorization ceremony:
+
+1. The desktop application opens a loopback listener on a random operating-system-assigned port.
+2. It generates a cryptographically random `state`, a PKCE verifier/challenge pair, and an ephemeral proof-of-possession key pair.
+3. It opens the system browser at the HideVideo web authorization endpoint with only the public challenge, public key, state hash, and exact loopback callback.
+4. The user authenticates on the official HTTPS web origin using the existing login and MFA controls.
+5. FastAPI issues a short-lived, opaque, single-use authorization code bound to the authenticated user, PKCE challenge, ephemeral public key, callback, state, client type, and login transaction.
+6. The browser redirects the opaque code and state to the loopback callback. No access token, refresh token, password, TOTP secret, or session cookie appears in the callback URL.
+7. The desktop application verifies state and exchanges the code plus PKCE verifier and proof of possession over HTTPS.
+8. FastAPI atomically consumes the code and returns a short-lived access token plus a rotating refresh credential scoped to the desktop client.
+9. The refresh credential is stored only in macOS Keychain or Windows DPAPI/Credential Manager; access tokens remain memory-only.
+
+Security properties:
+
+- at least 256 bits of operating-system cryptographic randomness for state and verifier;
+- authorization code lifetime at most 60 seconds and exactly one successful exchange;
+- exact callback matching and loopback-only callback addresses;
+- PKCE uses `S256`; plain PKCE is rejected;
+- proof-of-possession binds exchange and refresh operations to the desktop-held private key;
+- refresh credentials rotate on every use, and reuse revokes the credential family;
+- logout revokes the desktop session independently of the browser session;
+- device sessions are visible and revocable from the user's security page;
+- login and refresh rate limits apply per account, IP risk bucket, and device session without creating a stable hardware fingerprint;
+- authorization codes, verifiers, private keys, tokens, callback query strings, and cookies are never logged;
+- closing or timing out the flow destroys the ephemeral private key, verifier, listener, and incomplete transaction;
+- the system browser is mandatory for web authentication; an embedded webview never collects the web password.
+
+The protocol is described as **ephemeral, single-use, replay-resistant, and device-bound**, not inviolable.
+
 ## 12. Persistence changes
 
 PostgreSQL gains explicit multipart and execution-routing state. Migrations remain append-only under Alembic in schema `hidevideo`.
@@ -221,6 +252,7 @@ Required concepts:
 - idempotency key scoped to owner;
 - selected/recommended execution route and decision reasons;
 - local client version/capability class without a persistent fingerprint;
+- desktop authorization transactions, revocable device sessions, rotating refresh credential hashes, and reuse-detection state;
 - upload, queue, model-load, preparation, execution, export, and download timestamps;
 - cleanup state and last cleanup error.
 
@@ -280,6 +312,8 @@ Each phase deploys independently and retains a rollback switch until its accepta
 - Workers process R2 objects through temporary files, keep bounded memory, and clean up after success, failure, cancellation, and lease loss.
 - Web, API, database, R2, and worker failures have explicit user-facing states and actionable logs.
 - macOS and Windows production artifacts reject modified packages and unsigned update manifests.
+- A desktop login cannot be completed with a reused/expired code, a different PKCE verifier, a different proof-of-possession key, or a non-loopback callback.
+- Desktop logout and device revocation invalidate refresh credentials without exposing browser session cookies to the app.
 - Existing web upload and cloud processing remain available as rollback paths during migration.
 - Full unit, integration, security, browser, desktop packaging, multipart load, and end-to-end processing suites pass before rollout.
 
@@ -291,4 +325,3 @@ Each phase deploys independently and retains a rollback switch until its accepta
 - Shipping proprietary cloud-only models merely to avoid GPU cost.
 - Automatically installing kernel drivers or GPU runtimes.
 - Claiming that local processing is always faster than cloud processing.
-
