@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Response, status
 
 from backend.persistence.database import get_database
-from backend.config import DIRECT_R2_UPLOAD_ENABLED
+from backend.config import DESKTOP_PAIRING_ENABLED, DIRECT_R2_UPLOAD_ENABLED
 
 router = APIRouter()
 
@@ -23,4 +23,5 @@ def ready(response: Response):
         "reason": readiness.reason,
         "revision": readiness.revision,
         "direct_r2_upload": DIRECT_R2_UPLOAD_ENABLED,
+        "desktop_pairing": DESKTOP_PAIRING_ENABLED,
     }
