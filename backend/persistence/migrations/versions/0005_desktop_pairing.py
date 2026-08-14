@@ -45,6 +45,7 @@ def upgrade():
         sa.Column("client_name", sa.String(length=128), nullable=False),
         sa.Column("refresh_token_hash", sa.String(length=64), nullable=False, unique=True),
         sa.Column("refresh_history", postgresql.JSONB(), nullable=False, server_default=sa.text("'[]'::jsonb")),
+        sa.Column("refresh_count", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("state", sa.String(length=16), nullable=False, server_default="active"),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
         sa.Column("last_used_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),

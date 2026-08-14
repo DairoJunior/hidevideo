@@ -16,6 +16,7 @@ from backend.auth import settings
 from backend.auth.models import ALL_MODULES, ROLE_ADMIN, User
 from backend.auth.postgres_user_repository import PostgresUserRepository
 from backend.auth.security import decode_token, hash_password
+from backend.auth.desktop_session_repository import DesktopSessionRepository
 from backend.auth.user_repository import UserRepository
 from backend.persistence.database import get_database
 
@@ -75,6 +76,29 @@ def _extract_token(request: Request) -> Optional[str]:
     return None
 
 
+def require_active_desktop_session(payload, user_id, repository=None, now=None):
+    """Bind a desktop bearer token to its revocable persisted session."""
+    if payload.get("client_type") != "desktop":
+        return None
+    session_id = payload.get("desktop_session_id", "")
+    try:
+        uuid.UUID(session_id)
+    except (TypeError, ValueError):
+        raise ValueError("desktop_session_inactive")
+    repository = repository or DesktopSessionRepository(get_database())
+    row = repository.get_session(session_id, user_id)
+    now = now or datetime.now(timezone.utc)
+    if (
+        not row
+        or row.get("state") != "active"
+        or row.get("revoked_at") is not None
+        or row.get("expires_at") is None
+        or row["expires_at"] <= now
+    ):
+        raise ValueError("desktop_session_inactive")
+    return None
+
+
 def get_current_user(request: Request) -> User:
     """Resolve the authenticated user from the session cookie/token.
 
@@ -114,6 +138,13 @@ def get_current_user(request: Request) -> User:
     if not user or not user.active:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Account not available"
+        )
+    try:
+        require_active_desktop_session(payload, user.id)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Desktop session is no longer active",
         )
     return user
 

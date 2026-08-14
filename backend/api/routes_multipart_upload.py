@@ -8,9 +8,17 @@ from starlette.concurrency import run_in_threadpool
 
 from backend.auth.dependencies import get_current_user
 from backend.auth.models import User
-from backend.config import DIRECT_R2_UPLOAD_ENABLED, MAX_VIDEO_SIZE_MB
+from backend.config import (
+    DIRECT_R2_UPLOAD_ENABLED,
+    MAX_VIDEO_SIZE_MB,
+    MULTIPART_MAX_CONCURRENT_VALIDATIONS,
+)
 from backend.persistence.database import get_database
-from backend.storage.multipart_upload import MultipartUploadService
+from backend.storage.multipart_upload import (
+    MultipartUploadService,
+    PostgresValidationGate,
+    ValidationCapacityExceeded,
+)
 from backend.storage.object_store import ObjectStore
 from backend.storage.upload_repository import UploadRepository
 
@@ -47,9 +55,13 @@ def _multipart_service():
     if not DIRECT_R2_UPLOAD_ENABLED:
         return multipart_service_disabled()
     try:
+        database = get_database()
         return MultipartUploadService(
-            UploadRepository(get_database()),
+            UploadRepository(database),
             ObjectStore.from_environment(),
+            validation_gate=PostgresValidationGate(
+                database, MULTIPART_MAX_CONCURRENT_VALIDATIONS
+            ),
         )
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Armazenamento temporariamente indisponivel") from exc
@@ -68,6 +80,12 @@ def _public_start(row):
 def _translate(error):
     if isinstance(error, FileNotFoundError):
         raise HTTPException(status_code=404, detail="Upload nao encontrado") from error
+    if isinstance(error, ValidationCapacityExceeded):
+        raise HTTPException(
+            status_code=429,
+            detail="Validação ocupada. Tente novamente em alguns segundos.",
+            headers={"Retry-After": "5"},
+        ) from error
     if isinstance(error, ValueError):
         raise HTTPException(status_code=400, detail=str(error)) from error
     raise HTTPException(status_code=503, detail="Armazenamento temporariamente indisponivel") from error

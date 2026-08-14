@@ -18,6 +18,9 @@ from backend.auth.security import create_token
 AUTHORIZATION_TTL_SECONDS = 60
 ACCESS_TOKEN_TTL_SECONDS = 15 * 60
 REFRESH_TOKEN_TTL_DAYS = 30
+MAX_PENDING_AUTHORIZATIONS_PER_USER = 5
+MAX_ACTIVE_SESSIONS_PER_USER = 5
+MAX_REFRESH_GENERATIONS = 256
 _B64URL_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _HEX_64_RE = re.compile(r"^[a-f0-9]{64}$")
 
@@ -80,6 +83,7 @@ class DesktopPairingService:
         now = datetime.now(timezone.utc)
         code = secrets.token_urlsafe(32)
         row = self.repository.create_authorization(
+            max_pending=MAX_PENDING_AUTHORIZATIONS_PER_USER,
             id=uuid.uuid4(),
             user_id=uuid.UUID(user.id),
             code_hash=_hash(code),
@@ -151,6 +155,7 @@ class DesktopPairingService:
         session_id = uuid.uuid4()
         family_id = uuid.uuid4()
         session = self.repository.create_session(
+            max_active=MAX_ACTIVE_SESSIONS_PER_USER,
             id=session_id,
             family_id=family_id,
             user_id=row["user_id"],
@@ -158,6 +163,7 @@ class DesktopPairingService:
             client_name=row["client_name"],
             refresh_token_hash=_hash(refresh_token),
             refresh_history=[],
+            refresh_count=0,
             state="active",
             created_at=now,
             last_used_at=now,
@@ -212,6 +218,9 @@ class DesktopPairingService:
             raise ValueError("refresh_reuse")
         if row.get("revoked_at") or row["expires_at"] <= datetime.now(timezone.utc):
             raise ValueError("invalid_refresh")
+        if int(row.get("refresh_count", 0)) >= MAX_REFRESH_GENERATIONS:
+            self.repository.revoke_refresh_family(str(row["family_id"]), "refresh_limit")
+            raise ValueError("refresh_limit")
         self._verify(
             row["public_key"], signature,
             self.refresh_message(refresh_token, session_id),

@@ -85,6 +85,7 @@ desktop_sessions = Table(
     Column("client_name", String(128), nullable=False),
     Column("refresh_token_hash", String(64), nullable=False, unique=True),
     Column("refresh_history", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
+    Column("refresh_count", Integer, nullable=False, server_default="0"),
     Column("state", String(16), nullable=False, server_default="active"),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
     Column("last_used_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
@@ -138,7 +139,7 @@ uploads = Table(
     CheckConstraint("kind in ('video', 'image', 'face_reference')", name="ck_uploads_kind"),
     CheckConstraint("state in ('available', 'expired', 'deleted', 'missing')", name="ck_uploads_state"),
     CheckConstraint("byte_size >= 0", name="ck_uploads_byte_size"),
-    CheckConstraint("expected_size is null or expected_size between 0 and 524288000", name="ck_uploads_expected_size"),
+    CheckConstraint("expected_size is null or expected_size between 0 and 314572800", name="ck_uploads_expected_size"),
     CheckConstraint("received_size >= 0", name="ck_uploads_received_size"),
     CheckConstraint(
         "multipart_state is null or multipart_state in "

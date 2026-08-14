@@ -6,7 +6,7 @@ Revision ID: 0001
 from alembic import op
 from sqlalchemy import text
 
-from backend.persistence.models import SCHEMA, metadata
+from backend.persistence.migrations.baseline_0001 import SCHEMA, metadata
 
 revision = "0001"
 down_revision = None

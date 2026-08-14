@@ -57,6 +57,7 @@ class DesktopPairingRepositoryTests(unittest.TestCase):
         self.assertNotIn("refresh_token", models.desktop_sessions.c.keys())
         self.assertIn("code_hash", models.desktop_authorizations.c.keys())
         self.assertIn("refresh_token_hash", models.desktop_sessions.c.keys())
+        self.assertIn("refresh_count", models.desktop_sessions.c.keys())
 
     def test_authorization_consumption_is_atomic_expiring_and_single_use(self):
         from backend.auth.desktop_session_repository import DesktopSessionRepository
@@ -93,6 +94,7 @@ class DesktopPairingRepositoryTests(unittest.TestCase):
         self.assertIn("desktop_sessions.refresh_token_hash", sql)
         self.assertIn("desktop_sessions.revoked_at IS NULL", sql)
         self.assertIn("desktop_sessions.expires_at >", sql)
+        self.assertIn("desktop_sessions.refresh_count <", sql)
         self.assertIn("RETURNING", sql)
 
     def test_reuse_revokes_family_without_storing_raw_refresh_value(self):

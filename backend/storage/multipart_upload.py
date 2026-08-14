@@ -4,6 +4,8 @@ import math
 import logging
 import re
 import uuid
+import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 from backend.config import (
@@ -22,12 +24,62 @@ _IDEMPOTENCY_RE = re.compile(r"^[A-Za-z0-9._:-]{8,128}$")
 logger = logging.getLogger(__name__)
 
 
+class ValidationCapacityExceeded(RuntimeError):
+    pass
+
+
+class LocalValidationGate:
+    """Bound validation even outside PostgreSQL-backed production services."""
+    _semaphore = threading.BoundedSemaphore(2)
+
+    @contextmanager
+    def acquire(self):
+        if not self._semaphore.acquire(blocking=False):
+            raise ValidationCapacityExceeded("Media validation capacity is busy")
+        try:
+            yield
+        finally:
+            self._semaphore.release()
+
+
+class PostgresValidationGate:
+    """Cross-process validation slots backed by PostgreSQL advisory locks."""
+    def __init__(self, database, slots=2, lock_base=884300):
+        self.database = database
+        self.slots = max(1, min(int(slots), 8))
+        self.lock_base = int(lock_base)
+
+    @contextmanager
+    def acquire(self):
+        from sqlalchemy import text
+
+        with self.database.engine.connect() as connection:
+            acquired = None
+            for key in range(self.lock_base, self.lock_base + self.slots):
+                locked = connection.execute(
+                    text("select pg_try_advisory_lock(:key)"), {"key": key}
+                ).scalar_one()
+                if locked:
+                    acquired = key
+                    break
+            if acquired is None:
+                raise ValidationCapacityExceeded("Media validation capacity is busy")
+            try:
+                yield
+            finally:
+                connection.execute(
+                    text("select pg_advisory_unlock(:key)"), {"key": acquired}
+                )
+
+
 class MultipartUploadService:
-    def __init__(self, repository, object_store, inspector=inspect_object, workspace_root=None):
+    def __init__(self, repository, object_store, inspector=inspect_object, workspace_root=None,
+                 validation_gate=None):
         self.repository = repository
         self.object_store = object_store
         self.inspector = inspector
         self.workspace_root = Path(workspace_root or (UPLOAD_DIR / "validation"))
+        self.validation_gate = validation_gate or LocalValidationGate()
 
     def _declaration(self, row):
         return row["filename"], int(row["expected_size"]), row["kind"]
@@ -166,24 +218,25 @@ class MultipartUploadService:
             return row
         if row.get("multipart_state") != "uploaded_unverified":
             raise ValueError("Multipart upload is not ready for validation")
-        try:
-            inspection = self.inspector(row, self.object_store, self.workspace_root)
-            available = self.repository.mark_multipart_available(
-                upload_id,
-                owner_id,
-                inspection.byte_size,
-                inspection.sha256,
-                inspection.media_facts,
-            )
-            if not available:
-                raise ValueError("Multipart validation state changed concurrently")
-            return available
-        except Exception as error:
+        with self.validation_gate.acquire():
             try:
-                self.object_store.delete(row["object_key"])
-            finally:
-                self.repository.mark_validation_failed(upload_id, owner_id, str(error)[:500])
-            raise
+                inspection = self.inspector(row, self.object_store, self.workspace_root)
+                available = self.repository.mark_multipart_available(
+                    upload_id,
+                    owner_id,
+                    inspection.byte_size,
+                    inspection.sha256,
+                    inspection.media_facts,
+                )
+                if not available:
+                    raise ValueError("Multipart validation state changed concurrently")
+                return available
+            except Exception as error:
+                try:
+                    self.object_store.delete(row["object_key"])
+                finally:
+                    self.repository.mark_validation_failed(upload_id, owner_id, str(error)[:500])
+                raise
 
     def cleanup_expired(self, now, limit=100):
         removed = 0

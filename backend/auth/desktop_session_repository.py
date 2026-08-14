@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import insert, select, update
+from sqlalchemy import delete, func, insert, or_, select, update
 
 from backend.persistence.models import desktop_authorizations, desktop_sessions
 
@@ -17,7 +17,24 @@ class DesktopSessionRepository:
         self._database = database
 
     def create_authorization(self, **values):
+        max_pending = max(1, min(int(values.pop("max_pending", 5)), 20))
+        now = values["created_at"]
+        user_id = values["user_id"]
         with self._database.get_session() as session:
+            session.execute(select(func.pg_advisory_xact_lock(884214)))
+            session.execute(delete(desktop_authorizations).where(or_(
+                desktop_authorizations.c.expires_at <= now,
+                desktop_authorizations.c.state != "pending",
+            )))
+            pending = session.execute(select(func.count()).select_from(
+                desktop_authorizations
+            ).where(
+                desktop_authorizations.c.user_id == user_id,
+                desktop_authorizations.c.state == "pending",
+                desktop_authorizations.c.expires_at > now,
+            )).scalar_one()
+            if int(pending) >= max_pending:
+                raise ValueError("too_many_pending_authorizations")
             row = session.execute(
                 insert(desktop_authorizations).values(**values).returning(desktop_authorizations)
             ).mappings().first()
@@ -44,7 +61,23 @@ class DesktopSessionRepository:
             return _record(row)
 
     def create_session(self, **values):
+        max_active = max(1, min(int(values.pop("max_active", 5)), 20))
+        now = values["created_at"]
+        user_id = values["user_id"]
         with self._database.get_session() as session:
+            session.execute(select(func.pg_advisory_xact_lock(884215)))
+            session.execute(update(desktop_sessions).where(
+                desktop_sessions.c.state == "active",
+                desktop_sessions.c.expires_at <= now,
+            ).values(state="expired"))
+            active = session.execute(select(func.count()).select_from(desktop_sessions).where(
+                desktop_sessions.c.user_id == user_id,
+                desktop_sessions.c.state == "active",
+                desktop_sessions.c.revoked_at.is_(None),
+                desktop_sessions.c.expires_at > now,
+            )).scalar_one()
+            if int(active) >= max_active:
+                raise ValueError("too_many_active_desktop_sessions")
             row = session.execute(
                 insert(desktop_sessions).values(**values).returning(desktop_sessions)
             ).mappings().first()
@@ -70,9 +103,11 @@ class DesktopSessionRepository:
                 desktop_sessions.c.state == "active",
                 desktop_sessions.c.revoked_at.is_(None),
                 desktop_sessions.c.expires_at > now,
+                desktop_sessions.c.refresh_count < 256,
             ).values(
                 refresh_token_hash=replacement_hash,
                 refresh_history=history,
+                refresh_count=desktop_sessions.c.refresh_count + 1,
                 expires_at=expires_at,
                 last_used_at=now,
             ).returning(desktop_sessions)).mappings().first()
@@ -111,5 +146,5 @@ class DesktopSessionRepository:
         with self._database.get_session() as session:
             rows = session.execute(select(desktop_sessions).where(
                 desktop_sessions.c.user_id == uuid.UUID(user_id)
-            ).order_by(desktop_sessions.c.created_at.desc())).mappings().all()
+            ).order_by(desktop_sessions.c.created_at.desc()).limit(50)).mappings().all()
             return [_record(row) for row in rows]

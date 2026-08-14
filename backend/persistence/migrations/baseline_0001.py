@@ -1,0 +1,146 @@
+"""Relational schema shared by runtime repositories and Alembic."""
+
+from sqlalchemy import (
+    BigInteger, Boolean, CheckConstraint, Column, DateTime, ForeignKey,
+    Index, Integer, LargeBinary, MetaData, String, Table, Text, UniqueConstraint,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+
+SCHEMA = "hidevideo"
+metadata = MetaData()
+
+
+def timestamps():
+    return (
+        Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+        Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    )
+
+
+users = Table(
+    "users", metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("username", Text, nullable=False),
+    Column("normalized_username", Text, nullable=False, unique=True),
+    Column("password_hash", Text, nullable=False),
+    Column("role", String(16), nullable=False, server_default="user"),
+    Column("active", Boolean, nullable=False, server_default=text("true")),
+    Column("totp_secret_encrypted", LargeBinary),
+    Column("totp_enabled", Boolean, nullable=False, server_default=text("false")),
+    Column("deleted_at", DateTime(timezone=True)),
+    *timestamps(),
+    CheckConstraint("role in ('admin', 'user')", name="ck_users_role"),
+    schema=SCHEMA,
+)
+
+user_module_permissions = Table(
+    "user_module_permissions", metadata,
+    Column("user_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.users.id", ondelete="CASCADE"), primary_key=True),
+    Column("module_id", String(32), primary_key=True),
+    UniqueConstraint("user_id", "module_id", name="uq_user_module_permissions"),
+    schema=SCHEMA,
+)
+
+sessions = Table(
+    "sessions", metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("user_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.users.id", ondelete="CASCADE"), nullable=False),
+    Column("token_hash", String(64), nullable=False, unique=True),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("revoked_at", DateTime(timezone=True)),
+    Column("revoked_reason", Text),
+    schema=SCHEMA,
+)
+Index("ix_sessions_user_id", sessions.c.user_id)
+Index("ix_sessions_expiry", sessions.c.expires_at)
+
+login_attempts = Table(
+    "login_attempts", metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=True),
+    Column("normalized_username", Text, nullable=False),
+    Column("client_key", String(128), nullable=False),
+    Column("failure_count", Integer, nullable=False, server_default="0"),
+    Column("window_started_at", DateTime(timezone=True), nullable=False),
+    Column("locked_until", DateTime(timezone=True)),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    UniqueConstraint("normalized_username", "client_key", name="uq_login_attempts_identity"),
+    schema=SCHEMA,
+)
+
+uploads = Table(
+    "uploads", metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("owner_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.users.id"), nullable=False),
+    Column("kind", String(24), nullable=False),
+    Column("original_filename", Text, nullable=False),
+    Column("media_type", String(128), nullable=False),
+    Column("storage_path", Text, nullable=False, unique=True),
+    Column("byte_size", BigInteger, nullable=False),
+    Column("content_hash", String(64), nullable=False),
+    Column("media_facts", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column("state", String(16), nullable=False, server_default="available"),
+    Column("expires_at", DateTime(timezone=True)),
+    *timestamps(),
+    CheckConstraint("kind in ('video', 'image', 'face_reference')", name="ck_uploads_kind"),
+    CheckConstraint("state in ('available', 'expired', 'deleted', 'missing')", name="ck_uploads_state"),
+    CheckConstraint("byte_size >= 0", name="ck_uploads_byte_size"),
+    schema=SCHEMA,
+)
+Index("ix_uploads_owner_id", uploads.c.owner_id)
+Index("ix_uploads_expiring", uploads.c.expires_at, postgresql_where=text("state = 'available' and expires_at is not null"))
+
+jobs = Table(
+    "jobs", metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("owner_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.users.id"), nullable=False),
+    Column("upload_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.uploads.id"), nullable=False),
+    Column("module_id", String(32), nullable=False),
+    Column("state", String(16), nullable=False, server_default="pending"),
+    Column("priority", Integer, nullable=False, server_default="0"),
+    Column("queue_sequence", BigInteger, nullable=False, autoincrement=True),
+    Column("worker_id", Text),
+    Column("lease_expires_at", DateTime(timezone=True)),
+    Column("progress_percent", Integer, nullable=False, server_default="0"),
+    Column("stage", Text), Column("processed_frames", Integer), Column("total_frames", Integer),
+    Column("message", Text), Column("config", JSONB, nullable=False), Column("error_summary", Text),
+    Column("queued_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("started_at", DateTime(timezone=True)), Column("completed_at", DateTime(timezone=True)),
+    Column("interrupted_at", DateTime(timezone=True)), *timestamps(),
+    CheckConstraint("state in ('pending','processing','completed','failed','interrupted','expired','cancelled')", name="ck_jobs_state"),
+    CheckConstraint("progress_percent between 0 and 100", name="ck_jobs_progress"),
+    CheckConstraint("config ? 'schema_version'", name="ck_jobs_config_schema_version"),
+    schema=SCHEMA,
+)
+Index("ix_jobs_owner_id", jobs.c.owner_id)
+Index("ix_jobs_upload_id", jobs.c.upload_id)
+Index("ix_jobs_claimable", jobs.c.priority.desc(), jobs.c.queue_sequence, postgresql_where=text("state = 'pending'"))
+
+job_events = Table(
+    "job_events", metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=True),
+    Column("job_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.jobs.id", ondelete="CASCADE"), nullable=False),
+    Column("event_type", String(64), nullable=False), Column("payload", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")), schema=SCHEMA,
+)
+Index("ix_job_events_job_id", job_events.c.job_id, job_events.c.id)
+
+job_results = Table(
+    "job_results", metadata,
+    Column("job_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.jobs.id", ondelete="CASCADE"), primary_key=True),
+    Column("payload", JSONB, nullable=False), Column("output_path", Text), Column("byte_size", BigInteger),
+    Column("checksum", String(64)), Column("artifact_state", String(16), nullable=False, server_default="available"),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")), Column("expires_at", DateTime(timezone=True)),
+    CheckConstraint("payload ? 'schema_version'", name="ck_job_results_payload_schema_version"),
+    CheckConstraint("artifact_state in ('available','expired','deleted','missing')", name="ck_job_results_artifact_state"), schema=SCHEMA,
+)
+Index("ix_job_results_expiry", job_results.c.expires_at, postgresql_where=text("artifact_state = 'available' and expires_at is not null"))
+
+schema_imports = Table(
+    "schema_imports", metadata,
+    Column("name", Text, primary_key=True), Column("source_checksum", String(64), nullable=False),
+    Column("imported_rows", Integer, nullable=False, server_default="0"),
+    Column("started_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("completed_at", DateTime(timezone=True)), Column("result", JSONB, nullable=False, server_default=text("'{}'::jsonb")), schema=SCHEMA,
+)

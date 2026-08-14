@@ -1,5 +1,6 @@
 import unittest
 import uuid
+from contextlib import contextmanager
 
 
 class _Repository:
@@ -205,6 +206,26 @@ class MultipartUploadServiceTests(unittest.TestCase):
         self.assertEqual(available["state"], "available")
         self.assertEqual(available["multipart_state"], "available")
         self.assertEqual(available["content_hash"], "a" * 64)
+
+    def test_validation_must_acquire_global_admission_slot(self):
+        class RejectingGate:
+            @contextmanager
+            def acquire(self):
+                from backend.storage.multipart_upload import ValidationCapacityExceeded
+                raise ValidationCapacityExceeded("busy")
+                yield
+
+        started = self.service.start(
+            self.owner, "movie.mp4", 20 * 1024 * 1024, "video/mp4", "video", "gate-key"
+        )
+        self.service.complete(started["upload_id"], self.owner, [
+            {"part_number": 1, "etag": "etag-1"},
+            {"part_number": 2, "etag": "etag-2"},
+        ])
+        self.service.validation_gate = RejectingGate()
+
+        with self.assertRaisesRegex(Exception, "busy"):
+            self.service.validate_completed(started["upload_id"], self.owner)
 
     def test_failed_completion_reopens_session_when_r2_has_no_object(self):
         started = self.service.start(

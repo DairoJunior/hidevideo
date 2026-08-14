@@ -18,8 +18,11 @@ class _Repository:
         self.authorizations = {}
         self.sessions = {}
         self.reused_family = None
+        self.pending_limit = None
+        self.session_limit = None
 
     def create_authorization(self, **values):
+        self.pending_limit = values.pop("max_pending", None)
         self.authorizations[values["code_hash"]] = dict(values)
         return dict(values)
 
@@ -37,6 +40,7 @@ class _Repository:
         return dict(self.authorizations[code_hash])
 
     def create_session(self, **values):
+        self.session_limit = values.pop("max_active", None)
         self.sessions[str(values["id"])] = dict(values)
         return dict(values)
 
@@ -174,6 +178,19 @@ class DesktopPairingProtocolTests(unittest.TestCase):
         credentials = self._exchange(self._authorize())
         revoked = self.service.revoke(credentials["session_id"], self.user.id)
         self.assertEqual(revoked["state"], "revoked")
+
+    def test_pairing_applies_persistent_state_limits(self):
+        credentials = self._exchange(self._authorize())
+
+        self.assertEqual(self.repository.pending_limit, 5)
+        self.assertEqual(self.repository.session_limit, 5)
+        self.repository.sessions[credentials["session_id"]]["refresh_count"] = 256
+        refresh = credentials["refresh_token"]
+        signature = _b64(self.private_key.sign(
+            self.service.refresh_message(refresh, credentials["session_id"])
+        ))
+        with self.assertRaisesRegex(ValueError, "refresh_limit"):
+            self.service.refresh(refresh, credentials["session_id"], signature)
 
 
 if __name__ == "__main__":

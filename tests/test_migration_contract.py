@@ -70,6 +70,9 @@ class MigrationContractTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('create schema if not exists "hidevideo"', result.stdout.lower())
+        baseline_sql = result.stdout.split("-- Running upgrade 0001 -> 0002", 1)[0]
+        self.assertNotIn("expected_size", baseline_sql)
+        self.assertNotIn("desktop_sessions", baseline_sql)
 
 
 if __name__ == "__main__":
