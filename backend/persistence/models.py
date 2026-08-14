@@ -79,6 +79,11 @@ uploads = Table(
     Column("storage_path", Text, nullable=False, unique=True),
     Column("object_key", Text, unique=True),
     Column("storage_backend", String(16)),
+    Column("idempotency_key", String(128)),
+    Column("multipart_upload_id", Text),
+    Column("multipart_state", String(24)),
+    Column("multipart_parts", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column("validation_error", Text),
     Column("byte_size", BigInteger, nullable=False),
     Column("expected_size", BigInteger),
     Column("received_size", BigInteger, nullable=False, server_default="0"),
@@ -93,10 +98,25 @@ uploads = Table(
     CheckConstraint("byte_size >= 0", name="ck_uploads_byte_size"),
     CheckConstraint("expected_size is null or expected_size between 0 and 524288000", name="ck_uploads_expected_size"),
     CheckConstraint("received_size >= 0", name="ck_uploads_received_size"),
+    CheckConstraint(
+        "multipart_state is null or multipart_state in "
+        "('multipart_pending','multipart_uploading','multipart_completing',"
+        "'uploaded_unverified','available','rejected','deleted')",
+        name="ck_uploads_multipart_state",
+    ),
+    UniqueConstraint("owner_id", "idempotency_key", name="uq_uploads_owner_idempotency"),
     schema=SCHEMA,
 )
 Index("ix_uploads_owner_id", uploads.c.owner_id)
 Index("ix_uploads_expiring", uploads.c.expires_at, postgresql_where=text("state = 'available' and expires_at is not null"))
+Index(
+    "ix_uploads_active_multipart_expiry",
+    uploads.c.expires_at,
+    postgresql_where=text(
+        "multipart_state in ('multipart_pending','multipart_uploading','multipart_completing') "
+        "and expires_at is not null"
+    ),
+)
 
 jobs = Table(
     "jobs", metadata,

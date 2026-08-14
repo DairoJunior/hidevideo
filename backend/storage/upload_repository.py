@@ -21,6 +21,11 @@ def _record(row):
         "size_mb": round(row["byte_size"] / (1024 * 1024), 2),
         "video_info": row["media_facts"], "state": row["state"], "kind": row["kind"],
         "expected_size": row.get("expected_size"), "received_size": row.get("received_size", 0),
+        "idempotency_key": row.get("idempotency_key"),
+        "multipart_upload_id": row.get("multipart_upload_id"),
+        "multipart_state": row.get("multipart_state"),
+        "multipart_parts": row.get("multipart_parts") or {},
+        "validation_error": row.get("validation_error"),
     }
 
 
@@ -63,12 +68,97 @@ class UploadRepository:
             ).returning(uploads)).mappings().one()
             return _record(row)
 
+    def reserve_multipart(
+        self,
+        upload_id,
+        owner_id,
+        filename,
+        media_type,
+        kind,
+        expected_size,
+        idempotency_key,
+        object_key,
+        multipart_upload_id,
+    ):
+        now = datetime.now(timezone.utc)
+        owner_uuid = uuid.UUID(owner_id)
+        with self._database.get_session() as session:
+            session.execute(select(func.pg_advisory_xact_lock(884213)))
+            existing = session.execute(select(uploads).where(
+                uploads.c.owner_id == owner_uuid,
+                uploads.c.idempotency_key == idempotency_key,
+            )).mappings().first()
+            if existing:
+                record = _record(existing)
+                declared = (record["filename"], record["expected_size"], record["kind"])
+                if declared != (filename, expected_size, kind):
+                    raise ValueError("Idempotency key conflicts with another upload declaration")
+                return record
+
+            reserved = session.execute(select(func.coalesce(func.sum(case(
+                (uploads.c.state == "missing", uploads.c.expected_size),
+                else_=uploads.c.byte_size,
+            )), 0)).where(uploads.c.state.in_(("missing", "available")))).scalar_one()
+            incomplete = session.execute(select(func.count()).select_from(uploads).where(
+                uploads.c.owner_id == owner_uuid,
+                uploads.c.state == "missing",
+            )).scalar_one()
+            if incomplete >= MAX_INCOMPLETE_UPLOADS_PER_USER:
+                raise ValueError("Too many incomplete uploads for this account")
+            if int(reserved or 0) + expected_size > MAX_TOTAL_STORAGE_MB * 1024 * 1024:
+                raise ValueError("Storage quota exceeded")
+
+            row = session.execute(insert(uploads).values(
+                id=uuid.UUID(upload_id),
+                owner_id=owner_uuid,
+                kind=kind,
+                original_filename=filename,
+                media_type=media_type,
+                storage_path=f"r2:{object_key}",
+                object_key=object_key,
+                storage_backend="r2",
+                byte_size=0,
+                expected_size=expected_size,
+                received_size=0,
+                content_hash="0" * 64,
+                media_facts={},
+                state="missing",
+                idempotency_key=idempotency_key,
+                multipart_upload_id=multipart_upload_id,
+                multipart_state="multipart_uploading",
+                multipart_parts={},
+                created_at=now,
+                updated_at=now,
+                expires_at=now + self._retention,
+            ).returning(uploads)).mappings().first()
+            return _record(row)
+
     def get_owned(self, upload_id, owner_id, include_incomplete=True):
         conditions = [uploads.c.id == uuid.UUID(upload_id), uploads.c.owner_id == uuid.UUID(owner_id)]
         if not include_incomplete:
             conditions.append(uploads.c.state == "available")
         with self._database.get_session() as session:
             return _record(session.execute(select(uploads).where(*conditions)).mappings().first())
+
+    def get_by_idempotency(self, owner_id, idempotency_key):
+        with self._database.get_session() as session:
+            row = session.execute(select(uploads).where(
+                uploads.c.owner_id == uuid.UUID(owner_id),
+                uploads.c.idempotency_key == idempotency_key,
+            )).mappings().first()
+            return _record(row)
+
+    def mark_multipart_completing(self, upload_id, owner_id):
+        with self._database.get_session() as session:
+            row = session.execute(update(uploads).where(
+                uploads.c.id == uuid.UUID(upload_id),
+                uploads.c.owner_id == uuid.UUID(owner_id),
+                uploads.c.multipart_state == "multipart_uploading",
+            ).values(
+                multipart_state="multipart_completing",
+                updated_at=datetime.now(timezone.utc),
+            ).returning(uploads)).mappings().first()
+            return _record(row)
 
     def latest_available(self, owner_id, now=None):
         """Return the owner's newest upload that is still inside retention."""
