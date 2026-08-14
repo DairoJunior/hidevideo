@@ -24,6 +24,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend.api.routes_auth import router as auth_router
 from backend.api.routes_upload import router as upload_router
+from backend.api.routes_multipart_upload import router as multipart_upload_router
 from backend.api.routes_process import router as process_router
 from backend.api.routes_results import router as results_router
 from backend.api.routes_export import router as export_router
@@ -157,6 +158,7 @@ app.include_router(workers_router)
 
 # Protected API routes (require authentication).
 app.include_router(upload_router, dependencies=_auth)
+app.include_router(multipart_upload_router, dependencies=_auth)
 app.include_router(process_router, dependencies=_auth)
 app.include_router(results_router, dependencies=_auth)
 app.include_router(export_router, dependencies=_auth)
