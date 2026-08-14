@@ -38,6 +38,19 @@ class WorkerHealthTests(unittest.TestCase):
         self.assertNotIn("--host", unit)
         self.assertNotIn("--port", unit)
 
+    def test_gpu_container_bootstrap_supervises_api_tunnel_and_private_worker(self):
+        from pathlib import Path
+        script = Path("deploy/gpu-container-start.sh").read_text(encoding="utf-8")
+        self.assertIn("/var/lib/hidevideo/worker.env", script)
+        self.assertIn("backend.workers.cli", script)
+        self.assertIn("cloudflared tunnel", script)
+        self.assertIn("backend.main:app", script)
+        self.assertIn("wait -n", script)
+        self.assertIn("trap shutdown", script)
+        worker_command = script.split("backend.workers.cli", 1)[0].rsplit("runuser", 1)[-1]
+        self.assertNotIn("--host", worker_command)
+        self.assertNotIn("--port", worker_command)
+
 
 if __name__ == "__main__":
     unittest.main()
