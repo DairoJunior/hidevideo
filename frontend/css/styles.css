@@ -934,6 +934,64 @@ input[type="range"]::-webkit-slider-thumb {
     flex-wrap: wrap;
 }
 
+.execution-routing {
+    margin-top: 1.5rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--border);
+}
+
+.execution-route-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+    margin-top: 1rem;
+}
+
+.execution-route-card {
+    display: grid;
+    gap: 0.3rem;
+    padding: 1rem;
+    text-align: left;
+    color: var(--text-primary);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    cursor: pointer;
+}
+
+.execution-route-card:hover,
+.execution-route-card.active {
+    border-color: var(--accent);
+    background: var(--accent-glow);
+}
+
+.execution-route-card span {
+    color: var(--accent);
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.execution-route-card small,
+.execution-route-explanation {
+    color: var(--text-secondary);
+    line-height: 1.45;
+}
+
+.execution-route-card:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.execution-route-explanation {
+    margin-top: 0.85rem;
+}
+
+@media (max-width: 760px) {
+    .execution-route-grid { grid-template-columns: 1fr; }
+}
+
 .tag {
     display: inline-block;
     padding: 0.2rem 0.5rem;

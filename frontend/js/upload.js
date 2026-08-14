@@ -113,6 +113,11 @@ function handleFiles(files) {
         files = files.slice(0, MAX_BATCH_SIZE);
     }
 
+    // Configuration and route selection do not need to wait for media bytes.
+    // This keeps the interface useful while a multipart upload is running.
+    document.getElementById('mode-section')?.classList.remove('hidden');
+    if (typeof applyModuleAccess === 'function') applyModuleAccess();
+
     if (files.length === 1) {
         // Single file — use original flow
         BATCH_STATE.files = [];

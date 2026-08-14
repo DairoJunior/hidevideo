@@ -56,6 +56,7 @@ const APP_STATE = {
     videoId: null,
     jobId: null,
     hideMode: 'hide_video_1',
+    executionRoute: 'auto',
     config: {
         // Hide Video 1 — VPS/CPU mode (rápido, UAP)
         target_model: 'both',
@@ -927,6 +928,7 @@ function mountVisualNoisePanel(mode) {
 // === Initialize ===
 document.addEventListener('DOMContentLoaded', () => {
     initModeSelector();
+    ExecutionRouting.initExecutionRouting(APP_STATE.hideMode);
     initPlatformSelector();
     initToggleButtons();
     initSliders();
@@ -950,6 +952,7 @@ function initModeSelector() {
             card.classList.add('active');
 
             APP_STATE.hideMode = card.dataset.mode;
+            ExecutionRouting.refreshRecommendation(APP_STATE.hideMode).catch(() => {});
 
             // Show/hide config sections based on mode
             const mode = APP_STATE.hideMode;
@@ -1814,6 +1817,7 @@ async function startProcessing(hideMode) {
         const body = {
             video_id: APP_STATE.videoId,
             hide_mode: hideMode,
+            execution_route: ExecutionRouting.routing.requestedRoute,
             ...APP_STATE.config,
         };
 
@@ -1944,6 +1948,7 @@ async function processSingleVideo(videoId, hideMode) {
     const body = {
         video_id: videoId,
         hide_mode: hideMode,
+        execution_route: ExecutionRouting.routing.requestedRoute,
         ...APP_STATE.config,
     };
 

@@ -170,6 +170,24 @@
                     </div>
                 </div>
             </div>
+            <div id="execution-routing" class="execution-routing" aria-labelledby="execution-routing-title">
+                <div>
+                    <p class="eyebrow">DESEMPENHO E PRIVACIDADE</p>
+                    <h3 id="execution-routing-title">Onde processar este arquivo?</h3>
+                </div>
+                <div class="execution-route-grid" role="group" aria-label="Rota de processamento">
+                    <button type="button" class="execution-route-card active" data-execution-route="auto" aria-pressed="true">
+                        <strong>Automático</strong><span>Recomendado</span><small>Escolhe a opção mais estável e rápida.</small>
+                    </button>
+                    <button type="button" class="execution-route-card" data-execution-route="local" aria-pressed="false">
+                        <strong>Este computador</strong><span>Mais privado</span><small>Evita upload quando o módulo é compatível.</small>
+                    </button>
+                    <button type="button" class="execution-route-card" data-execution-route="cloud" aria-pressed="false">
+                        <strong>Nuvem</strong><span>GPU dedicada</span><small>Usa a fila segura e os workers GPU.</small>
+                    </button>
+                </div>
+                <p id="execution-route-explanation" class="execution-route-explanation" aria-live="polite">Analisando recursos e disponibilidade…</p>
+            </div>
         </section>
 
         <!-- Config Section - Hide Video 1 -->
@@ -1171,7 +1189,8 @@
     <script src="/js/hv4.js?v=1"></script>
     <script src="/js/metadata-controls.js?v=1"></script>
     <script src="/js/visual-noise.js?v=2"></script>
-    <script src="/js/app.js?v=25"></script>
+    <script src="/js/execution-routing.js?v=1"></script>
+    <script src="/js/app.js?v=26"></script>
     <script src="/js/multipart-upload.js?v=1"></script>
     <script src="/js/upload.js?v=9"></script>
     <script src="/js/websocket.js?v=6"></script>
