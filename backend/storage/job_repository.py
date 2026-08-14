@@ -4,11 +4,17 @@ import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from backend.core.job_manager import Job, JobProgress, JobStatus
 from backend.persistence.models import job_events, job_results, jobs
+from backend.workers.lease import (
+    claim_candidate_query,
+    complete_owned_statement,
+    renew_lease_statement,
+    requeue_expired_statement,
+)
 
 
 def _timestamp(value):
@@ -132,6 +138,49 @@ class PostgresJobRepository:
                 "created_at": now,
             } for job_id in stale_ids])
             return len(stale_ids)
+
+    def claim_next(self, worker_id: str, lease_seconds: int):
+        if not worker_id.strip() or lease_seconds <= 0:
+            raise ValueError("worker_id and a positive lease_seconds are required")
+        now = datetime.now(timezone.utc)
+        with self.database.get_session() as session:
+            candidate = session.execute(claim_candidate_query()).mappings().first()
+            if candidate is None:
+                return None
+            row = session.execute(
+                update(jobs).where(
+                    jobs.c.id == candidate["id"], jobs.c.state == "pending"
+                ).values(
+                    state="processing", worker_id=worker_id,
+                    lease_expires_at=now + timedelta(seconds=lease_seconds),
+                    started_at=func.coalesce(jobs.c.started_at, now), updated_at=now,
+                ).returning(jobs)
+            ).mappings().one()
+            record = dict(row)
+            record["result_payload"] = None
+            return self._load(record)
+
+    def renew_lease(self, job_id: str, worker_id: str, lease_seconds: int) -> bool:
+        if lease_seconds <= 0:
+            raise ValueError("lease_seconds must be positive")
+        now = datetime.now(timezone.utc)
+        with self.database.get_session() as session:
+            result = session.execute(
+                renew_lease_statement(job_id, worker_id, now, lease_seconds)
+            )
+            return result.rowcount == 1
+
+    def complete_owned(self, job_id: str, worker_id: str) -> bool:
+        now = datetime.now(timezone.utc)
+        with self.database.get_session() as session:
+            result = session.execute(complete_owned_statement(job_id, worker_id, now))
+            return result.rowcount == 1
+
+    def requeue_expired(self, now=None) -> int:
+        now = now or datetime.now(timezone.utc)
+        with self.database.get_session() as session:
+            result = session.execute(requeue_expired_statement(now))
+            return result.rowcount
 
     def delete(self, job_id):
         with self.database.get_session() as session:
