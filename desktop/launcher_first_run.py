@@ -1,11 +1,14 @@
 """Desktop entry point for the smaller first-run preparation package."""
 
-import html
+import json
+import logging
 import os
 
 from desktop.bootstrap import prepare_models
 from desktop.paths import configure_runtime, resource_root
 from desktop.server import LOOPBACK_HOST, find_free_port, start_server, wait_until_ready
+
+logger = logging.getLogger(__name__)
 
 
 LOADING_HTML = """
@@ -13,9 +16,26 @@ LOADING_HTML = """
 <style>
 body{margin:0;background:#11131b;color:#eef0ff;font:16px -apple-system,sans-serif;display:grid;place-items:center;height:100vh}
 main{width:min(520px,80vw)} h1{color:#7474ff} progress{width:100%;height:18px} p{color:#a9acc3}
-</style><main><h1>Preparando o Hide Ads</h1><p id="status">Verificando os modelos…</p>
-<progress id="progress" max="14" value="0"></progress><p>Isso acontece apenas na primeira execução.</p></main>
+</style><main><h1>Preparando o Hide Ads</h1><p id="status">Preparando recursos necessários…</p>
+<progress id="progress" max="14" value="0"></progress><p>Downloads grandes serão verificados com segurança. Isso acontece apenas na primeira execução.</p></main>
 """
+
+
+def progress_script(current: int, total: int) -> str:
+    status = json.dumps(f"Preparando recursos {current} de {total}")
+    return (
+        f"document.querySelector('#progress').max={int(total)};"
+        f"document.querySelector('#progress').value={int(current)};"
+        f"document.querySelector('#status').textContent={status};"
+    )
+
+
+def friendly_error_html(_exc: Exception) -> str:
+    return (
+        "<body style='background:#11131b;color:#fff;font:16px sans-serif;padding:40px'>"
+        "<h1>Não foi possível concluir a preparação</h1>"
+        "<p>Verifique sua conexão e tente abrir o aplicativo novamente.</p></body>"
+    )
 
 
 def main() -> None:
@@ -32,13 +52,8 @@ def main() -> None:
 
     def prepare_and_launch():
         try:
-            def progress(current, total, model_id):
-                safe_id = html.escape(model_id, quote=True)
-                window.evaluate_js(
-                    f"document.querySelector('#progress').max={total};"
-                    f"document.querySelector('#progress').value={current};"
-                    f"document.querySelector('#status').textContent='Modelo {current}/{total}: {safe_id}';"
-                )
+            def progress(current, total, _model_id):
+                window.evaluate_js(progress_script(current, total))
 
             prepare_models(manifest, paths.model_root, progress)
             port = find_free_port()
@@ -48,11 +63,8 @@ def main() -> None:
             wait_until_ready(url)
             window.load_url(url)
         except Exception as exc:
-            message = html.escape(str(exc), quote=True)
-            window.load_html(
-                f"<body style='background:#11131b;color:#fff;font:16px sans-serif;padding:40px'>"
-                f"<h1>Não foi possível preparar os modelos</h1><p>{message}</p></body>"
-            )
+            logger.exception("First-run resource preparation failed")
+            window.load_html(friendly_error_html(exc))
 
     webview.start(prepare_and_launch)
 
