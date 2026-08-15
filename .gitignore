@@ -44,3 +44,5 @@ Thumbs.db
 
 # Isolated Codex development worktrees
 .worktrees/
+.local-data/
+.superpowers/
