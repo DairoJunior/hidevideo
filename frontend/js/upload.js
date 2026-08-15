@@ -1,9 +1,9 @@
 /**
  * Video upload with drag-and-drop support.
- * Supports single or batch (up to 10 videos).
+ * Supports single or batch (up to 20 videos).
  */
 
-const MAX_BATCH_SIZE = 10;
+const MAX_BATCH_SIZE = 20;
 const MAX_VIDEO_SIZE_BYTES = 300 * 1024 * 1024;
 const LAST_UPLOAD_KEY = 'hidevideo.lastUploadId';
 

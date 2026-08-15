@@ -20,7 +20,7 @@ Depois do upload, uma fila PostgreSQL distribui jobs entre pools especializados:
 ### 2.1 Premissas de capacidade
 
 - Até 30 usuários enviando e processando simultaneamente.
-- Até 10 arquivos por lote na interface, mantendo limites individuais.
+- Até 20 arquivos por lote na interface, com dois uploads simultâneos e os demais em fila, mantendo limites individuais.
 - Vídeo-alvo: duração máxima de 120 segundos e tamanho máximo de 300 MB.
 - Resolução-alvo recomendada: até 1920×1080; entradas maiores devem ser rejeitadas ou normalizadas antes da fila.
 - Retenção padrão de uploads e resultados: 24 horas.
