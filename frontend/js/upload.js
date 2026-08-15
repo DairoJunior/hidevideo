@@ -13,8 +13,8 @@ function rememberUpload(uploadId) {
 
 async function restoreRecentUpload() {
     const remembered = sessionStorage.getItem(LAST_UPLOAD_KEY);
-    const endpoint = remembered ? `/api/uploads/${remembered}` : '/api/uploads/latest';
-    const response = await fetch(endpoint);
+    if (!remembered) return;
+    const response = await fetch(`/api/uploads/${remembered}`);
     if (response.status === 401 || response.status === 404) {
         if (remembered) sessionStorage.removeItem(LAST_UPLOAD_KEY);
         return;

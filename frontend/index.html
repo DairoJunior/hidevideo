@@ -1181,6 +1181,7 @@
         })();
 
         document.getElementById('logout-btn').addEventListener('click', async () => {
+            sessionStorage.removeItem('hidevideo.lastUploadId');
             try {
                 await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
             } catch (e) { /* ignore */ }
@@ -1203,7 +1204,7 @@
     <script src="/js/execution-routing.js?v=9f0474c84aaf"></script>
     <script src="/js/app.js?v=a44bfbb91a6e"></script>
     <script src="/js/multipart-upload.js?v=b9604710c46d"></script>
-    <script src="/js/upload.js?v=22618ec84ce0"></script>
+    <script src="/js/upload.js?v=02c3061fd0bd"></script>
     <script src="/js/websocket.js?v=fe36c897b439"></script>
     <script src="/js/comparison.js?v=72f800521e77"></script>
 </body>
