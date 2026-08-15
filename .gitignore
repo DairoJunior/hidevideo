@@ -47,3 +47,7 @@ Thumbs.db
 .worktrees/
 .local-data/
 .superpowers/
+
+# Local verification reports and real-media outputs
+artifacts/*
+!artifacts/.gitkeep

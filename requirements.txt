@@ -41,7 +41,7 @@ fsspec==2025.10.0
 
 # CLIP (instalado a partir do repositório oficial; no venv local vinha de
 # file:///tmp/CLIP, o que não é reproduzível no Docker).
-clip @ git+https://github.com/openai/CLIP.git
+clip @ git+https://github.com/openai/CLIP.git@d05afc436d78f1c48dc0dbf8e5980a9d471f35f6
 ftfy==6.3.1
 regex==2026.1.15
 wcwidth==0.6.0
