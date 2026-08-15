@@ -40,7 +40,7 @@ class HV4FrontendMarkupTests(unittest.TestCase):
 
     def test_stylesheet_uses_cache_busting_for_local_design_updates(self):
         html = (ROOT / "frontend/index.html").read_text()
-        self.assertIn('href="/css/styles.css?v=2"', html)
+        self.assertRegex(html, r'href="/css/styles\.css\?v=[a-f0-9]{12}"')
 
     def test_shared_visual_noise_panel_exposes_all_requested_controls(self):
         html = (ROOT / "frontend/index.html").read_text()

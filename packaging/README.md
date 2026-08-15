@@ -54,3 +54,21 @@ Artefatos esperados:
 dist/Hide Ads First Run.app
 dist/Hide Ads First Run.dmg
 ```
+
+### Distribuição assinada e notarizada
+
+Requer uma conta Apple Developer, um certificado `Developer ID Application`
+instalado no Chaves e um perfil do `notarytool` salvo no Chaves:
+
+```bash
+xcrun notarytool store-credentials hidevideo-notary \
+  --apple-id "SEU_APPLE_ID" --team-id "SEU_TEAM_ID" --password "SENHA_ESPECIFICA_DO_APP"
+
+export MACOS_SIGN_IDENTITY="Developer ID Application: SUA EMPRESA (TEAMID)"
+export MACOS_NOTARY_PROFILE="hidevideo-notary"
+./packaging/sign_and_notarize_macos.sh
+```
+
+O script falha antes de modificar o pacote se o certificado ou o perfil não
+existirem, ativa hardened runtime, assina o `.app` e o `.dmg`, envia à Apple,
+anexa o ticket e executa as validações finais do Gatekeeper.

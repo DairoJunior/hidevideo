@@ -39,6 +39,7 @@ from backend.auth.loopback_guard import LoopbackGuardMiddleware
 from backend.auth.dependencies import ensure_initial_admin, get_current_user
 from backend.persistence.database import get_database
 from backend.persistence.maintenance import MaintenanceController, is_maintenance_exempt
+from backend.web.cache_policy import cache_control_for_request
 
 # Configure logging
 logging.basicConfig(
@@ -154,6 +155,11 @@ async def security_headers(request, call_next):
     HTTP development is not broken.
     """
     response = await call_next(request)
+    response.headers["Cache-Control"] = cache_control_for_request(
+        request.url.path,
+        request.url.query,
+        bool(request.cookies.get(settings.COOKIE_NAME)),
+    )
     response.headers["Content-Security-Policy"] = _CSP
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
@@ -203,6 +209,15 @@ if frontend_dir.exists():
     _login_page = frontend_dir / "login.html"
     _admin_page = frontend_dir / "admin.html"
     _index_page = frontend_dir / "index.html"
+    _service_worker = frontend_dir / "service-worker.js"
+
+    @app.get("/service-worker.js", include_in_schema=False)
+    async def service_worker():
+        return FileResponse(
+            _service_worker,
+            media_type="application/javascript",
+            headers={"Service-Worker-Allowed": "/"},
+        )
 
     @app.get("/login", include_in_schema=False)
     async def login_page(request: Request):

@@ -56,7 +56,7 @@ app = BUNDLE(
     coll,
     name="Hide Ads First Run.app",
     icon=None,
-    bundle_identifier="local.hideads.desktop.firstrun",
+    bundle_identifier="pro.hidevideo.desktop.firstrun",
     info_plist={
         "CFBundleDisplayName": "Hide Ads First Run",
         "CFBundleShortVersionString": "1.0.0",
@@ -65,4 +65,3 @@ app = BUNDLE(
         "NSHighResolutionCapable": True,
     },
 )
-
