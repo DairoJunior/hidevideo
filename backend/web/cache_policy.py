@@ -32,3 +32,12 @@ def cache_control_for_request(path: str, query: str, authenticated: bool) -> str
     ):
         return "private, no-store"
     return "no-cache"
+
+
+def edge_cache_control_for_request(path: str) -> str | None:
+    """Override permissive CDN rules for executable or private responses."""
+    if path == "/service-worker.js" or path in {"/", "/index.html"} or path.startswith(
+        _SENSITIVE_PREFIXES
+    ):
+        return "no-store"
+    return None

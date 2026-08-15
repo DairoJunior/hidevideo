@@ -39,7 +39,7 @@ from backend.auth.loopback_guard import LoopbackGuardMiddleware
 from backend.auth.dependencies import ensure_initial_admin, get_current_user
 from backend.persistence.database import get_database
 from backend.persistence.maintenance import MaintenanceController, is_maintenance_exempt
-from backend.web.cache_policy import cache_control_for_request
+from backend.web.cache_policy import cache_control_for_request, edge_cache_control_for_request
 
 # Configure logging
 logging.basicConfig(
@@ -160,6 +160,10 @@ async def security_headers(request, call_next):
         request.url.query,
         bool(request.cookies.get(settings.COOKIE_NAME)),
     )
+    edge_policy = edge_cache_control_for_request(request.url.path)
+    if edge_policy:
+        response.headers["CDN-Cache-Control"] = edge_policy
+        response.headers["Cloudflare-CDN-Cache-Control"] = edge_policy
     response.headers["Content-Security-Policy"] = _CSP
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"

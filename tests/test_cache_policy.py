@@ -1,6 +1,6 @@
 import unittest
 
-from backend.web.cache_policy import cache_control_for_request
+from backend.web.cache_policy import cache_control_for_request, edge_cache_control_for_request
 
 
 class CachePolicyTests(unittest.TestCase):
@@ -38,6 +38,14 @@ class CachePolicyTests(unittest.TestCase):
             cache_control_for_request("/service-worker.js", "", False),
             "no-cache",
         )
+
+    def test_edge_never_stores_service_worker_or_private_routes(self):
+        for path in ("/service-worker.js", "/login", "/api/auth/me", "/download/result.mp4"):
+            with self.subTest(path=path):
+                self.assertEqual(edge_cache_control_for_request(path), "no-store")
+
+    def test_edge_uses_browser_policy_for_public_assets(self):
+        self.assertIsNone(edge_cache_control_for_request("/css/styles.css"))
 
 
 if __name__ == "__main__":
