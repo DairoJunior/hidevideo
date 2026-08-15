@@ -7,6 +7,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class DependencyContractTests(unittest.TestCase):
+    def _canonical_requirements(self):
+        content = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+        return {
+            line.split("==", 1)[0].lower(): line.split("==", 1)[1]
+            for line in content.splitlines()
+            if "==" in line and not line.lstrip().startswith("#")
+        }
+
     def test_docker_uses_supported_python(self):
         dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
         match = re.search(r"^FROM python:(\d+)\.(\d+)", dockerfile, re.MULTILINE)
@@ -34,6 +42,21 @@ class DependencyContractTests(unittest.TestCase):
             if line.strip() and not line.lstrip().startswith("#")
         ]
         self.assertEqual(active, ["-r ../requirements.txt"])
+
+    def test_torch_stack_uses_audited_compatible_pair(self):
+        requirements = self._canonical_requirements()
+        self.assertEqual(requirements["torch"], "2.13.0")
+        self.assertEqual(requirements["torchvision"], "0.28.0")
+
+    def test_installers_do_not_upgrade_packaging_tools_implicitly(self):
+        installers = [ROOT / "Dockerfile", ROOT / "scripts" / "setup.sh"]
+        for installer in installers:
+            content = installer.read_text(encoding="utf-8")
+            self.assertNotIn(
+                "pip install --upgrade pip",
+                content,
+                f"{installer.relative_to(ROOT)} must not resolve an unpinned pip release",
+            )
 
 
 if __name__ == "__main__":

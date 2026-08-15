@@ -30,8 +30,7 @@ WORKDIR /app
 
 # Instala dependências primeiro (camada cacheável).
 COPY requirements.txt ./
-RUN pip install --upgrade pip \
-    && pip install -r requirements.txt
+RUN python -m pip install -r requirements.txt
 
 # Copia apenas o necessário para servir (o .dockerignore corta o resto).
 COPY backend/ ./backend/

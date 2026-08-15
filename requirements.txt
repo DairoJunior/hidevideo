@@ -24,8 +24,8 @@ typing_extensions==4.15.0
 typing-inspection==0.4.2
 
 # --- Visão / ML ---
-torch==2.8.0
-torchvision==0.23.0
+torch==2.13.0
+torchvision==0.28.0
 ultralytics==8.4.14
 ultralytics-thop==2.0.18
 opencv-python-headless==4.13.0.92
