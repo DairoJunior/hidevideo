@@ -2,54 +2,19 @@
 
 import json
 import logging
-import random
 import subprocess
 from pathlib import Path
 from typing import Dict, List, Optional
 
 from backend.core.ffmpeg_path import get_ffmpeg, get_ffprobe
+from backend.core.metadata_profile import (
+    COMMON_DEVICES,
+    COMMON_ENCODERS,
+    COMMON_LOCATIONS,
+    generate_spoof_profile,
+)
 
 logger = logging.getLogger(__name__)
-
-# Common device models that platforms see constantly (whitelisted devices)
-COMMON_DEVICES = [
-    {"make": "Apple", "model": "iPhone 15 Pro", "software": "18.2"},
-    {"make": "Apple", "model": "iPhone 14", "software": "17.7"},
-    {"make": "Apple", "model": "iPhone 13", "software": "17.6.1"},
-    {"make": "Samsung", "model": "SM-S928B", "software": "One UI 6.1"},
-    {"make": "Samsung", "model": "SM-S921B", "software": "One UI 6.0"},
-    {"make": "Samsung", "model": "SM-G991B", "software": "One UI 5.1"},
-    {"make": "Google", "model": "Pixel 8 Pro", "software": "Android 14"},
-    {"make": "Google", "model": "Pixel 7", "software": "Android 14"},
-    {"make": "Xiaomi", "model": "2312DRA50G", "software": "MIUI 14"},
-]
-
-# Busy cities with high upload volume (blend in with normal traffic)
-COMMON_LOCATIONS = [
-    {"lat": 40.7128, "lon": -74.0060, "city": "New York"},
-    {"lat": 34.0522, "lon": -118.2437, "city": "Los Angeles"},
-    {"lat": 51.5074, "lon": -0.1278, "city": "London"},
-    {"lat": 48.8566, "lon": 2.3522, "city": "Paris"},
-    {"lat": 35.6762, "lon": 139.6503, "city": "Tokyo"},
-    {"lat": -23.5505, "lon": -46.6333, "city": "São Paulo"},
-    {"lat": 19.4326, "lon": -99.1332, "city": "Mexico City"},
-    {"lat": 55.7558, "lon": 37.6173, "city": "Moscow"},
-    {"lat": 1.3521, "lon": 103.8198, "city": "Singapore"},
-    {"lat": 28.6139, "lon": 77.2090, "city": "New Delhi"},
-    {"lat": 37.5665, "lon": 126.9780, "city": "Seoul"},
-    {"lat": 41.0082, "lon": 28.9784, "city": "Istanbul"},
-    {"lat": 25.2048, "lon": 55.2708, "city": "Dubai"},
-    {"lat": -33.8688, "lon": 151.2093, "city": "Sydney"},
-    {"lat": 52.5200, "lon": 13.4050, "city": "Berlin"},
-]
-
-# Common encoder strings that look organic
-COMMON_ENCODERS = [
-    "Lavf60.16.100",
-    "Lavf58.76.100",
-    "Lavf59.27.100",
-]
-
 
 def strip_metadata(video_path: str, output_path: str) -> bool:
     """Strip ALL metadata from video file.
@@ -97,6 +62,7 @@ def spoof_metadata(
     output_path: str,
     device: Optional[Dict] = None,
     location: Optional[Dict] = None,
+    profile_factory=generate_spoof_profile,
 ) -> bool:
     """Replace metadata with spoofed values that look organic.
 
@@ -112,36 +78,26 @@ def spoof_metadata(
     Returns:
         True if successful.
     """
-    if device is None:
-        device = random.choice(COMMON_DEVICES)
-    if location is None:
-        location = random.choice(COMMON_LOCATIONS)
-
-    # Generate realistic creation date (within last 7 days)
-    import datetime
-    days_ago = random.randint(0, 6)
-    hours = random.randint(8, 22)  # Daytime recording
-    minutes = random.randint(0, 59)
-    creation_date = (
-        datetime.datetime.now() - datetime.timedelta(days=days_ago)
-    ).replace(hour=hours, minute=minutes, second=random.randint(0, 59))
-    date_str = creation_date.strftime("%Y-%m-%dT%H:%M:%S")
-
-    # Add small random offset to GPS (within ~500m)
-    lat = location["lat"] + random.uniform(-0.005, 0.005)
-    lon = location["lon"] + random.uniform(-0.005, 0.005)
+    profile = (
+        generate_spoof_profile(device=device, location=location)
+        if device is not None or location is not None
+        else profile_factory()
+    )
+    lat = profile["latitude"]
+    lon = profile["longitude"]
+    date_str = profile["creation_time"]
 
     # Build ffmpeg metadata arguments
     metadata_args = [
         "-metadata", f"creation_time={date_str}",
-        "-metadata", f"make={device['make']}",
-        "-metadata", f"model={device['model']}",
-        "-metadata", f"software={device['software']}",
+        "-metadata", f"make={profile['make']}",
+        "-metadata", f"model={profile['model']}",
+        "-metadata", f"software={profile['software']}",
         "-metadata", f"location={lat:+.4f}{lon:+.4f}/",
-        "-metadata", f"location-eng={location['city']}",
+        "-metadata", f"location-eng={profile['city']}",
         "-metadata", f"com.apple.quicktime.location.ISO6709={lat:+.4f}{lon:+.4f}+000.000/",
         "-metadata", "handler_name=VideoHandle",
-        "-metadata", f"encoder={random.choice(COMMON_ENCODERS)}",
+        "-metadata", f"encoder={profile['encoder']}",
         "-metadata:s:v", f"creation_time={date_str}",
         "-metadata:s:v", "handler_name=VideoHandler",
     ]
@@ -164,8 +120,8 @@ def spoof_metadata(
         )
         if result.returncode == 0:
             logger.info(
-                f"Metadata spoofed: device={device['make']} {device['model']}, "
-                f"location={location['city']}, date={date_str}"
+                f"Metadata spoofed: device={profile['make']} {profile['model']}, "
+                f"location={profile['city']}, date={date_str}"
             )
             return True
         else:
