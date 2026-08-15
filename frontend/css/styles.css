@@ -1768,6 +1768,29 @@ input[type="checkbox"] {
     font-size: 0.68rem;
 }
 
+.btn-remove-upload {
+    padding: 0.25rem 0.7rem;
+    font-size: 0.72rem;
+    font-weight: 600;
+    border-radius: var(--radius-sm, 4px);
+    border: 1px solid var(--danger, #ef4444);
+    background: transparent;
+    color: var(--danger, #ef4444);
+    cursor: pointer;
+    transition: background 0.2s, color 0.2s, opacity 0.2s;
+    flex-shrink: 0;
+}
+
+.btn-remove-upload:hover:not(:disabled) {
+    background: var(--danger, #ef4444);
+    color: #fff;
+}
+
+.btn-remove-upload:disabled {
+    cursor: wait;
+    opacity: 0.55;
+}
+
 .batch-item-compress-note {
     font-size: 0.68rem;
     color: var(--text-muted);

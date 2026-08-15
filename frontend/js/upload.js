@@ -42,6 +42,7 @@ async function restoreRecentUpload() {
     document.getElementById('upload-progress')?.classList.remove('hidden');
     const compress = document.getElementById('btn-compress');
     if (compress) compress.classList.toggle('hidden', isImage);
+    document.getElementById('btn-remove-upload')?.classList.remove('hidden');
     const original = document.getElementById('video-original');
     if (original) original.src = `/api/video/original/${upload.upload_id}`;
     onUploadComplete(upload.upload_id, info);
@@ -515,6 +516,7 @@ async function handleFile(file) {
             compressStatus.classList.add('hidden');
             compressStatus.textContent = '';
         }
+        document.getElementById('btn-remove-upload')?.classList.remove('hidden');
 
         // Preview: images use the original-video URL too (the backend serves
         // /api/video/original/{id} with an image media type). The comparison
@@ -632,6 +634,69 @@ async function compressCurrentVideo() {
         if (btn) {
             btn.disabled = false;
             btn.textContent = 'Compactar';
+        }
+    }
+}
+
+function resetCurrentUploadUi() {
+    SINGLE_UPLOAD.videoId = null;
+    sessionStorage.removeItem(LAST_UPLOAD_KEY);
+    if (typeof APP_STATE !== 'undefined') {
+        APP_STATE.videoId = null;
+        APP_STATE.videoInfo = null;
+        APP_STATE.jobId = null;
+    }
+
+    document.getElementById('upload-info')?.classList.add('hidden');
+    document.getElementById('upload-progress')?.classList.add('hidden');
+    const fill = document.getElementById('upload-fill');
+    if (fill) fill.style.width = '0%';
+    ['btn-compress', 'btn-remove-upload'].forEach(id => {
+        const button = document.getElementById(id);
+        if (button) button.classList.add('hidden');
+    });
+    const status = document.getElementById('compress-status');
+    if (status) {
+        status.classList.add('hidden');
+        status.textContent = '';
+    }
+    const fileInput = document.getElementById('file-input');
+    if (fileInput) fileInput.value = '';
+    ['video-original', 'video-perturbed'].forEach(id => {
+        const media = document.getElementById(id);
+        if (media) {
+            media.removeAttribute('src');
+            media.load?.();
+        }
+    });
+    ['mode-section', 'audio-section', 'metadata-section', 'progress-section',
+        'results-section', 'batch-results-section'].forEach(id => {
+        document.getElementById(id)?.classList.add('hidden');
+    });
+}
+
+async function removeCurrentUpload() {
+    const videoId = SINGLE_UPLOAD.videoId;
+    if (!videoId || !confirm('Remover definitivamente este arquivo? Esta ação não pode ser desfeita.')) return;
+
+    const button = document.getElementById('btn-remove-upload');
+    if (button) {
+        button.disabled = true;
+        button.textContent = 'Removendo…';
+    }
+    try {
+        const response = await fetch(`/api/uploads/${videoId}`, { method: 'DELETE' });
+        if (!response.ok) {
+            const error = await response.json().catch(() => ({ detail: 'Não foi possível remover o arquivo' }));
+            throw new Error(error.detail || 'Não foi possível remover o arquivo');
+        }
+        resetCurrentUploadUi();
+    } catch (error) {
+        alert(error.message);
+    } finally {
+        if (button) {
+            button.disabled = false;
+            button.textContent = 'Remover';
         }
     }
 }

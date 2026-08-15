@@ -18,7 +18,7 @@ from backend.config import (
     UPLOAD_DIR,
 )
 from backend.core.ffmpeg_path import get_ffmpeg
-from backend.core.job_manager import job_manager
+from backend.core.job_manager import JobStatus, job_manager
 from backend.core.magic_bytes import is_valid_signature
 from backend.core.image_safety import validate_image_bytes, validate_image_file
 from backend.core.video_io import get_video_info, validate_video_facts
@@ -156,8 +156,20 @@ async def complete_resumable_upload(upload_id: str, user: User = Depends(get_cur
 @router.delete("/api/uploads/{upload_id}")
 async def abort_resumable_upload(upload_id: str, user: User = Depends(get_current_user)):
     service = _resumable_service()
-    _owned_or_404(service, upload_id, user.id)
-    service.abort(upload_id, user.id)
+    row = _owned_or_404(service, upload_id, user.id)
+    related_jobs = [job for job in job_manager.list_jobs() if job.video_id == upload_id]
+    if any(job.status in {JobStatus.PENDING, JobStatus.PROCESSING} for job in related_jobs):
+        raise HTTPException(
+            status_code=409,
+            detail="Este arquivo esta sendo processado e nao pode ser removido agora",
+        )
+
+    if row["state"] == "available":
+        for job in related_jobs:
+            job_manager.delete_job(job.job_id)
+        file_store.delete_file(upload_id)
+    else:
+        service.abort(upload_id, user.id)
     return {"ok": True}
 
 
