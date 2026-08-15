@@ -57,3 +57,17 @@
 - [x] Verify weak-machine fallbacks, bounded single-worker local execution and no fingerprint fields.
 - [x] Keep cloud/local rollout flags conservative until production migration and desktop packaging smoke pass.
 - [x] Commit `docs: verify hybrid execution routing`.
+
+### Task 5: Add a safe application-shell cache
+
+**Files:** Create `frontend/service-worker.js`; Modify `frontend/index.html`, `backend/main.py`; Test `tests/test_cache_policy.py`, `tests/test_service_worker_cache.js`.
+
+- [ ] Write failing tests proving that only versioned public assets can enter Cache Storage.
+- [ ] Require `private, no-store` for authenticated HTML, APIs, login, admin, desktop pairing, uploads, downloads, R2 signed URLs and error responses.
+- [ ] Add content-hashed asset versioning and long-lived `public, immutable` headers; keep HTML on `no-cache` revalidation.
+- [ ] Implement a narrowly scoped Service Worker with an explicit allowlist, fixed cache budget, versioned cache names and deletion of old caches on activation.
+- [ ] Keep media bytes, object URLs, tokens, cookies, signed query strings, job/user data and authenticated responses out of Cache Storage and IndexedDB.
+- [ ] Use bounded session-memory thumbnails and revoke every object URL on removal, logout, reload and navigation.
+- [ ] Add Cloudflare cache rules for the same hashed public assets and bypass rules for authenticated, API, media, pairing and administration traffic.
+- [ ] Verify repeat-load cache hits, deployment revalidation, offline-shell behavior, logout cleanup, storage-pressure eviction and mandatory sensitive-path bypasses.
+- [ ] Measure transferred bytes, edge hit ratio and origin CPU before/after; retain the feature behind a rollback switch until production acceptance passes.

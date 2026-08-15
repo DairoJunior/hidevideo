@@ -1,6 +1,6 @@
 # HideVideo Hybrid Local/Cloud Architecture Design
 
-**Status:** Approved direction; written specification pending user review  
+**Status:** Approved and in staged delivery
 **Date:** 2026-08-14  
 **Scope:** HideVideo Web, HideVideo Desktop, direct R2 uploads, local/cloud routing, GPU workers, and secure desktop distribution
 
@@ -274,6 +274,26 @@ Initial service targets:
 
 The admin view exposes time spent in upload, validation, queue, model load, processing, export, and download authorization. Additional GPUs are justified by queue and GPU-execution measurements, not upload latency.
 
+### 13.1 Safe browser and edge caching
+
+Caching accelerates the application shell, never the custody of private media. The browser Service Worker and Cloudflare edge may cache only versioned public assets such as CSS, JavaScript, fonts, icons, static illustrations, the public module catalog, and signed desktop-release metadata. Asset filenames include a content hash and use long-lived `public, immutable` caching. HTML entry points use `no-cache` with revalidation so a new deployment can immediately select the new asset graph.
+
+Authenticated HTML and API responses use `private, no-store`. Login, session, administration, user/job/upload state, presigned R2 URLs, pairing transactions, and security responses must never enter a shared cache. Original media, processed results, and full-resolution previews are never persisted by the Service Worker or copied into Cache Storage/IndexedDB. Session-only thumbnails use revocable object URLs or a bounded in-memory cache and are discarded on removal, logout, navigation, or reload.
+
+The Service Worker is fail-safe and narrowly scoped:
+
+- a versioned allowlist determines every cacheable URL;
+- navigation uses network-first with a static offline shell only where authentication is not implied;
+- public immutable assets use cache-first after integrity/version checks;
+- API, R2, `/login`, `/admin`, `/desktop`, and download/upload paths are always network-only;
+- activation deletes obsolete named caches under a fixed storage budget;
+- it never stores request/response headers containing credentials or signed query strings;
+- clearing site data removes all local presentation caches without affecting authoritative PostgreSQL/R2 state.
+
+Cloudflare may cache the same public hashed assets at the edge. It must bypass cache when a request contains the authentication cookie or targets an API, media, pairing, administration, or signed-download path. Cache rules are maintained as versioned infrastructure configuration and tested for both cache hits and mandatory bypasses.
+
+Sustainability goals are fewer repeated asset transfers, lower FastAPI/Nginx bandwidth and CPU, bounded client storage, deterministic eviction, and zero additional retention of user media.
+
 ## 14. Failure behavior
 
 - R2 unavailable: preserve local mode; cloud mode reports a retryable storage incident and does not create an executable job.
@@ -296,6 +316,7 @@ The admin view exposes time spent in upload, validation, queue, model load, proc
 8. Harden, sign, notarize, verify, and publish desktop releases.
 9. Enable the desktop recommendation in the web UI.
 10. Tune GPU model caches and worker pools from production timing data; add GPU capacity only when queue SLOs justify it.
+11. Add the allowlisted Service Worker and Cloudflare static-asset cache rules only after cache-isolation tests pass.
 
 Each phase deploys independently and retains a rollback switch until its acceptance suite passes in production-like infrastructure.
 
@@ -315,6 +336,8 @@ Each phase deploys independently and retains a rollback switch until its accepta
 - A desktop login cannot be completed with a reused/expired code, a different PKCE verifier, a different proof-of-possession key, or a non-loopback callback.
 - Desktop logout and device revocation invalidate refresh credentials without exposing browser session cookies to the app.
 - Existing web upload and cloud processing remain available as rollback paths during migration.
+- Repeat visits load hashed public assets from browser/edge cache while HTML revalidates and authenticated/API/media/presigned responses always bypass cache.
+- Logout, reload, cache upgrade, and storage-pressure tests leave no private media, tokens, signed URLs, pairing state, or authenticated responses in browser Cache Storage or IndexedDB.
 - Full unit, integration, security, browser, desktop packaging, multipart load, and end-to-end processing suites pass before rollout.
 
 ## 17. Out of scope for the first release
