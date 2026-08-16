@@ -2,6 +2,8 @@ import re
 import unittest
 from pathlib import Path
 
+import yaml
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -57,6 +59,22 @@ class DependencyContractTests(unittest.TestCase):
                 content,
                 f"{installer.relative_to(ROOT)} must not resolve an unpinned pip release",
             )
+
+    def test_ci_enforces_tests_dependency_audit_and_container_build(self):
+        workflow_path = ROOT / ".github" / "workflows" / "ci.yml"
+        self.assertTrue(workflow_path.exists())
+        workflow = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
+        jobs = workflow["jobs"]
+        self.assertIn("tests", jobs)
+        self.assertIn("dependency-audit", jobs)
+        self.assertIn("container-build", jobs)
+
+    def test_dependabot_tracks_python_docker_and_actions(self):
+        config_path = ROOT / ".github" / "dependabot.yml"
+        self.assertTrue(config_path.exists())
+        config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+        ecosystems = {entry["package-ecosystem"] for entry in config["updates"]}
+        self.assertEqual(ecosystems, {"pip", "docker", "github-actions"})
 
 
 if __name__ == "__main__":
