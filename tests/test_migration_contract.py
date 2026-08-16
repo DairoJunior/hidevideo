@@ -35,6 +35,7 @@ class MigrationContractTests(unittest.TestCase):
                 "hidevideo.usage_periods",
                 "hidevideo.usage_ledger",
                 "hidevideo.billing_overrides",
+                "hidevideo.billing_checkout_links",
             },
         )
 

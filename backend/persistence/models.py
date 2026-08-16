@@ -257,6 +257,7 @@ subscriptions = Table(
     Column("current_period_end", DateTime(timezone=True), nullable=False),
     Column("cancel_at_period_end", Boolean, nullable=False, server_default=text("false")),
     Column("last_event_at", DateTime(timezone=True), nullable=False),
+    Column("provider_version", Integer, nullable=False, server_default="0"),
     *timestamps(),
     UniqueConstraint("provider", "external_subscription_id", name="uq_subscriptions_provider_external"),
     CheckConstraint("status in ('incomplete','active','cancelled','inactive')", name="ck_subscriptions_status"),
@@ -264,6 +265,20 @@ subscriptions = Table(
     schema=SCHEMA,
 )
 Index("ix_subscriptions_user_status_period", subscriptions.c.user_id, subscriptions.c.status, subscriptions.c.current_period_end)
+
+billing_checkout_links = Table(
+    "billing_checkout_links", metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("user_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.users.id", ondelete="CASCADE"), nullable=False),
+    Column("plan_slug", String(32), ForeignKey(f"{SCHEMA}.billing_plans.slug"), nullable=False),
+    Column("token_hash", String(64), nullable=False),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("consumed_at", DateTime(timezone=True)),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    UniqueConstraint("token_hash", name="uq_billing_checkout_links_token_hash"),
+    schema=SCHEMA,
+)
+Index("ix_billing_checkout_links_user_expiry", billing_checkout_links.c.user_id, billing_checkout_links.c.expires_at)
 
 billing_events = Table(
     "billing_events", metadata,
