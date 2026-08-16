@@ -6,6 +6,28 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class GpuWorkerContainerServiceTests(unittest.TestCase):
+    def test_web_and_tunnel_are_private_separate_services(self):
+        web = (ROOT / "deploy/systemd/hidevideo-web-container.service").read_text()
+        tunnel = (ROOT / "deploy/systemd/hidevideo-tunnel-container.service").read_text()
+        installer = (ROOT / "deploy/install-container-edge.sh").read_text()
+        configurator = (ROOT / "deploy/configure-container-tunnel-token.sh").read_text()
+
+        self.assertIn("--publish 127.0.0.1:8000:8000", web)
+        self.assertNotIn("0.0.0.0:8000", web)
+        self.assertIn("--read-only", web)
+        self.assertIn("--cap-drop ALL", web)
+        self.assertIn("/opt/hidevideo/secrets/web.env", web)
+        self.assertIn("--network host", tunnel)
+        self.assertIn("--url http://localhost:8000", tunnel)
+        self.assertNotIn("--publish", tunnel)
+        self.assertIn("/opt/hidevideo/secrets/tunnel.env", tunnel)
+        self.assertIn("127.0.0.1:8000", installer)
+        self.assertIn("read -r -s", configurator)
+        self.assertIn("TUNNEL_TOKEN=", configurator)
+        self.assertIn("install -m 0600", configurator)
+        self.assertNotIn("set -x", configurator)
+        self.assertNotIn("systemctl enable --now", installer)
+
     def test_worker_service_is_private_bounded_and_hardened(self):
         unit = (ROOT / "deploy/systemd/hidevideo-gpu-worker-container.service").read_text()
         self.assertIn("--gpus", unit)
