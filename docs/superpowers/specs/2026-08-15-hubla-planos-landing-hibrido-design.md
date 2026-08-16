@@ -14,8 +14,8 @@ até a criação dos produtos reais na Hubla.
 
 | Plano | Preço ilustrativo | Vídeos por ciclo | Imagens por ciclo |
 | --- | ---: | ---: | ---: |
-| Essencial | R$ 49/mês | 10 | 100 |
-| Profissional | R$ 89/mês | 20 | 200 |
+| Essencial | R$ 49/mês | 10 | 40 |
+| Profissional | R$ 89/mês | 20 | 100 |
 | Escala | R$ 199/mês | Ilimitados | Ilimitadas |
 
 Todos os planos liberam os fluxos para Meta Ads, Google Ads, TikTok Ads,
