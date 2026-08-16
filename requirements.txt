@@ -12,7 +12,7 @@ anyio==4.12.1
 h11==0.16.0
 python-multipart==0.0.32
 aiofiles==25.1.0
-websockets==15.0.1
+websockets==17.0.1
 Jinja2==3.1.6
 MarkupSafe==3.0.3
 
