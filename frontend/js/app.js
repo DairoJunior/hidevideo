@@ -2047,6 +2047,8 @@ function renderBatchProgressGrid(files) {
                 <span class="batch-card-percent" id="batch-card-percent-${i}">0%</span>
             </div>
             <div class="batch-card-stage" id="batch-card-stage-${i}"></div>
+            <a class="batch-card-download hidden" id="batch-card-download-${i}"
+               target="_blank" rel="noopener" onclick="markDownloaded(this)">Baixar</a>
         </div>
     `).join('');
 }
@@ -2063,6 +2065,12 @@ function updateBatchCard(index, { status, percent, stage, jobId, error }) {
     const fillEl = document.getElementById(`batch-card-fill-${index}`);
     const percentEl = document.getElementById(`batch-card-percent-${index}`);
     const stageEl = document.getElementById(`batch-card-stage-${index}`);
+    const downloadEl = document.getElementById(`batch-card-download-${index}`);
+
+    if (downloadEl) {
+        downloadEl.classList.add('hidden');
+        downloadEl.removeAttribute('href');
+    }
 
     if (status === 'processing') {
         if (statusEl) statusEl.textContent = `${percent}%`;
@@ -2074,6 +2082,10 @@ function updateBatchCard(index, { status, percent, stage, jobId, error }) {
         if (fillEl) fillEl.style.width = '100%';
         if (percentEl) percentEl.textContent = '100%';
         if (stageEl) stageEl.textContent = '';
+        if (downloadEl && jobId) {
+            downloadEl.href = `/api/export/${encodeURIComponent(jobId)}`;
+            downloadEl.classList.remove('hidden');
+        }
     } else if (status === 'failed') {
         if (statusEl) statusEl.textContent = 'Falhou';
         if (fillEl) fillEl.style.width = '0%';

@@ -21,6 +21,16 @@ from typing import Any, Dict
 
 from backend.auth.models import User
 
+GENERIC_PROGRESS_STAGES: tuple[tuple[int, str], ...] = (
+    (90, "Finalizando o vídeo"),
+    (70, "Blindando o vídeo contra análise"),
+    (55, "Removendo informações sensíveis"),
+    (40, "Inserindo elementos de proteção"),
+    (25, "Criando informações de proteção"),
+    (10, "Limpando o vídeo"),
+    (0, "Preparando o vídeo"),
+)
+
 # real technical name -> generic label shown to regular users.
 # EDIT THESE VALUES when you send the final wording.
 LABELS: dict[str, str] = {
@@ -124,3 +134,23 @@ def sanitize_for_user(value: Any, user: User | None) -> Any:
     if user is not None and user.is_admin:
         return value
     return sanitize_value(value)
+
+
+def progress_for_user(
+    *,
+    percent: int | float,
+    stage: str,
+    message: str,
+    user: User | None,
+) -> dict[str, str]:
+    """Return technical progress to admins and generic progress to users."""
+    if user is not None and user.is_admin:
+        return {"stage": stage, "message": message}
+
+    bounded_percent = max(0, min(100, int(percent or 0)))
+    generic = next(
+        label
+        for threshold, label in GENERIC_PROGRESS_STAGES
+        if bounded_percent >= threshold
+    )
+    return {"stage": generic, "message": generic}

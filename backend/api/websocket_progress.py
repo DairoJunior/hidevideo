@@ -8,6 +8,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from backend.auth import settings
 from backend.auth.security import decode_token
 from backend.auth.dependencies import get_user_repository
+from backend.auth.labels import progress_for_user
 from backend.core.job_manager import job_manager
 
 router = APIRouter()
@@ -62,14 +63,20 @@ async def websocket_progress(websocket: WebSocket, job_id: str):
 
             # Send update if progress changed
             if current_percent != last_percent or status in ("completed", "failed"):
+                visible_progress = progress_for_user(
+                    percent=current_percent,
+                    stage=job.progress.stage,
+                    message=job.progress.message,
+                    user=requester,
+                )
                 msg = {
                     "job_id": job_id,
                     "status": status,
                     "percent": current_percent,
-                    "stage": job.progress.stage,
+                    "stage": visible_progress["stage"],
                     "frame_current": job.progress.frame_current,
                     "frame_total": job.progress.frame_total,
-                    "message": job.progress.message,
+                    "message": visible_progress["message"],
                 }
 
                 if status == "failed":
