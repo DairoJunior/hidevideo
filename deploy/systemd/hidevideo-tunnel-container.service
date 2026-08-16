@@ -1,0 +1,18 @@
+[Unit]
+Description=HideVideo outbound-only Cloudflare Tunnel connector
+After=docker.service network-online.target hidevideo-web-container.service
+Requires=docker.service hidevideo-web-container.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStartPre=-/usr/bin/docker rm -f hidevideo-tunnel
+ExecStart=/usr/bin/docker run --name hidevideo-tunnel --network host --read-only --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 128 --memory 512m --env-file /opt/hidevideo/secrets/tunnel.env cloudflare/cloudflared:2026.7.2 tunnel --no-autoupdate --loglevel info --url http://localhost:8000 run
+ExecStop=/usr/bin/docker stop --time 20 hidevideo-tunnel
+Restart=always
+RestartSec=5
+TimeoutStartSec=0
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

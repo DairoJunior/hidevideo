@@ -24,8 +24,8 @@ typing_extensions==4.15.0
 typing-inspection==0.4.2
 
 # --- Visão / ML ---
-torch==2.8.0
-torchvision==0.23.0
+torch==2.13.0
+torchvision==0.28.0
 ultralytics==8.4.14
 ultralytics-thop==2.0.18
 opencv-python-headless==4.13.0.92
@@ -41,7 +41,7 @@ fsspec==2025.10.0
 
 # CLIP (instalado a partir do repositório oficial; no venv local vinha de
 # file:///tmp/CLIP, o que não é reproduzível no Docker).
-clip @ git+https://github.com/openai/CLIP.git
+clip @ git+https://github.com/openai/CLIP.git@d05afc436d78f1c48dc0dbf8e5980a9d471f35f6
 ftfy==6.3.1
 regex==2026.1.15
 wcwidth==0.6.0
@@ -74,6 +74,7 @@ polars==1.36.1
 SQLAlchemy==2.0.43
 psycopg[binary]==3.2.9
 psycopg-pool==3.2.6
+boto3==1.43.55
 stripe==11.4.1           # SDK oficial de pagamentos (Fase 2)
 alembic==1.16.4
 cryptography==50.0.0

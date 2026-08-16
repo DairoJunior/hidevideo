@@ -31,7 +31,7 @@ class OfflineResourceTests(unittest.TestCase):
                     resolved_models / "yolo" / "yolov8n.pt",
                 )
 
-    def test_missing_packaged_yolo_weight_preserves_development_fallback(self):
+    def test_missing_yolo_weight_stays_inside_configured_writable_cache(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             from backend.core.model_paths import resolve_yolo_weight
 
@@ -40,7 +40,10 @@ class OfflineResourceTests(unittest.TestCase):
                 {"ADVERSARIAL_VIDEO_MODEL_DIR": str(Path(temp_dir) / "models")},
                 clear=False,
             ):
-                self.assertEqual(resolve_yolo_weight("unknown.pt"), Path("unknown.pt"))
+                self.assertEqual(
+                    resolve_yolo_weight("unknown.pt"),
+                    (Path(temp_dir) / "models" / "yolo" / "unknown.pt").resolve(),
+                )
 
     def test_bundled_ffmpeg_prefers_declared_executable(self):
         with tempfile.TemporaryDirectory() as temp_dir:

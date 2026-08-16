@@ -4,7 +4,7 @@
 # recebe o frontend estático e as rotas de API — nunca os pesos nem o código do
 # motor. Nada de --reload em produção.
 
-FROM python:3.9-slim AS base
+FROM python:3.12-slim AS base
 
 # ffmpeg é necessário para extração/mux de áudio e re-encode H.264.
 # libgl1 + libglib2.0-0 são exigidos pelo OpenCV (headless).
@@ -30,10 +30,10 @@ WORKDIR /app
 
 # Instala dependências primeiro (camada cacheável).
 COPY requirements.txt ./
-RUN pip install --upgrade pip \
-    && pip install -r requirements.txt
+RUN python -m pip install -r requirements.txt
 
 # Copia apenas o necessário para servir (o .dockerignore corta o resto).
+COPY alembic.ini ./alembic.ini
 COPY backend/ ./backend/
 COPY frontend/ ./frontend/
 

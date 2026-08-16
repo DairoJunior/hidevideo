@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 
 from backend.auth.dependencies import get_current_user
-from backend.auth.labels import sanitize_for_user
+from backend.auth.labels import progress_for_user, sanitize_for_user
 from backend.auth.models import User
 from backend.core.job_manager import Job, job_manager
 
@@ -27,16 +27,22 @@ def _get_owned_job(job_id: str, user: User) -> Job:
 async def get_job_status(job_id: str, user: User = Depends(get_current_user)):
     """Get current job status and progress."""
     job = _get_owned_job(job_id, user)
+    visible_progress = progress_for_user(
+        percent=job.progress.percent,
+        stage=job.progress.stage,
+        message=job.progress.message,
+        user=user,
+    )
 
     return {
         "job_id": job.job_id,
         "status": job.status.value,
         "progress": {
             "percent": job.progress.percent,
-            "stage": job.progress.stage,
+            "stage": visible_progress["stage"],
             "frame_current": job.progress.frame_current,
             "frame_total": job.progress.frame_total,
-            "message": job.progress.message,
+            "message": visible_progress["message"],
         },
         "error": job.error,
     }
@@ -53,12 +59,18 @@ async def get_job_results(job_id: str, user: User = Depends(get_current_user)):
     job = _get_owned_job(job_id, user)
 
     if job.status.value == "processing":
+        visible_progress = progress_for_user(
+            percent=job.progress.percent,
+            stage=job.progress.stage,
+            message=job.progress.message,
+            user=user,
+        )
         return {
             "job_id": job.job_id,
             "status": "processing",
             "progress": {
                 "percent": job.progress.percent,
-                "stage": job.progress.stage,
+                "stage": visible_progress["stage"],
             },
         }
 

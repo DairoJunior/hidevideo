@@ -49,13 +49,14 @@ fi
 # Activate venv
 source "$VENV_DIR/bin/activate"
 
-# Upgrade pip
-echo "[4/5] Upgrading pip..."
-pip install --upgrade pip --quiet
+# Keep the pip bundled with the selected Python runtime. Dependency tooling is
+# upgraded only through a reviewed, explicitly pinned change.
+echo "[4/5] Using bundled pip..."
+python -m pip --version
 
 # Install dependencies
 echo "[5/5] Installing dependencies..."
-pip install -r "$BACKEND_DIR/requirements.txt"
+python -m pip install -r "$BACKEND_DIR/requirements.txt"
 
 echo ""
 echo "============================================"
