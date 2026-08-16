@@ -33,6 +33,7 @@ COPY requirements.txt ./
 RUN python -m pip install -r requirements.txt
 
 # Copia apenas o necessário para servir (o .dockerignore corta o resto).
+COPY alembic.ini ./alembic.ini
 COPY backend/ ./backend/
 COPY frontend/ ./frontend/
 

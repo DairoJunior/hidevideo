@@ -23,6 +23,10 @@ class DependencyContractTests(unittest.TestCase):
         self.assertIsNotNone(match, "Dockerfile must declare an explicit Python version")
         self.assertGreaterEqual(tuple(map(int, match.groups())), (3, 12))
 
+    def test_container_carries_its_migration_configuration(self):
+        dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("COPY alembic.ini", dockerfile)
+
     def test_requirements_do_not_follow_mutable_git_references(self):
         manifests = [ROOT / "requirements.txt", ROOT / "backend" / "requirements.txt"]
         for manifest in manifests:
@@ -49,6 +53,10 @@ class DependencyContractTests(unittest.TestCase):
         requirements = self._canonical_requirements()
         self.assertEqual(requirements["torch"], "2.13.0")
         self.assertEqual(requirements["torchvision"], "0.28.0")
+
+    def test_r2_runtime_sdk_is_pinned(self):
+        requirements = self._canonical_requirements()
+        self.assertEqual(requirements["boto3"], "1.43.55")
 
     def test_installers_do_not_upgrade_packaging_tools_implicitly(self):
         installers = [ROOT / "Dockerfile", ROOT / "scripts" / "setup.sh"]
