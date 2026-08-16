@@ -29,6 +29,12 @@ class MigrationContractTests(unittest.TestCase):
                 "hidevideo.job_events",
                 "hidevideo.job_results",
                 "hidevideo.schema_imports",
+                "hidevideo.billing_plans",
+                "hidevideo.subscriptions",
+                "hidevideo.billing_events",
+                "hidevideo.usage_periods",
+                "hidevideo.usage_ledger",
+                "hidevideo.billing_overrides",
             },
         )
 

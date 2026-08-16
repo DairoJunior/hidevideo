@@ -225,3 +225,108 @@ schema_imports = Table(
     Column("started_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
     Column("completed_at", DateTime(timezone=True)), Column("result", JSONB, nullable=False, server_default=text("'{}'::jsonb")), schema=SCHEMA,
 )
+
+billing_plans = Table(
+    "billing_plans", metadata,
+    Column("slug", String(32), primary_key=True),
+    Column("display_name", String(80), nullable=False),
+    Column("price_cents", Integer, nullable=False),
+    Column("currency", String(3), nullable=False, server_default="BRL"),
+    Column("video_limit", Integer),
+    Column("image_limit", Integer),
+    Column("features", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
+    Column("hubla_product_id", Text, unique=True),
+    Column("active", Boolean, nullable=False, server_default=text("true")),
+    *timestamps(),
+    CheckConstraint("price_cents >= 0", name="ck_billing_plans_price"),
+    CheckConstraint("video_limit is null or video_limit >= 0", name="ck_billing_plans_video_limit"),
+    CheckConstraint("image_limit is null or image_limit >= 0", name="ck_billing_plans_image_limit"),
+    schema=SCHEMA,
+)
+
+subscriptions = Table(
+    "subscriptions", metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("user_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.users.id", ondelete="CASCADE"), nullable=False),
+    Column("plan_slug", String(32), ForeignKey(f"{SCHEMA}.billing_plans.slug"), nullable=False),
+    Column("provider", String(24), nullable=False, server_default="hubla"),
+    Column("external_subscription_id", Text, nullable=False),
+    Column("external_customer_id", Text),
+    Column("status", String(20), nullable=False),
+    Column("current_period_start", DateTime(timezone=True), nullable=False),
+    Column("current_period_end", DateTime(timezone=True), nullable=False),
+    Column("cancel_at_period_end", Boolean, nullable=False, server_default=text("false")),
+    Column("last_event_at", DateTime(timezone=True), nullable=False),
+    *timestamps(),
+    UniqueConstraint("provider", "external_subscription_id", name="uq_subscriptions_provider_external"),
+    CheckConstraint("status in ('incomplete','active','cancelled','inactive')", name="ck_subscriptions_status"),
+    CheckConstraint("current_period_end > current_period_start", name="ck_subscriptions_period"),
+    schema=SCHEMA,
+)
+Index("ix_subscriptions_user_status_period", subscriptions.c.user_id, subscriptions.c.status, subscriptions.c.current_period_end)
+
+billing_events = Table(
+    "billing_events", metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=True),
+    Column("provider", String(24), nullable=False, server_default="hubla"),
+    Column("provider_event_id", Text, nullable=False),
+    Column("event_type", String(96), nullable=False),
+    Column("payload_hash", String(64), nullable=False),
+    Column("occurred_at", DateTime(timezone=True), nullable=False),
+    Column("received_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("processed_at", DateTime(timezone=True)),
+    Column("state", String(16), nullable=False, server_default="received"),
+    Column("error_summary", Text),
+    UniqueConstraint("provider", "provider_event_id", name="uq_billing_events_provider_event"),
+    CheckConstraint("state in ('received','processed','ignored','failed')", name="ck_billing_events_state"),
+    schema=SCHEMA,
+)
+
+usage_periods = Table(
+    "usage_periods", metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("user_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.users.id", ondelete="CASCADE"), nullable=False),
+    Column("plan_slug", String(32), ForeignKey(f"{SCHEMA}.billing_plans.slug"), nullable=False),
+    Column("period_start", DateTime(timezone=True), nullable=False),
+    Column("period_end", DateTime(timezone=True), nullable=False),
+    Column("video_used", Integer, nullable=False, server_default="0"),
+    Column("image_used", Integer, nullable=False, server_default="0"),
+    *timestamps(),
+    UniqueConstraint("user_id", "period_start", "period_end", name="uq_usage_periods_user_period"),
+    CheckConstraint("period_end > period_start", name="ck_usage_periods_period"),
+    CheckConstraint("video_used >= 0 and image_used >= 0", name="ck_usage_periods_nonnegative"),
+    schema=SCHEMA,
+)
+Index("ix_usage_periods_user_period", usage_periods.c.user_id, usage_periods.c.period_end)
+
+usage_ledger = Table(
+    "usage_ledger", metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=True),
+    Column("user_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.users.id", ondelete="CASCADE"), nullable=False),
+    Column("period_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.usage_periods.id", ondelete="CASCADE"), nullable=False),
+    Column("upload_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.uploads.id", ondelete="SET NULL")),
+    Column("media_kind", String(16), nullable=False),
+    Column("idempotency_key", String(128), nullable=False),
+    Column("delta", Integer, nullable=False, server_default="1"),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    UniqueConstraint("user_id", "idempotency_key", name="uq_usage_ledger_user_idempotency"),
+    CheckConstraint("media_kind in ('video','image')", name="ck_usage_ledger_media_kind"),
+    CheckConstraint("delta > 0", name="ck_usage_ledger_delta"),
+    schema=SCHEMA,
+)
+
+billing_overrides = Table(
+    "billing_overrides", metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("user_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.users.id", ondelete="CASCADE"), nullable=False),
+    Column("plan_slug", String(32), ForeignKey(f"{SCHEMA}.billing_plans.slug"), nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("created_by", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.users.id"), nullable=False),
+    Column("starts_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("revoked_at", DateTime(timezone=True)),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint("expires_at > starts_at", name="ck_billing_overrides_period"),
+    schema=SCHEMA,
+)
+Index("ix_billing_overrides_user_expiry", billing_overrides.c.user_id, billing_overrides.c.expires_at)
