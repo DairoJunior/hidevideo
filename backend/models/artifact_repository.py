@@ -52,6 +52,16 @@ class PostgresModelRepository:
             ).mappings()
             return [dict(row) for row in rows]
 
+    def events(self, limit: int = 100) -> list[dict[str, Any]]:
+        safe_limit = max(1, min(int(limit), 250))
+        with self.database.get_session() as session:
+            rows = session.execute(
+                select(model_update_events)
+                .order_by(model_update_events.c.created_at.desc())
+                .limit(safe_limit)
+            ).mappings()
+            return [dict(row) for row in rows]
+
     def record_worker_state(
         self,
         *,
@@ -101,6 +111,16 @@ class PostgresModelRepository:
             session.execute(model_update_events.insert().values(
                 release_id=release_id,
                 event_type="release_promoted",
+                actor_user_id=actor_user_id,
+                payload={},
+            ))
+
+    def rollback_release(self, release_id: UUID, actor_user_id: UUID | None = None) -> None:
+        self.promote_release(release_id, actor_user_id)
+        with self.database.get_session() as session:
+            session.execute(model_update_events.insert().values(
+                release_id=release_id,
+                event_type="release_rollback",
                 actor_user_id=actor_user_id,
                 payload={},
             ))

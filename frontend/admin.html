@@ -179,6 +179,17 @@
                 <p><span class="badge on">2FA ativo</span></p>
             </div>
         </section>
+
+        <section class="card" id="model-health-card">
+            <h2>Modelos e workers</h2>
+            <p style="color:var(--muted);font-size:13px;">Saúde da release privada e prontidão dos processadores. Somente administradores veem estes dados.</p>
+            <div id="model-release-status" class="msg"></div>
+            <table>
+                <thead><tr><th>Worker</th><th>Modelos prontos</th><th>Estado</th></tr></thead>
+                <tbody id="model-workers"></tbody>
+            </table>
+            <button class="btn-edit" id="models-refresh-btn" style="margin-top:14px;">Atualizar estado</button>
+        </section>
     </main>
 
     <!-- Editor de módulos (overlay) -->
@@ -198,6 +209,7 @@
     </div>
 
     <script src="/js/admin-modules.js"></script>
+    <script src="/js/admin-models.js"></script>
     <script>
         const api = (path, opts = {}) => fetch(path, {
             credentials: 'same-origin',
@@ -253,6 +265,7 @@
                 renderModuleChecks(document.getElementById('create-modules'), []);
                 renderTwofaState(CURRENT_USER.totp_enabled);
                 loadUsers();
+                loadModelHealth();
             } catch (e) {
                 window.location.href = '/login';
             }
@@ -311,6 +324,31 @@
                 '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
             }[c]));
         }
+
+        async function loadModelHealth() {
+            const status = document.getElementById('model-release-status');
+            try {
+                const resp = await api('/api/admin/models');
+                if (!resp.ok) throw new Error('request_failed');
+                const data = await resp.json();
+                const active = (data.releases || []).find(item => item.active);
+                setMsg(status, active
+                    ? `Release ativa ${active.release}: ${active.artifact_count} artefatos.`
+                    : 'Nenhuma release ativa. Processamento bloqueado por segurança.', active ? 'success' : 'error');
+                const tbody = document.getElementById('model-workers');
+                tbody.innerHTML = '';
+                window.AdminModelControls.summarizeWorkers(data.workers).forEach(worker => {
+                    const tr = document.createElement('tr');
+                    const state = worker.ready === worker.total ? 'ready' : worker.state;
+                    tr.innerHTML = `<td>${escapeHtml(worker.worker_id)}</td><td>${worker.ready}/${worker.total}</td>`
+                        + `<td><span class="badge ${window.AdminModelControls.badgeClass(state)}">${escapeHtml(state)}</span></td>`;
+                    tbody.appendChild(tr);
+                });
+            } catch (error) {
+                setMsg(status, 'Não foi possível consultar os modelos.', 'error');
+            }
+        }
+        document.getElementById('models-refresh-btn').addEventListener('click', loadModelHealth);
 
         // --- create user ---
         document.getElementById('create-form').addEventListener('submit', async (e) => {
