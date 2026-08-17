@@ -10,6 +10,7 @@ from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from backend.persistence.models import (
+    model_artifacts,
     model_releases,
     model_update_events,
     worker_model_inventory,
@@ -36,6 +37,39 @@ class PostgresModelRepository:
         with self.database.get_session() as session:
             row = session.execute(select(model_releases).where(model_releases.c.active.is_(True))).mappings().first()
             return dict(row) if row else None
+
+    def seed_manifest(self, manifest, manifest_sha256: str, *, activate: bool = False) -> UUID:
+        release_id = uuid4()
+        total = sum(item.size_bytes for item in manifest.artifacts)
+        with self.database.get_session() as session:
+            statement = pg_insert(model_releases).values(
+                id=release_id,
+                release=manifest.release,
+                status="approved" if activate else "candidate",
+                active=activate,
+                manifest_sha256=manifest_sha256,
+                artifact_count=len(manifest.artifacts),
+                total_size_bytes=total,
+                promoted_at=datetime.now(timezone.utc) if activate else None,
+            ).on_conflict_do_nothing(index_elements=[model_releases.c.release])
+            session.execute(statement)
+            release_id = session.execute(
+                select(model_releases.c.id).where(model_releases.c.release == manifest.release)
+            ).scalar_one()
+            for artifact in manifest.artifacts:
+                session.execute(pg_insert(model_artifacts).values(
+                    id=uuid4(), release_id=release_id, model_key=artifact.id,
+                    version=artifact.version, r2_key=artifact.r2_key,
+                    sha256=artifact.sha256, size_bytes=artifact.size_bytes,
+                    destination=artifact.destination, required=artifact.required,
+                    modules=list(artifact.modules), runtime_constraint=artifact.runtime_constraint or None,
+                ).on_conflict_do_nothing(constraint="uq_model_artifact_key_version"))
+            session.execute(model_update_events.insert().values(
+                release_id=release_id,
+                event_type="release_seeded",
+                payload={"active": activate, "artifact_count": len(manifest.artifacts)},
+            ))
+        return release_id
 
     def list_releases(self) -> list[dict[str, Any]]:
         with self.database.get_session() as session:

@@ -24,7 +24,9 @@ ENV PYTHONUNBUFFERED=1 \
     ADVERSARIAL_VIDEO_MODEL_DIR=/data/model_weights \
     TORCH_HOME=/data/torch \
     HF_HOME=/data/huggingface \
-    XDG_CACHE_HOME=/data/cache
+    XDG_CACHE_HOME=/data/cache \
+    MODEL_OFFLINE_REQUIRED=1 \
+    MODEL_MANIFEST_PATH=/app/packaging/model_manifest.json
 
 WORKDIR /app
 
@@ -36,6 +38,7 @@ RUN python -m pip install -r requirements.txt
 COPY alembic.ini ./alembic.ini
 COPY backend/ ./backend/
 COPY frontend/ ./frontend/
+COPY packaging/model_manifest.json ./packaging/model_manifest.json
 
 # Diretórios de dados persistentes (montados como volumes).
 RUN mkdir -p /data/model_weights /data/torch /data/huggingface /data/cache \
