@@ -4,6 +4,17 @@ import os
 from pathlib import Path
 
 
+def offline_required() -> bool:
+    return os.environ.get("MODEL_OFFLINE_REQUIRED", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def assert_offline_artifact(path: str | Path, model_key: str) -> Path:
+    artifact = Path(path)
+    if offline_required() and not artifact.is_file():
+        raise FileNotFoundError(f"model_artifact_missing:{model_key}")
+    return artifact
+
+
 def model_cache_root() -> Path:
     configured = os.environ.get("ADVERSARIAL_VIDEO_MODEL_DIR")
     if configured:
@@ -36,7 +47,7 @@ def resolve_yolo_weight(filename: str) -> Path:
     configured = os.environ.get("ADVERSARIAL_VIDEO_MODEL_DIR")
     if configured:
         packaged = model_cache_root() / "yolo" / filename
-        return packaged
+        return assert_offline_artifact(packaged, filename)
     local = Path(filename)
     if local.is_file():
         return local.resolve()
@@ -53,3 +64,6 @@ def configure_model_environment() -> None:
         ):
             directory.mkdir(parents=True, exist_ok=True)
         os.environ["TORCH_HOME"] = str(torchvision_cache_root())
+        if offline_required():
+            os.environ["HF_HUB_OFFLINE"] = "1"
+            os.environ["TRANSFORMERS_OFFLINE"] = "1"
