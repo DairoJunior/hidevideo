@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from backend.models.worker_readiness import WorkerReadiness
+from backend.models.worker_readiness import WorkerReadiness, warm_verified_artifacts
 from backend.workers.runner import WorkerRunner
 
 
@@ -31,3 +31,21 @@ def test_ready_worker_may_claim(tmp_path):
     )
     assert runner.run_once() is False
     assert jobs.claim_calls == 1
+
+
+def test_warmup_loads_every_artifact_once_and_reuses_release_marker(tmp_path):
+    class Artifact:
+        def __init__(self, name):
+            self.id = name
+            self.destination = f"models/{name}.pt"
+    class Manifest:
+        release = "v1"
+        artifacts = (Artifact("one"), Artifact("two"))
+    for artifact in Manifest.artifacts:
+        path = tmp_path / artifact.destination
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"model")
+    loaded = []
+    warm_verified_artifacts(Manifest, tmp_path, loader=lambda path, key: loaded.append((path, key)))
+    warm_verified_artifacts(Manifest, tmp_path, loader=lambda *_: (_ for _ in ()).throw(AssertionError("marker must skip")))
+    assert [key for _, key in loaded] == ["one", "two"]

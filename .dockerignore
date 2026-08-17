@@ -27,6 +27,9 @@ build/
 dist/
 desktop/
 packaging/
+!packaging/
+packaging/*
+!packaging/model_manifest.json
 models/
 cli.py
 
