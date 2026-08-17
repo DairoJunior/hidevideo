@@ -68,6 +68,15 @@ def prepare_worker_models(*, worker_id, object_store, model_repository, manifest
         if not active or active["release"] != manifest.release:
             return WorkerReadiness("blocked", manifest.release, errors=("active_release_mismatch",))
         report = ArtifactSynchronizer(object_store).sync(manifest, root)
+        for artifact in manifest.artifacts:
+            model_repository.record_worker_state(
+                worker_id=worker_id,
+                release_id=active["id"],
+                model_key=artifact.id,
+                version=artifact.version,
+                observed_sha256=artifact.sha256,
+                state="warming",
+            )
         (warm or warm_verified_artifacts)(manifest, root)
         for artifact in manifest.artifacts:
             model_repository.record_worker_state(
