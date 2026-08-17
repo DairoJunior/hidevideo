@@ -345,3 +345,77 @@ billing_overrides = Table(
     schema=SCHEMA,
 )
 Index("ix_billing_overrides_user_expiry", billing_overrides.c.user_id, billing_overrides.c.expires_at)
+
+model_releases = Table(
+    "model_releases", metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("release", String(64), nullable=False, unique=True),
+    Column("status", String(16), nullable=False, server_default="candidate"),
+    Column("active", Boolean, nullable=False, server_default=text("false")),
+    Column("manifest_sha256", String(64), nullable=False),
+    Column("artifact_count", Integer, nullable=False),
+    Column("total_size_bytes", BigInteger, nullable=False),
+    Column("created_by", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.users.id", ondelete="SET NULL")),
+    Column("promoted_at", DateTime(timezone=True)),
+    *timestamps(),
+    CheckConstraint("status in ('candidate','approved','retired','rejected')", name="ck_model_releases_status"),
+    CheckConstraint("artifact_count > 0 and total_size_bytes > 0", name="ck_model_releases_sizes"),
+    schema=SCHEMA,
+)
+Index(
+    "uq_model_releases_one_active",
+    model_releases.c.active,
+    unique=True,
+    postgresql_where=text("active = true"),
+)
+
+model_artifacts = Table(
+    "model_artifacts", metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("release_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.model_releases.id", ondelete="CASCADE"), nullable=False),
+    Column("model_key", String(96), nullable=False),
+    Column("version", String(64), nullable=False),
+    Column("r2_key", Text, nullable=False, unique=True),
+    Column("sha256", String(64), nullable=False),
+    Column("size_bytes", BigInteger, nullable=False),
+    Column("destination", Text, nullable=False),
+    Column("required", Boolean, nullable=False, server_default=text("true")),
+    Column("modules", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
+    Column("runtime_constraint", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    UniqueConstraint("model_key", "version", name="uq_model_artifact_key_version"),
+    CheckConstraint("size_bytes > 0", name="ck_model_artifacts_size"),
+    schema=SCHEMA,
+)
+Index("ix_model_artifacts_release", model_artifacts.c.release_id)
+
+worker_model_inventory = Table(
+    "worker_model_inventory", metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("worker_id", String(128), nullable=False),
+    Column("release_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.model_releases.id", ondelete="CASCADE"), nullable=False),
+    Column("model_key", String(96), nullable=False),
+    Column("version", String(64), nullable=False),
+    Column("observed_sha256", String(64)),
+    Column("state", String(16), nullable=False),
+    Column("message", String(500), nullable=False, server_default=""),
+    Column("verified_at", DateTime(timezone=True)),
+    Column("last_heartbeat", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    UniqueConstraint("worker_id", "model_key", name="uq_worker_model_inventory"),
+    CheckConstraint("state in ('starting','syncing','verifying','warming','ready','degraded','blocked')", name="ck_worker_model_inventory_state"),
+    schema=SCHEMA,
+)
+Index("ix_worker_model_inventory_release_state", worker_model_inventory.c.release_id, worker_model_inventory.c.state)
+
+model_update_events = Table(
+    "model_update_events", metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=True),
+    Column("release_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.model_releases.id", ondelete="SET NULL")),
+    Column("event_type", String(32), nullable=False),
+    Column("actor_user_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.users.id", ondelete="SET NULL")),
+    Column("worker_id", String(128)),
+    Column("payload", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    schema=SCHEMA,
+)
+Index("ix_model_update_events_release_created", model_update_events.c.release_id, model_update_events.c.created_at)
