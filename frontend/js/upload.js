@@ -5,6 +5,7 @@
 
 const MAX_BATCH_SIZE = 20;
 const MAX_VIDEO_SIZE_BYTES = 300 * 1024 * 1024;
+const MAX_VIDEO_DURATION_SECONDS = 10 * 60;
 const LAST_UPLOAD_KEY = 'hidevideo.lastUploadId';
 
 function rememberUpload(uploadId) {
@@ -57,6 +58,47 @@ function _isImageFile(file) {
 // Accept a file if it is a supported video OR a supported image.
 function _isAcceptedFile(file) {
     return file.type.startsWith('video/') || _isImageFile(file);
+}
+
+function readVideoDuration(file) {
+    return new Promise((resolve, reject) => {
+        const videoUrl = URL.createObjectURL(file);
+        const video = document.createElement('video');
+        const cleanup = () => {
+            video.removeAttribute('src');
+            URL.revokeObjectURL(videoUrl);
+        };
+        video.preload = 'metadata';
+        video.onloadedmetadata = () => {
+            const duration = Number(video.duration);
+            cleanup();
+            if (!Number.isFinite(duration) || duration <= 0) {
+                reject(new Error('Não foi possível identificar a duração do vídeo.'));
+                return;
+            }
+            resolve(duration);
+        };
+        video.onerror = () => {
+            cleanup();
+            reject(new Error('Não foi possível ler os metadados do vídeo.'));
+        };
+        video.src = videoUrl;
+    });
+}
+
+async function validateFileBeforeUpload(file) {
+    if (!_isAcceptedFile(file)) {
+        throw new Error('Selecione um arquivo de vídeo ou imagem JPG/PNG.');
+    }
+    if (_isImageFile(file)) return { isImage: true, duration: null };
+    if (file.size > MAX_VIDEO_SIZE_BYTES) {
+        throw new Error('O vídeo excede o limite de 300 MB.');
+    }
+    const duration = await readVideoDuration(file);
+    if (duration > MAX_VIDEO_DURATION_SECONDS) {
+        throw new Error('O vídeo excede o limite de 10 minutos.');
+    }
+    return { isImage: false, duration };
 }
 
 // Batch state — accessible from app.js
@@ -265,10 +307,12 @@ async function uploadBatch() {
         });
     await runBounded(indexes, 2, async (i) => {
         const entry = BATCH_STATE.files[i];
-        entry.status = 'uploading';
-        renderBatchList();
 
         try {
+            const validation = await validateFileBeforeUpload(entry.file);
+            entry.duration = validation.duration;
+            entry.status = 'uploading';
+            renderBatchList();
             const result = await uploadSingleFile(entry.file, (percent, phase) => {
                 entry.progress = percent;
                 if (phase === 'finalizing') entry.status = 'finalizing';
@@ -314,6 +358,8 @@ async function retryBatchUpload(index) {
     entry.error = '';
     renderBatchList();
     try {
+        const validation = await validateFileBeforeUpload(entry.file);
+        entry.duration = validation.duration;
         const result = await uploadSingleFile(entry.file, (percent, phase) => {
             entry.progress = percent;
             entry.status = phase === 'finalizing' ? 'finalizing' : 'uploading';
@@ -442,17 +488,14 @@ function uploadSingleFile(file, onProgress = () => {}) {
 }
 
 async function handleFile(file) {
-    // Validate type (video or supported image)
-    if (!_isAcceptedFile(file)) {
-        alert('Por favor selecione um arquivo de vídeo ou imagem (JPG/PNG).');
+    let validation;
+    try {
+        validation = await validateFileBeforeUpload(file);
+    } catch (error) {
+        alert(error.message);
         return;
     }
-
-    const isImage = _isImageFile(file);
-    if (!isImage && file.size > MAX_VIDEO_SIZE_BYTES) {
-        alert('O vídeo excede o limite de 300 MB.');
-        return;
-    }
+    const isImage = validation.isImage;
 
     // Show file info
     const uploadInfo = document.getElementById('upload-info');
@@ -470,17 +513,9 @@ async function handleFile(file) {
         // Images have no duration.
         if (fileDuration) fileDuration.textContent = '\u2014';
     } else {
-        // Get duration from video element
-        const videoUrl = URL.createObjectURL(file);
-        const tempVideo = document.createElement('video');
-        tempVideo.src = videoUrl;
-        tempVideo.addEventListener('loadedmetadata', () => {
-            const duration = tempVideo.duration;
-            const mins = Math.floor(duration / 60);
-            const secs = Math.floor(duration % 60);
-            if (fileDuration) fileDuration.textContent = `${mins}:${secs.toString().padStart(2, '0')}`;
-            URL.revokeObjectURL(videoUrl);
-        });
+        const mins = Math.floor(validation.duration / 60);
+        const secs = Math.floor(validation.duration % 60);
+        if (fileDuration) fileDuration.textContent = `${mins}:${secs.toString().padStart(2, '0')}`;
     }
 
     // Show progress bar

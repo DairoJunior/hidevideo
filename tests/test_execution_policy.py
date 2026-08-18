@@ -18,6 +18,16 @@ class ExecutionPolicyTests(unittest.TestCase):
         for forbidden in ("hostname", "serial", "mac_address", "machine_id", "username"):
             self.assertNotIn(forbidden, serialized)
 
+    def test_missing_data_directory_environment_uses_a_portable_default(self):
+        from unittest.mock import patch
+
+        from backend.core.capabilities import collect_capability_report
+
+        with patch.dict("os.environ", {}, clear=True):
+            report = collect_capability_report("desktop")
+
+        self.assertGreaterEqual(report["disk_class_gib"], 2)
+
     def test_lightweight_image_and_hv2_work_locally_on_supported_desktop(self):
         from backend.core.execution_policy import recommend_route
 

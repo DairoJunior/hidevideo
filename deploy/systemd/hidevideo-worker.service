@@ -10,6 +10,8 @@ Group=hidevideo-worker
 WorkingDirectory=/opt/hidevideo/app
 EnvironmentFile=/opt/hidevideo/.env
 Environment=PYTHONUNBUFFERED=1
+Environment=MODEL_OFFLINE_REQUIRED=1
+Environment=MODEL_MANIFEST_PATH=/opt/hidevideo/app/packaging/model_manifest.json
 ExecStart=/opt/hidevideo/venv/bin/python -m backend.workers.cli --worker-id ${HIDEVIDEO_WORKER_ID} --device-index ${HIDEVIDEO_DEVICE_INDEX}
 Restart=on-failure
 RestartSec=5

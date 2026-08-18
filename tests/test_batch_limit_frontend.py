@@ -12,6 +12,9 @@ class BatchLimitFrontendTests(unittest.TestCase):
         self.assertIn("Suporta até 20 vídeos simultâneos", markup)
         self.assertIn("Até 20 vídeos", markup)
         self.assertIn("Máx: 300 MB cada", markup)
+        self.assertIn("const MAX_VIDEO_DURATION_SECONDS = 10 * 60;", source)
+        self.assertIn("validateFileBeforeUpload(entry.file)", source)
+        self.assertIn("Máx: 10 minutos cada", markup)
 
 
 if __name__ == "__main__":

@@ -69,6 +69,10 @@
         .hidden { display: none; }
         .modules-group { margin-top: 14px; }
         .modules-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 6px; }
+        .modules-heading {
+            grid-column: 1 / -1; margin-top: 6px; color: var(--muted);
+            font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+        }
         .mod-check {
             display: flex; align-items: center; gap: 8px; padding: 8px 10px;
             background: #12151d; border: 1px solid var(--border); border-radius: 8px;
@@ -129,7 +133,7 @@
                     </div>
                 </div>
                 <div class="modules-group">
-                    <label>Módulos HIDE VIDEO liberados</label>
+                    <label>Módulos HIDE VIDEO E IMAGE liberados</label>
                     <div class="modules-grid" id="create-modules"></div>
                     <p style="font-size:11px;color:var(--muted);margin:6px 0 0;">
                         Deixe todos desmarcados para não liberar nenhum módulo. Admins sempre veem tudo.
@@ -175,6 +179,17 @@
                 <p><span class="badge on">2FA ativo</span></p>
             </div>
         </section>
+
+        <section class="card" id="model-health-card">
+            <h2>Modelos e workers</h2>
+            <p style="color:var(--muted);font-size:13px;">Saúde da release privada e prontidão dos processadores. Somente administradores veem estes dados.</p>
+            <div id="model-release-status" class="msg"></div>
+            <table>
+                <thead><tr><th>Worker</th><th>Modelos prontos</th><th>Estado</th></tr></thead>
+                <tbody id="model-workers"></tbody>
+            </table>
+            <button class="btn-edit" id="models-refresh-btn" style="margin-top:14px;">Atualizar estado</button>
+        </section>
     </main>
 
     <!-- Editor de módulos (overlay) -->
@@ -193,6 +208,8 @@
         </div>
     </div>
 
+    <script src="/js/admin-modules.js"></script>
+    <script src="/js/admin-models.js"></script>
     <script>
         const api = (path, opts = {}) => fetch(path, {
             credentials: 'same-origin',
@@ -208,23 +225,24 @@
         // Canonical module ids and their admin-facing labels.
         // (Regular users never see this screen; these labels are just for the
         // admin panel. Final public wording lives in backend/auth/labels.py.)
-        const MODULES = [
-            { id: 'hide_video_1', label: 'Hide Video 1' },
-            { id: 'hide_video_2', label: 'Hide Video 2' },
-            { id: 'hide_video_3', label: 'Hide Video 3' },
-            { id: 'hide_video_4', label: 'Hide Video 4' },
-        ];
+        const { MODULES, groupModules } = window.AdminModuleControls;
         const MODULE_LABEL = Object.fromEntries(MODULES.map(m => [m.id, m.label]));
 
         function renderModuleChecks(container, selected) {
             const sel = new Set(selected || []);
             container.innerHTML = '';
-            MODULES.forEach(m => {
-                const lbl = document.createElement('label');
-                lbl.className = 'mod-check';
-                lbl.innerHTML = `<input type="checkbox" value="${m.id}"${sel.has(m.id) ? ' checked' : ''}>`
-                    + `<span>${m.label}</span>`;
-                container.appendChild(lbl);
+            groupModules(MODULES).forEach(group => {
+                const heading = document.createElement('div');
+                heading.className = 'modules-heading';
+                heading.textContent = group.label;
+                container.appendChild(heading);
+                group.modules.forEach(m => {
+                    const lbl = document.createElement('label');
+                    lbl.className = 'mod-check';
+                    lbl.innerHTML = `<input type="checkbox" value="${m.id}"${sel.has(m.id) ? ' checked' : ''}>`
+                        + `<span>${m.label}</span>`;
+                    container.appendChild(lbl);
+                });
             });
         }
 
@@ -247,6 +265,7 @@
                 renderModuleChecks(document.getElementById('create-modules'), []);
                 renderTwofaState(CURRENT_USER.totp_enabled);
                 loadUsers();
+                loadModelHealth();
             } catch (e) {
                 window.location.href = '/login';
             }
@@ -305,6 +324,31 @@
                 '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
             }[c]));
         }
+
+        async function loadModelHealth() {
+            const status = document.getElementById('model-release-status');
+            try {
+                const resp = await api('/api/admin/models');
+                if (!resp.ok) throw new Error('request_failed');
+                const data = await resp.json();
+                const active = (data.releases || []).find(item => item.active);
+                setMsg(status, active
+                    ? `Release ativa ${active.release}: ${active.artifact_count} artefatos.`
+                    : 'Nenhuma release ativa. Processamento bloqueado por segurança.', active ? 'success' : 'error');
+                const tbody = document.getElementById('model-workers');
+                tbody.innerHTML = '';
+                window.AdminModelControls.summarizeWorkers(data.workers).forEach(worker => {
+                    const tr = document.createElement('tr');
+                    const state = worker.ready === worker.total ? 'ready' : worker.state;
+                    tr.innerHTML = `<td>${escapeHtml(worker.worker_id)}</td><td>${worker.ready}/${worker.total}</td>`
+                        + `<td><span class="badge ${window.AdminModelControls.badgeClass(state)}">${escapeHtml(state)}</span></td>`;
+                    tbody.appendChild(tr);
+                });
+            } catch (error) {
+                setMsg(status, 'Não foi possível consultar os modelos.', 'error');
+            }
+        }
+        document.getElementById('models-refresh-btn').addEventListener('click', loadModelHealth);
 
         // --- create user ---
         document.getElementById('create-form').addEventListener('submit', async (e) => {

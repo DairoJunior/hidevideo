@@ -49,7 +49,9 @@ def stage(manifest_path: Path, destination: Path, download_missing: bool) -> Non
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     for entry in manifest["models"]:
         source = ensure_source(entry, download_missing)
-        target = destination / entry["destination"]
+        # Manifest destinations are relative to the runtime model cache. The
+        # offline application bundle keeps that cache below Resources/models.
+        target = destination / "models" / entry["destination"]
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
         print(f"{entry['id']}: {target}")

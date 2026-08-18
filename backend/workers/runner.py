@@ -40,6 +40,7 @@ class WorkerRunner:
         self, *, worker_id, job_repository, upload_repository, object_store,
         pipeline, workspace_root=Path("/var/lib/hidevideo/work"),
         empty_device_cache=None, lease_seconds=300, heartbeat_seconds=None,
+        readiness=None,
     ):
         if not worker_id.strip():
             raise ValueError("worker_id is required")
@@ -52,8 +53,11 @@ class WorkerRunner:
         self.empty_device_cache = empty_device_cache or (lambda: None)
         self.lease_seconds = lease_seconds
         self.heartbeat_seconds = heartbeat_seconds or max(1.0, lease_seconds / 3)
+        self.readiness = readiness
 
     def run_once(self) -> bool:
+        if self.readiness is not None and not self.readiness.ready:
+            return False
         job = self.jobs.claim_next(self.worker_id, self.lease_seconds)
         if job is None:
             return False
@@ -139,19 +143,31 @@ def run_worker(worker_id, device_index, stop_event):
     from backend.storage.job_repository import PostgresJobRepository
     from backend.storage.object_store import ObjectStore
     from backend.storage.upload_repository import UploadRepository
+    from backend.models.artifact_repository import PostgresModelRepository
+    from backend.models.worker_readiness import prepare_worker_models
 
     database = get_database()
 
     def pipeline(job, source, workspace):
         return _run_job_pipeline(job, source, workspace)
 
+    store = ObjectStore.from_environment()
+    readiness = prepare_worker_models(
+        worker_id=worker_id,
+        object_store=store,
+        model_repository=PostgresModelRepository(database),
+    )
+    if not readiness.ready:
+        logger.error("Worker model preparation blocked: %s", readiness.errors)
+        return
     runner = WorkerRunner(
         worker_id=worker_id,
         job_repository=PostgresJobRepository(database),
         upload_repository=UploadRepository(database),
-        object_store=ObjectStore.from_environment(),
+        object_store=store,
         pipeline=pipeline,
         empty_device_cache=empty_cache,
+        readiness=readiness,
     )
     while not stop_event.is_set():
         try:

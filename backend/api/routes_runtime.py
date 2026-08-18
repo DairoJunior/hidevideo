@@ -33,11 +33,29 @@ async def runtime_capabilities(desktop_runtime=Depends(is_desktop_runtime)):
     return collect_capability_report("desktop") if desktop_runtime else _web_report()
 
 
-def resolve_execution_route(module_id, requested_route, desktop_runtime, report=None):
+def resolve_execution_route(
+    module_id,
+    requested_route,
+    desktop_runtime,
+    report=None,
+    cloud_available=USE_DISTRIBUTED_WORKERS,
+):
     capability_report = report or (
         collect_capability_report("desktop") if desktop_runtime else _web_report()
     )
     decision = recommend_route(module_id, capability_report, requested=requested_route)
+    if (
+        requested_route == "auto"
+        and desktop_runtime
+        and not cloud_available
+        and decision["selected_route"] == "cloud"
+    ):
+        decision["selected_route"] = "local"
+        decision["degraded_local"] = True
+        decision["reasons"] = [
+            *decision["reasons"],
+            "Nuvem indisponível nesta instalação; execução local sequencial ativada.",
+        ]
     if decision["selected_route"] == "unavailable":
         raise HTTPException(status_code=409, detail={
             "message": "Este computador não atende aos requisitos seguros do módulo.",
