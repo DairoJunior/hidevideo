@@ -32,6 +32,12 @@ class LocalComposeContractTests(unittest.TestCase):
             "service_completed_successfully",
         )
 
+    def test_local_storage_accepts_two_full_batches_before_retention_cleanup(self):
+        environment = self.compose["services"]["local-web"]["environment"]
+        storage_mb = int(environment["ADVERSARIAL_VIDEO_MAX_STORAGE_MB"])
+
+        self.assertGreaterEqual(storage_mb, 2 * 20 * 300)
+
     def test_every_persistent_volume_is_explicitly_local(self):
         volumes = set(self.compose["volumes"])
         self.assertTrue(volumes)
