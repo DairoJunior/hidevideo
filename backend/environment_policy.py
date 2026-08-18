@@ -1,0 +1,80 @@
+"""Fail-closed separation between local and production resources."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping
+from urllib.parse import urlsplit
+
+
+class EnvironmentIsolationError(RuntimeError):
+    """Raised when a local process references a non-local resource."""
+
+
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "db", "local-db"}
+_LOCAL_OBJECT_HOSTS = {"localhost", "127.0.0.1", "::1", "object-store", "local-object-store"}
+_DISABLED_LOCAL_FLAGS = (
+    "HIDEVIDEO_DISTRIBUTED_WORKERS",
+    "HIDEVIDEO_DIRECT_R2_UPLOAD",
+    "HIDEVIDEO_DESKTOP_PAIRING",
+)
+
+
+def _reject(name: str) -> None:
+    raise EnvironmentIsolationError(
+        f"Local environment isolation rejected variable {name}"
+    )
+
+
+def _hostname(value: str) -> str:
+    try:
+        return (urlsplit(value).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def _require_local_url(name: str, value: str, allowed_hosts: set[str]) -> None:
+    if not value or _hostname(value) not in allowed_hosts:
+        _reject(name)
+
+
+def validate_environment(environ: Mapping[str, str] | None = None) -> None:
+    """Reject production dependencies when the process is explicitly local."""
+
+    values = os.environ if environ is None else environ
+    if values.get("HIDEVIDEO_ENVIRONMENT", "").strip().lower() != "local":
+        return
+
+    _require_local_url("DATABASE_URL", values.get("DATABASE_URL", ""), _LOCAL_HOSTS)
+    migration_url = values.get("MIGRATION_DATABASE_URL", "") or values.get("DATABASE_URL", "")
+    _require_local_url("MIGRATION_DATABASE_URL", migration_url, _LOCAL_HOSTS)
+    _require_local_url(
+        "R2_ENDPOINT_URL", values.get("R2_ENDPOINT_URL", ""), _LOCAL_OBJECT_HOSTS
+    )
+    _require_local_url(
+        "PUBLIC_BASE_URL", values.get("PUBLIC_BASE_URL", ""), _LOCAL_HOSTS
+    )
+
+    origins = [
+        item.strip()
+        for item in values.get("ADVERSARIAL_VIDEO_ALLOWED_ORIGINS", "").split(",")
+        if item.strip()
+    ]
+    if not origins or any(_hostname(origin) not in _LOCAL_HOSTS for origin in origins):
+        _reject("ADVERSARIAL_VIDEO_ALLOWED_ORIGINS")
+
+    allowed_hosts = {
+        item.strip().lower()
+        for item in values.get("ADVERSARIAL_VIDEO_ALLOWED_HOSTS", "").split(",")
+        if item.strip()
+    }
+    if not allowed_hosts or not allowed_hosts.issubset(_LOCAL_HOSTS):
+        _reject("ADVERSARIAL_VIDEO_ALLOWED_HOSTS")
+
+    if values.get("R2_BUCKET", "").strip() != "hidevideo-local":
+        _reject("R2_BUCKET")
+    if values.get("AUTH_COOKIE_SECURE", "").strip() != "0":
+        _reject("AUTH_COOKIE_SECURE")
+    for name in _DISABLED_LOCAL_FLAGS:
+        if values.get(name, "").strip() != "0":
+            _reject(name)
