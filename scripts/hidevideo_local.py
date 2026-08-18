@@ -7,9 +7,14 @@ import argparse
 import json
 import shutil
 import subprocess
+import sys
 import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 from scripts.bootstrap_local import (
     build_local_environment,
@@ -29,8 +34,7 @@ def compose_command(
     compose_file: Path = DEFAULT_COMPOSE_FILE,
 ) -> list[str]:
     return [
-        "docker",
-        "compose",
+        "docker-compose",
         "--env-file",
         str(env_file),
         "-f",
@@ -63,13 +67,14 @@ def start_local(
     common = {"env_file": env_file, "compose_file": compose_file}
     runner(compose_command("up", "-d", "local-db", "local-object-store", **common), check=True)
     runner(compose_command("run", "--rm", "local-object-init", **common), check=True)
+    runner(compose_command("build", "local-web", **common), check=True)
     runner(
         compose_command(
             "run", "--rm", "--no-deps", "local-web", "alembic", "upgrade", "head", **common
         ),
         check=True,
     )
-    runner(compose_command("up", "-d", "--build", "local-web", **common), check=True)
+    runner(compose_command("up", "-d", "local-web", **common), check=True)
 
 
 def stop_local(
@@ -115,8 +120,8 @@ def verify_local(url: str = DEFAULT_HEALTH_URL) -> dict:
 
 
 def _require_docker() -> None:
-    if shutil.which("docker") is None:
-        raise RuntimeError("Docker CLI is required to run the isolated local stack")
+    if shutil.which("docker") is None or shutil.which("docker-compose") is None:
+        raise RuntimeError("Docker and Docker Compose are required for the isolated local stack")
 
 
 def main() -> int:

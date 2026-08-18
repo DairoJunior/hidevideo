@@ -21,7 +21,9 @@ def _positive_int(name: str, default: int) -> int:
 def _require_verified_tls(database_url: str) -> None:
     parsed = urlsplit(database_url)
     host = (parsed.hostname or "").lower()
-    if host in {"", "localhost", "127.0.0.1", "::1", "db"}:
+    local_environment = os.environ.get("HIDEVIDEO_ENVIRONMENT", "").strip().lower() == "local"
+    trusted_local_hosts = {"", "localhost", "127.0.0.1", "::1", "db"}
+    if host in trusted_local_hosts or (local_environment and host == "local-db"):
         return
     sslmode = parse_qs(parsed.query).get("sslmode", [os.environ.get("PGSSLMODE", "")])[-1]
     if sslmode != "verify-full":

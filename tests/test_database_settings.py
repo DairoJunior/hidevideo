@@ -24,6 +24,29 @@ class DatabaseSettingsTests(unittest.TestCase):
         self.assertNotEqual(settings.database_url, settings.migration_database_url)
         self.assertEqual(settings.schema, "hidevideo")
 
+    def test_local_compose_database_host_does_not_require_tls(self):
+        from backend.persistence.settings import DatabaseSettings
+
+        environment = {
+            "DATABASE_URL": "postgresql+psycopg://app:pw@local-db:5432/app",
+            "HIDEVIDEO_ENVIRONMENT": "local",
+        }
+        with patch.dict(os.environ, environment, clear=True):
+            settings = DatabaseSettings.from_env()
+
+        self.assertIn("@local-db:5432/", settings.database_url)
+
+    def test_local_compose_hostname_is_not_trusted_outside_local_environment(self):
+        from backend.persistence.settings import DatabaseSettings
+
+        environment = {
+            "DATABASE_URL": "postgresql+psycopg://app:pw@local-db:5432/app",
+            "HIDEVIDEO_ENVIRONMENT": "production",
+        }
+        with patch.dict(os.environ, environment, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "verify-full"):
+                DatabaseSettings.from_env()
+
     def test_remote_database_requires_verified_tls_and_ca(self):
         from backend.persistence.settings import DatabaseSettings
 

@@ -37,6 +37,10 @@ class LocalComposeContractTests(unittest.TestCase):
         self.assertTrue(volumes)
         self.assertTrue(all(name.startswith("hidevideo_local_") for name in volumes))
 
+    def test_local_runtime_data_is_excluded_from_docker_build_context(self):
+        dockerignore = Path(".dockerignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn(".local-data/", dockerignore)
+
 
 if __name__ == "__main__":
     unittest.main()

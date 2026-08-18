@@ -1,4 +1,5 @@
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,14 +15,22 @@ class RecordingRunner:
 
 
 class LocalLifecycleTests(unittest.TestCase):
+    def test_cli_can_be_executed_directly_from_repository_root(self):
+        result = subprocess.run(
+            [sys.executable, "scripts/hidevideo_local.py", "--help"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_compose_command_always_uses_local_files(self):
         from scripts.hidevideo_local import compose_command
 
         self.assertEqual(
             compose_command("up", "-d"),
             [
-                "docker",
-                "compose",
+                "docker-compose",
                 "--env-file",
                 ".env.local",
                 "-f",
@@ -41,7 +50,7 @@ class LocalLifecycleTests(unittest.TestCase):
         self.assertNotIn("--volumes", command)
         self.assertEqual(command[-2:], ["down", "--remove-orphans"])
 
-    def test_start_migrates_before_starting_web(self):
+    def test_start_builds_current_image_then_migrates_before_starting_web(self):
         from scripts.hidevideo_local import start_local
 
         runner = RecordingRunner()
@@ -50,8 +59,14 @@ class LocalLifecycleTests(unittest.TestCase):
             env_file.write_text("HIDEVIDEO_ENVIRONMENT=local\n", encoding="utf-8")
             start_local(runner=runner, env_file=env_file, compose_file=Path("compose.local.yml"))
         commands = [entry[0] for entry in runner.commands]
+        build = next(i for i, command in enumerate(commands) if "build" in command)
         migration = next(i for i, command in enumerate(commands) if "alembic" in command)
-        web_start = next(i for i, command in enumerate(commands) if command[-1] == "local-web")
+        web_start = next(
+            i
+            for i, command in enumerate(commands)
+            if "up" in command and command[-1] == "local-web"
+        )
+        self.assertLess(build, migration)
         self.assertLess(migration, web_start)
         self.assertTrue(all(kwargs.get("check") is True for _, kwargs in runner.commands))
 

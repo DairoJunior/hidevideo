@@ -2,6 +2,8 @@ import hashlib
 import json
 import tempfile
 import unittest
+import subprocess
+import sys
 from pathlib import Path
 
 
@@ -36,6 +38,15 @@ def artifact_fixture(root: Path, payload: bytes, *, declared_size=None, sha256=N
 
 
 class SeedLocalModelsTests(unittest.TestCase):
+    def test_cli_can_be_executed_directly_from_repository_root(self):
+        result = subprocess.run(
+            [sys.executable, "scripts/seed_local_models.py", "--help"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_seed_copies_only_verified_manifest_artifacts(self):
         from scripts.seed_local_models import seed_models
 
