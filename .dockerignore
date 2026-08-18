@@ -36,6 +36,7 @@ cli.py
 
 # Controle de versão e metadados
 .git/
+.worktrees/
 .gitignore
 .DS_Store
 
