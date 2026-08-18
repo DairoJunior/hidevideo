@@ -37,6 +37,15 @@
         return { ...config, execution_route: route || 'auto' };
     }
 
+    function apiErrorMessage(data, fallback) {
+        const detail = data && data.detail;
+        if (typeof detail === 'string' && detail) return detail;
+        if (detail && typeof detail.message === 'string' && detail.message) {
+            return detail.message;
+        }
+        return fallback;
+    }
+
     function isConfigurationAvailable(uploadState) {
         return ['selected', 'uploading', 'uploaded'].includes(uploadState);
     }
@@ -94,6 +103,7 @@
         decisionText,
         isConfigurationAvailable,
         processRoutePayload,
+        apiErrorMessage,
         initExecutionRouting,
         refreshRecommendation,
         routing,
