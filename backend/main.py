@@ -12,6 +12,10 @@ project_root = str(Path(__file__).parent.parent)
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
+from backend.environment_policy import validate_environment
+
+validate_environment()
+
 # Ensure ~/.local/bin is in PATH (for ffmpeg)
 local_bin = str(Path.home() / ".local" / "bin")
 if local_bin not in os.environ.get("PATH", ""):

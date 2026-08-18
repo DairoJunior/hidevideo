@@ -211,6 +211,27 @@ def run_pipeline(
 
         batch_size = config.get("batch_size", 8)
 
+        # Plain HV2 is a frame-local numpy transform. Keeping every decoded
+        # Full-HD frame in a Python list can exhaust Docker's memory before
+        # perturbation starts, so sample only what classification needs and
+        # stream the actual transform directly into the output video.
+        if (
+            hide_mode == "hide_video_2"
+            and not attack_config.get("ocr_attack")
+            and not attack_config.get("face_attack")
+        ):
+            return _run_hv2_streaming_pipeline(
+                job=job,
+                video_path=video_path,
+                config=config,
+                attack_config=attack_config,
+                text_prompts=text_prompts,
+                batch_size=batch_size,
+                progress=progress,
+                audio_perturb_config=audio_perturb_config,
+                manage_job_lifecycle=manage_job_lifecycle,
+            )
+
         # Check for UAP mode
         uap_mode = config.get("uap_mode", False) or preset.get("uap_mode", False)
         if uap_mode and (hide_mode == "hide_video_1" or is_hv3):
@@ -511,6 +532,104 @@ def run_pipeline(
         if manage_job_lifecycle:
             job_manager.mark_failed(job.job_id, error_msg)
         raise
+
+
+def _run_hv2_streaming_pipeline(
+    job: "Job",
+    video_path: str,
+    config: dict,
+    attack_config: dict,
+    text_prompts: list,
+    batch_size: int,
+    progress,
+    audio_perturb_config: dict = None,
+    manage_job_lifecycle: bool = True,
+) -> dict:
+    """Run plain LSB HV2 without retaining the decoded video in memory."""
+    video_info = get_video_info(video_path)
+    total_frames = max(int(video_info.get("total_frames") or 0), 1)
+    max_classify_frames = max(int(config.get("max_classify_frames", 30)), 1)
+    sample_step = max(total_frames // max_classify_frames, 1)
+    sample_frames = []
+
+    progress(0, "Sampling frames...")
+    for idx, frame in extract_frames(video_path):
+        if idx % sample_step == 0:
+            sample_frames.append(frame)
+        if len(sample_frames) >= max_classify_frames:
+            break
+
+    progress(10, f"Classifying {len(sample_frames)} sampled frames...")
+    original_results = classify_frames(
+        sample_frames,
+        text_prompts=text_prompts,
+        batch_size=batch_size * 2,
+        progress_callback=lambda p, m: progress(p, m),
+        progress_base=10,
+        progress_range=15,
+    )
+    original_summary = format_classification_summary(original_results)
+    del sample_frames
+
+    attack = create_attack(attack_config)
+
+    def apply_hv2(frame):
+        perturbed = attack.perturb_frames([frame])[0]
+        if config.get("visual_noise_enabled", False):
+            perturbed = visual_noise_from_config(perturbed, config)
+        return perturbed
+
+    progress(25, "Applying LSB steganography (streaming)...")
+    output_path = str(job.output_video_path)
+    reconstruct_streaming(
+        video_path=video_path,
+        output_path=output_path,
+        fps=video_info["fps"],
+        apply_fn=apply_hv2,
+        original_video_path=video_path,
+        progress_callback=lambda p, m: progress(p, m),
+        progress_base=25,
+        progress_range=70,
+        audio_perturb_config=audio_perturb_config,
+    )
+
+    metadata_result = {"enabled": False}
+    if config.get("metadata_clean", True):
+        metadata_mode = config.get("metadata_mode", "strip")
+        progress(96, f"Processing metadata ({metadata_mode})...")
+        temp_meta = output_path + ".meta_tmp.mp4"
+        success = process_metadata(output_path, temp_meta, mode=metadata_mode)
+        if success:
+            shutil.move(temp_meta, output_path)
+        else:
+            from pathlib import Path
+            Path(temp_meta).unlink(missing_ok=True)
+        metadata_result = {
+            "enabled": True,
+            "mode": metadata_mode,
+            "success": bool(success),
+        }
+
+    progress(100, "Complete!")
+    results = {
+        "video_info": video_info,
+        "hide_mode": "hide_video_2",
+        "streaming": True,
+        "original": {
+            "summary": original_summary,
+            "per_frame": _sample_results(original_results, max_frames=100),
+        },
+        "perturbed": {
+            "summary": {"note": "Verification skipped for streaming HV2"},
+            "per_frame": {"yolo": [], "clip": []},
+        },
+        "attack_config": attack_config,
+        "metadata": metadata_result,
+        "output_video": output_path,
+    }
+    if manage_job_lifecycle:
+        job_manager.mark_completed(job.job_id, results)
+    return results
 
 
 def _run_image_pipeline(

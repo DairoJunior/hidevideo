@@ -1,6 +1,8 @@
 import tempfile
 import unittest
+import os
 from pathlib import Path
+from unittest.mock import patch
 
 from backend.storage.file_store import FileStore
 
@@ -62,6 +64,19 @@ class R2MediaFlowTests(unittest.TestCase):
         self.assertEqual(record["video_id"], upload_id)
         self.assertEqual(record["upload_id"], upload_id)
         self.assertEqual(object_store.objects[record["object_key"]], b"video-bytes")
+
+    def test_local_s3_upload_is_not_mislabeled_as_production_r2(self):
+        repository = MemoryRepository()
+        object_store = FakeObjectStore()
+        with tempfile.TemporaryDirectory() as root, patch.dict(
+            os.environ, {"OBJECT_STORAGE_BACKEND": "s3-local"}, clear=False
+        ):
+            store = FileStore(repository, Path(root), object_store=object_store)
+            upload_id, path = store.allocate_upload("clip.mp4", "owner-1")
+            path.write_bytes(b"local-video")
+            record = store.register_disk_upload(upload_id, path, "clip.mp4", "owner-1")
+
+        self.assertEqual(record["storage_backend"], "s3-local")
 
     def test_missing_local_file_is_restored_from_private_object_store(self):
         repository = MemoryRepository()

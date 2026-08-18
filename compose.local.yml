@@ -1,0 +1,104 @@
+{
+  "name": "hidevideo-local",
+  "services": {
+    "local-db": {
+      "image": "postgres:16-alpine",
+      "restart": "unless-stopped",
+      "environment": {
+        "POSTGRES_USER": "hidevideo_local",
+        "POSTGRES_PASSWORD": "${POSTGRES_PASSWORD:?missing POSTGRES_PASSWORD}",
+        "POSTGRES_DB": "hidevideo_local"
+      },
+      "volumes": ["hidevideo_local_postgres:/var/lib/postgresql/data"],
+      "healthcheck": {
+        "test": ["CMD-SHELL", "pg_isready -U hidevideo_local -d hidevideo_local"],
+        "interval": "5s",
+        "timeout": "5s",
+        "retries": 20
+      }
+    },
+    "local-object-store": {
+      "image": "minio/minio:RELEASE.2025-09-07T16-13-09Z",
+      "restart": "unless-stopped",
+      "command": ["server", "/data"],
+      "environment": {
+        "MINIO_ROOT_USER": "${LOCAL_S3_ACCESS_KEY:?missing LOCAL_S3_ACCESS_KEY}",
+        "MINIO_ROOT_PASSWORD": "${LOCAL_S3_SECRET_KEY:?missing LOCAL_S3_SECRET_KEY}"
+      },
+      "volumes": ["hidevideo_local_objects:/data"],
+      "healthcheck": {
+        "test": ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"],
+        "interval": "5s",
+        "timeout": "5s",
+        "retries": 20
+      }
+    },
+    "local-object-init": {
+      "image": "minio/mc:RELEASE.2025-08-13T08-35-41Z",
+      "depends_on": {
+        "local-object-store": {"condition": "service_healthy"}
+      },
+      "environment": {
+        "MINIO_ROOT_USER": "${LOCAL_S3_ACCESS_KEY:?missing LOCAL_S3_ACCESS_KEY}",
+        "MINIO_ROOT_PASSWORD": "${LOCAL_S3_SECRET_KEY:?missing LOCAL_S3_SECRET_KEY}"
+      },
+      "entrypoint": [
+        "/bin/sh",
+        "-c",
+        "mc alias set local http://local-object-store:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\" && mc mb --ignore-existing local/hidevideo-local"
+      ],
+      "restart": "no"
+    },
+    "local-web": {
+      "build": ".",
+      "restart": "unless-stopped",
+      "depends_on": {
+        "local-db": {"condition": "service_healthy"},
+        "local-object-init": {"condition": "service_completed_successfully"}
+      },
+      "ports": ["127.0.0.1:8000:8000"],
+      "environment": {
+        "HIDEVIDEO_ENVIRONMENT": "local",
+        "DATABASE_URL": "postgresql+psycopg://hidevideo_local:${POSTGRES_PASSWORD}@local-db:5432/hidevideo_local",
+        "MIGRATION_DATABASE_URL": "postgresql+psycopg://hidevideo_local:${POSTGRES_PASSWORD}@local-db:5432/hidevideo_local",
+        "AUTH_SECRET_KEY": "${AUTH_SECRET_KEY:?missing AUTH_SECRET_KEY}",
+        "AUTH_COOKIE_SECURE": "0",
+        "ADMIN_USERNAME": "${ADMIN_USERNAME:-admin-local@hidevideo.pro}",
+        "ADMIN_PASSWORD": "${ADMIN_PASSWORD:?missing ADMIN_PASSWORD}",
+        "PUBLIC_BASE_URL": "http://127.0.0.1:8000",
+        "ADVERSARIAL_VIDEO_ALLOWED_HOSTS": "127.0.0.1,localhost",
+        "ADVERSARIAL_VIDEO_ALLOWED_ORIGINS": "http://127.0.0.1:8000,http://localhost:8000",
+        "HIDEVIDEO_DISTRIBUTED_WORKERS": "0",
+        "HIDEVIDEO_DIRECT_R2_UPLOAD": "0",
+        "HIDEVIDEO_DESKTOP_PAIRING": "0",
+        "ADVERSARIAL_VIDEO_MAX_STORAGE_MB": "20000",
+        "OBJECT_STORAGE_BACKEND": "s3-local",
+        "R2_ENDPOINT_URL": "http://local-object-store:9000",
+        "R2_BUCKET": "hidevideo-local",
+        "R2_ACCESS_KEY_ID": "${LOCAL_S3_ACCESS_KEY:?missing LOCAL_S3_ACCESS_KEY}",
+        "R2_SECRET_ACCESS_KEY": "${LOCAL_S3_SECRET_KEY:?missing LOCAL_S3_SECRET_KEY}",
+        "R2_REGION": "us-east-1",
+        "MODEL_OFFLINE_REQUIRED": "1",
+        "MODEL_MANIFEST_PATH": "/app/packaging/model_manifest.json",
+        "ADVERSARIAL_VIDEO_MODEL_DIR": "/data/model_weights"
+      },
+      "volumes": [
+        "hidevideo_local_uploads:/app/backend/uploads",
+        "hidevideo_local_jobs:/app/backend/jobs",
+        "./.local-data/model_weights:/data/model_weights",
+        "hidevideo_local_torch:/data/torch",
+        "hidevideo_local_huggingface:/data/huggingface",
+        "hidevideo_local_cache:/data/cache"
+      ]
+    }
+  },
+  "volumes": {
+    "hidevideo_local_postgres": {},
+    "hidevideo_local_objects": {},
+    "hidevideo_local_uploads": {},
+    "hidevideo_local_jobs": {},
+    "hidevideo_local_torch": {},
+    "hidevideo_local_huggingface": {},
+    "hidevideo_local_cache": {}
+  }
+}

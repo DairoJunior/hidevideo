@@ -9,6 +9,7 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.local-data/
 
 # Segredos e dados locais — NUNCA vão para a imagem
 .env

@@ -15,7 +15,11 @@ from backend.workers.lease import (
     renew_lease_statement,
     requeue_expired_statement,
 )
-from backend.config import MAX_ACTIVE_JOBS_PER_USER, MAX_PENDING_JOBS_GLOBAL
+from backend.config import (
+    MAX_ACTIVE_JOBS_PER_USER,
+    MAX_PENDING_JOBS_GLOBAL,
+    get_object_storage_backend,
+)
 
 
 class JobQueueFull(RuntimeError):
@@ -216,7 +220,7 @@ class PostgresJobRepository:
                 result_payload.setdefault("schema_version", 1)
                 session.execute(pg_insert(job_results).values(
                     job_id=uuid.UUID(job_id), payload=result_payload,
-                    object_key=result_key, storage_backend="r2",
+                    object_key=result_key, storage_backend=get_object_storage_backend(),
                     byte_size=byte_size, checksum=checksum,
                     artifact_state="available", created_at=now,
                     expires_at=now + self.retention,
@@ -224,7 +228,7 @@ class PostgresJobRepository:
                     index_elements=[job_results.c.job_id],
                     set_={
                         "payload": result_payload, "object_key": result_key,
-                        "storage_backend": "r2", "byte_size": byte_size,
+                        "storage_backend": get_object_storage_backend(), "byte_size": byte_size,
                         "checksum": checksum, "artifact_state": "available",
                         "expires_at": now + self.retention,
                     },

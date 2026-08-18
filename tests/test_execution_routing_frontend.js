@@ -6,6 +6,7 @@ const {
   decisionText,
   isConfigurationAvailable,
   processRoutePayload,
+  apiErrorMessage,
 } = require('../frontend/js/execution-routing.js');
 
 
@@ -44,4 +45,14 @@ test('module configuration stays available while upload is selected or running',
   assert.equal(isConfigurationAvailable('uploading'), true);
   assert.equal(isConfigurationAvailable('uploaded'), true);
   assert.equal(isConfigurationAvailable('empty'), false);
+});
+
+
+test('structured API errors render their message instead of object Object', () => {
+  assert.equal(
+    apiErrorMessage({ detail: { message: 'Processamento local indisponível.' } }, 'Falhou'),
+    'Processamento local indisponível.',
+  );
+  assert.equal(apiErrorMessage({ detail: 'Arquivo inválido.' }, 'Falhou'), 'Arquivo inválido.');
+  assert.equal(apiErrorMessage({}, 'Falhou'), 'Falhou');
 });

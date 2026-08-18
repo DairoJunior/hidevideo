@@ -8,7 +8,7 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-from backend.config import UPLOAD_DIR
+from backend.config import UPLOAD_DIR, get_object_storage_backend
 from backend.persistence.database import get_database
 from backend.storage.upload_repository import UploadRepository
 
@@ -77,7 +77,7 @@ class FileStore:
             suffix = Path(filename).suffix.lower() or ".bin"
             object_key = f"uploads/{owner_id}/{video_id}/source{suffix}"
             self.object_store.put_file(object_key, path)
-            storage_backend = "r2"
+            storage_backend = get_object_storage_backend()
         record = self.repository.mark_available(
             video_id, size=path.stat().st_size, checksum=self._checksum(path), media_facts={},
             object_key=object_key, storage_backend=storage_backend,
@@ -122,7 +122,7 @@ class FileStore:
         return self.repository.mark_available(
             video_id, size=path.stat().st_size, checksum=self._checksum(path),
             media_facts=record.get("video_info", {}), object_key=object_key,
-            storage_backend="r2",
+            storage_backend=get_object_storage_backend(),
         )
 
     def get_path(self, video_id):

@@ -1833,7 +1833,7 @@ async function startProcessing(hideMode) {
         const data = await response.json();
 
         if (!response.ok) {
-            throw new Error(data.detail || 'Erro ao iniciar processamento');
+            throw new Error(ExecutionRouting.apiErrorMessage(data, 'Erro ao iniciar processamento'));
         }
 
         console.log('[startProcessing] job started:', data.job_id);
@@ -1959,7 +1959,9 @@ async function processSingleVideo(videoId, hideMode) {
     });
 
     const data = await response.json();
-    if (!response.ok) throw new Error(data.detail || 'Erro ao processar');
+    if (!response.ok) {
+        throw new Error(ExecutionRouting.apiErrorMessage(data, 'Erro ao processar'));
+    }
     return data.job_id;
 }
 

@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import tempfile
 from pathlib import Path
 
 
@@ -41,7 +42,9 @@ def collect_capability_report(client_type=None):
     except (AttributeError, OSError, ValueError):
         memory_gib = 0
     try:
-        data_root = Path(os.environ.get("ADVERSARIAL_VIDEO_DATA_DIR", "/private/tmp"))
+        data_root = Path(
+            os.environ.get("ADVERSARIAL_VIDEO_DATA_DIR") or tempfile.gettempdir()
+        )
         disk_gib = shutil.disk_usage(data_root).free / (1024 ** 3)
     except OSError:
         disk_gib = 0
