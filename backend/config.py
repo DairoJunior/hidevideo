@@ -92,6 +92,15 @@ def get_r2_settings() -> R2Settings:
         region=os.environ.get("R2_REGION", "auto").strip() or "auto",
     )
 
+
+def get_object_storage_backend() -> str:
+    """Return the catalog label without leaking invalid environment values."""
+
+    backend = os.environ.get("OBJECT_STORAGE_BACKEND", "r2").strip().lower() or "r2"
+    if backend not in {"disk", "s3-local", "r2"}:
+        raise ValueError("OBJECT_STORAGE_BACKEND is invalid")
+    return backend
+
 # Model settings
 YOLO_MODEL = "yolov8n.pt"
 CLIP_MODEL = "ViT-B/32"

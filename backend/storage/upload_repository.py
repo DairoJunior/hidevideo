@@ -7,7 +7,11 @@ from sqlalchemy import case, func, insert, select, update
 
 from backend.persistence.database import Database
 from backend.persistence.models import jobs, uploads
-from backend.config import MAX_INCOMPLETE_UPLOADS_PER_USER, MAX_TOTAL_STORAGE_MB
+from backend.config import (
+    MAX_INCOMPLETE_UPLOADS_PER_USER,
+    MAX_TOTAL_STORAGE_MB,
+    get_object_storage_backend,
+)
 
 
 def _record(row):
@@ -116,7 +120,7 @@ class UploadRepository:
                 media_type=media_type,
                 storage_path=f"r2:{object_key}",
                 object_key=object_key,
-                storage_backend="r2",
+                storage_backend=get_object_storage_backend(),
                 byte_size=0,
                 expected_size=expected_size,
                 received_size=0,
