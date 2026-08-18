@@ -48,3 +48,13 @@ class MediaSafetyTests(unittest.TestCase):
     def test_normal_video_facts_remain_supported(self):
         facts = {"fps": 30, "width": 1280, "height": 720, "total_frames": 300, "duration_sec": 10}
         self.assertIs(validate_video_facts(facts), facts)
+
+    def test_ten_minute_full_hd_sixty_fps_video_matches_public_limit(self):
+        facts = {
+            "fps": 60,
+            "width": 1080,
+            "height": 1920,
+            "total_frames": 36000,
+            "duration_sec": 600,
+        }
+        self.assertIs(validate_video_facts(facts), facts)

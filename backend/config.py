@@ -17,10 +17,14 @@ JOBS_DIR.mkdir(parents=True, exist_ok=True)
 MODELS_DIR.mkdir(parents=True, exist_ok=True)
 
 # Video constraints
-MAX_VIDEO_DURATION_SEC = int(os.environ.get("HIDEVIDEO_MAX_VIDEO_DURATION_SEC", "120"))
+MAX_VIDEO_DURATION_SEC = int(os.environ.get("HIDEVIDEO_MAX_VIDEO_DURATION_SEC", "600"))
 MAX_VIDEO_SIZE_MB = int(os.environ.get("HIDEVIDEO_MAX_VIDEO_SIZE_MB", "300"))
+# Portrait Full HD at 60 fps for the complete ten-minute public limit represents
+# about 208.6 GiB of cumulative decoded frame data. This is a workload ceiling,
+# not a request to hold all frames in RAM; processing paths consume frames in
+# bounded batches. Keep headroom while still rejecting unusually costly streams.
 MAX_DECODED_VIDEO_BYTES = int(
-    os.environ.get("ADVERSARIAL_VIDEO_MAX_DECODED_BYTES", str(32 * 1024**3))
+    os.environ.get("ADVERSARIAL_VIDEO_MAX_DECODED_BYTES", str(256 * 1024**3))
 )
 MAX_IMAGE_SIZE_MB = int(os.environ.get("ADVERSARIAL_VIDEO_MAX_IMAGE_MB", "20"))
 MAX_IMAGE_DIMENSION = int(os.environ.get("ADVERSARIAL_VIDEO_MAX_IMAGE_DIMENSION", "8192"))
