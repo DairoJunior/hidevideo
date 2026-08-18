@@ -1,0 +1,42 @@
+import json
+import unittest
+from pathlib import Path
+
+
+class LocalComposeContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.compose = json.loads(Path("compose.local.yml").read_text(encoding="utf-8"))
+
+    def test_only_web_is_published_and_only_on_loopback(self):
+        services = self.compose["services"]
+        self.assertEqual(services["local-web"]["ports"], ["127.0.0.1:8000:8000"])
+        self.assertNotIn("ports", services["local-db"])
+        self.assertNotIn("ports", services["local-object-store"])
+
+    def test_web_is_forced_to_local_dependencies_and_capabilities(self):
+        environment = self.compose["services"]["local-web"]["environment"]
+        self.assertEqual(environment["HIDEVIDEO_ENVIRONMENT"], "local")
+        self.assertIn("@local-db:5432/", environment["DATABASE_URL"])
+        self.assertEqual(environment["R2_ENDPOINT_URL"], "http://local-object-store:9000")
+        self.assertEqual(environment["R2_BUCKET"], "hidevideo-local")
+        self.assertEqual(environment["HIDEVIDEO_DISTRIBUTED_WORKERS"], "0")
+        self.assertEqual(environment["HIDEVIDEO_DIRECT_R2_UPLOAD"], "0")
+        self.assertEqual(environment["HIDEVIDEO_DESKTOP_PAIRING"], "0")
+
+    def test_web_waits_for_healthy_database_and_initialized_bucket(self):
+        dependencies = self.compose["services"]["local-web"]["depends_on"]
+        self.assertEqual(dependencies["local-db"]["condition"], "service_healthy")
+        self.assertEqual(
+            dependencies["local-object-init"]["condition"],
+            "service_completed_successfully",
+        )
+
+    def test_every_persistent_volume_is_explicitly_local(self):
+        volumes = set(self.compose["volumes"])
+        self.assertTrue(volumes)
+        self.assertTrue(all(name.startswith("hidevideo_local_") for name in volumes))
+
+
+if __name__ == "__main__":
+    unittest.main()
