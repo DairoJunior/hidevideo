@@ -1,7 +1,7 @@
 """Combined multi-objective adversarial attack (YOLO + CLIP + NSFW)."""
 
 import logging
-from typing import List
+from typing import List, Tuple
 
 import numpy as np
 import torch
@@ -68,6 +68,7 @@ class CombinedAttack:
         lambda_clip: float = 0.5,
         ensemble_models: List[str] = None,
         compression_robust: bool = False,
+        compression_quality_range: Tuple[int, int] = (50, 95),
         hash_attack: bool = False,
         lambda_hash: float = 0.3,
         embedding_diversity: bool = False,
@@ -97,6 +98,7 @@ class CombinedAttack:
         self.yolo_target_class = yolo_target_class if yolo_target_class is not None else 0
         self.ensemble_models = ensemble_models
         self.compression_robust = compression_robust
+        self.compression_quality_range = compression_quality_range
         self.hash_attack = hash_attack
         self.lambda_hash = lambda_hash
         self.embedding_diversity = embedding_diversity
@@ -584,7 +586,9 @@ class CombinedAttack:
             grad_input = perturbed
             if self.compression_robust:
                 from backend.attacks.compression_robust import apply_compression_transform
-                grad_input = apply_compression_transform(perturbed)
+                grad_input = apply_compression_transform(
+                    perturbed, quality_range=self.compression_quality_range
+                )
 
             # Compute main gradients (model-based)
             if use_ensemble:
