@@ -1648,6 +1648,14 @@ function resetProcessButtons() {
     });
 }
 
+function safeDisplayError(value, fallback = 'Erro no processamento') {
+    if (typeof value === 'string' && value.trim()) return value.trim();
+    if (value && typeof value.message === 'string' && value.message.trim()) {
+        return value.message.trim();
+    }
+    return fallback;
+}
+
 // Show a visible error banner in the processing section and re-enable buttons.
 function showProcessError(message) {
     const banner = document.getElementById('process-error');
@@ -1655,7 +1663,7 @@ function showProcessError(message) {
     const stageEl = document.getElementById('progress-stage');
     const percentEl = document.getElementById('progress-percent');
 
-    if (msgEl) msgEl.textContent = message || 'Falha no processamento';
+    if (msgEl) msgEl.textContent = safeDisplayError(message, 'Falha no processamento');
     if (banner) banner.classList.remove('hidden');
     if (stageEl) stageEl.textContent = 'Processamento interrompido';
     if (percentEl) percentEl.style.color = 'var(--danger)';
@@ -2024,9 +2032,9 @@ function watchJobProgress(jobId, cardIndex) {
                 if (data.status === 'completed') {
                     wsConn.close();
                     resolve();
-                } else if (data.status === 'failed') {
+                } else if (data.status === 'failed' || data.status === 'blocked') {
                     wsConn.close();
-                    reject(new Error(data.error || 'Processamento falhou'));
+                    reject(new Error(safeDisplayError(data.error, 'Processamento falhou')));
                 }
             } catch (err) {
                 // ignore parse errors
@@ -2058,9 +2066,9 @@ function pollJobProgress(jobId, cardIndex) {
                 if (data.status === 'completed') {
                     clearInterval(interval);
                     resolve();
-                } else if (data.status === 'failed') {
+                } else if (data.status === 'failed' || data.status === 'blocked') {
                     clearInterval(interval);
-                    reject(new Error(data.error || 'Falhou'));
+                    reject(new Error(safeDisplayError(data.error, 'Falhou')));
                 }
             } catch (err) {
                 // keep polling
@@ -2131,7 +2139,7 @@ function updateBatchCard(index, { status, percent, stage, jobId, error }) {
         if (statusEl) statusEl.textContent = 'Falhou';
         if (fillEl) fillEl.style.width = '0%';
         if (percentEl) percentEl.textContent = '';
-        if (stageEl) stageEl.textContent = error || 'Erro no processamento';
+        if (stageEl) stageEl.textContent = safeDisplayError(error);
     }
 }
 
@@ -2180,7 +2188,7 @@ function displayBatchResults(results) {
         ${results.map(r => `
             <div class="batch-result-item ${r.status === 'completed' ? 'batch-result-ok' : 'batch-result-err'}">
                 <span class="batch-result-name">${r.name}</span>
-                <span class="batch-result-status">${r.status === 'completed' ? '\u2713 Concluído' : '\u2717 ' + (r.error || 'Falhou')}</span>
+                <span class="batch-result-status">${r.status === 'completed' ? '\u2713 Concluído' : '\u2717 ' + safeDisplayError(r.error, 'Falhou')}</span>
                 ${r.status === 'completed' ? `<a class="batch-result-download" href="/api/export/${r.jobId}" target="_blank" onclick="markDownloaded(this)">Baixar</a>` : ''}
             </div>
         `).join('')}
@@ -2505,8 +2513,8 @@ async function fetchAndDisplayResults(jobId) {
             displayProcessingTimeInfo();
 
             displayComparison(data.results);
-        } else if (data.status === 'failed') {
-            alert(`Processamento falhou: ${data.error}`);
+        } else if (data.status === 'failed' || data.status === 'blocked') {
+            alert(`Processamento falhou: ${safeDisplayError(data.error, 'Falha no processamento')}`);
         }
     } catch (err) {
         console.error('Error fetching results:', err);

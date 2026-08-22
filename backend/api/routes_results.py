@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 
 from backend.auth.dependencies import get_current_user
-from backend.auth.labels import progress_for_user, sanitize_for_user
+from backend.auth.labels import error_for_user, progress_for_user, sanitize_for_user
 from backend.auth.models import User
 from backend.core.job_manager import Job, job_manager
 
@@ -44,7 +44,7 @@ async def get_job_status(job_id: str, user: User = Depends(get_current_user)):
             "frame_total": job.progress.frame_total,
             "message": visible_progress["message"],
         },
-        "error": job.error,
+        "error": error_for_user(job.error, user) if job.error else None,
     }
 
 
@@ -78,7 +78,7 @@ async def get_job_results(job_id: str, user: User = Depends(get_current_user)):
         return {
             "job_id": job.job_id,
             "status": "failed",
-            "error": job.error,
+            "error": error_for_user(job.error, user),
         }
 
     return {

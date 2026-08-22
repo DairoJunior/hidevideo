@@ -26,7 +26,7 @@ function connectProgress(jobId) {
             if (data.status === 'completed') {
                 ws.close();
                 onProcessingComplete(jobId);
-            } else if (data.status === 'failed') {
+            } else if (data.status === 'failed' || data.status === 'blocked') {
                 ws.close();
                 showProcessError(data.error || 'Falha no processamento');
             }
@@ -75,7 +75,7 @@ function startPolling(jobId) {
             if (data.status === 'completed') {
                 clearInterval(interval);
                 onProcessingComplete(jobId);
-            } else if (data.status === 'failed') {
+            } else if (data.status === 'failed' || data.status === 'blocked') {
                 clearInterval(interval);
                 showProcessError(data.error || 'Falha no processamento');
             }

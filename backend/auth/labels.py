@@ -31,6 +31,17 @@ GENERIC_PROGRESS_STAGES: tuple[tuple[int, str], ...] = (
     (0, "Preparando o vídeo"),
 )
 
+PUBLIC_ERROR_MESSAGES = {
+    "content_policy_blocked": "Processamento bloqueado por conteúdo sensível.",
+    "content_screening_unavailable": (
+        "A verificação de segurança está temporariamente indisponível."
+    ),
+    "output_validation_failed": "Não foi possível validar o vídeo processado.",
+    "insufficient_local_capability": (
+        "Este computador não atende aos requisitos deste processamento."
+    ),
+}
+
 # real technical name -> generic label shown to regular users.
 # EDIT THESE VALUES when you send the final wording.
 LABELS: dict[str, str] = {
@@ -154,3 +165,12 @@ def progress_for_user(
         if bounded_percent >= threshold
     )
     return {"stage": generic, "message": generic}
+
+
+def error_for_user(error: Any, user: User | None) -> str:
+    """Return raw diagnostics only to admins; expose stable copy otherwise."""
+    if user is not None and user.is_admin:
+        return str(error or "")
+    if isinstance(error, str) and error in PUBLIC_ERROR_MESSAGES:
+        return PUBLIC_ERROR_MESSAGES[error]
+    return "Não foi possível concluir o processamento."

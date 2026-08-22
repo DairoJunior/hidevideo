@@ -1,9 +1,9 @@
 'use strict'
 
-const CACHE_NAME = 'hidevideo-shell-v7'
+const CACHE_NAME = 'hidevideo-shell-v8'
 const PUBLIC_ASSETS = Object.freeze([
   '/css/styles.css?v=20167fa265c7',
-  '/js/app.js?v=1f73a67e6fb5',
+  '/js/app.js?v=5d1b8a20e47c',
   '/js/comparison.js?v=72f800521e77',
   '/js/execution-routing.js?v=9f0474c84aaf',
   '/js/hv4.js?v=05459e258e74',
@@ -12,7 +12,7 @@ const PUBLIC_ASSETS = Object.freeze([
   '/js/multipart-upload.js?v=b9604710c46d',
   '/js/upload.js?v=2d52f4a8138d',
   '/js/visual-noise.js?v=d0a1005eae83',
-  '/js/websocket.js?v=fe36c897b439',
+  '/js/websocket.js?v=2be410c67a59',
 ])
 const PUBLIC_URLS = new Set(PUBLIC_ASSETS.map(path => new URL(path, self.location.origin).href))
 

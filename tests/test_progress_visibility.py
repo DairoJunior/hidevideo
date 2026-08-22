@@ -1,6 +1,6 @@
 import unittest
 
-from backend.auth.labels import progress_for_user
+from backend.auth.labels import error_for_user, progress_for_user
 from backend.auth.models import User
 
 
@@ -54,6 +54,25 @@ class ProgressVisibilityTests(unittest.TestCase):
                 self.assertEqual(progress["message"], generic_stage)
                 self.assertNotIn("keyframe", progress["stage"])
                 self.assertNotIn("yolov8n", progress["message"])
+
+    def test_raw_failures_are_visible_only_to_administrators(self):
+        raw = "Traceback at /private/jobs/abc using yolov8n"
+
+        self.assertEqual(error_for_user(raw, self.admin), raw)
+        self.assertEqual(
+            error_for_user(raw, self.regular),
+            "Não foi possível concluir o processamento.",
+        )
+
+    def test_stable_public_failure_codes_have_safe_messages(self):
+        self.assertEqual(
+            error_for_user("content_screening_unavailable", self.regular),
+            "A verificação de segurança está temporariamente indisponível.",
+        )
+        self.assertEqual(
+            error_for_user("content_policy_blocked", self.regular),
+            "Processamento bloqueado por conteúdo sensível.",
+        )
 
 
 if __name__ == "__main__":
