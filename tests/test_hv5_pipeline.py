@@ -144,6 +144,7 @@ class HV5PipelineTests(unittest.TestCase):
 
         np.testing.assert_array_equal(applied[0][0], applied[0][1])
         attack.perturb_frames.assert_called_once()
+        attack.close.assert_called_once_with()
         self.assertTrue(result["streaming"])
         manager.mark_completed.assert_called_once()
 

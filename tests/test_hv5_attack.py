@@ -12,6 +12,9 @@ class _FakeAttack:
     def perturb_frames(self, frames):
         return [frame + self.delta for frame in frames]
 
+    def close(self):
+        self.closed = True
+
 
 class HV5AttackTests(unittest.TestCase):
     def test_maps_diversity_to_conservative_weight(self):
@@ -30,6 +33,7 @@ class HV5AttackTests(unittest.TestCase):
         self.assertEqual(mapped["ensemble_models"], ["yolov8n", "ViT-B/32"])
         self.assertEqual(mapped["compression_quality_range"], (65, 90))
         self.assertFalse(mapped["nsfw_attack"])
+        self.assertTrue(mapped["retain_ensemble_models"])
 
     def test_balanced_profile_is_server_owned(self):
         mapped = build_hv5_attack_config(
@@ -58,13 +62,17 @@ class HV5AttackTests(unittest.TestCase):
         self.assertEqual(mapped["lambda_clip"], 0.5)
 
     def test_applies_adversarial_then_lsb(self):
-        attack = HV5Attack(_FakeAttack(1), _FakeAttack(2))
+        adversarial = _FakeAttack(1)
+        attack = HV5Attack(adversarial, _FakeAttack(2))
 
         result = attack.perturb_frames(
             [np.zeros((2, 2, 3), dtype=np.uint8)]
         )
 
         self.assertTrue((result[0] == 3).all())
+
+        attack.close()
+        self.assertTrue(adversarial.closed)
 
 
 if __name__ == "__main__":

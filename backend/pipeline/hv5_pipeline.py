@@ -155,5 +155,6 @@ def run_hv5_pipeline(
         raise
     finally:
         if attack is not None:
+            attack.close()
             del attack
         empty_cache()

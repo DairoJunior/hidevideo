@@ -87,6 +87,7 @@ class CombinedAttack:
         face_ensemble: bool = False,
         face_freq_attack: bool = False,
         face_makeup_attack: bool = False,
+        retain_ensemble_models: bool = False,
         device: torch.device = None,
     ):
         self.eps = eps
@@ -117,6 +118,7 @@ class CombinedAttack:
         self.face_ensemble = face_ensemble
         self.face_freq_attack = face_freq_attack
         self.face_makeup_attack = face_makeup_attack
+        self.retain_ensemble_models = retain_ensemble_models
         self._face_targeted = False
         self._cached_ref_embedding = None  # Pre-loaded reference embedding
         self._cached_ensemble_embs = None  # Pre-loaded ensemble embeddings
@@ -649,10 +651,18 @@ class CombinedAttack:
             delta = torch.clamp(original + delta, 0.0, 1.0) - original
 
         # Cleanup ensemble models after all steps
-        if use_ensemble:
+        if use_ensemble and not self.retain_ensemble_models:
             from backend.models.ensemble_registry import unload_all_ensemble_models
             unload_all_ensemble_models()
 
         result = tensor_to_frames(original + delta)
         empty_cache()
         return result
+
+    def close(self):
+        """Release ensemble models retained across multiple frame calls."""
+        if self.ensemble_models and self.retain_ensemble_models:
+            from backend.models.ensemble_registry import unload_all_ensemble_models
+            unload_all_ensemble_models()
+            self.retain_ensemble_models = False
+        empty_cache()

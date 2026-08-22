@@ -43,6 +43,7 @@ def build_hv5_attack_config(config: Dict) -> Dict:
         "lambda_yolo": _SERVER_LAMBDA_YOLO,
         "lambda_clip": _SERVER_LAMBDA_CLIP,
         "ensemble_models": list(_ENSEMBLE_PROFILES[profile]) if ensemble_enabled else None,
+        "retain_ensemble_models": ensemble_enabled,
         "compression_robust": bool(config.get("hv5_compression_robust", True)),
         "compression_quality_range": (quality_min, quality_max),
         "embedding_diversity": True,
@@ -65,6 +66,12 @@ class HV5Attack:
     def perturb_frames(self, frames_bgr: List[np.ndarray]) -> List[np.ndarray]:
         protected = self.adversarial_attack.perturb_frames(frames_bgr)
         return self.lsb_attack.perturb_frames(protected)
+
+    def close(self) -> None:
+        """Release resources owned by the isolated adversarial stage."""
+        close = getattr(self.adversarial_attack, "close", None)
+        if callable(close):
+            close()
 
 
 def create_hv5_attack(config: Dict) -> HV5Attack:
