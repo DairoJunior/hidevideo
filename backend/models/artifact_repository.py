@@ -45,12 +45,16 @@ class PostgresModelRepository:
             statement = pg_insert(model_releases).values(
                 id=release_id,
                 release=manifest.release,
-                status="approved" if activate else "candidate",
-                active=activate,
+                # A candidate must be inserted inactive.  PostgreSQL enforces a
+                # single active release, so inserting it active before retiring
+                # the current release violates uq_model_releases_one_active.
+                # Promotion below performs the ordered, locked transition.
+                status="candidate",
+                active=False,
                 manifest_sha256=manifest_sha256,
                 artifact_count=len(manifest.artifacts),
                 total_size_bytes=total,
-                promoted_at=datetime.now(timezone.utc) if activate else None,
+                promoted_at=None,
             ).on_conflict_do_nothing(index_elements=[model_releases.c.release])
             session.execute(statement)
             release_id = session.execute(
@@ -69,6 +73,8 @@ class PostgresModelRepository:
                 event_type="release_seeded",
                 payload={"active": activate, "artifact_count": len(manifest.artifacts)},
             ))
+        if activate:
+            self.promote_release(release_id)
         return release_id
 
     def list_releases(self) -> list[dict[str, Any]]:
