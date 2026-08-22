@@ -23,10 +23,18 @@ class HV5RequestTests(unittest.TestCase):
             hv5_compression_quality_max=90,
             hv5_ensemble_enabled=True,
             hv5_ensemble_profile="balanced",
+            hv5_visual_noise_enabled=True,
+            hv5_visual_noise_type="salt_pepper",
+            hv5_visual_noise_intensity=0.45,
+            hv5_audio_perturb=True,
+            hv5_audio_mode="jitter,psycho",
+            hv5_audio_intensity=0.35,
         )
 
         self.assertEqual(request.hide_mode, "hide_video_5")
         self.assertEqual(request.hv5_ensemble_profile, "balanced")
+        self.assertTrue(request.hv5_visual_noise_enabled)
+        self.assertEqual(request.hv5_audio_mode, "jitter,psycho")
 
     def test_hv5_rejects_invalid_ranges_and_profiles(self):
         with self.assertRaises(ValidationError):
@@ -51,6 +59,20 @@ class HV5RequestTests(unittest.TestCase):
                 hv5_compression_quality_min=91,
                 hv5_compression_quality_max=70,
             )
+
+    def test_hv5_rejects_invalid_independent_noise_controls(self):
+        for field, value in (
+            ("hv5_visual_noise_type", "shared-or-unknown"),
+            ("hv5_visual_noise_intensity", 1.1),
+            ("hv5_audio_mode", "shell"),
+            ("hv5_audio_intensity", 0.0),
+        ):
+            with self.subTest(field=field), self.assertRaises(ValidationError):
+                ProcessRequest.model_validate({
+                    "video_id": "v",
+                    "hide_mode": "hide_video_5",
+                    field: value,
+                })
 
     def test_hv5_rejects_unknown_client_fields(self):
         with self.assertRaises(ValidationError):
@@ -87,6 +109,8 @@ class HV5RequestTests(unittest.TestCase):
 
         self.assertEqual(config["hide_mode"], "hide_video_5")
         self.assertFalse(config["metadata_clean"])
+        self.assertIn("hv5_visual_noise_enabled", config)
+        self.assertIn("hv5_audio_perturb", config)
         self.assertNotIn("clip_target_text", config)
         self.assertNotIn("ensemble_models", config)
         self.assertNotIn("eps", config)

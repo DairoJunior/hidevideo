@@ -128,6 +128,45 @@ footer {
     display: none !important;
 }
 
+/* HV5 owns these selects and layers; keep native dropdown menus inside the
+   dark product palette instead of inheriting the browser's white surface. */
+#config-hv5 .hv5-select {
+    width: 100%;
+    color: var(--text-primary);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 0.72rem 0.85rem;
+    color-scheme: dark;
+}
+
+#config-hv5 .hv5-select:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-color: var(--accent-hover);
+}
+
+#config-hv5 .hv5-select option {
+    color: var(--text-primary);
+    background: var(--bg-secondary);
+}
+
+.hv5-layer-panel {
+    margin-top: 1rem;
+}
+
+.hv5-layer-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    margin-bottom: 0.8rem;
+    font-weight: 650;
+}
+
+.hv5-noise-options {
+    margin-top: 1rem;
+}
+
 /* === Drop Zone === */
 .drop-zone {
     border: 2px dashed var(--border);

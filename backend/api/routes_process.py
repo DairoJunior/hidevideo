@@ -41,6 +41,12 @@ _HV5_ALLOWED_FIELDS = frozenset({
     "hv5_compression_quality_max",
     "hv5_ensemble_enabled",
     "hv5_ensemble_profile",
+    "hv5_visual_noise_enabled",
+    "hv5_visual_noise_type",
+    "hv5_visual_noise_intensity",
+    "hv5_audio_perturb",
+    "hv5_audio_mode",
+    "hv5_audio_intensity",
 })
 
 
@@ -124,6 +130,16 @@ class ProcessRequest(BaseModel):
     hv5_ensemble_profile: str = Field(
         default="balanced", pattern="^(light|balanced)$"
     )
+    # These layers deliberately have an HV5-owned contract.  They do not
+    # inherit the legacy/shared audio or visual-noise request fields.
+    hv5_visual_noise_enabled: bool = Field(default=False)
+    hv5_visual_noise_type: str = Field(
+        default="gaussian", pattern="^(gaussian|uniform|salt_pepper)$"
+    )
+    hv5_visual_noise_intensity: float = Field(default=0.5, ge=0, le=1)
+    hv5_audio_perturb: bool = Field(default=False)
+    hv5_audio_mode: str = Field(default="combined")
+    hv5_audio_intensity: float = Field(default=0.5, ge=0.1, le=1)
 
     @model_validator(mode="before")
     @classmethod
@@ -153,7 +169,7 @@ class ProcessRequest(BaseModel):
             raise ValueError("hv4_target_text is required for hide_video_4")
         return v
 
-    @field_validator("audio_mode")
+    @field_validator("audio_mode", "hv5_audio_mode")
     @classmethod
     def validate_audio_mode(cls, v):
         valid = {"noise", "jitter", "combined", "psycho", "pitch", "formant", "notch", "room", "all"}

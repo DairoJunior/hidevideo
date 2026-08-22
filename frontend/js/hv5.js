@@ -16,6 +16,12 @@
             hv5_compression_quality_max: 90,
             hv5_ensemble_enabled: Boolean(values.ensembleEnabled),
             hv5_ensemble_profile: String(values.ensembleProfile || 'balanced'),
+            hv5_visual_noise_enabled: Boolean(values.visualNoiseEnabled),
+            hv5_visual_noise_type: String(values.visualNoiseType || 'gaussian'),
+            hv5_visual_noise_intensity: Number(values.visualNoiseIntensity) / 100,
+            hv5_audio_perturb: Boolean(values.audioEnabled),
+            hv5_audio_mode: String(values.audioMode || 'combined'),
+            hv5_audio_intensity: Number(values.audioIntensity) / 100,
         };
     }
 
@@ -33,6 +39,12 @@
             hv5_compression_quality_max: config.hv5_compression_quality_max,
             hv5_ensemble_enabled: config.hv5_ensemble_enabled,
             hv5_ensemble_profile: config.hv5_ensemble_profile,
+            hv5_visual_noise_enabled: config.hv5_visual_noise_enabled,
+            hv5_visual_noise_type: config.hv5_visual_noise_type,
+            hv5_visual_noise_intensity: config.hv5_visual_noise_intensity,
+            hv5_audio_perturb: config.hv5_audio_perturb,
+            hv5_audio_mode: config.hv5_audio_mode,
+            hv5_audio_intensity: config.hv5_audio_intensity,
             metadata_clean: config.metadata_clean,
             metadata_mode: config.metadata_mode,
         };
@@ -56,7 +68,50 @@
         if (!['light', 'balanced'].includes(config.hv5_ensemble_profile)) {
             return 'Selecione um perfil de conjunto válido.';
         }
+        if (!['gaussian', 'uniform', 'salt_pepper'].includes(config.hv5_visual_noise_type)) {
+            return 'Selecione um tipo de ruído visual válido.';
+        }
+        if (!Number.isFinite(config.hv5_visual_noise_intensity)
+            || config.hv5_visual_noise_intensity < 0
+            || config.hv5_visual_noise_intensity > 1) {
+            return 'A intensidade do ruído visual deve ficar entre 0 e 100%.';
+        }
+        const audioModes = String(config.hv5_audio_mode || '').split(',').map(item => item.trim());
+        const supportedAudio = new Set(['noise', 'jitter', 'combined', 'psycho', 'pitch', 'formant', 'notch', 'room', 'all']);
+        if (!audioModes.length || audioModes.some(mode => !supportedAudio.has(mode))) {
+            return 'Selecione um modo de áudio válido.';
+        }
+        if (!Number.isFinite(config.hv5_audio_intensity)
+            || config.hv5_audio_intensity < 0.1
+            || config.hv5_audio_intensity > 1) {
+            return 'A intensidade do áudio deve ficar entre 10 e 100%.';
+        }
         return null;
+    }
+
+    function estimateHV5Time(values) {
+        const frames = Math.max(1, Number(values.totalFrames) || 1);
+        const duration = Math.max(0, Number(values.durationSec) || frames / 30);
+        const batchCount = Math.max(1, Number.parseInt(values.batchCount, 10) || 1);
+        const config = values.config || {};
+        let perVideoSec = 8; // safety screening and initialization
+        perVideoSec += frames * 0.06; // ensemble + LSB streaming cost
+        perVideoSec += Math.max(12, duration * 1.2); // browser-compatible encode
+        if (config.hv5_ensemble_enabled && config.hv5_ensemble_profile === 'balanced') perVideoSec += 5;
+        if (config.hv5_compression_robust) perVideoSec += 2;
+        if (config.hv5_visual_noise_enabled) perVideoSec += Math.max(2, frames * 0.004);
+        if (config.hv5_audio_perturb) {
+            const modes = String(config.hv5_audio_mode || 'combined').split(',');
+            perVideoSec += 2 + modes.length;
+        }
+        perVideoSec = Math.round(perVideoSec);
+        const total = perVideoSec * batchCount;
+        return {
+            minSec: Math.max(5, Math.round(total * 0.8)),
+            maxSec: Math.max(10, Math.round(total * 1.5)),
+            perVideoSec,
+            batchCount,
+        };
     }
 
     function buildHV5Summary(result) {
@@ -75,5 +130,5 @@
         ];
     }
 
-    return { buildHV5Fields, buildHV5Request, buildHV5Summary, validateHV5Config };
+    return { buildHV5Fields, buildHV5Request, buildHV5Summary, estimateHV5Time, validateHV5Config };
 }));

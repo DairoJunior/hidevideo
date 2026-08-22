@@ -4,10 +4,12 @@ from pathlib import Path
 from typing import Callable, Dict
 
 from backend.attacks.hv5_attack import create_hv5_attack
+from backend.audio.hv5_audio import build_hv5_audio_config
 from backend.core.content_safety import screen_video_content
 from backend.core.device import empty_cache
 from backend.core.job_manager import Job, job_manager
 from backend.core.metadata_cleaner import process_metadata
+from backend.core.hv5_visual_noise import hv5_visual_noise_from_config
 from backend.core.video_io import get_video_info, has_audio_stream
 from backend.pipeline.video_reconstructor import reconstruct_streaming
 
@@ -64,8 +66,16 @@ def run_hv5_pipeline(
     try:
         attack = create_hv5_attack(config)
 
+        visual_noise_config = {
+            "enabled": config.get("hv5_visual_noise_enabled", False),
+            "type": config.get("hv5_visual_noise_type", "gaussian"),
+            "intensity": config.get("hv5_visual_noise_intensity", 0.5),
+        }
+        audio_perturb_config = build_hv5_audio_config(config)
+
         def apply_hv5(frame):
-            return attack.perturb_frames([frame])[0]
+            protected = attack.perturb_frames([frame])[0]
+            return hv5_visual_noise_from_config(protected, visual_noise_config)
 
         progress(10, "Inserindo elementos de proteção")
         reconstruct_streaming(
@@ -79,6 +89,7 @@ def run_hv5_pipeline(
             ),
             progress_base=10,
             progress_range=80,
+            audio_perturb_config=audio_perturb_config,
         )
 
         metadata_result = {"enabled": False}
@@ -121,6 +132,16 @@ def run_hv5_pipeline(
                 "ensemble_profile": config.get(
                     "hv5_ensemble_profile", "balanced"
                 ),
+                "visual_noise": {
+                    "enabled": visual_noise_config["enabled"],
+                    "type": visual_noise_config["type"],
+                    "intensity": visual_noise_config["intensity"],
+                },
+                "audio": {
+                    "enabled": audio_perturb_config["enabled"],
+                    "mode": audio_perturb_config["mode"],
+                    "intensity": audio_perturb_config["intensity"],
+                },
             },
             "metadata": metadata_result,
             "output_video": output_path,

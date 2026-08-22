@@ -25,6 +25,12 @@ const PREVIOUS_CONFIG = {
     visual_noise_enabled: false,
     visual_noise_type: 'gaussian',
     visual_noise_intensity: 0.5,
+    hv5_visual_noise_enabled: false,
+    hv5_visual_noise_type: 'gaussian',
+    hv5_visual_noise_intensity: 0.5,
+    hv5_audio_perturb: false,
+    hv5_audio_mode: 'combined',
+    hv5_audio_intensity: 0.5,
     compression_robust: false,
     hash_attack: false,
     lambda_hash: 0.3,
@@ -125,6 +131,12 @@ const APP_STATE = {
         hv5_compression_quality_max: 90,
         hv5_ensemble_enabled: true,
         hv5_ensemble_profile: 'balanced',
+        hv5_visual_noise_enabled: false,
+        hv5_visual_noise_type: 'gaussian',
+        hv5_visual_noise_intensity: 0.5,
+        hv5_audio_perturb: false,
+        hv5_audio_mode: 'combined',
+        hv5_audio_intensity: 0.5,
     },
 };
 
@@ -147,6 +159,33 @@ function estimateProcessingTime() {
     const preset = QUALITY_PRESETS[cfg.quality] || QUALITY_PRESETS.vps_cpu;
     const isHV2 = APP_STATE.hideMode === 'hide_video_2';
     const isHV3 = APP_STATE.hideMode === 'hide_video_3';
+    const isHV5 = APP_STATE.hideMode === 'hide_video_5';
+
+    let batchCount = 1;
+    if (typeof BATCH_STATE !== 'undefined' && BATCH_STATE.isBatch) {
+        batchCount = BATCH_STATE.files.filter(f => f.status === 'uploaded').length || 1;
+    }
+
+    if (isHV5) {
+        const durationSec = (info.duration_sec && isFinite(info.duration_sec))
+            ? info.duration_sec
+            : totalFrames / 30;
+        const hv5Estimate = HV5.estimateHV5Time({
+            totalFrames,
+            durationSec,
+            batchCount,
+            config: cfg,
+        });
+        const audioModes = String(cfg.hv5_audio_mode || 'combined').split(',');
+        const audioTime = cfg.hv5_audio_perturb ? 2 + audioModes.length : 0;
+        return {
+            ...hv5Estimate,
+            perturbTime: Math.max(1, Math.round(hv5Estimate.perVideoSec * 0.55)),
+            audioTime,
+            reconstructTime: Math.max(12, Math.round(durationSec * 1.2)),
+            overheadTime: 8,
+        };
+    }
 
     // === Per-step costs (seconds per PGD step per keyframe batch) ===
     // Base: YOLO forward+backward (~0.08s) + CLIP forward+backward (~0.08s)
@@ -282,11 +321,6 @@ function estimateProcessingTime() {
     }
 
     // Batch multiplier
-    let batchCount = 1;
-    if (typeof BATCH_STATE !== 'undefined' && BATCH_STATE.isBatch) {
-        batchCount = BATCH_STATE.files.filter(f => f.status === 'uploaded').length || 1;
-    }
-
     const perVideoCost = perturbTime + audioTime + reconstructTime + metadataTime + overheadTime;
     const totalSec = perVideoCost * batchCount;
 
@@ -321,17 +355,21 @@ function updateTimeEstimate() {
     const panelHV1 = document.getElementById('time-estimate-hv1');
     const panelHV2 = document.getElementById('time-estimate-hv2');
     const panelHV3 = document.getElementById('time-estimate-hv3');
+    const panelHV5 = document.getElementById('time-estimate-hv5');
     const valueHV1 = document.getElementById('time-estimate-value-hv1');
     const valueHV2 = document.getElementById('time-estimate-value-hv2');
     const valueHV3 = document.getElementById('time-estimate-value-hv3');
+    const valueHV5 = document.getElementById('time-estimate-value-hv5');
     const breakdownHV1 = document.getElementById('time-estimate-breakdown-hv1');
     const breakdownHV2 = document.getElementById('time-estimate-breakdown-hv2');
     const breakdownHV3 = document.getElementById('time-estimate-breakdown-hv3');
+    const breakdownHV5 = document.getElementById('time-estimate-breakdown-hv5');
 
     if (!est) {
         if (panelHV1) panelHV1.classList.add('hidden');
         if (panelHV2) panelHV2.classList.add('hidden');
         if (panelHV3) panelHV3.classList.add('hidden');
+        if (panelHV5) panelHV5.classList.add('hidden');
         return;
     }
 
@@ -362,6 +400,11 @@ function updateTimeEstimate() {
         panelHV3.classList.toggle('hidden', mode !== 'hide_video_3');
         if (valueHV3) valueHV3.textContent = timeStr;
         if (breakdownHV3) breakdownHV3.innerHTML = breakdownHTML;
+    }
+    if (panelHV5) {
+        panelHV5.classList.toggle('hidden', mode !== 'hide_video_5');
+        if (valueHV5) valueHV5.textContent = timeStr;
+        if (breakdownHV5) breakdownHV5.innerHTML = breakdownHTML;
     }
 }
 
@@ -918,9 +961,55 @@ function initVisualNoiseControls() {
     sync();
 }
 
+// HV5 deliberately owns an isolated visual/audio control surface.  It uses
+// HV5-prefixed state and request fields so changing another module never
+// changes these selections (and vice versa).
+function initHV5LayerControls() {
+    const visualToggle = document.getElementById('hv5-visual-noise-toggle');
+    const visualConfig = document.getElementById('hv5-visual-noise-config');
+    const visualSlider = document.getElementById('hv5-visual-noise-intensity');
+    const visualValue = document.getElementById('hv5-visual-noise-intensity-value');
+    const audioToggle = document.getElementById('hv5-audio-toggle');
+    const audioConfig = document.getElementById('hv5-audio-config');
+    const audioSlider = document.getElementById('hv5-audio-intensity');
+    const audioValue = document.getElementById('hv5-audio-intensity-value');
+
+    visualToggle?.addEventListener('change', () => {
+        APP_STATE.config.hv5_visual_noise_enabled = visualToggle.checked;
+        visualConfig?.classList.toggle('hidden', !visualToggle.checked);
+        updateTimeEstimate();
+    });
+    visualSlider?.addEventListener('input', () => {
+        if (visualValue) visualValue.textContent = `${visualSlider.value}%`;
+        APP_STATE.config.hv5_visual_noise_intensity = Number(visualSlider.value) / 100;
+        updateTimeEstimate();
+    });
+    document.querySelectorAll('input[name="hv5-visual-noise-type"]').forEach(radio => {
+        radio.addEventListener('change', () => {
+            if (radio.checked) APP_STATE.config.hv5_visual_noise_type = radio.value;
+            updateTimeEstimate();
+        });
+    });
+
+    audioToggle?.addEventListener('change', () => {
+        APP_STATE.config.hv5_audio_perturb = audioToggle.checked;
+        audioConfig?.classList.toggle('hidden', !audioToggle.checked);
+        updateTimeEstimate();
+    });
+    audioSlider?.addEventListener('input', () => {
+        if (audioValue) audioValue.textContent = `${audioSlider.value}%`;
+        APP_STATE.config.hv5_audio_intensity = Number(audioSlider.value) / 100;
+        updateTimeEstimate();
+    });
+}
+
 function mountVisualNoisePanel(mode) {
     const panel = document.getElementById('visual-noise-section');
     if (!panel) return;
+    if (mode === 'hide_video_5') {
+        panel.classList.add('hidden');
+        return;
+    }
     const match = /^hide_(video|image)_([1-5])$/.exec(mode || '');
     if (!match) {
         panel.classList.add('hidden');
@@ -945,6 +1034,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initMetadataControls();
     initHV3Controls();
     initHV4Controls();
+    initHV5LayerControls();
     initVisualNoiseControls();
     mountVisualNoisePanel(APP_STATE.hideMode);
     initProcessButtons();
@@ -1098,6 +1188,11 @@ function initToggleButtons() {
                 updateConfigVisibility();
                 return;
             }
+            if (field === 'hv5_audio_mode') {
+                _handleHV5AudioModeClick(btn, value);
+                updateTimeEstimate();
+                return;
+            }
 
             // All other fields: single-select (deactivate siblings)
             btn.parentElement.querySelectorAll('.btn-toggle').forEach(b => b.classList.remove('active'));
@@ -1181,6 +1276,43 @@ function _handleAudioModeClick(btn, value) {
         APP_STATE.config.audio_mode = activeModes.join(',');
     } else {
         APP_STATE.config.audio_mode = activeModes.join(',');
+    }
+}
+
+function _handleHV5AudioModeClick(btn, value) {
+    const container = btn.parentElement;
+    const buttons = container.querySelectorAll('.btn-toggle[data-field="hv5_audio_mode"]');
+    const individuals = _AUDIO_INDIVIDUAL_MODES;
+
+    if (value === 'combined') {
+        buttons.forEach(item => item.classList.remove('active'));
+        btn.classList.add('active');
+        APP_STATE.config.hv5_audio_mode = 'combined';
+        return;
+    }
+    if (value === 'all') {
+        buttons.forEach(item => item.classList.remove('active'));
+        individuals.forEach(mode => {
+            container.querySelector(`[data-value="${mode}"]`)?.classList.add('active');
+        });
+        btn.classList.add('active');
+        APP_STATE.config.hv5_audio_mode = individuals.join(',');
+        return;
+    }
+
+    container.querySelector('[data-value="combined"]')?.classList.remove('active');
+    container.querySelector('[data-value="all"]')?.classList.remove('active');
+    btn.classList.toggle('active');
+    const active = individuals.filter(mode =>
+        container.querySelector(`[data-value="${mode}"]`)?.classList.contains('active'));
+    if (!active.length) {
+        container.querySelector('[data-value="combined"]')?.classList.add('active');
+        APP_STATE.config.hv5_audio_mode = 'combined';
+    } else {
+        APP_STATE.config.hv5_audio_mode = active.join(',');
+        if (active.length === individuals.length) {
+            container.querySelector('[data-value="all"]')?.classList.add('active');
+        }
     }
 }
 
@@ -1680,7 +1812,8 @@ function clearProcessError() {
 }
 
 function _syncModeConfig(hideMode) {
-    if (hideMode.startsWith('hide_video_') || hideMode.startsWith('hide_image_')) {
+    if ((hideMode.startsWith('hide_video_') || hideMode.startsWith('hide_image_'))
+        && hideMode !== 'hide_video_5') {
         Object.assign(APP_STATE.config, VisualNoise.buildVisualNoiseFields({
             enabled: document.getElementById('visual-noise-toggle')?.checked,
             type: document.querySelector('input[name="visual-noise-type"]:checked')?.value,
@@ -1751,6 +1884,12 @@ function _syncModeConfig(hideMode) {
             compressionRobust: document.getElementById('hv5-compression-toggle')?.checked,
             ensembleEnabled: document.getElementById('hv5-ensemble-toggle')?.checked,
             ensembleProfile: document.getElementById('hv5-ensemble-profile')?.value,
+            visualNoiseEnabled: document.getElementById('hv5-visual-noise-toggle')?.checked,
+            visualNoiseType: document.querySelector('input[name="hv5-visual-noise-type"]:checked')?.value,
+            visualNoiseIntensity: document.getElementById('hv5-visual-noise-intensity')?.value || '50',
+            audioEnabled: document.getElementById('hv5-audio-toggle')?.checked,
+            audioMode: APP_STATE.config.hv5_audio_mode || 'combined',
+            audioIntensity: document.getElementById('hv5-audio-intensity')?.value || '50',
         });
         Object.assign(APP_STATE.config, fields, {
             audio_perturb: false,

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Hide Video &amp; Image</title>
-    <link rel="stylesheet" href="/css/styles.css?v=20167fa265c7">
+    <link rel="stylesheet" href="/css/styles.css?v=3546b13cf090">
 </head>
 <body>
     <header>
@@ -741,7 +741,7 @@
             <div class="config-grid">
                 <div class="config-group">
                     <label for="hv5-lsb-mode">Proteção estatística</label>
-                    <select id="hv5-lsb-mode">
+                    <select id="hv5-lsb-mode" class="hv5-select">
                         <option value="cloak" selected>Adaptativa ao conteúdo</option>
                         <option value="embed">Padrão controlado</option>
                     </select>
@@ -753,7 +753,7 @@
                 </div>
                 <div class="config-group">
                     <label for="hv5-lsb-bits">Bits afetados</label>
-                    <select id="hv5-lsb-bits">
+                    <select id="hv5-lsb-bits" class="hv5-select">
                         <option value="1" selected>1 bit — mais discreto</option>
                         <option value="2">2 bits — intermediário</option>
                         <option value="3">3 bits — mais intenso</option>
@@ -770,14 +770,82 @@
                 </div>
                 <div class="config-group">
                     <label><input type="checkbox" id="hv5-ensemble-toggle" checked> Proteção em conjunto</label>
-                    <select id="hv5-ensemble-profile">
+                    <select id="hv5-ensemble-profile" class="hv5-select">
                         <option value="light">Leve — mais rápido</option>
                         <option value="balanced" selected>Equilibrado</option>
                     </select>
                 </div>
             </div>
 
-            <div class="visual-noise-slot" data-visual-noise-mode="hv5"></div>
+            <details class="info-details hv5-layer-panel">
+                <summary>
+                    <span><strong>Ruído visual</strong><small>Camada visual independente do HV5</small></span>
+                    <span class="details-marker" aria-hidden="true">+</span>
+                </summary>
+                <div class="details-content">
+                    <label class="hv5-layer-toggle">
+                        <input type="checkbox" id="hv5-visual-noise-toggle">
+                        Ativar ruído visual
+                    </label>
+                    <div id="hv5-visual-noise-config" class="sub-config hidden">
+                        <label>Intensidade: <span id="hv5-visual-noise-intensity-value">50%</span></label>
+                        <input type="range" id="hv5-visual-noise-intensity" min="0" max="100" value="50" step="5">
+                        <fieldset class="noise-type-options hv5-noise-options">
+                            <legend>Tipo de ruído</legend>
+                            <label class="noise-type-option">
+                                <input type="radio" name="hv5-visual-noise-type" value="gaussian" checked>
+                                <span><strong>Ruído Gaussiano</strong><small>Distribuição normal de pixels</small></span>
+                            </label>
+                            <label class="noise-type-option">
+                                <input type="radio" name="hv5-visual-noise-type" value="uniform">
+                                <span><strong>Ruído Uniforme</strong><small>Distribuição uniforme de pixels</small></span>
+                            </label>
+                            <label class="noise-type-option">
+                                <input type="radio" name="hv5-visual-noise-type" value="salt_pepper">
+                                <span><strong>Sal e Pimenta</strong><small>Pixels pretos e brancos aleatórios</small></span>
+                            </label>
+                        </fieldset>
+                    </div>
+                </div>
+            </details>
+
+            <details class="info-details hv5-layer-panel">
+                <summary>
+                    <span><strong>Perturbação de áudio</strong><small>Camada sonora independente do HV5</small></span>
+                    <span class="details-marker" aria-hidden="true">+</span>
+                </summary>
+                <div class="details-content">
+                    <label class="hv5-layer-toggle">
+                        <input type="checkbox" id="hv5-audio-toggle">
+                        Ativar perturbação de áudio
+                    </label>
+                    <div id="hv5-audio-config" class="sub-config hidden">
+                        <label>Modos</label>
+                        <div id="hv5-audio-modes" class="button-group">
+                            <button type="button" class="btn-toggle" data-field="hv5_audio_mode" data-value="noise">Ruído HF</button>
+                            <button type="button" class="btn-toggle" data-field="hv5_audio_mode" data-value="jitter">Jitter</button>
+                            <button type="button" class="btn-toggle active" data-field="hv5_audio_mode" data-value="combined">Combinado</button>
+                            <button type="button" class="btn-toggle" data-field="hv5_audio_mode" data-value="psycho">Psicoacústico</button>
+                            <button type="button" class="btn-toggle" data-field="hv5_audio_mode" data-value="pitch">Pitch Shift</button>
+                            <button type="button" class="btn-toggle" data-field="hv5_audio_mode" data-value="formant">Formantes</button>
+                            <button type="button" class="btn-toggle" data-field="hv5_audio_mode" data-value="notch">Notch Espectral</button>
+                            <button type="button" class="btn-toggle" data-field="hv5_audio_mode" data-value="room">Reverb Sintético</button>
+                            <button type="button" class="btn-toggle" data-field="hv5_audio_mode" data-value="all">Todos</button>
+                        </div>
+                        <label>Intensidade: <span id="hv5-audio-intensity-value">50%</span></label>
+                        <input type="range" id="hv5-audio-intensity" min="10" max="100" value="50" step="5">
+                    </div>
+                </div>
+            </details>
+
+            <div id="time-estimate-hv5" class="time-estimate-panel hidden">
+                <div class="time-estimate-header">
+                    <span class="time-estimate-icon">&#9201;</span>
+                    <span class="time-estimate-title">Estimativa de Tempo</span>
+                </div>
+                <div class="time-estimate-value" id="time-estimate-value-hv5">--</div>
+                <div class="time-estimate-breakdown" id="time-estimate-breakdown-hv5"></div>
+            </div>
             <div class="process-buttons-row">
                 <button id="btn-process-hv5" class="btn-primary">Processar com Hide Video 5</button>
             </div>
@@ -1260,11 +1328,11 @@
         }
     </script>
     <script src="/js/hv4.js?v=05459e258e74"></script>
-    <script src="/js/hv5.js?v=9c8fd20a6b31"></script>
+    <script src="/js/hv5.js?v=b00f6336c981"></script>
     <script src="/js/metadata-controls.js?v=8b41cbb19bc2"></script>
     <script src="/js/visual-noise.js?v=d0a1005eae83"></script>
     <script src="/js/execution-routing.js?v=9f0474c84aaf"></script>
-    <script src="/js/app.js?v=5d1b8a20e47c"></script>
+    <script src="/js/app.js?v=a9d5b26d6b04"></script>
     <script src="/js/multipart-upload.js?v=b9604710c46d"></script>
     <script src="/js/upload.js?v=2d52f4a8138d"></script>
     <script src="/js/websocket.js?v=2be410c67a59"></script>
