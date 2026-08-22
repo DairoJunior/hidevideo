@@ -21,6 +21,7 @@ class JobStatus(str, Enum):
     INTERRUPTED = "interrupted"
     EXPIRED = "expired"
     CANCELLED = "cancelled"
+    BLOCKED = "blocked"
 
 
 @dataclass
@@ -153,6 +154,15 @@ class JobManager:
             job.error = error
             job.completed_at = time.time()
             logger.error(f"Job {job_id} failed: {error}")
+            self.repository.save(job)
+
+    def mark_blocked(self, job_id: str, reason_code: str):
+        """Persist a policy block using a stable, non-sensitive reason code."""
+        job = self.get_job(job_id)
+        if job:
+            job.status = JobStatus.BLOCKED
+            job.error = reason_code
+            job.completed_at = time.time()
             self.repository.save(job)
 
     def list_jobs(self) -> List[Job]:
