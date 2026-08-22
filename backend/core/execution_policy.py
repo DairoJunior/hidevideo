@@ -18,6 +18,14 @@ _PROFILES = {
         "memory": 8, "disk": 4, "accelerators": {"cuda", "mps"},
         "vram": 4, "models": {"whisper:tiny"},
     },
+    "hide_video_5": {
+        "memory": 16,
+        "disk": 8,
+        "ffmpeg": True,
+        "accelerators": {"cuda", "mps"},
+        "vram": 8,
+        "models": {"yolo:v8n", "clip:vit-b-32", "nsfw:mobilenetv2"},
+    },
 }
 
 

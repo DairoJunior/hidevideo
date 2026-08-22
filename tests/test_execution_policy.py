@@ -76,6 +76,27 @@ class ExecutionPolicyTests(unittest.TestCase):
             "cloud",
         )
 
+    def test_hv5_requires_defensive_and_ensemble_models(self):
+        from backend.core.execution_policy import recommend_route
+
+        strong = self._report(
+            memory=32,
+            disk=64,
+            accelerator="cuda",
+            vram=12,
+            ffmpeg=True,
+            models=["yolo:v8n", "clip:vit-b-32", "nsfw:mobilenetv2"],
+        )
+        self.assertEqual(
+            recommend_route("hide_video_5", strong, "local")["selected_route"],
+            "local",
+        )
+
+        strong["models"].remove("nsfw:mobilenetv2")
+        decision = recommend_route("hide_video_5", strong, "local")
+        self.assertEqual(decision["selected_route"], "unavailable")
+        self.assertFalse(decision["local_supported"])
+
     @staticmethod
     def _report(
         memory, disk, accelerator, vram=0, ffmpeg=False, models=None, client="desktop"
