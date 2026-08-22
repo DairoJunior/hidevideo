@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from backend.auth.dependencies import get_current_user
 from backend.auth.models import User
@@ -29,7 +29,7 @@ _pipeline_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pipel
 
 class ProcessRequest(BaseModel):
     video_id: str
-    hide_mode: str = Field(default="hide_video_1", pattern="^(hide_video_[1-4]|hide_image_[12])$")
+    hide_mode: str = Field(default="hide_video_1", pattern="^(hide_video_[1-5]|hide_image_[12])$")
     execution_route: str = Field(default="auto", pattern="^(auto|local|cloud)$")
     # Hide Video 1 (adversarial perturbation) settings
     target_model: str = Field(default="both", pattern="^(yolo|clip|both)$")
@@ -97,6 +97,25 @@ class ProcessRequest(BaseModel):
     hv4_model: str = Field(default="tiny", pattern="^(tiny|base|small)$")
     hv4_epsilon: float = Field(default=0.01, ge=0.003, le=0.05)
     hv4_steps: int = Field(default=150, ge=20, le=500)
+    # Hide Video 5 (defensive composed pipeline) settings. Model membership
+    # remains server-owned; the client can select only a closed profile.
+    hv5_diversity_intensity: float = Field(default=0.3, ge=0, le=0.6)
+    hv5_compression_robust: bool = Field(default=True)
+    hv5_compression_quality_min: int = Field(default=65, ge=40, le=95)
+    hv5_compression_quality_max: int = Field(default=90, ge=40, le=95)
+    hv5_ensemble_enabled: bool = Field(default=True)
+    hv5_ensemble_profile: str = Field(
+        default="balanced", pattern="^(light|balanced)$"
+    )
+
+    @model_validator(mode="after")
+    def validate_hv5_compression_range(self):
+        if (
+            self.hide_mode == "hide_video_5"
+            and self.hv5_compression_quality_min > self.hv5_compression_quality_max
+        ):
+            raise ValueError("hv5 compression quality range is invalid")
+        return self
 
     @field_validator("hv4_target_text")
     @classmethod
