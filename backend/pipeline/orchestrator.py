@@ -17,6 +17,7 @@ from backend.core.job_manager import job_manager, Job
 from backend.pipeline.classifier import classify_frames, format_classification_summary
 from backend.pipeline.perturbation_engine import create_attack, perturb_frames_batch
 from backend.pipeline.video_reconstructor import reconstruct_from_frames, reconstruct_streaming
+from backend.pipeline.hv5_pipeline import run_hv5_pipeline as _run_hv5_pipeline
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +95,13 @@ def run_pipeline(
         if hide_mode == "hide_video_4":
             return _run_hv4_pipeline(
                 job, video_path, config, progress, manage_job_lifecycle
+            )
+
+        # HV5 owns a defensive, streaming composition and must bypass the
+        # legacy pipeline that retains every decoded frame in memory.
+        if hide_mode == "hide_video_5":
+            return _run_hv5_pipeline(
+                job, video_path, progress, manage_job_lifecycle
             )
 
         # Image modules: a single still image is a "1-frame video". Route it to

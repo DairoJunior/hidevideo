@@ -10,7 +10,10 @@ from typing import Callable, Dict, List
 import cv2
 import numpy as np
 
-from backend.models.nsfw_wrapper import nsfw_classify
+from backend.models.nsfw_wrapper import (
+    ContentScreeningUnavailable,
+    nsfw_classify_strict,
+)
 
 
 @dataclass(frozen=True)
@@ -53,7 +56,7 @@ def screen_video_content(
     *,
     threshold: float = 0.85,
     sample_count: int = 12,
-    classifier: Callable[[List[np.ndarray]], List[Dict]] = nsfw_classify,
+    classifier: Callable[[List[np.ndarray]], List[Dict]] = nsfw_classify_strict,
 ) -> ContentSafetyResult:
     """Classify sparse samples and return a defensive allow/block decision."""
     if not 0.0 <= threshold <= 1.0:

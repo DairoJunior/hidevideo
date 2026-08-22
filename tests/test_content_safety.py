@@ -1,7 +1,9 @@
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from backend.core.content_safety import screen_video_content
+from backend.core.content_safety import ContentScreeningUnavailable, screen_video_content
 from backend.core.job_manager import Job, JobManager, JobStatus
 
 
@@ -17,6 +19,16 @@ class _Repository:
 
 
 class ContentSafetyTests(unittest.TestCase):
+    @patch("backend.models.nsfw_wrapper.MODELS_DIR")
+    def test_strict_classifier_rejects_missing_fine_tuned_weights(self, models_dir):
+        from backend.models.nsfw_wrapper import nsfw_classify_strict
+
+        with tempfile.TemporaryDirectory() as tmp:
+            models_dir.__truediv__.side_effect = lambda name: Path(tmp) / name
+
+            with self.assertRaises(ContentScreeningUnavailable):
+                nsfw_classify_strict([object()])
+
     @patch(
         "backend.core.content_safety.sample_video_frames",
         return_value=[object(), object()],

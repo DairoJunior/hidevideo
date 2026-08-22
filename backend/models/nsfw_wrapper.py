@@ -28,6 +28,10 @@ NSFW_STD = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
 NSFW_LABELS = ["safe", "nsfw"]
 
 
+class ContentScreeningUnavailable(RuntimeError):
+    """Raised when defensive screening lacks verified task-specific weights."""
+
+
 class NSFWClassifier(nn.Module):
     """Lightweight NSFW classifier based on MobileNetV2.
 
@@ -228,3 +232,16 @@ def nsfw_classify(
         })
 
     return outputs
+
+
+def nsfw_classify_strict(frames: List[np.ndarray]) -> List[Dict]:
+    """Classify only when the fine-tuned defensive weights are installed.
+
+    The ImageNet backbone with a newly initialized binary head is not a valid
+    content-safety detector.  HV5 therefore fails closed instead of silently
+    making a random allow/block decision.
+    """
+    weights_path = MODELS_DIR / "nsfw_mobilenetv2.pt"
+    if not weights_path.is_file():
+        raise ContentScreeningUnavailable("content_screening_unavailable")
+    return nsfw_classify(frames)
