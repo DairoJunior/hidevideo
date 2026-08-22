@@ -1,6 +1,6 @@
 /**
  * Main application logic.
- * Supports Hide Video 1-3 plus the isolated Hide Video 4 local ASR lab.
+ * Supports Hide Video 1-5 and the image modules.
  */
 
 // Configuração anterior (backup para "voltar")
@@ -118,6 +118,13 @@ const APP_STATE = {
         hv4_model: 'tiny',
         hv4_epsilon: 0.01,
         hv4_steps: 150,
+        // Hide Video 5 — defensive combined pipeline
+        hv5_diversity_intensity: 0.3,
+        hv5_compression_robust: true,
+        hv5_compression_quality_min: 65,
+        hv5_compression_quality_max: 90,
+        hv5_ensemble_enabled: true,
+        hv5_ensemble_profile: 'balanced',
     },
 };
 
@@ -914,7 +921,7 @@ function initVisualNoiseControls() {
 function mountVisualNoisePanel(mode) {
     const panel = document.getElementById('visual-noise-section');
     if (!panel) return;
-    const match = /^hide_(video|image)_([1-4])$/.exec(mode || '');
+    const match = /^hide_(video|image)_([1-5])$/.exec(mode || '');
     if (!match) {
         panel.classList.add('hidden');
         return;
@@ -961,6 +968,7 @@ function initModeSelector() {
             document.getElementById('config-hv2')?.classList.toggle('hidden', mode !== 'hide_video_2');
             document.getElementById('config-hv3')?.classList.toggle('hidden', mode !== 'hide_video_3');
             document.getElementById('config-hv4')?.classList.toggle('hidden', mode !== 'hide_video_4');
+            document.getElementById('config-hv5')?.classList.toggle('hidden', mode !== 'hide_video_5');
             document.getElementById('config-himg1')?.classList.toggle('hidden', mode !== 'hide_image_1');
             document.getElementById('config-himg2')?.classList.toggle('hidden', mode !== 'hide_image_2');
 
@@ -968,7 +976,7 @@ function initModeSelector() {
             // HV4 owns its own audio path; the shared perturbation panel is HV1-3.
             const isImage = mode === 'hide_image_1' || mode === 'hide_image_2';
             if (APP_STATE.videoId) {
-                if (mode === 'hide_video_4' || isImage) hideSection('audio-section');
+                if (mode === 'hide_video_4' || mode === 'hide_video_5' || isImage) hideSection('audio-section');
                 else showSection('audio-section');
                 if (MetadataControls.isMetadataAvailableForMode(mode)) {
                     showSection('metadata-section');
@@ -1583,6 +1591,11 @@ function initProcessButtons() {
         btnHV4.addEventListener('click', () => startProcessing('hide_video_4'));
     }
 
+    const btnHV5 = document.getElementById('btn-process-hv5');
+    if (btnHV5) {
+        btnHV5.addEventListener('click', () => startProcessing('hide_video_5'));
+    }
+
     // Hide Image 1 button
     const btnHImg1 = document.getElementById('btn-process-himg1');
     if (btnHImg1) {
@@ -1609,6 +1622,7 @@ function _getProcessButton(hideMode) {
     if (hideMode === 'hide_video_1') return document.getElementById('btn-process-hv1');
     if (hideMode === 'hide_video_2') return document.getElementById('btn-process-hv2');
     if (hideMode === 'hide_video_3') return document.getElementById('btn-process-hv3');
+    if (hideMode === 'hide_video_5') return document.getElementById('btn-process-hv5');
     if (hideMode === 'hide_image_1') return document.getElementById('btn-process-himg1');
     if (hideMode === 'hide_image_2') return document.getElementById('btn-process-himg2');
     return document.getElementById('btn-process-hv4');
@@ -1617,13 +1631,14 @@ function _getProcessButton(hideMode) {
 function _getProcessButtonLabel(hideMode) {
     if (hideMode === 'hide_video_2') return 'Processar com Hide Video 2';
     if (hideMode === 'hide_video_4') return 'Executar experimento HV4';
+    if (hideMode === 'hide_video_5') return 'Processar com Hide Video 5';
     if (hideMode === 'hide_image_1' || hideMode === 'hide_image_2') return 'Processar Imagem';
     return 'Processar Vídeo(s)';
 }
 
 // Re-enable all process buttons with their correct labels (single source of truth).
 function resetProcessButtons() {
-    ['hide_video_1', 'hide_video_2', 'hide_video_3', 'hide_video_4',
+    ['hide_video_1', 'hide_video_2', 'hide_video_3', 'hide_video_4', 'hide_video_5',
      'hide_image_1', 'hide_image_2'].forEach(mode => {
         const btn = _getProcessButton(mode);
         if (btn) {
@@ -1719,6 +1734,22 @@ function _syncModeConfig(hideMode) {
         Object.assign(APP_STATE.config, fields);
     }
 
+    if (hideMode === 'hide_video_5') {
+        const fields = HV5.buildHV5Fields({
+            lsbMode: document.getElementById('hv5-lsb-mode')?.value,
+            lsbIntensity: document.getElementById('hv5-lsb-intensity')?.value,
+            lsbBits: document.getElementById('hv5-lsb-bits')?.value,
+            diversityIntensity: document.getElementById('hv5-diversity-intensity')?.value,
+            compressionRobust: document.getElementById('hv5-compression-toggle')?.checked,
+            ensembleEnabled: document.getElementById('hv5-ensemble-toggle')?.checked,
+            ensembleProfile: document.getElementById('hv5-ensemble-profile')?.value,
+        });
+        Object.assign(APP_STATE.config, fields, {
+            audio_perturb: false,
+            nsfw_attack: false,
+        });
+    }
+
     // Hide Image 1: adversarial perturbation on a single image (YOLO + CLIP).
     if (hideMode === 'hide_image_1') {
         APP_STATE.config.target_model = 'both';
@@ -1768,6 +1799,14 @@ async function startProcessing(hideMode) {
             const hv4Error = HV4.validateHV4Config(APP_STATE.config);
             if (hv4Error) {
                 alert(hv4Error);
+                return;
+            }
+        }
+
+        if (hideMode === 'hide_video_5') {
+            const hv5Error = HV5.validateHV5Config(APP_STATE.config);
+            if (hv5Error) {
+                alert(hv5Error);
                 return;
             }
         }
@@ -2377,13 +2416,14 @@ function onUploadComplete(videoId, videoInfo) {
     document.getElementById('config-hv2')?.classList.toggle('hidden', mode !== 'hide_video_2');
     document.getElementById('config-hv3')?.classList.toggle('hidden', mode !== 'hide_video_3');
     document.getElementById('config-hv4')?.classList.toggle('hidden', mode !== 'hide_video_4');
+    document.getElementById('config-hv5')?.classList.toggle('hidden', mode !== 'hide_video_5');
 
     // Visual noise is shared by all video modes, including HV4.
     mountVisualNoisePanel(mode);
 
     // HV4 has a dedicated audio path; other modes keep the existing shared panel.
     const isImage = mode === 'hide_image_1' || mode === 'hide_image_2';
-    if (mode === 'hide_video_4' || isImage) hideSection('audio-section');
+    if (mode === 'hide_video_4' || mode === 'hide_video_5' || isImage) hideSection('audio-section');
     else showSection('audio-section');
     if (MetadataControls.isMetadataAvailableForMode(mode)) {
         showSection('metadata-section');

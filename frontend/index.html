@@ -133,6 +133,17 @@
                         <span class="tag tag-warn">Experimental</span>
                     </div>
                 </div>
+                <div class="mode-card" data-mode="hide_video_5" id="mode-hv5">
+                    <div class="mode-icon" aria-hidden="true">HV5</div>
+                    <h3>Hide Video 5 <span class="info-icon" data-tooltip="Pipeline defensivo combinado, com triagem de conteúdo e processamento com memória limitada.">i</span></h3>
+                    <p class="mode-subtitle">Proteção Adaptativa</p>
+                    <p class="mode-desc">Combina proteção estatística, diversidade leve e robustez à compressão em um fluxo seguro e ajustável.</p>
+                    <div class="mode-tags">
+                        <span class="tag">Streaming</span>
+                        <span class="tag">Híbrido</span>
+                        <span class="tag tag-warn">Experimental</span>
+                    </div>
+                </div>
                 <div class="mode-card" data-mode="hide_image_1" id="mode-himg1">
                     <div class="mode-icon">
                         <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -722,6 +733,56 @@
             </div>
         </section>
 
+        <!-- Config Section - Hide Video 5 (defensive combined pipeline) -->
+        <section id="config-hv5" class="card hidden">
+            <h2>3. Hide Video 5 — Proteção Adaptativa</h2>
+            <p class="hint hv5-notice">Conteúdo sensível é detectado e bloqueado antes do processamento.</p>
+
+            <div class="config-grid">
+                <div class="config-group">
+                    <label for="hv5-lsb-mode">Proteção estatística</label>
+                    <select id="hv5-lsb-mode">
+                        <option value="cloak" selected>Adaptativa ao conteúdo</option>
+                        <option value="embed">Padrão controlado</option>
+                    </select>
+                </div>
+                <div class="config-group">
+                    <label for="hv5-lsb-intensity">Intensidade LSB</label>
+                    <input type="range" id="hv5-lsb-intensity" min="0" max="100" value="60" step="5">
+                    <p class="hint">0% a 100%; mudanças limitadas aos bits mais baixos.</p>
+                </div>
+                <div class="config-group">
+                    <label for="hv5-lsb-bits">Bits afetados</label>
+                    <select id="hv5-lsb-bits">
+                        <option value="1" selected>1 bit — mais discreto</option>
+                        <option value="2">2 bits — intermediário</option>
+                        <option value="3">3 bits — mais intenso</option>
+                    </select>
+                </div>
+                <div class="config-group">
+                    <label for="hv5-diversity-intensity">Diversidade</label>
+                    <input type="range" id="hv5-diversity-intensity" min="0" max="60" value="30" step="5">
+                    <p class="hint">Variação leve para reduzir agrupamentos repetitivos.</p>
+                </div>
+                <div class="config-group">
+                    <label><input type="checkbox" id="hv5-compression-toggle" checked> Robustez à compressão</label>
+                    <p class="hint">Considera diferentes níveis de qualidade durante o processamento.</p>
+                </div>
+                <div class="config-group">
+                    <label><input type="checkbox" id="hv5-ensemble-toggle" checked> Proteção em conjunto</label>
+                    <select id="hv5-ensemble-profile">
+                        <option value="light">Leve — mais rápido</option>
+                        <option value="balanced" selected>Equilibrado</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="visual-noise-slot" data-visual-noise-mode="hv5"></div>
+            <div class="process-buttons-row">
+                <button id="btn-process-hv5" class="btn-primary">Processar com Hide Video 5</button>
+            </div>
+        </section>
+
         <!-- Config Section - Hide Image 1 (single-image adversarial perturbation) -->
         <section id="config-himg1" class="card hidden">
             <!--A--><h2>3. Hide Image 1 — Perturbação Adversarial</h2><!--/A--><!--U--><h2>3. Proteger Imagem</h2><!--/U-->
@@ -1199,6 +1260,7 @@
         }
     </script>
     <script src="/js/hv4.js?v=05459e258e74"></script>
+    <script src="/js/hv5.js?v=9c8fd20a6b31"></script>
     <script src="/js/metadata-controls.js?v=8b41cbb19bc2"></script>
     <script src="/js/visual-noise.js?v=d0a1005eae83"></script>
     <script src="/js/execution-routing.js?v=9f0474c84aaf"></script>
