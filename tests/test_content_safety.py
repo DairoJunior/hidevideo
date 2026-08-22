@@ -1,7 +1,9 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+
+import numpy as np
 
 from backend.core.content_safety import ContentScreeningUnavailable, screen_video_content
 from backend.core.job_manager import Job, JobManager, JobStatus
@@ -20,7 +22,7 @@ class _Repository:
 
 class ContentSafetyTests(unittest.TestCase):
     @patch("backend.models.nsfw_wrapper.MODELS_DIR")
-    def test_strict_classifier_rejects_missing_fine_tuned_weights(self, models_dir):
+    def test_strict_classifier_rejects_missing_verified_weights(self, models_dir):
         from backend.models.nsfw_wrapper import nsfw_classify_strict
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -28,6 +30,37 @@ class ContentSafetyTests(unittest.TestCase):
 
             with self.assertRaises(ContentScreeningUnavailable):
                 nsfw_classify_strict([object()])
+
+    @patch("backend.models.nsfw_wrapper.cv2.dnn.readNet")
+    @patch("backend.models.nsfw_wrapper.MODELS_DIR")
+    def test_strict_classifier_uses_yahoo_open_nsfw_artifacts(
+        self, models_dir, read_net
+    ):
+        from backend.models import nsfw_wrapper
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "open_nsfw").mkdir()
+            definition = root / "open_nsfw/deploy.prototxt"
+            weights = root / "open_nsfw/resnet_50_1by2_nsfw.caffemodel"
+            definition.write_text("definition")
+            weights.write_bytes(b"weights")
+            models_dir.__truediv__.side_effect = lambda name: root / name
+            net = Mock()
+            net.forward.return_value = np.array([[0.2, 0.8]], dtype=np.float32)
+            read_net.return_value = net
+            nsfw_wrapper._strict_nsfw_net = None
+
+            try:
+                result = nsfw_wrapper.nsfw_classify_strict(
+                    [np.zeros((240, 320, 3), dtype=np.uint8)]
+                )
+            finally:
+                nsfw_wrapper._strict_nsfw_net = None
+
+        read_net.assert_called_once_with(str(weights), str(definition))
+        self.assertAlmostEqual(result[0]["nsfw_score"], 0.8, places=5)
+        self.assertEqual(result[0]["label"], "nsfw")
 
     @patch(
         "backend.core.content_safety.sample_video_frames",

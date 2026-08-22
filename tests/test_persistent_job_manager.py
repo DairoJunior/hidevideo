@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from backend.core.job_manager import JobManager, JobStatus
+from backend.storage.job_repository import TERMINAL_JOB_STATUSES
 
 
 class MemoryJobRepository:
@@ -52,6 +53,9 @@ class MemoryFileStore:
 
 
 class PersistentJobManagerTests(unittest.TestCase):
+    def test_blocked_is_a_terminal_persistent_status(self):
+        self.assertIn(JobStatus.BLOCKED, TERMINAL_JOB_STATUSES)
+
     def test_job_survives_manager_reconstruction(self):
         repository = MemoryJobRepository()
         first = JobManager(repository=repository)

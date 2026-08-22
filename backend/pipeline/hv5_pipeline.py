@@ -8,7 +8,7 @@ from backend.core.content_safety import screen_video_content
 from backend.core.device import empty_cache
 from backend.core.job_manager import Job, job_manager
 from backend.core.metadata_cleaner import process_metadata
-from backend.core.video_io import get_video_info
+from backend.core.video_io import get_video_info, has_audio_stream
 from backend.pipeline.video_reconstructor import reconstruct_streaming
 
 
@@ -26,6 +26,8 @@ def validate_hv5_output(input_path: str, output_path: str) -> Dict:
         float(output_info.get("duration_sec") or 0)
         - float(source_info.get("duration_sec") or 0)
     ) > 1.0:
+        raise ValueError("output_validation_failed")
+    if has_audio_stream(input_path) != has_audio_stream(output_path):
         raise ValueError("output_validation_failed")
     return output_info
 
@@ -46,6 +48,8 @@ def run_hv5_pipeline(
     screening = screen_video_content(video_path)
     if screening.blocked:
         results = {
+            "terminal_state": "blocked",
+            "reason_code": "content_policy_blocked",
             "hide_mode": "hide_video_5",
             "content_screening": {
                 "status": "blocked",
@@ -56,12 +60,13 @@ def run_hv5_pipeline(
             job_manager.mark_blocked(job.job_id, "content_policy_blocked")
         return results
 
-    attack = create_hv5_attack(config)
-
-    def apply_hv5(frame):
-        return attack.perturb_frames([frame])[0]
-
+    attack = None
     try:
+        attack = create_hv5_attack(config)
+
+        def apply_hv5(frame):
+            return attack.perturb_frames([frame])[0]
+
         progress(10, "Inserindo elementos de proteção")
         reconstruct_streaming(
             video_path=video_path,
@@ -128,5 +133,6 @@ def run_hv5_pipeline(
         Path(output_path).unlink(missing_ok=True)
         raise
     finally:
-        del attack
+        if attack is not None:
+            del attack
         empty_cache()

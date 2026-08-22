@@ -5,6 +5,7 @@ The model is small (~23MB) and fully differentiable for adversarial attacks.
 """
 
 import logging
+import threading
 from typing import List, Dict
 
 import cv2
@@ -74,6 +75,8 @@ class NSFWClassifier(nn.Module):
 
 # Singleton
 _nsfw_model = None
+_strict_nsfw_net = None
+_strict_nsfw_lock = threading.Lock()
 
 
 def get_nsfw_model() -> NSFWClassifier:
@@ -235,13 +238,52 @@ def nsfw_classify(
 
 
 def nsfw_classify_strict(frames: List[np.ndarray]) -> List[Dict]:
-    """Classify only when the fine-tuned defensive weights are installed.
-
-    The ImageNet backbone with a newly initialized binary head is not a valid
-    content-safety detector.  HV5 therefore fails closed instead of silently
-    making a random allow/block decision.
-    """
-    weights_path = MODELS_DIR / "nsfw_mobilenetv2.pt"
-    if not weights_path.is_file():
+    """Classify with the immutable Yahoo Open NSFW safety artifacts only."""
+    global _strict_nsfw_net
+    model_root = MODELS_DIR / "open_nsfw"
+    definition_path = model_root / "deploy.prototxt"
+    weights_path = model_root / "resnet_50_1by2_nsfw.caffemodel"
+    if not definition_path.is_file() or not weights_path.is_file():
         raise ContentScreeningUnavailable("content_screening_unavailable")
-    return nsfw_classify(frames)
+    if not frames:
+        return []
+
+    with _strict_nsfw_lock:
+        if _strict_nsfw_net is None:
+            try:
+                _strict_nsfw_net = cv2.dnn.readNet(
+                    str(weights_path), str(definition_path)
+                )
+            except (AttributeError, cv2.error) as exc:
+                raise ContentScreeningUnavailable(
+                    "content_screening_unavailable"
+                ) from exc
+
+        outputs = []
+        for frame_bgr in frames:
+            resized = cv2.resize(frame_bgr, (256, 256), interpolation=cv2.INTER_LINEAR)
+            offset = (256 - NSFW_INPUT_SIZE) // 2
+            cropped = resized[
+                offset:offset + NSFW_INPUT_SIZE,
+                offset:offset + NSFW_INPUT_SIZE,
+            ]
+            blob = cv2.dnn.blobFromImage(
+                cropped,
+                scalefactor=1.0,
+                size=(NSFW_INPUT_SIZE, NSFW_INPUT_SIZE),
+                mean=(104.0, 117.0, 123.0),
+                swapRB=False,
+                crop=False,
+            )
+            _strict_nsfw_net.setInput(blob)
+            probabilities = np.asarray(_strict_nsfw_net.forward()).reshape(-1)
+            if probabilities.size < 2 or not np.isfinite(probabilities[:2]).all():
+                raise ContentScreeningUnavailable("content_screening_unavailable")
+            safe_score = float(probabilities[0])
+            nsfw_score = float(probabilities[1])
+            outputs.append({
+                "safe_score": safe_score,
+                "nsfw_score": nsfw_score,
+                "label": "nsfw" if nsfw_score > safe_score else "safe",
+            })
+        return outputs

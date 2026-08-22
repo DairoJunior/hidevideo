@@ -2,7 +2,7 @@ import unittest
 
 from pydantic import ValidationError
 
-from backend.api.routes_process import ProcessRequest
+from backend.api.routes_process import ProcessRequest, build_job_config
 from backend.auth.models import ALL_MODULES
 
 
@@ -51,6 +51,45 @@ class HV5RequestTests(unittest.TestCase):
                 hv5_compression_quality_min=91,
                 hv5_compression_quality_max=70,
             )
+
+    def test_hv5_rejects_unknown_client_fields(self):
+        with self.assertRaises(ValidationError):
+            ProcessRequest.model_validate(
+                {
+                    "video_id": "v",
+                    "hide_mode": "hide_video_5",
+                    "model_path": "/tmp/untrusted.pt",
+                    "arbitrary_model": "attacker-controlled",
+                }
+            )
+
+    def test_hv5_rejects_legacy_attack_controls(self):
+        for field, value in (
+            ("clip_target_text", "x" * 1_000_000),
+            ("ensemble_models", ["x"] * 100_000),
+            ("eps", 0.1),
+            ("lambda_yolo", 1.0),
+            ("lambda_clip", 1.0),
+        ):
+            with self.subTest(field=field), self.assertRaises(ValidationError):
+                ProcessRequest.model_validate({
+                    "video_id": "v",
+                    "hide_mode": "hide_video_5",
+                    field: value,
+                })
+
+    def test_hv5_persists_only_its_narrow_job_contract(self):
+        config = build_job_config(ProcessRequest(
+            video_id="v",
+            hide_mode="hide_video_5",
+            metadata_clean=False,
+        ))
+
+        self.assertEqual(config["hide_mode"], "hide_video_5")
+        self.assertFalse(config["metadata_clean"])
+        self.assertNotIn("clip_target_text", config)
+        self.assertNotIn("ensemble_models", config)
+        self.assertNotIn("eps", config)
 
 
 if __name__ == "__main__":

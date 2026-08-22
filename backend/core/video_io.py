@@ -40,6 +40,20 @@ def get_video_info(video_path: str) -> dict:
     return info
 
 
+def has_audio_stream(video_path: str) -> bool:
+    """Return whether ffmpeg detects at least one audio stream."""
+    try:
+        probe = subprocess.run(
+            [get_ffmpeg(), "-hide_banner", "-i", video_path],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError("audio_stream_probe_failed") from exc
+    return bool(re.search(r"Stream\s+#\S+:\s+Audio:", probe.stderr))
+
+
 def validate_video_facts(info: dict) -> dict:
     fps = float(info.get("fps") or 0)
     width = int(info.get("width") or 0)

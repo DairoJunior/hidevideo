@@ -12,6 +12,10 @@ _ENSEMBLE_PROFILES = {
     "light": ["yolov8n", "ViT-B/32"],
     "balanced": ["yolov8n", "ViT-B/32", "resnet50"],
 }
+_SERVER_TARGET_TEXT = "an empty room"
+_SERVER_EPSILON = 4 / 255
+_SERVER_LAMBDA_YOLO = 0.5
+_SERVER_LAMBDA_CLIP = 0.5
 
 
 def build_hv5_attack_config(config: Dict) -> Dict:
@@ -31,13 +35,13 @@ def build_hv5_attack_config(config: Dict) -> Dict:
 
     ensemble_enabled = bool(config.get("hv5_ensemble_enabled", True))
     return {
-        "target_text": config.get("clip_target_text", "an empty room"),
-        "original_text": config.get("clip_original_text"),
-        "eps": float(config.get("eps", 4 / 255)),
-        "alpha": float(config.get("alpha", 1 / 255)),
-        "steps": int(config.get("steps", 10)),
-        "lambda_yolo": float(config.get("lambda_yolo", 0.5)),
-        "lambda_clip": float(config.get("lambda_clip", 0.5)),
+        "target_text": _SERVER_TARGET_TEXT,
+        "original_text": None,
+        "eps": _SERVER_EPSILON,
+        "alpha": 1 / 255,
+        "steps": 10,
+        "lambda_yolo": _SERVER_LAMBDA_YOLO,
+        "lambda_clip": _SERVER_LAMBDA_CLIP,
         "ensemble_models": list(_ENSEMBLE_PROFILES[profile]) if ensemble_enabled else None,
         "compression_robust": bool(config.get("hv5_compression_robust", True)),
         "compression_quality_range": (quality_min, quality_max),

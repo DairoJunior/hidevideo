@@ -26,6 +26,23 @@ router = APIRouter()
 # submitted while one is running simply wait in this executor's internal queue.
 _pipeline_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pipeline")
 
+_HV5_ALLOWED_FIELDS = frozenset({
+    "video_id",
+    "hide_mode",
+    "execution_route",
+    "lsb_mode",
+    "lsb_intensity",
+    "lsb_affect_bits",
+    "metadata_clean",
+    "metadata_mode",
+    "hv5_diversity_intensity",
+    "hv5_compression_robust",
+    "hv5_compression_quality_min",
+    "hv5_compression_quality_max",
+    "hv5_ensemble_enabled",
+    "hv5_ensemble_profile",
+})
+
 
 class ProcessRequest(BaseModel):
     video_id: str
@@ -108,6 +125,16 @@ class ProcessRequest(BaseModel):
         default="balanced", pattern="^(light|balanced)$"
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def reject_unknown_hv5_fields(cls, value):
+        """Keep legacy payload compatibility while making HV5 fail closed."""
+        if isinstance(value, dict) and value.get("hide_mode") == "hide_video_5":
+            disallowed = set(value).difference(_HV5_ALLOWED_FIELDS)
+            if disallowed:
+                raise ValueError("fields are not allowed for hide_video_5")
+        return value
+
     @model_validator(mode="after")
     def validate_hv5_compression_range(self):
         if (
@@ -172,6 +199,18 @@ def apply_execution_decision(config, decision):
     return config
 
 
+def build_job_config(request: ProcessRequest) -> dict:
+    """Persist only the public contract for HV5; preserve legacy modules."""
+    config = request.model_dump()
+    if request.hide_mode == "hide_video_5":
+        config = {
+            key: config[key]
+            for key in _HV5_ALLOWED_FIELDS
+            if key != "video_id"
+        }
+    return config
+
+
 @router.post("/api/process")
 async def start_processing(
     request: ProcessRequest, user: User = Depends(get_current_user)
@@ -223,7 +262,7 @@ async def start_processing(
     video_path = video_meta["path"]
 
     # Create job config
-    config = request.model_dump()
+    config = build_job_config(request)
     apply_execution_decision(config, decision)
 
     # Create job (owned by the requesting user for per-user result access).

@@ -44,6 +44,19 @@ class HV5AttackTests(unittest.TestCase):
             ["yolov8n", "ViT-B/32", "resnet50"],
         )
 
+    def test_legacy_attack_knobs_cannot_change_hv5_server_defaults(self):
+        mapped = build_hv5_attack_config({
+            "clip_target_text": "attacker-controlled",
+            "eps": 32 / 255,
+            "lambda_yolo": 1.0,
+            "lambda_clip": 0.0,
+        })
+
+        self.assertEqual(mapped["target_text"], "an empty room")
+        self.assertEqual(mapped["eps"], 4 / 255)
+        self.assertEqual(mapped["lambda_yolo"], 0.5)
+        self.assertEqual(mapped["lambda_clip"], 0.5)
+
     def test_applies_adversarial_then_lsb(self):
         attack = HV5Attack(_FakeAttack(1), _FakeAttack(2))
 

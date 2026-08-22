@@ -80,6 +80,15 @@ class WorkerRunner:
                     raise LeaseLost(job.job_id)
                 if isinstance(pipeline_result, dict):
                     payload = dict(pipeline_result)
+                    if payload.get("terminal_state") == "blocked":
+                        reason_code = payload.get("reason_code")
+                        if reason_code != "content_policy_blocked":
+                            raise ValueError("Invalid blocked pipeline result")
+                        if not self.jobs.block_owned(
+                            job.job_id, self.worker_id, reason_code
+                        ):
+                            raise LeaseLost(job.job_id)
+                        return True
                     output_value = payload.pop("output_path", None)
                     if not output_value:
                         raise ValueError("Pipeline result is missing output_path")
@@ -124,6 +133,8 @@ def _run_job_pipeline(job, source, workspace, pipeline_runner=None):
         from backend.pipeline.orchestrator import run_pipeline
         pipeline_runner = run_pipeline
     result = pipeline_runner(job, str(source), manage_job_lifecycle=False)
+    if result.get("terminal_state") == "blocked":
+        return result
     if not result.get("output_path"):
         result = dict(result)
         result["output_path"] = str(

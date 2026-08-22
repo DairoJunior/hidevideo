@@ -25,8 +25,25 @@ class ModelManifestTests(unittest.TestCase):
             "torchvision-densenet121",
             "torchvision-mobilenet-v2",
             "torchvision-resnet18",
+            "open-nsfw-definition",
+            "open-nsfw-weights",
         }
         self.assertEqual(ids, expected)
+
+    def test_hv5_safety_artifacts_are_immutable_and_required(self):
+        manifest = json.loads((ROOT / "packaging/model_manifest.json").read_text())
+        entries = {
+            entry["id"]: entry for entry in manifest["models"]
+            if entry["id"].startswith("open-nsfw-")
+        }
+
+        self.assertEqual(set(entries), {"open-nsfw-definition", "open-nsfw-weights"})
+        for entry in entries.values():
+            self.assertTrue(entry["required"])
+            self.assertIn("hide_video_5", entry["modules"])
+            self.assertIn(
+                "a4e13931465f4380742545932657eeea0a10aa48", entry["url"]
+            )
 
     def test_manifest_never_stages_uploads_or_jobs(self):
         manifest = json.loads((ROOT / "packaging/model_manifest.json").read_text())

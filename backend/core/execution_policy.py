@@ -24,7 +24,7 @@ _PROFILES = {
         "ffmpeg": True,
         "accelerators": {"cuda", "mps"},
         "vram": 8,
-        "models": {"yolo:v8n", "clip:vit-b-32", "nsfw:mobilenetv2"},
+        "models": {"yolo:v8n", "clip:vit-b-32", "nsfw:open-nsfw"},
     },
 }
 

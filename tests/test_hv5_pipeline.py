@@ -10,6 +10,23 @@ from backend.core.job_manager import Job
 
 
 class HV5PipelineTests(unittest.TestCase):
+    @patch("backend.pipeline.hv5_pipeline.has_audio_stream")
+    @patch("backend.pipeline.hv5_pipeline.get_video_info")
+    def test_output_validation_rejects_dropped_audio(self, video_info, has_audio):
+        from backend.pipeline.hv5_pipeline import validate_hv5_output
+
+        video_info.side_effect = [
+            {"duration_sec": 2.0, "total_frames": 60},
+            {"duration_sec": 2.0, "total_frames": 60},
+        ]
+        has_audio.side_effect = [True, False]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "output.mp4"
+            output.write_bytes(b"video")
+            with self.assertRaisesRegex(ValueError, "output_validation_failed"):
+                validate_hv5_output("input.mp4", str(output))
+
     @patch(
         "backend.pipeline.orchestrator._run_hv5_pipeline",
         return_value={"output_video": "out.mp4"},
@@ -41,6 +58,26 @@ class HV5PipelineTests(unittest.TestCase):
         self.assertEqual(result["content_screening"]["status"], "blocked")
         create_attack.assert_not_called()
         manager.mark_blocked.assert_called_once_with("j", "content_policy_blocked")
+
+    @patch("backend.pipeline.hv5_pipeline.create_hv5_attack")
+    @patch("backend.pipeline.hv5_pipeline.screen_video_content")
+    @patch("backend.pipeline.hv5_pipeline.get_video_info")
+    def test_distributed_block_returns_explicit_terminal_protocol(
+        self, video_info, screen, create_attack
+    ):
+        from backend.pipeline.hv5_pipeline import run_hv5_pipeline
+
+        video_info.return_value = {"fps": 30.0}
+        screen.return_value = ContentSafetyResult(True, 0.91, 4)
+        job = Job(job_id="j", video_id="v", config={"hide_mode": "hide_video_5"})
+
+        result = run_hv5_pipeline(
+            job, "input.mp4", lambda *_: None, manage_job_lifecycle=False
+        )
+
+        self.assertEqual(result["terminal_state"], "blocked")
+        self.assertEqual(result["reason_code"], "content_policy_blocked")
+        create_attack.assert_not_called()
 
     @patch("backend.pipeline.hv5_pipeline.job_manager")
     @patch("backend.pipeline.hv5_pipeline.validate_hv5_output")

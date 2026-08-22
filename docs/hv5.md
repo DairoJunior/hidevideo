@@ -31,3 +31,13 @@ Usuários comuns recebem mensagens genéricas em português. Detalhes técnicos 
 ## Limitações
 
 O HV5 não garante aprovação, evasão ou comportamento específico em plataformas externas. Resultados dependem do conteúdo, da codificação, do hardware e de mudanças nos sistemas de terceiros. A triagem por amostragem reduz custo, mas não equivale a uma revisão integral de cada quadro.
+
+## Classificador defensivo
+
+A triagem usa o Yahoo Open NSFW, fixado no commit
+`a4e13931465f4380742545932657eeea0a10aa48` e distribuído sob BSD-2-Clause.
+Os arquivos de definição e pesos estão no manifesto imutável, com SHA-256
+verificado, e são sincronizados pelo R2 antes de o worker ficar pronto. O
+runtime nunca baixa pesos por conta própria. Se qualquer artefato estiver
+ausente, alterado ou incompatível, o HV5 falha fechado com
+`content_screening_unavailable`.

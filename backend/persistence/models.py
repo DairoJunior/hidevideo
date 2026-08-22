@@ -184,7 +184,7 @@ jobs = Table(
     Column("queued_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
     Column("started_at", DateTime(timezone=True)), Column("completed_at", DateTime(timezone=True)),
     Column("interrupted_at", DateTime(timezone=True)), *timestamps(),
-    CheckConstraint("state in ('pending','processing','completed','failed','interrupted','expired','cancelled')", name="ck_jobs_state"),
+    CheckConstraint("state in ('pending','processing','completed','failed','blocked','interrupted','expired','cancelled')", name="ck_jobs_state"),
     CheckConstraint("progress_percent between 0 and 100", name="ck_jobs_progress"),
     CheckConstraint("attempt_count >= 0 and attempt_count <= max_attempts", name="ck_jobs_attempt_count"),
     CheckConstraint("max_attempts between 1 and 10", name="ck_jobs_max_attempts"),

@@ -16,7 +16,25 @@
             hv5_compression_quality_max: 90,
             hv5_ensemble_enabled: Boolean(values.ensembleEnabled),
             hv5_ensemble_profile: String(values.ensembleProfile || 'balanced'),
-            nsfw_attack: false,
+        };
+    }
+
+    function buildHV5Request(videoId, executionRoute, config) {
+        return {
+            video_id: String(videoId),
+            hide_mode: 'hide_video_5',
+            execution_route: String(executionRoute || 'auto'),
+            lsb_mode: config.lsb_mode,
+            lsb_intensity: config.lsb_intensity,
+            lsb_affect_bits: config.lsb_affect_bits,
+            hv5_diversity_intensity: config.hv5_diversity_intensity,
+            hv5_compression_robust: config.hv5_compression_robust,
+            hv5_compression_quality_min: config.hv5_compression_quality_min,
+            hv5_compression_quality_max: config.hv5_compression_quality_max,
+            hv5_ensemble_enabled: config.hv5_ensemble_enabled,
+            hv5_ensemble_profile: config.hv5_ensemble_profile,
+            metadata_clean: config.metadata_clean,
+            metadata_mode: config.metadata_mode,
         };
     }
 
@@ -57,5 +75,5 @@
         ];
     }
 
-    return { buildHV5Fields, buildHV5Summary, validateHV5Config };
+    return { buildHV5Fields, buildHV5Request, buildHV5Summary, validateHV5Config };
 }));

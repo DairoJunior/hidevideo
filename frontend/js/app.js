@@ -1861,12 +1861,19 @@ async function startProcessing(hideMode) {
             btn.textContent = 'Processando...';
         }
 
-        const body = {
+        let body = {
             video_id: APP_STATE.videoId,
             hide_mode: hideMode,
             execution_route: ExecutionRouting.routing.requestedRoute,
             ...APP_STATE.config,
         };
+        if (hideMode === 'hide_video_5') {
+            body = HV5.buildHV5Request(
+                APP_STATE.videoId,
+                ExecutionRouting.routing.requestedRoute,
+                APP_STATE.config,
+            );
+        }
 
         console.log('[startProcessing] sending request:', JSON.stringify(body).substring(0, 500));
         console.log('[startProcessing] ocr_attack:', body.ocr_attack, 'face_attack:', body.face_attack);
@@ -1992,12 +1999,19 @@ async function startBatchProcessing(hideMode) {
 }
 
 async function processSingleVideo(videoId, hideMode) {
-    const body = {
+    let body = {
         video_id: videoId,
         hide_mode: hideMode,
         execution_route: ExecutionRouting.routing.requestedRoute,
         ...APP_STATE.config,
     };
+    if (hideMode === 'hide_video_5') {
+        body = HV5.buildHV5Request(
+            videoId,
+            ExecutionRouting.routing.requestedRoute,
+            APP_STATE.config,
+        );
+    }
 
     const response = await fetch('/api/process', {
         method: 'POST',

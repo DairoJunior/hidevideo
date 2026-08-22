@@ -9,6 +9,9 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+import cv2
+import numpy as np
+
 from backend.models.artifact_manifest import ModelManifest
 from backend.models.artifact_sync import ArtifactSynchronizer
 
@@ -35,6 +38,26 @@ def _torch_deserialize(path: Path, _model_key: str) -> None:
     gc.collect()
 
 
+def _warm_artifact(path: Path, model_key: str, root: Path) -> None:
+    if model_key == "open-nsfw-definition":
+        if path.stat().st_size <= 0:
+            raise ValueError("open_nsfw_definition_empty")
+        return
+    if model_key == "open-nsfw-weights":
+        definition = root / "open_nsfw/deploy.prototxt"
+        net = cv2.dnn.readNet(str(path), str(definition))
+        sample = np.zeros((224, 224, 3), dtype=np.uint8)
+        net.setInput(cv2.dnn.blobFromImage(
+            sample, 1.0, (224, 224), (104.0, 117.0, 123.0),
+            swapRB=False, crop=False,
+        ))
+        probabilities = np.asarray(net.forward()).reshape(-1)
+        if probabilities.size < 2 or not np.isfinite(probabilities[:2]).all():
+            raise ValueError("open_nsfw_warmup_failed")
+        return
+    _torch_deserialize(path, model_key)
+
+
 def warm_verified_artifacts(manifest, root: str | Path, *, loader=None) -> None:
     cache_root = Path(root)
     marker = cache_root / f".warm-{manifest.release}.json"
@@ -45,9 +68,12 @@ def warm_verified_artifacts(manifest, root: str | Path, *, loader=None) -> None:
                 return
         except (OSError, ValueError):
             pass
-    load = loader or _torch_deserialize
     for artifact in manifest.artifacts:
-        load(cache_root / artifact.destination, artifact.id)
+        path = cache_root / artifact.destination
+        if loader is not None:
+            loader(path, artifact.id)
+        else:
+            _warm_artifact(path, artifact.id, cache_root)
     temporary = marker.with_suffix(".partial")
     temporary.write_text(
         json.dumps({"release": manifest.release, "artifacts": len(manifest.artifacts)}, sort_keys=True),
