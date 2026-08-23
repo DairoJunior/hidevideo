@@ -1,5 +1,7 @@
 """PostgreSQL statements for serialized, idempotent quota accounting."""
 
+from __future__ import annotations
+
 import uuid
 
 from sqlalchemy import update
