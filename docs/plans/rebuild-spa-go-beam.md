@@ -163,7 +163,36 @@ and how the three pools differ — see `docs/architecture/phase0-queue-and-dispa
     `_require_docker()` probes that it actually works; verified by deleting the local shim
     and re-running `hidevideo_local.py status`/`verify` successfully.
 
-- **Not started:** the Go control plane, the Next.js SPA, Alembic migration 0009
+- **Phase 1 started — `f1af91a`, `24acf4b`:** the Go control plane skeleton, in `go/`.
+  - **`internal/authcrypto`** retires the top risk on the list: it reimplements
+    `backend/auth/{security,totp}.py` byte-for-byte (PBKDF2 hashes, HS256 tokens, RFC 6238
+    TOTP, the `sha256(jti)` revocation key) and is pinned in *both* directions — golden vectors
+    emitted from Python for Python→Go, and a live cross-check that mints a token and a hash in
+    Go and has the real Python code accept them for Go→Python. `EncodeToken` is byte-identical,
+    which required declaring `Claims` in Python's dict insertion order and emitting the JWT
+    header as a fixed string (Go randomises map iteration order). Zero external dependencies:
+    uses the stdlib `crypto/pbkdf2` added in Go 1.24.
+  - **`internal/config`** ports both fail-closed guards — local isolation and
+    `sslmode=verify-full` — with the isolation guard verified end-to-end in a container
+    (a production DSN and a production bucket are each rejected by name).
+  - **`internal/db`** keeps the Alembic revision gate with Python's exact reason strings, as
+    readiness *state* rather than an error, so an unreachable database yields 503 rather than a
+    crash. Pool capped at 8 (Supabase's budget is shared with the workers).
+  - **`internal/httpapi`** serves `/health/{live,ready}` behind security headers. Verified
+    against the running FastAPI app: identical keys and values.
+  - Ships a distroless/nonroot Dockerfile (~20 MB, no Python or CUDA) that runs the tests
+    during the build.
+  - Footgun found and fixed: Python's `DATABASE_URL` uses SQLAlchemy's `postgresql+psycopg://`
+    scheme, which **pgx rejects outright**. Both stacks read the same variable during the
+    cutover, so `config` normalises the driver suffix away rather than requiring a second
+    variable that could drift.
+  - Known difference, not yet resolved: with an unreachable database at boot, Python serves a
+    maintenance page while the Go server refuses to start. Safer on a platform that keeps the
+    old release running, but it means a database blip fails a deploy.
+
+- **Not started:** the rest of Phase 1 (auth endpoints, the `/internal/jobs/*` callbacks that
+  `engine/beam_app.py` already posts to, SSE progress, `/api/status`, `/api/results`), the
+  Next.js SPA, Alembic migration 0009
   (`jobs.pool`/`worker_registry`/NOTIFY trigger), Fly.io/Beam/Cloudflare Pages deploy config
   and actual account setup, and all four phases of the strangler cutover. Also still open: the
   face-"impersonate" `file_store` boundary violation flagged in `engine/attacks/*`, and wiring
