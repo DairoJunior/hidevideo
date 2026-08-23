@@ -12,8 +12,24 @@ from unittest.mock import MagicMock, patch
 # module in tests.
 os.environ.setdefault("BEAM_TOKEN", "test-token-for-unit-tests")
 
-from engine import beam_app  # noqa: E402
+# beam-client is an optional, deploy-only dependency (see
+# engine/requirements-beam.txt) — it is deliberately NOT in requirements.txt,
+# so it is absent from the runtime container image and from CI. Skip rather
+# than error there, so a missing optional dep can't turn into a red build.
+try:
+    from engine import beam_app
+
+    BEAM_AVAILABLE = True
+except ImportError:  # pragma: no cover - depends on the environment
+    beam_app = None
+    BEAM_AVAILABLE = False
+
 from engine.jobs import Job  # noqa: E402
+
+
+def setUpModule():
+    if not BEAM_AVAILABLE:
+        raise unittest.SkipTest("beam-client not installed (engine/requirements-beam.txt)")
 
 
 class _RecordingHandler(BaseHTTPRequestHandler):
