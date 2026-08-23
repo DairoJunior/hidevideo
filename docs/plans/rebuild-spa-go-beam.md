@@ -187,9 +187,20 @@ and how the three pools differ — see `docs/architecture/phase0-queue-and-dispa
     scheme, which **pgx rejects outright**. Both stacks read the same variable during the
     cutover, so `config` normalises the driver suffix away rather than requiring a second
     variable that could drift.
-  - Known difference, not yet resolved: with an unreachable database at boot, Python serves a
-    maintenance page while the Go server refuses to start. Safer on a platform that keeps the
-    old release running, but it means a database blip fails a deploy.
+  - **`3ec6449` closes both gaps flagged above.** The `/internal/jobs/{id}/{progress,complete,fail}`
+    callbacks now exist, so `engine/beam_app.py` no longer posts into the void: shared-secret
+    auth with a constant-time compare, failing closed when unconfigured, bounded bodies that
+    reject unknown fields. `internal/jobs` guards transitions on current state (no `queued`
+    state or worker lease exists at revision 0008) behind `SELECT ... FOR UPDATE`, mirrors
+    Python's `job_events` milestone rule, and upserts `job_results` on `job_id`. A retry for a
+    finished job answers `200 {"applied": false}` rather than an error Beam would keep
+    retrying. Boot no longer requires a reachable database — a malformed DSN is still fatal,
+    but the pool connects lazily and a maintenance gate serves 503 with `Retry-After` until the
+    database returns, with readiness cached 5s to match Python's `MaintenanceController`.
+    Verified live: the full callback sequence drove a real job pending→completed, writing the
+    artifact row and exactly three `job_events` with no duplicates from retries — and recording
+    the **real** `worker_id`, which is the other half of issue "c". Pausing the database
+    container confirmed a fresh server boots into maintenance and recovers unaided.
 
 - **Not started:** the rest of Phase 1 (auth endpoints, the `/internal/jobs/*` callbacks that
   `engine/beam_app.py` already posts to, SSE progress, `/api/status`, `/api/results`), the
