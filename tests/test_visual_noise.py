@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from backend.core.visual_noise import apply_visual_noise
+from engine.core.visual_noise import apply_visual_noise
 
 
 class VisualNoiseTests(unittest.TestCase):

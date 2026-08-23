@@ -17,11 +17,11 @@ from backend.config import (
     SUPPORTED_FORMATS,
     UPLOAD_DIR,
 )
-from backend.core.ffmpeg_path import get_ffmpeg
+from engine.core.ffmpeg_path import get_ffmpeg
 from backend.core.job_manager import JobStatus, job_manager
-from backend.core.magic_bytes import is_valid_signature
-from backend.core.image_safety import validate_image_bytes, validate_image_file
-from backend.core.video_io import get_video_info, validate_video_facts
+from engine.core.magic_bytes import is_valid_signature
+from engine.core.image_safety import validate_image_bytes, validate_image_file
+from engine.core.video_io import get_video_info, validate_video_facts
 from backend.storage.file_store import file_store
 from backend.storage.resumable_upload import OffsetConflict, ResumableUploadService
 
@@ -493,7 +493,7 @@ async def upload_reference_face(
             file_store.delete_file(ref_id)
             raise HTTPException(status_code=400, detail="Nao foi possivel ler a imagem")
 
-        from backend.models.face_wrapper import detect_faces_cv
+        from engine.models.face_wrapper import detect_faces_cv
         boxes = detect_faces_cv(img_bgr)
         if not boxes:
             file_store.delete_file(ref_id)
@@ -518,11 +518,11 @@ async def upload_reference_face(
         # Crop, resize, normalize, extract embedding
         import torch
         import torch.nn.functional as F
-        from backend.models.face_wrapper import (
+        from engine.models.face_wrapper import (
             face_forward_with_grad,
             FACE_MEAN, FACE_STD, FACE_INPUT_SIZE,
         )
-        from backend.core.device import get_device
+        from engine.core.device import get_device
 
         face_crop = img_bgr[y1:y2, x1:x2]
         face_rgb = cv2.cvtColor(face_crop, cv2.COLOR_BGR2RGB)

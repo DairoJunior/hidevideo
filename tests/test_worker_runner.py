@@ -155,21 +155,26 @@ class WorkerRunnerTests(unittest.TestCase):
                 os.environ["TORCH_HOME"], str(Path(model_root).resolve() / "torch")
             )
 
-    def test_distributed_pipeline_does_not_mutate_legacy_job_lifecycle(self):
+    def test_distributed_pipeline_forwards_progress_sink_to_orchestrator(self):
         from backend.workers.runner import _run_job_pipeline
 
         job = self._job()
         observed = {}
+        sentinel_sink = object()
 
         def pipeline_runner(received_job, source, **kwargs):
             observed.update(kwargs)
             return {"output_path": "/tmp/result.mp4"}
 
         result = _run_job_pipeline(
-            job, Path("/tmp/input.mp4"), Path("/tmp/work"), pipeline_runner
+            job, Path("/tmp/input.mp4"), Path("/tmp/work"),
+            pipeline_runner, progress_sink=sentinel_sink,
         )
 
-        self.assertFalse(observed["manage_job_lifecycle"])
+        # The orchestrator no longer takes a `manage_job_lifecycle` flag —
+        # progress is always recorded through whatever sink the worker passes.
+        self.assertNotIn("manage_job_lifecycle", observed)
+        self.assertIs(observed["progress_sink"], sentinel_sink)
         self.assertEqual(result["output_path"], "/tmp/result.mp4")
 
 

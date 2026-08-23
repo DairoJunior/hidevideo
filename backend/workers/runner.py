@@ -115,15 +115,15 @@ class WorkerRunner:
 def _configure_worker_environment(device_index):
     import os
     os.environ["CUDA_VISIBLE_DEVICES"] = str(device_index)
-    from backend.core.model_paths import configure_model_environment
+    from engine.core.model_paths import configure_model_environment
     configure_model_environment()
 
 
-def _run_job_pipeline(job, source, workspace, pipeline_runner=None):
+def _run_job_pipeline(job, source, workspace, pipeline_runner=None, progress_sink=None):
     if pipeline_runner is None:
-        from backend.pipeline.orchestrator import run_pipeline
+        from engine.pipeline.orchestrator import run_pipeline
         pipeline_runner = run_pipeline
-    result = pipeline_runner(job, str(source), manage_job_lifecycle=False)
+    result = pipeline_runner(job, str(source), progress_sink=progress_sink)
     if not result.get("output_path"):
         result = dict(result)
         result["output_path"] = str(
@@ -138,15 +138,16 @@ def run_worker(worker_id, device_index, stop_event):
     """Run one bounded job at a time until systemd requests shutdown."""
     _configure_worker_environment(device_index)
 
-    from backend.core.device import empty_cache
+    from engine.core.device import empty_cache
     from backend.persistence.database import get_database
     from backend.storage.job_repository import PostgresJobRepository
-    from backend.storage.object_store import ObjectStore
+    from engine.storage.object_store import ObjectStore
     from backend.storage.upload_repository import UploadRepository
     from backend.models.artifact_repository import PostgresModelRepository
-    from backend.models.worker_readiness import prepare_worker_models
+    from engine.models.worker_readiness import prepare_worker_models
 
     database = get_database()
+    job_repository = PostgresJobRepository(database)
 
     def pipeline(job, source, workspace):
         return _run_job_pipeline(job, source, workspace)
@@ -162,7 +163,7 @@ def run_worker(worker_id, device_index, stop_event):
         return
     runner = WorkerRunner(
         worker_id=worker_id,
-        job_repository=PostgresJobRepository(database),
+        job_repository=job_repository,
         upload_repository=UploadRepository(database),
         object_store=store,
         pipeline=pipeline,

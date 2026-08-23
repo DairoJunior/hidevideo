@@ -1,7 +1,7 @@
 import unittest
 
 from backend import config
-from backend.core.video_io import validate_video_facts
+from engine.core.video_io import validate_video_facts
 
 
 class MultipartLimitTests(unittest.TestCase):

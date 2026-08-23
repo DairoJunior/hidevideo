@@ -4,7 +4,7 @@ import argparse
 import signal
 import threading
 
-from backend.environment_policy import validate_environment
+from engine.environment_policy import validate_environment
 from backend.workers.runner import run_worker
 
 

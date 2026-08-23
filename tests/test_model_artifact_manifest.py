@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from backend.models.artifact_manifest import ModelManifest, validate_manifest
+from engine.models.artifact_manifest import ModelManifest, validate_manifest
 from importlib.util import module_from_spec, spec_from_file_location
 
 

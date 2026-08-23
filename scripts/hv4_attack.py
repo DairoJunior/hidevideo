@@ -29,9 +29,9 @@ if str(_ROOT) not in sys.path:
 
 import numpy as np  # noqa: E402
 
-from backend.audio.audio_perturb import _read_wav_pcm, _write_wav_pcm  # noqa: E402
-from backend.core.ffmpeg_path import get_ffmpeg  # noqa: E402
-from backend.core.video_io import mux_audio_video, get_video_sar  # noqa: E402
+from engine.audio.audio_perturb import _read_wav_pcm, _write_wav_pcm  # noqa: E402
+from engine.core.ffmpeg_path import get_ffmpeg  # noqa: E402
+from engine.core.video_io import mux_audio_video, get_video_sar  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger("hv4_attack")
@@ -79,7 +79,7 @@ def main() -> int:
         logger.error("whisper not installed. Run: pip install openai-whisper")
         return 1
 
-    from backend.audio.asr_attack import run_asr_attack, transcribe
+    from engine.audio.asr_attack import run_asr_attack, transcribe
 
     logger.info("Loading Whisper '%s' (CPU)...", args.model)
     model = whisper.load_model(args.model, device="cpu")

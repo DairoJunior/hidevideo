@@ -4,9 +4,9 @@
 import argparse
 import tempfile
 
-from backend.models.artifact_manifest import ModelManifest
-from backend.models.artifact_sync import ArtifactSynchronizer
-from backend.storage.object_store import ObjectStore
+from engine.models.artifact_manifest import ModelManifest
+from engine.models.artifact_sync import ArtifactSynchronizer
+from engine.storage.object_store import ObjectStore
 
 
 def main():

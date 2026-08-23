@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import torch
 
-from backend.core import device as device_module
+from engine.core import device as device_module
 
 
 class DeviceSelectionTests(unittest.TestCase):

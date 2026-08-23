@@ -16,7 +16,7 @@ from backend.config import (
     SUPPORTED_FORMATS,
     UPLOAD_DIR,
 )
-from backend.core.media_inspection import inspect_object
+from engine.core.media_inspection import inspect_object
 
 
 _IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}

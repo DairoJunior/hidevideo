@@ -14,7 +14,7 @@ class OfflineResourceTests(unittest.TestCase):
             (models / "yolo").mkdir()
             (models / "yolo" / "yolov8n.pt").touch()
 
-            from backend.core.model_paths import (
+            from engine.core.model_paths import (
                 clip_download_root,
                 resolve_yolo_weight,
                 whisper_download_root,
@@ -33,7 +33,7 @@ class OfflineResourceTests(unittest.TestCase):
 
     def test_missing_yolo_weight_stays_inside_configured_writable_cache(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            from backend.core.model_paths import resolve_yolo_weight
+            from engine.core.model_paths import resolve_yolo_weight
 
             with patch.dict(
                 os.environ,
@@ -50,7 +50,7 @@ class OfflineResourceTests(unittest.TestCase):
             executable = Path(temp_dir) / "ffmpeg"
             executable.touch()
 
-            from backend.core.ffmpeg_path import bundled_ffmpeg
+            from engine.core.ffmpeg_path import bundled_ffmpeg
 
             with patch.dict(
                 os.environ, {"ADVERSARIAL_VIDEO_FFMPEG": str(executable)}, clear=False

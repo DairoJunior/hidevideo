@@ -20,6 +20,7 @@ model_weights/
 # Uploads and jobs (runtime data)
 backend/uploads/
 backend/jobs/
+engine/jobs/
 
 # Auth data (users store + signing secret) — NEVER commit
 backend/auth/data/

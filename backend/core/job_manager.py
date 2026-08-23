@@ -3,79 +3,30 @@
 import logging
 import time
 import uuid
-from dataclasses import dataclass, field
-from enum import Enum
-from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from backend.config import JOBS_DIR
+from engine.jobs import Job, JobProgress, JobStatus  # noqa: F401 (re-exported)
+from engine.pipeline.orchestrator import ProgressSink
 
 logger = logging.getLogger(__name__)
 
 
-class JobStatus(str, Enum):
-    PENDING = "pending"
-    PROCESSING = "processing"
-    COMPLETED = "completed"
-    FAILED = "failed"
-    INTERRUPTED = "interrupted"
-    EXPIRED = "expired"
-    CANCELLED = "cancelled"
+class JobManagerSink(ProgressSink):
+    """Adapts the engine's ``ProgressSink`` protocol to the legacy, DB-backed
+    global ``job_manager``. Used by the CLI and the in-process/desktop caller,
+    which want ``run_pipeline`` to keep writing through ``job_manager`` exactly
+    as it always has — everyone else (a distributed worker, a one-off script)
+    passes its own sink or the engine's no-op default.
+    """
 
+    def progress(self, job_id, percent, stage):
+        job_manager.update_progress(job_id, percent=percent, stage=stage)
 
-@dataclass
-class JobProgress:
-    percent: float = 0.0
-    stage: str = ""
-    frame_current: int = 0
-    frame_total: int = 0
-    message: str = ""
+    def completed(self, job_id, results):
+        job_manager.mark_completed(job_id, results)
 
-
-@dataclass
-class Job:
-    job_id: str
-    video_id: str
-    # Id of the user who created the job. Used to enforce per-user access so
-    # one authenticated user cannot read another user's results/videos (IDOR).
-    owner_id: Optional[str] = None
-    status: JobStatus = JobStatus.PENDING
-    progress: JobProgress = field(default_factory=JobProgress)
-    config: Dict[str, Any] = field(default_factory=dict)
-    results: Optional[Dict[str, Any]] = None
-    error: Optional[str] = None
-    created_at: float = field(default_factory=time.time)
-    completed_at: Optional[float] = None
-    workspace_root: Optional[Path] = field(default=None, repr=False, compare=False)
-    result_object_key: Optional[str] = field(default=None, repr=False, compare=False)
-    result_storage_backend: Optional[str] = field(default=None, repr=False, compare=False)
-    attempt_count: int = field(default=0, repr=False, compare=False)
-
-    @property
-    def job_dir(self) -> Path:
-        path = (self.workspace_root or JOBS_DIR) / self.job_id
-        path.mkdir(parents=True, exist_ok=True)
-        return path
-
-    @property
-    def original_frames_dir(self) -> Path:
-        path = self.job_dir / "original_frames"
-        path.mkdir(parents=True, exist_ok=True)
-        return path
-
-    @property
-    def perturbed_frames_dir(self) -> Path:
-        path = self.job_dir / "perturbed_frames"
-        path.mkdir(parents=True, exist_ok=True)
-        return path
-
-    @property
-    def output_video_path(self) -> Path:
-        return self.job_dir / "output.mp4"
-
-    @property
-    def output_image_path(self) -> Path:
-        return self.job_dir / "output.png"
+    def failed(self, job_id, error_message):
+        job_manager.mark_failed(job_id, error_message)
 
 
 class JobManager:

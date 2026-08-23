@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from backend.models.worker_readiness import WorkerReadiness, warm_verified_artifacts
+from engine.models.worker_readiness import WorkerReadiness, warm_verified_artifacts
 from backend.workers.runner import WorkerRunner
 
 
