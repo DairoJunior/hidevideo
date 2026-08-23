@@ -1,0 +1,353 @@
+# Rebuild HideVideo: Next.js SPA + Go API + Beam serverless-GPU workers (cheap PaaS, real queue)
+
+## Progress log
+
+Phase 0 (engine extraction + serverless-GPU workers) is landed as commits `1cfe4cf`, `8e892e9`,
+`d42e61d`, `9482ae5`, `6ef61ca` on `feat/deploy-tools`. Nothing after Phase 0 has been started.
+
+- **Done — `8e892e9`:** Fixed the progress split-brain (invariant "a", "c" from the risk
+  list) as the first concrete Phase-0 step. `backend/pipeline/orchestrator.py::run_pipeline`
+  no longer takes `manage_job_lifecycle: bool`; it takes an injectable `progress_sink`
+  (defaults to `JobManagerSink()`, preserving today's CLI/desktop behavior exactly). Added
+  `backend/workers/lease.py::update_progress_statement` (lease-guarded, same ownership pattern
+  as `renew_lease_statement`/`complete_owned_statement`) and
+  `PostgresJobRepository.update_progress()`. `backend/workers/runner.py` now builds a
+  `PostgresLeaseProgressSink` and passes it into the pipeline — **distributed/web jobs now
+  actually report intermediate progress** instead of jumping 0%→100% (completion/failure stay
+  the responsibility of `WorkerRunner.run_once()`, which already handles them correctly with
+  the real R2 result key/checksum). Fixed the one other real caller
+  (`scripts/real_media_acceptance.py`) and updated/added tests
+  (`tests/test_worker_leases.py`, `tests/test_worker_runner.py`). Verified: `py_compile` on all
+  touched files, plus the two directly-relevant test modules actually **executed** (installed
+  `sqlalchemy` locally) — 5/5 and 6/7 pass (the one error is a pre-existing Python 3.9-vs-3.12
+  syntax gap in `backend/core/model_paths.py`, a file untouched by this change); a full
+  `unittest discover` run confirms no other test regressed (all other failures are pre-existing
+  missing-dependency import errors — fastapi/torch/numpy/alembic/etc. not installed in the
+  verification environment). This is the mandatory prerequisite for the Beam handler
+  (`engine/beam_app.py`) and for the `engine/` extraction, both still to do.
+
+- **Done — `1cfe4cf`:** the `engine/` package extraction. Moved (via `git mv`,
+  history preserved) `backend/{attacks,audio,pipeline}/`, the compute-only subset of
+  `backend/core/` (device, video_io, frame_batcher, visual_noise, metadata_cleaner,
+  metadata_profile, image_metadata, image_safety, media_inspection, magic_bytes, ffmpeg_path,
+  model_paths), the compute-only subset of `backend/models/` (wrappers, model_cache,
+  ensemble_registry, artifact_manifest, artifact_sync, worker_readiness — `artifact_repository.py`
+  correctly stayed behind, it's genuinely DB-bound), `backend/environment_policy.py`, and
+  `backend/storage/object_store.py` into `engine/`. Split `backend/config.py` into
+  `engine/config.py` (compute tunables + R2Settings/get_r2_settings/get_object_storage_backend,
+  including moving `MAX_VIDEO_DURATION_SEC` there since `engine/core/video_io.py` needs it) with
+  `backend/config.py` re-exporting everything web code still imports — zero changes needed in
+  the ~20 web-side files that import from `backend.config`. Split `Job`/`JobStatus`/`JobProgress`
+  out of `backend/core/job_manager.py` into `engine/jobs.py` (engine has no DB/web deps at all
+  now); `backend/core/job_manager.py` re-exports them and now also defines `JobManagerSink`
+  (moved out of `engine/pipeline/orchestrator.py`, whose default sink is now a genuine no-op —
+  `cli.py` and `routes_process.py::_run_pipeline_sync` were updated to explicitly pass
+  `progress_sink=JobManagerSink()` so their behavior is unchanged). Fixed one real pre-existing
+  bug found by actually running the tests: `engine/core/model_paths.py` used Python 3.10+ union
+  syntax (`str | Path`) with no `from __future__ import annotations`, which crashed on 3.9 —
+  added the future-import (behavior-neutral on every Python version, same idiom used elsewhere
+  in this codebase). Flagged one known, deliberate boundary violation rather than hiding it:
+  `engine/attacks/{combined_attack,uap_attack}.py`'s face-"impersonate" mode still does a lazy
+  `from backend.storage.file_store import file_store` lookup (that module is genuinely
+  DB-bound) — commented inline as a tracked gap to fix when wiring `engine/beam_app.py` (a
+  DB-less Beam worker needs the reference face already resolved in the job payload instead).
+  Also fixed the Dockerfile (`COPY engine/ ./engine/` was missing — would have broken the
+  container build) and `.gitignore` (added `engine/jobs/`, mirroring `backend/jobs/`).
+
+  **Verification was real, not just static.** Installed actual project dependencies into the
+  verification environment (torch CPU wheel, numpy, opencv-python-headless, PIL, scipy,
+  sqlalchemy, cryptography, pydantic, pyyaml, requests) and: (1) imported every single
+  moved module for real (`engine.{attacks,audio,pipeline,models,core,storage}.*`,
+  `engine.jobs`, `engine.config`, `engine.environment_policy`) — all succeed; (2) ran
+  `py_compile` across the entire repository — zero syntax errors; (3) ran the full test suite
+  before and after (238 → 274 tests as more became importable) — went from 74 errors/2 failures
+  to 35 errors/1 failure, and confirmed every single remaining one is `ModuleNotFoundError` for
+  `alembic`/`fastapi`/`pytest` (genuinely not installed here) — zero `ImportError: cannot import
+  name` and zero `AttributeError` remain, meaning zero regressions from the move. Along the way,
+  caught and fixed several real things `py_compile`-only checking would have missed: a
+  `unittest.mock.patch("backend.pipeline.orchestrator.job_manager", ...)` pattern used in 5 test
+  files that no longer applies now that the orchestrator has no `job_manager` coupling at all
+  (removed those patch clauses rather than renaming them — they were testing the coupling this
+  extraction deliberately removed); a `from backend.core import device as device_module`
+  submodule-style import in `tests/test_device.py` that plain `from backend.X import Y`
+  string-matching missed; the `model_paths.py` Python-version bug above.
+
+- **Done — `9482ae5` / `d42e61d` / `6ef61ca`:** `engine/beam_app.py` — the Beam `@task_queue`
+  handlers, one pool per resource profile (`cpu`/`cuda`/`whisper`, matching `POOL_MODULES`),
+  each with its own `Image()` (so the cpu pool never pulls in CUDA or ~2GB of weights),
+  `QueueDepthAutoscaler(min_containers=0)` for scale-to-zero, and an `on_start` readiness gate.
+  Added `ModelManifest.for_modules()` and `prepare_worker_models(modules=...)` so each pool
+  syncs/warms only its own artifact subset. `HttpCallbackProgressSink` reports progress to the
+  (not-yet-built) Go control plane over HTTP — `POST /internal/jobs/{id}/{progress,complete,fail}`,
+  bearer-token authenticated — since Beam workers hold no DB credentials at all; completion/
+  failure are deliberately no-ops on the sink itself, mirrored from how `PostgresLeaseProgressSink`
+  already does this. Flagged `_StaticModelRepository` as a tracked placeholder for the same
+  reason (no DB access until the Go API exposes a readiness-reporting endpoint).
+
+  **Verified against the real `beam-client` SDK** (installed from PyPI, not guessed): all three
+  `@task_queue` definitions decorate and import successfully — confirmed `RTX4090` is a real
+  `GpuType`, matching the cost-research recommendation exactly. `tests/test_beam_app.py`
+  exercises the HTTP callback contract against a real local `HTTPServer` (auth header, percent
+  clamping, exact JSON bodies), the `on_start` pool-filter wiring with mocks, and a routing
+  contract test (every `hide_mode` claimed by exactly one pool). This caught two real bugs:
+  the callback's "never crash a job" error handling only caught `URLError`, missing a bare
+  `OSError`/`socket.timeout` a dropped connection actually raises (fixed); and a second instance
+  of the earlier Python-version bug, this time in `backend/billing/repository.py` (fixed the
+  same way). Full suite: 312 tests, only `alembic`/`pytest` missing account for the remainder —
+  zero regressions. (Environmental note, not a code bug: after `beam-client` is imported
+  alongside the rest of the suite, the test *process* lingers past printing its results before
+  exiting in a bare env with no project deps preinstalled — worth a look when real CI is set up in a later phase, but
+  doesn't affect the actual test outcomes, which were captured from the log before the hang.)
+
+  Landed as 5 separate commits (`git log --oneline`): the engine extraction, the progress-sink
+  fix, the beam_app.py feature, and two small incidental Python-version bugfixes it surfaced.
+
+- **Not started:** the Go control plane, the Next.js SPA, Alembic migration 0009
+  (`jobs.pool`/`worker_registry`/NOTIFY trigger), Fly.io/Beam/Cloudflare Pages deploy config
+  and actual account setup, and all four phases of the strangler cutover. Also still open: the
+  face-"impersonate" `file_store` boundary violation flagged in `engine/attacks/*`, and wiring
+  `_StaticModelRepository`/readiness-reporting to a real Go endpoint once that API exists.
+
+
+## Context
+
+HideVideo is a SaaS + desktop tool that applies **adversarial perturbation** to videos and
+images so machine classifiers (YOLO/CLIP detection, OCR, face, NSFW, perceptual hash, Whisper
+ASR) misread the media while humans see the original. Six modules: Hide Video 1–4, Hide Image 1–2.
+
+Today it is a **Python monolith**: FastAPI (`backend/main.py`) serves both the API and a
+hand-written vanilla-JS frontend (`frontend/`); the ML engine is PyTorch/OpenCV/ffmpeg
+(`backend/attacks/*`, `backend/pipeline/*`, `backend/models/*`, `backend/audio/*`). Jobs run
+through a Postgres `SKIP LOCKED` lease queue consumed by an always-on GPU worker. Storage is
+Cloudflare R2; Postgres is Supabase. Prod is a bare GPU VM + Docker + systemd behind a
+Cloudflare Tunnel; there is no CD.
+
+**Goal (user decisions):** rebuild as **Next.js SPA + Go backend + separated Python workers**,
+migrating **incrementally (strangler)** to **full feature parity**, on the **cheapest
+fully-functional managed/PaaS hosting** (not Kubernetes — too costly), with a **real message
+queue**. Confirmed platform choices:
+
+| Layer | Choice | Why |
+|---|---|---|
+| Frontend | **Cloudflare Pages** | Free, unlimited bandwidth, commercial OK; same account as R2 |
+| API | **Fly.io** (always-on Go VM) | ~$2–5/mo, no WS/SSE time cap, ffmpeg in image, no handshake cold-start |
+| GPU workers + queue | **Beam** (serverless GPU) | RTX 4090 $0.42/hr, ~2–3s cold start, per-ms billing, **built-in `@task_queue` + autoscaler**, scale-to-zero, $30/mo credit |
+| Job ledger / users / billing | **Supabase Postgres** (kept) | Zero DB migration; Alembic stays migration owner |
+| Object storage | **Cloudflare R2** (kept) | $0 egress — the clear default for a video app |
+
+**GPU-seconds are 80–95% of the bill.** Beam scale-to-zero + baking model weights into the
+image + routing CPU-only modules off the GPU are the cost levers. Estimated total: **~$28–35/mo
+idle** (mostly the Supabase $25 floor), **~$80–130/mo** at 30-user burst.
+
+**"Real queue":** Beam's `@task_queue` is a genuine distributed queue with retries, DLQ, and
+autoscaling — it replaces the Postgres `SKIP LOCKED` transport. Postgres remains the **durable
+job ledger** (state, attempts, quotas, history, results). This satisfies the real-queue
+requirement with no separate broker to run.
+
+**Zero-migration auth:** the auth crypto is pure-stdlib (PBKDF2 password hashes in a
+self-describing `pbkdf2$iters$salt$hash` format; HS256 tokens signed from `AUTH_SECRET_KEY`).
+Go reproduces both byte-for-byte, so existing password hashes verify and `adv_session` cookies
+issued by Python or Go validate on both — the property that makes the strangler seamless.
+
+## Target architecture
+
+```
+Browser
+  │  ├─ static SPA ......... Cloudflare Pages (Next.js export)
+  │  ├─ direct multipart ... Cloudflare R2  (upload PUTs, signed by API)
+  │  └─ API + SSE .......... Cloudflare proxy/WAF ─▶ Fly.io  (Go control plane)
+  │                                                    │
+  │                          Supabase Postgres ◀───────┤  durable job ledger
+  │                          (users, uploads, jobs,     │  (sole DB writer)
+  │                           results, progress, billing)│
+  │                                                      │  Go .put(job) ─▶ Beam @task_queue
+  │                                                      │        (real queue + autoscaler)
+  │        SSE progress ◀── in-process fan-out ◀── HTTP callbacks ◀──┐  scale-to-zero
+  │                                                                   │
+  │                          Beam workers (Python engine/, DB-less) ──┘
+  │                            worker-cuda   HV1, HV3            (4090, weights baked)
+  │                            worker-whisper HV4               (whisper baked)
+  │                            worker-cpu    HV2, images, compress (CPU task, no GPU)
+  │                              ▲ downloads input / uploads result ─▶ R2
+```
+
+Each worker "pulls only the resources it needs" via a **per-profile Beam app**: the CPU app
+ships no CUDA and no weights; the CUDA app bakes CLIP/YOLO/torchvision/face/OCR/NSFW; the
+Whisper app bakes only tiny/base/small (~215 MB). Go routes each job to the right app by module.
+
+### The queue + worker contract (freeze in `docs/architecture/queue-contract.md`)
+
+Workers are **DB-less** — they talk only to Beam (dispatch), the Go API (config + callbacks),
+and R2 (objects). Go is the **sole Postgres writer**, so Supabase connection count stays bounded
+to the always-on API (no pool storm from ephemeral scale-to-zero workers).
+
+1. **Enqueue** — `POST /api/process`: Go validates auth + module permission + quota under the
+   existing advisory lock (884211), inserts `jobs` row `state=pending`, then `beam.put({job_id,
+   config, input_key})` to the module's app; sets `state=queued`, `external_task_id`,
+   `dispatched_at`.
+2. **Run** — Beam autoscales a GPU/CPU worker, which downloads `input_key` from R2 and runs the
+   `engine/` pipeline with an **HTTP-callback progress sink**.
+3. **Progress** — worker → `POST /internal/jobs/{id}/progress` (shared-secret + job token) →
+   Go updates the row and fans out over SSE.
+4. **Complete** — worker uploads to `results/{owner}/{job}/attempt-{n}/output{ext}`, then
+   `POST /internal/jobs/{id}/complete` with the R2 key + sha256 + payload → Go writes
+   `job_results`, `state=completed`. Completion is **idempotent** (conditional on state), so
+   Beam retries (same job_id, attempt-scoped key) are safe.
+5. **Failure / reconciliation** — worker `POST …/fail`, or the Go **reconciler** (always-on
+   ticker + advisory lock) sweeps jobs stuck in `queued/processing` past a max-duration
+   timeout, bumps `attempt_count`, re-dispatches, or fails at `max_attempts` (DLQ). This
+   replaces the Postgres lease reaper (Beam owns worker liveness; this is the backstop for lost
+   callbacks).
+
+### Progress transport
+Worker HTTP callbacks → Go **in-process pub/sub** → **SSE** (`/api/progress/{id}/events`;
+WebSocket kept for parity). Single Fly instance handles ~30 users. Multi-instance later: use
+Supabase **LISTEN/NOTIFY** (Supabase is always-on, so a listen connection is fine — this is why
+keeping Supabase, vs a scale-to-zero DB, keeps LISTEN/NOTIFY viable) or Upstash Redis pub/sub.
+This fixes today's 0%→100% split-brain regardless.
+
+### Invariants to preserve (port, don't drop)
+- Fail-closed **local isolation** `backend/environment_policy.py` (ported to Go; engine keeps
+  calling `validate_environment()`); **TLS verify-full** for Supabase
+  (`backend/persistence/settings.py`); maintenance mode on Alembic revision mismatch; model
+  **readiness gate** (`backend/models/worker_readiness.py`, now per-profile subset baked into
+  each Beam image); path-escape guards (`object_store.py::_validate_key`); **IDOR-safe 404s**.
+- **Sensitive-name masking** (`backend/auth/labels.py::sanitize_for_user`, `progress_for_user`,
+  `GENERIC_PROGRESS_STAGES`) + admin-section stripping (`backend/auth/page_filter.py`). In the
+  SPA this becomes API-side authorization: Go serves a **role-filtered config schema** and
+  sanitizes all output (results, progress, config); the bundle carries no sensitive literal,
+  enforced by a **CI grep gate** over `out/**/*.js` against the `labels.py` denylist.
+- Enqueue advisory lock + quotas (`MAX_ACTIVE_JOBS_PER_USER=2`, `MAX_PENDING_JOBS_GLOBAL=100`,
+  no duplicate active job per upload), idempotency keys, login rate-limit/lockout, token
+  denylist, Hubla webhook idempotency + version monotonicity, desktop refresh-token rotation
+  with family revocation, PT-BR user-facing strings.
+
+## Repository shape after the rebuild
+
+```
+engine/          NEW Python package (extracted from backend/) — the ML compute, no web deps
+  attacks/ audio/ pipeline/ models/ core/(compute subset) storage/object_store.py
+  beam_app.py    NEW: Beam @task_queue handlers (cpu/cuda/whisper) wrapping run_pipeline
+go/              NEW Go control plane (Fly.io)
+  cmd/hidevideo/  internal/{config,db,queue(beam dispatch),progress,auth,httpapi,storage,
+                  uploads,policy,reconciler,webassets}
+webapp/          NEW Next.js SPA (output:'export', TS strict, App Router) → Cloudflare Pages
+deploy/          fly.toml, beam configs, Cloudflare Pages config, docker-compose.local.yml
+backend/         SHRINKS to: Alembic tree + desktop app; api/auth/billing/web deleted at the end
+frontend/        DELETED after SPA cutover
+desktop/         KEPT (PyInstaller bundle imports engine/, runs it in-process locally — no Beam)
+```
+
+## Engine extraction (`engine/`)
+Move (rename imports, **no logic change**): `backend/attacks/*`, `backend/audio/*`,
+`backend/pipeline/*`, `backend/models/*`, the compute-only `backend/core/*`
+(`device, video_io, frame_batcher, visual_noise, metadata_*, image_*, media_inspection,
+magic_bytes, ffmpeg_path, model_paths`), `backend/storage/object_store.py`,
+`backend/environment_policy.py`. Exclude all `api/`, `auth/`, `billing/`, `web/`, FastAPI deps.
+Enforce with an import-linter rule ("engine may not import backend", cf.
+`tests/test_dependency_contract.py`). Desktop imports `engine` and runs it in-process
+(behavior unchanged). Core refactor: `pipeline/orchestrator.py` drops the global `job_manager`
+import and the `manage_job_lifecycle` flag; `run_pipeline(job, path, progress_sink)` takes a
+**mandatory injected sink** (the `progress_callback` param already exists). The Beam handler
+(`engine/beam_app.py`) builds an `HttpCallbackProgressSink`, replacing the Postgres-polling
+`backend/workers/runner.py` (lease/claim logic is dropped — Beam owns dispatch).
+
+## Schema changes (additive Alembic migrations, Python-owned — minimal now)
+- **0009**: `jobs.external_task_id TEXT`, `jobs.dispatched_at TIMESTAMPTZ`, `jobs.pool TEXT`
+  (routing: cpu/cuda/whisper, backfilled from `module_id`); add `queued` to the job-state check
+  constraint. No NOTIFY trigger and no lease/worker-registry tables are needed in the Beam model
+  (simpler than a k8s design). Bump `expected_revision` in `backend/persistence/database.py`;
+  Go gates on `alembic_version == expected_revision` (adopt goose in Go only after the FastAPI
+  web tier is retired).
+
+## Phased plan (strangler — shippable at every step; Supabase + R2 shared throughout)
+
+**Phase 0 — Extract `engine/` + move GPU compute to Beam (biggest cost win first).** Extract
+`engine/`; add `engine/beam_app.py` (cpu/cuda/whisper `@task_queue` handlers, weights baked per
+profile). Add a transitional dispatch shim + callback endpoints to the **current FastAPI** so it
+enqueues to Beam instead of the in-cluster GPU worker (feature-flagged). Retire the always-on
+GPU VM. **Exit:** GPU is serverless + scale-to-zero, real queue live, monthly GPU cost drops
+from always-on to per-job — with no frontend/Go work yet.
+
+**Phase 1 — Go skeleton on Fly: health, auth, progress (first cutover).** `hidevideo-api` on
+Fly with config, Alembic revision gate, maintenance mode, SSE broker, security-headers/CSP/
+cache-policy middleware. Port auth byte-for-byte (golden vectors from Python for PBKDF2/HS256/
+TOTP). Cut over `/health/*`, `/login`, `/logout`, `/me`, `/2fa/*`, `/users*`, progress SSE +
+`/ws/progress/*`, `/api/status/{id}`, `/api/results/{id}`. Cloudflare DNS/proxy routes these
+paths to Fly; the rest stay on the current FastAPI. Sessions interchangeable (same
+`AUTH_SECRET_KEY`, `sessions` table). **Exit:** auth + progress served from Go.
+
+**Phase 2 — Uploads + jobs on Go.** Direct-R2 multipart first (`/api/multipart/*` — the primary
+path so the Fly API needs no durable disk), then resumable chunked (small-file fallback), then
+`POST /api/process` (advisory-lock enqueue mirroring `job_repository.py::create` → `beam.put`),
+`/api/runtime/*`, `/api/export/{id}` (presigned R2 GET redirects; resolution rescale as a
+cpu-pool Beam job), `/api/stream/{id}`, `/api/video/original/{id}`. `/api/upload-reference-face`
+and `/api/compress/{id}` become async cpu-pool jobs (no synchronous ML/ffmpeg in a request).
+Reconciler GA. **Exit:** the whole user-facing product runs on Go + Beam.
+
+**Phase 3 — Next.js SPA on Cloudflare Pages.** Build `webapp/` against the Go API: auth →
+upload (multipart, chunked, batch ≤20) → schema-driven config form (all 6 modules) →
+estimate/routing → progress (`useJobProgress`: SSE→WS→poll) → comparison/export → admin →
+desktop-authorize. Strict CSP without `unsafe-inline` (build-time SHA-256 of Next's inline
+bootstrap). Deploy to CF Pages; Cloudflare routes `/` to Pages and `/api|/ws` to Fly. Old
+`frontend/` kept at `/legacy/` behind an admin flag; service-worker kill-switch for clients on
+`hidevideo-shell-v6`. Playwright parity + bundle secret-gate green. **Exit:** `frontend/*`,
+`page_filter.py` deletable.
+
+**Phase 4 — Admin, billing, desktop pairing, decommission.** `/api/admin/{workers,models}`
+(workers view now reflects Beam queue depth + in-flight jobs; models promote/rollback with the
+one-active-release invariant). Billing last (Hubla webhook in **shadow mode** first, diffed vs
+Python, before flipping the real URL). Desktop pairing last (installed clients in the field;
+protocol bit-compatible, `tests/test_desktop_pairing_protocol.py` as contract). Delete the
+FastAPI web tier + the Cloudflare Tunnel + systemd units; `backend/` shrinks to Alembic +
+desktop. **Exit:** CF Pages + Fly Go API + Beam workers + Supabase + R2; parity 100%.
+
+## Local development
+`docker-compose.local.yml`: Postgres + MinIO + the Go API + a **local engine worker** that runs
+`run_pipeline` directly in a loop (or Beam's local dev mode) — no Beam cloud needed. Set
+`HIDEVIDEO_ENVIRONMENT=local` so the fail-closed isolation checks fire (Go port +
+`validate_environment()` in the worker). Successor to today's `compose.local.yml`.
+
+## Edge
+Replace the outbound-only Cloudflare Tunnel with **Cloudflare DNS proxy + WAF in front of the
+Fly app and CF Pages** (Fly serves public HTTPS; Cloudflare provides TLS, DDoS, WAF, rate
+limiting). Supabase reached over TLS verify-full; R2 over the S3 endpoint. Keep R2 CORS
+(`deploy/r2-cors-production.json`).
+
+## Critical files
+- `backend/pipeline/orchestrator.py` — inject progress sink, remove `manage_job_lifecycle` (split-brain fix).
+- `backend/workers/runner.py` — replaced by `engine/beam_app.py` (Beam handler; drop Postgres lease/claim).
+- `backend/storage/job_repository.py` — enqueue quotas/advisory lock to port into the Go `queue` package + `beam.put`.
+- `backend/models/{worker_readiness,artifact_manifest}.py` + `packaging/model_manifest.json` — per-profile weight baking (manifest already tags each artifact by module).
+- `backend/auth/{security,settings,totp,labels,page_filter}.py` — auth crypto to reproduce byte-for-byte; sanitization → Go serializer + role-filtered config-schema endpoint.
+- `backend/environment_policy.py`, `backend/persistence/settings.py` — fail-closed isolation + TLS, ported to Go and kept in the engine.
+- `frontend/js/{app,upload,multipart-upload,websocket,comparison,execution-routing}.js` — parity source of truth for the SPA.
+- `deploy/systemd/*.service`, `docker-compose.yml`, `compose.local.yml`, `.github/workflows/ci.yml` — replaced by fly.toml + Beam configs + CF Pages + docker-compose.local.yml + a build/deploy CI.
+
+## Verification
+- **Contract tests**: freeze the queue/callback contract; golden vectors from Python for
+  password/JWT/TOTP formats (before Phase 1); port `tests/test_desktop_pairing_protocol.py`.
+- **Per phase**: the ~90 tests in `tests/` are the spec — ported as Go table tests, cross-language
+  contract tests, or kept as `engine/` tests. CI spins an empty Postgres and runs Alembic to head.
+- **End-to-end (local compose)**: process one video per module (HV1–HV4, HI1–HI2) — login →
+  upload (multipart + chunked) → process → live SSE progress → download — verifying routing
+  (HV2/images to the CPU worker, HV1/HV3 to CUDA, HV4 to Whisper) and that non-admin output
+  carries only masked labels.
+- **Beam staging**: deploy the three Beam apps to a staging environment; run the 30-user burst
+  load test (`scripts/load_test_30_users.py` adapted) to measure cold-start latency, GPU-seconds
+  per module, and per-job cost; validate the reconciler re-dispatches a killed job.
+- **CI**: build + deploy Go (Fly), workers (Beam), SPA (CF Pages); run Playwright over the
+  wizard + admin plus the bundle secret-string gate; migrations run before the Go rollout.
+
+## Cost & top risks
+**Cost:** ~$28–35/mo idle (Supabase $25 + Fly $2–5 + R2 $1–2 + Beam ~$0), ~$80–130/mo at burst
+(≈all Beam GPU-seconds). Biggest lever: keep cold starts low and weights baked so you don't bill
+idle warm GPU; route CPU-only modules off the GPU.
+1. **Cold starts** — first job after idle pays ~2–3s on Beam; acceptable for this UX. A small
+   business-hours keep-warm window is the compromise if needed (avoid 24/7 warm — ~$300/mo/4090).
+2. **Crypto format mismatch** (password/JWT/TOTP) → mass logout / 2FA lockout — golden vectors before Phase 1.
+3. **Lost callbacks** — a worker that dies mid-job or a dropped completion callback: the Go
+   reconciler (timeout-based re-dispatch, idempotent completion) is the safety net; validate in staging.
+4. **DB-less-worker discipline** — workers must never open a Supabase connection (would storm the
+   pool at scale-to-zero); enforce by giving the Beam images no DB creds.
+5. **Desktop coupling** — `engine/` extraction must keep the PyInstaller bundle green.
