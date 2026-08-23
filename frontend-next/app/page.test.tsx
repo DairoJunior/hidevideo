@@ -1,8 +1,8 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import Page from "./page";
 
-it("renders the five-stage HideVideo workspace", () => {
+it("renders the five-stage HideVideo workspace", async () => {
   render(<Page />);
   expect(screen.getByRole("main", { name: "Configurar proteção" })).toBeInTheDocument();
   const rail = within(screen.getByRole("navigation", { name: "Etapas da proteção" }));
@@ -11,4 +11,5 @@ it("renders the five-stage HideVideo workspace", () => {
   expect(rail.getByText("Ajustes")).toBeInTheDocument();
   expect(rail.getByText("Destino")).toBeInTheDocument();
   expect(rail.getByText("Processamento")).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByText("STUDIO DE PROTEÇÃO")).toBeInTheDocument());
 });
