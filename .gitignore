@@ -54,6 +54,7 @@ Thumbs.db
 frontend-next/node_modules/
 frontend-next/.next/
 frontend-next/coverage/
+frontend-next/*.tsbuildinfo
 
 # Local verification reports and real-media outputs
 artifacts/*

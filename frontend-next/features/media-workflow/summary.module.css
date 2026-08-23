@@ -1,0 +1,7 @@
+.summary { position: sticky; top: 20px; display: grid; align-content: start; gap: 16px; padding: 22px; border: 1px solid var(--line); border-radius: 20px; background: rgba(17,22,33,.95); box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+.summary h2 { margin: 0; font: 700 1.25rem var(--font-display), sans-serif; }
+.facts { display: grid; gap: 10px; margin: 0; }
+.facts div { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+.facts dt { color: var(--muted); }.facts dd { margin: 0; text-align: right; }
+.action { width: 100%; }
+@media (max-width: 900px) { .summary { position: sticky; bottom: 0; top: auto; z-index: 10; border-radius: 18px 18px 0 0; } .facts { display: none; } }
