@@ -6,7 +6,7 @@
 
 **Architecture:** A new `frontend-next/` App Router application runs beside the unchanged `frontend/` legacy UI and consumes the existing FastAPI contracts. Pure workflow state, preset resolution, and role-aware copy are isolated from React; client components compose them into a dynamic five-stage workspace. Phase 1 is exercised locally on port 3000 against FastAPI on port 8000, while public activation remains behind an explicit security and health gate.
 
-**Tech Stack:** Next.js 16.2.11 Active LTS, React 19.2.7, TypeScript 5.9.2, Vitest 3.2.4, Testing Library React 16.3.0, CSS Modules/global design tokens, existing FastAPI APIs and WebSocket progress.
+**Tech Stack:** Next.js 16.3.2, React 19.2.7, TypeScript 5.9.2, Vitest 3.2.7, Testing Library React 16.3.0, CSS Modules/global design tokens, existing FastAPI APIs and WebSocket progress.
 
 **Spec:** `docs/superpowers/specs/2026-08-23-nextjs-frontend-migration-design.md`
 
@@ -19,7 +19,7 @@
 - FastAPI remains authoritative for authentication, roles, quotas, module access, execution policy, processing, results, and downloads.
 - Every preset must resolve to an explicit versioned request configuration and pass backend validation.
 - All interactive choices use semantic controls, visible focus, keyboard operation, WCAG AA contrast, 44 px targets, and reduced-motion support.
-- Public production activation is forbidden on Next.js 16.2.11 because Next.js announced a critical security release for 2026-08-26. Activation requires the released patched version, a fresh dependency audit, and all Phase 1 gates passing again.
+- Public production activation is forbidden on Next.js 16.3.2 because Next.js announced a critical security release for 2026-08-26. Activation requires the released patched version, a fresh dependency audit, and all Phase 1 gates passing again.
 - Commit `frontend-next/package-lock.json`; all direct dependencies use exact versions.
 - Existing unrelated working-tree changes must not be included in Phase 1 commits.
 
@@ -179,7 +179,7 @@ Use these exact runtime dependencies:
 
 ```json
 {
-  "next": "16.2.11",
+  "next": "16.3.2",
   "react": "19.2.7",
   "react-dom": "19.2.7"
 }
@@ -196,7 +196,7 @@ Use these exact development dependencies:
   "@types/react-dom": "19.1.7",
   "jsdom": "26.1.0",
   "typescript": "5.9.2",
-  "vitest": "3.2.4"
+  "vitest": "3.2.7"
 }
 ```
 
