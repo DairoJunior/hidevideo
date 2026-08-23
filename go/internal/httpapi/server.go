@@ -26,11 +26,19 @@ type ReadinessChecker interface {
 type Server struct {
 	cfg       config.Config
 	readiness ReadinessChecker
+	jobs      JobWriter
 	log       *slog.Logger
 }
 
-func New(cfg config.Config, readiness ReadinessChecker, log *slog.Logger) *Server {
-	return &Server{cfg: cfg, readiness: readiness, log: log}
+// New builds the server. readiness is wrapped in a short-lived cache so the
+// maintenance gate cannot turn a slow database into a per-request pile-up.
+func New(cfg config.Config, readiness ReadinessChecker, jobWriter JobWriter, log *slog.Logger) *Server {
+	return &Server{
+		cfg:       cfg,
+		readiness: newCachedReadiness(readiness, 5*time.Second),
+		jobs:      jobWriter,
+		log:       log,
+	}
 }
 
 // Handler builds the router.
@@ -42,7 +50,12 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", s.handleLive)
 	mux.HandleFunc("GET /health/ready", s.handleReady)
-	return s.withSecurityHeaders(mux)
+	s.registerInternalRoutes(mux)
+
+	// Order matters: the maintenance gate runs before any handler so no route
+	// touches the database while it is unusable, and the security headers wrap
+	// everything including the gate's own 503.
+	return s.withSecurityHeaders(s.withMaintenanceGate(mux))
 }
 
 // livePayload matches the Python response byte-for-byte in shape, because

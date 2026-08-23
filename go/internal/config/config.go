@@ -56,6 +56,11 @@ type Config struct {
 	// hold no database credentials, so this is the only thing standing between
 	// an unauthenticated caller and a job-state write.
 	InternalToken string
+
+	// Label recorded on job_results.storage_backend. The worker does not know
+	// which bucket this deployment points at, so the control plane supplies it.
+	// Mirrors engine/config.py::get_object_storage_backend.
+	ObjectStorageBackend string
 }
 
 // IsolationError marks a refusal by the local-isolation guard, so the caller
@@ -80,13 +85,14 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 	}
 
 	cfg := Config{
-		Environment:   strings.ToLower(get("HIDEVIDEO_ENVIRONMENT")),
-		Addr:          firstNonEmpty(get("HIDEVIDEO_API_ADDR"), ":8080"),
-		DatabaseURL:   get("DATABASE_URL"),
-		AuthSecret:    []byte(get("AUTH_SECRET_KEY")),
-		CookieName:    firstNonEmpty(get("AUTH_COOKIE_NAME"), "adv_session"),
-		CookieSecure:  get("AUTH_COOKIE_SECURE") == "1",
-		InternalToken: get("HIDEVIDEO_INTERNAL_API_TOKEN"),
+		Environment:          strings.ToLower(get("HIDEVIDEO_ENVIRONMENT")),
+		Addr:                 firstNonEmpty(get("HIDEVIDEO_API_ADDR"), ":8080"),
+		DatabaseURL:          get("DATABASE_URL"),
+		AuthSecret:           []byte(get("AUTH_SECRET_KEY")),
+		CookieName:           firstNonEmpty(get("AUTH_COOKIE_NAME"), "adv_session"),
+		CookieSecure:         get("AUTH_COOKIE_SECURE") == "1",
+		InternalToken:        get("HIDEVIDEO_INTERNAL_API_TOKEN"),
+		ObjectStorageBackend: firstNonEmpty(strings.ToLower(get("OBJECT_STORAGE_BACKEND")), "r2"),
 	}
 
 	if err := ValidateIsolation(get); err != nil {
@@ -101,6 +107,13 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 		// not get to invent one, because a fresh secret invalidates every
 		// existing session.
 		return Config{}, errors.New("config: AUTH_SECRET_KEY is required")
+	}
+	switch cfg.ObjectStorageBackend {
+	case "disk", "s3-local", "r2":
+	default:
+		// engine/config.py raises on an unrecognised value rather than
+		// defaulting, so a typo cannot silently mislabel stored artifacts.
+		return Config{}, errors.New("config: OBJECT_STORAGE_BACKEND must be disk, s3-local or r2")
 	}
 	if err := requireVerifiedTLS(cfg.DatabaseURL, cfg.Environment, get); err != nil {
 		return Config{}, err

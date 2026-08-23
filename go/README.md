@@ -55,13 +55,41 @@ deployable artifact.
 variable during the cutover and pgx cannot parse the driver suffix. Keeping one
 variable avoids two that must never drift apart.
 
-## Behaviour differences from the Python app worth knowing
+## Worker callbacks
 
-- **Startup with an unreachable database.** Python boots and serves a
-  maintenance page; this refuses to start. On a platform that keeps the
-  previous release running until the new one is healthy that is the safer
-  default, but it does mean a database blip during a deploy fails the deploy.
-  Serving maintenance instead is still open.
+`engine/beam_app.py` holds no database credentials, so it reports job state
+over HTTP to these endpoints, authenticated by `HIDEVIDEO_INTERNAL_API_TOKEN`:
+
+    POST /internal/jobs/{id}/progress   {worker_id, percent, stage}
+    POST /internal/jobs/{id}/complete   {worker_id, object_key, byte_size, checksum, payload}
+    POST /internal/jobs/{id}/fail       {worker_id, error}
+
+They are private to the worker platform and must never be published through
+the edge router. With no token configured they refuse every request rather
+than allowing an unauthenticated write path into job state.
+
+Retries are expected — Beam retries tasks — so a callback for an
+already-finished job answers `200 {"applied": false}` rather than an error the
+worker would keep retrying. `applied: false` means "recognised and ignored".
+
+Everything here targets Alembic revision 0008. There is no `queued` state and
+no lease for a Beam worker to hold, so transitions are guarded on the current
+state (`pending -> processing -> completed|failed`) and nothing moves a job out
+of a terminal state. The first progress callback is what promotes a job to
+`processing` and stamps `started_at` — the Beam equivalent of the old lease
+claim.
+
+## Behaviour notes
+
+- **Startup with an unreachable database.** The process boots, logs a warning,
+  and serves maintenance (503 with `Retry-After`) on everything except
+  `/health/live` and `/health/ready`, then starts serving as soon as the
+  database returns — no restart needed. Matches the Python app rather than
+  failing the deploy over a transient blip. Verified by pausing the database
+  container: a fresh server still boots, and recovers on its own once it is
+  unpaused.
+- **Readiness is cached for 5s** (`MaintenanceController.cache_seconds` in
+  Python), so a slow database cannot be turned into a per-request pile-up.
 - **`direct_r2_upload` / `desktop_pairing`** in `/health/ready` report this
   app's own feature state, so they read false until those surfaces are cut
   over. The Python app reports its own flags.

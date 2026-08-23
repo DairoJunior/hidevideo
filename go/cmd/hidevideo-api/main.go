@@ -18,6 +18,7 @@ import (
 	"github.com/DairoJunior/hidevideo/go/internal/config"
 	"github.com/DairoJunior/hidevideo/go/internal/db"
 	"github.com/DairoJunior/hidevideo/go/internal/httpapi"
+	"github.com/DairoJunior/hidevideo/go/internal/jobs"
 )
 
 func main() {
@@ -44,27 +45,34 @@ func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	dialCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-
-	pool, err := db.Open(dialCtx, cfg.DatabaseURL, config.ExpectedRevision)
+	// A malformed DSN is fatal; an unreachable database is not. The pool
+	// connects lazily so the process can come up, report 503 on /health/ready
+	// and start serving as soon as the database returns — matching the Python
+	// app, which boots and serves a maintenance response rather than exiting.
+	pool, err := db.Open(cfg.DatabaseURL, config.ExpectedRevision)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
 
-	// Report the schema state once at boot. Starting on the wrong revision is
-	// not fatal — /health/ready returns 503 and the orchestrator withholds
-	// traffic — but it should be loud in the logs.
-	if readiness := pool.Check(dialCtx); !readiness.Ready {
-		log.Warn("database not ready at startup",
+	// Report the schema state once at boot. Neither an unreachable database nor
+	// a revision mismatch is fatal — the maintenance gate withholds traffic and
+	// /health/ready reports 503 — but it should be loud in the logs.
+	probeCtx, cancelProbe := context.WithTimeout(ctx, 5*time.Second)
+	if readiness := pool.Check(probeCtx); !readiness.Ready {
+		log.Warn("starting without a ready database; serving maintenance until it recovers",
 			slog.String("reason", readiness.Reason),
 			slog.String("revision", readiness.Revision))
+	}
+	cancelProbe()
+
+	if cfg.InternalToken == "" {
+		log.Warn("HIDEVIDEO_INTERNAL_API_TOKEN is unset; worker callbacks will be refused")
 	}
 
 	server := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           httpapi.New(cfg, pool, log).Handler(),
+		Handler:           httpapi.New(cfg, pool, jobs.NewStore(pool.Pool()), log).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		// No WriteTimeout: the progress endpoint will stream server-sent
 		// events, and a write deadline would sever long-lived streams.

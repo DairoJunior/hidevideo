@@ -22,7 +22,7 @@ func newServer(t *testing.T, readiness db.Readiness, cfg config.Config) http.Han
 	// Discard logs: the 503 paths log a warning by design and that is not what
 	// these tests are asserting.
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return New(cfg, fakeReadiness{readiness}, log).Handler()
+	return New(cfg, fakeReadiness{readiness}, &fakeJobWriter{}, log).Handler()
 }
 
 func get(t *testing.T, handler http.Handler, path string) (*http.Response, map[string]any) {

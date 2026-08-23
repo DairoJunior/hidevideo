@@ -32,28 +32,34 @@ type Pool struct {
 	expectedRevision string
 }
 
-// Open connects and verifies the connection is usable.
+// Open prepares the pool. It deliberately does *not* require the database to
+// be reachable.
+//
+// A malformed DSN is a configuration error and fatal — the process can never
+// work. An unreachable database is a transient condition: the Python app boots
+// and serves a maintenance response in that case, and a server that refused to
+// start would turn a brief database blip during a rollout into a failed deploy.
+// pgxpool connects lazily, so the pool becomes usable the moment the database
+// returns, and /health/ready reports the state until then.
 //
 // The pool is kept deliberately small. Supabase sits behind a connection
 // pooler and the Python app already runs with 5+2 per process; a Go server
 // with a large pool would happily exhaust the shared budget that the workers
 // and the Python app also draw on.
-func Open(ctx context.Context, databaseURL, expectedRevision string) (*Pool, error) {
+func Open(databaseURL, expectedRevision string) (*Pool, error) {
 	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		return nil, err
 	}
 	cfg.MaxConns = 8
-	cfg.MinConns = 1
+	// Hold nothing open while idle, so an unreachable database does not keep a
+	// failing connection attempt in flight.
+	cfg.MinConns = 0
 	cfg.MaxConnLifetime = 30 * time.Minute
 	cfg.MaxConnIdleTime = 5 * time.Minute
 
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
 	if err != nil {
-		return nil, err
-	}
-	if err := pool.Ping(ctx); err != nil {
-		pool.Close()
 		return nil, err
 	}
 	return &Pool{pool: pool, expectedRevision: expectedRevision}, nil
