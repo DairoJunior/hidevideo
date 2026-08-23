@@ -1,0 +1,132 @@
+// Package httpapi holds the control plane's HTTP surface.
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/DairoJunior/hidevideo/go/internal/config"
+	"github.com/DairoJunior/hidevideo/go/internal/db"
+)
+
+// ReadinessChecker reports whether the database is reachable and on the schema
+// this build expects. Narrowed to an interface so the handlers can be tested
+// without a live database — the 503 paths are the ones most worth covering and
+// the hardest to reproduce against a healthy one.
+type ReadinessChecker interface {
+	Check(ctx context.Context) db.Readiness
+}
+
+// Server wires the routes. Kept small and explicit rather than pulling in a
+// framework: the surface is plain REST plus one streaming endpoint, and
+// net/http covers that.
+type Server struct {
+	cfg       config.Config
+	readiness ReadinessChecker
+	log       *slog.Logger
+}
+
+func New(cfg config.Config, readiness ReadinessChecker, log *slog.Logger) *Server {
+	return &Server{cfg: cfg, readiness: readiness, log: log}
+}
+
+// Handler builds the router.
+//
+// Routes are added here as they are cut over from FastAPI; anything not listed
+// stays with the Python app, which the edge continues to route to. See
+// docs/plans/rebuild-spa-go-beam.md for the intended order.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health/live", s.handleLive)
+	mux.HandleFunc("GET /health/ready", s.handleReady)
+	return s.withSecurityHeaders(mux)
+}
+
+// livePayload matches the Python response byte-for-byte in shape, because
+// existing probes and the compose healthcheck read it.
+type livePayload struct {
+	Status string `json:"status"`
+}
+
+func (s *Server) handleLive(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, livePayload{Status: "alive"})
+}
+
+// readyPayload mirrors backend/api/routes_health.py::ready. Revision is a
+// pointer so an unreachable database serialises as `null`, which is what the
+// Python version emits (its dataclass default is None).
+type readyPayload struct {
+	Ready          bool    `json:"ready"`
+	Reason         string  `json:"reason"`
+	Revision       *string `json:"revision"`
+	DirectR2Upload bool    `json:"direct_r2_upload"`
+	DesktopPairing bool    `json:"desktop_pairing"`
+}
+
+func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
+	// Bound the check so a hung database cannot pile up probe requests.
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+
+	readiness := s.readiness.Check(ctx)
+
+	var revision *string
+	if readiness.Revision != "" {
+		revision = &readiness.Revision
+	}
+
+	status := http.StatusOK
+	if !readiness.Ready {
+		// Fail closed: a rollout must not take traffic on a schema it does not
+		// agree with.
+		status = http.StatusServiceUnavailable
+		s.log.Warn("readiness check failed",
+			slog.String("reason", readiness.Reason),
+			slog.String("revision", readiness.Revision),
+			slog.String("expected", config.ExpectedRevision))
+	}
+
+	writeJSON(w, status, readyPayload{
+		Ready:    readiness.Ready,
+		Reason:   readiness.Reason,
+		Revision: revision,
+		// These report the Go app's own feature state. Both are false until
+		// the corresponding surfaces are cut over from FastAPI.
+		DirectR2Upload: false,
+		DesktopPairing: false,
+	})
+}
+
+// withSecurityHeaders applies the headers the Python app sets in
+// backend/main.py. They belong on every response, including errors, so this
+// wraps the whole mux rather than individual handlers.
+func (s *Server) withSecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		// Health and API responses are per-request state; caching them at the
+		// edge would report a stale rollout as healthy.
+		h.Set("Cache-Control", "no-store")
+		if s.cfg.CookieSecure {
+			// Only meaningful over HTTPS, and asserting it on plain HTTP in a
+			// local environment would be a lie.
+			h.Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(payload); err != nil {
+		// The status line is already written, so there is nothing to salvage
+		// for the client; the connection will simply be short.
+		return
+	}
+}

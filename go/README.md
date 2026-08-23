@@ -40,3 +40,28 @@ Regenerate the vectors after any change to the Python auth primitives:
 
 Salts, `jti` and timestamps are random, so a regenerated file always differs.
 Review by running the tests, not by diffing.
+
+## Running it
+
+    docker build -t hidevideo-go-api go/          # tests run inside the build
+    docker run --rm -p 8080:8080 --env-file ... hidevideo-go-api
+
+The image is distroless/nonroot and around 20 MB: no Python, no CUDA, no model
+weights. Tests run during the build, so a failing commit cannot produce a
+deployable artifact.
+
+`DATABASE_URL` accepts Python's SQLAlchemy spelling
+(`postgresql+psycopg://…`) and normalises it, because both stacks read the same
+variable during the cutover and pgx cannot parse the driver suffix. Keeping one
+variable avoids two that must never drift apart.
+
+## Behaviour differences from the Python app worth knowing
+
+- **Startup with an unreachable database.** Python boots and serves a
+  maintenance page; this refuses to start. On a platform that keeps the
+  previous release running until the new one is healthy that is the safer
+  default, but it does mean a database blip during a deploy fails the deploy.
+  Serving maintenance instead is still open.
+- **`direct_r2_upload` / `desktop_pairing`** in `/health/ready` report this
+  app's own feature state, so they read false until those surfaces are cut
+  over. The Python app reports its own flags.
