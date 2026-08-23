@@ -83,6 +83,10 @@
         "ADVERSARIAL_VIDEO_MODEL_DIR": "/data/model_weights"
       },
       "volumes": [
+        "./backend:/app/backend:ro",
+        "./frontend:/app/frontend:ro",
+        "./packaging:/app/packaging:ro",
+        "./alembic.ini:/app/alembic.ini:ro",
         "hidevideo_local_uploads:/app/backend/uploads",
         "hidevideo_local_jobs:/app/backend/jobs",
         "./.local-data/model_weights:/data/model_weights",

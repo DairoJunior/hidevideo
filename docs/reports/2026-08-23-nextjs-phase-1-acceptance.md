@@ -11,19 +11,21 @@ O fluxo entregue organiza o trabalho em cinco etapas: mídia, força, ajustes, d
 ## Evidências
 
 - React/Vitest: 10 arquivos e 16 testes aprovados.
-- Contratos Python do frontend, backup, presets e Compose: 7 testes aprovados.
+- Contratos Python do frontend, backup, presets, isolamento local e Compose: 8 testes aprovados.
 - TypeScript: `tsc --noEmit` aprovado.
 - Next.js 16.3.2: build de produção aprovado.
 - Auditoria de dependências de produção: 0 vulnerabilidades conhecidas no registro npm na data do aceite.
 - HTTP local do novo frontend: 200.
+- Backend local: `health/live` 200 e `health/ready` 200 na revisão `0009`.
+- Proxy autenticado do Next.js: login 200 e upload de vídeo sintético com áudio 200; mídia de teste removida após a validação.
 - Inspeção visual anterior em desktop e viewport 390x844: sem overflow horizontal e com navegação dinâmica funcional.
 - Backend preservado durante o processamento; três amostras posteriores ficaram abaixo de 0,4% de CPU antes da ativação exclusiva do frontend.
 
-## Gate de integração local
+## Integração local concluída
 
-O contêiner backend atualmente em execução foi criado antes da atualização do Compose e ainda permite somente os hosts `127.0.0.1,localhost`. Por isso, a página Next.js responde 200, mas o proxy para `/api` recebe 400 do TrustedHostMiddleware. A configuração permanente em `compose.local.yml` já limita e permite `local-web` e `hidevideo-hv5-local`; ela entra em vigor após uma recriação controlada apenas do serviço backend.
+O backend foi recriado de forma controlada após autorização explícita. A política local agora permite apenas os aliases internos esperados (`local-web` e `hidevideo-hv5-local`), sem aceitar curingas nem hosts públicos. O serviço usa o código versionado atual em mounts somente leitura, enquanto banco, objetos, uploads, jobs, resultados, modelos e caches continuam em volumes persistentes separados.
 
-Esse reinício não foi feito neste aceite porque a autorização de parada do backend foi recusada pelo gate operacional. Banco, objetos, uploads, jobs, resultados e modelos permanecem intactos. Nenhum processamento real foi iniciado pelo novo frontend durante o aceite.
+A imagem reaproveitada não continha a migração `0009`, embora o banco já estivesse nessa revisão. O mount versionado eliminou a divergência sem reinstalar dependências ou alterar dados. Após a recriação, a prontidão confirmou `ready=true`, revisão `0009`, e o upload autenticado atravessou o proxy Next.js com sucesso. Nenhum processamento adversarial foi iniciado durante o aceite.
 
 ## Gate público
 

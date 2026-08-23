@@ -26,6 +26,17 @@ class LocalEnvironmentPolicyTests(unittest.TestCase):
 
         validate_environment(local_environment())
 
+    def test_local_environment_accepts_expected_internal_proxy_aliases(self):
+        from backend.environment_policy import validate_environment
+
+        validate_environment(
+            local_environment(
+                ADVERSARIAL_VIDEO_ALLOWED_HOSTS=(
+                    "127.0.0.1,localhost,local-web,hidevideo-hv5-local"
+                )
+            )
+        )
+
     def test_non_local_environment_is_not_subject_to_local_policy(self):
         from backend.environment_policy import validate_environment
 
