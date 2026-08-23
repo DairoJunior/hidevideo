@@ -15,6 +15,35 @@ class LeaseLost(RuntimeError):
     pass
 
 
+class PostgresLeaseProgressSink:
+    """Records pipeline progress ticks against the lease-guarded job row.
+
+    Completion and failure are deliberately left as no-ops here: ``run_once``
+    finalizes success itself (uploading the result to R2, then calling
+    ``complete_owned`` with the object key/checksum/payload) and a raised
+    exception is left to propagate to the caller (the lease will expire and
+    the job gets requeued) — this sink's only job is to stop progress from
+    being silently dropped, which is what ``manage_job_lifecycle=False`` used
+    to do.
+    """
+
+    def __init__(self, job_repository, worker_id):
+        self._jobs = job_repository
+        self._worker_id = worker_id
+
+    def progress(self, job_id, percent, stage):
+        try:
+            self._jobs.update_progress(job_id, self._worker_id, percent, stage=stage or "")
+        except Exception:
+            logger.exception("Failed to record progress for job %s", job_id)
+
+    def completed(self, job_id, results):
+        pass
+
+    def failed(self, job_id, error_message):
+        pass
+
+
 @contextmanager
 def _heartbeat(repository, job_id, worker_id, lease_seconds, interval):
     stopped = threading.Event()
@@ -148,9 +177,10 @@ def run_worker(worker_id, device_index, stop_event):
 
     database = get_database()
     job_repository = PostgresJobRepository(database)
+    progress_sink = PostgresLeaseProgressSink(job_repository, worker_id)
 
     def pipeline(job, source, workspace):
-        return _run_job_pipeline(job, source, workspace)
+        return _run_job_pipeline(job, source, workspace, progress_sink=progress_sink)
 
     store = ObjectStore.from_environment()
     readiness = prepare_worker_models(

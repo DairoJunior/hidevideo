@@ -14,6 +14,7 @@ class FakeJobRepository:
         self.renew = renew
         self.completed = []
         self.renewals = 0
+        self.progress_calls = []
 
     def claim_next(self, worker_id, lease_seconds):
         job, self.job = self.job, None
@@ -26,6 +27,10 @@ class FakeJobRepository:
     def complete_owned(self, job_id, worker_id, **artifact):
         self.completed.append((job_id, worker_id))
         self.artifact = artifact
+        return True
+
+    def update_progress(self, job_id, worker_id, percent, stage="", message=None):
+        self.progress_calls.append((job_id, worker_id, percent, stage))
         return True
 
 
@@ -176,6 +181,30 @@ class WorkerRunnerTests(unittest.TestCase):
         self.assertNotIn("manage_job_lifecycle", observed)
         self.assertIs(observed["progress_sink"], sentinel_sink)
         self.assertEqual(result["output_path"], "/tmp/result.mp4")
+
+    def test_lease_progress_sink_writes_progress_but_not_completion(self):
+        """Fixes the split-brain where distributed jobs showed 0% then 100%
+        with nothing in between: the worker's progress sink must actually
+        write progress. Completion/failure stay the responsibility of
+        ``WorkerRunner.run_once`` (it needs the uploaded result's object key
+        and checksum, which don't exist until after the pipeline returns), so
+        the sink leaves those as no-ops rather than racing with it.
+        """
+        from backend.workers.runner import PostgresLeaseProgressSink
+
+        job = self._job()
+        repository = FakeJobRepository(job)
+        sink = PostgresLeaseProgressSink(repository, "worker-1")
+
+        sink.progress(job.job_id, 42, "Perturbing frames")
+        sink.completed(job.job_id, {"ok": True})
+        sink.failed(job.job_id, "boom")
+
+        self.assertEqual(
+            repository.progress_calls,
+            [(job.job_id, "worker-1", 42, "Perturbing frames")],
+        )
+        self.assertEqual(repository.completed, [])
 
 
 if __name__ == "__main__":

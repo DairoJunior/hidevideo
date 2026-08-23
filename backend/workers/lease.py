@@ -31,6 +31,31 @@ def renew_lease_statement(job_id, worker_id, now, lease_seconds):
     )
 
 
+def update_progress_statement(job_id, worker_id, now, percent, stage, message=None):
+    """Lease-guarded progress write: only the worker currently holding an
+    unexpired lease on this job may update its progress. A lost/expired lease
+    (e.g. after a requeue) makes this a no-op, so a fenced worker can never
+    scribble progress onto a job it no longer owns.
+    """
+    values = {
+        "progress_percent": max(0, min(100, int(percent))),
+        "stage": stage,
+        "updated_at": now,
+    }
+    if message is not None:
+        values["message"] = message
+    return (
+        update(jobs)
+        .where(
+            jobs.c.id == uuid.UUID(str(job_id)),
+            jobs.c.worker_id == worker_id,
+            jobs.c.state == "processing",
+            jobs.c.lease_expires_at > now,
+        )
+        .values(**values)
+    )
+
+
 def complete_owned_statement(job_id, worker_id, now):
     return (
         update(jobs)

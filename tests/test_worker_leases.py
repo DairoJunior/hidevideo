@@ -42,6 +42,30 @@ class WorkerLeaseSqlTests(unittest.TestCase):
         self.assertIn("lease_expires_at >", sql)
         self.assertIn("state='completed'", sql.replace(" ", ""))
 
+    def test_progress_update_requires_current_owner_and_unexpired_lease(self):
+        from backend.workers.lease import update_progress_statement
+
+        sql = _sql(update_progress_statement(
+            "00000000-0000-0000-0000-000000000001",
+            "gpu-a4500-01", datetime(2026, 8, 14, tzinfo=timezone.utc),
+            42.7, "Perturbing frames",
+        ))
+        # Same ownership guard as renew/complete: a fenced worker (lease lost
+        # or job reassigned) can never write progress onto a job it no
+        # longer owns.
+        self.assertIn("worker_id = 'gpu-a4500-01'", sql)
+        self.assertIn("state = 'processing'", sql)
+        self.assertIn("lease_expires_at >", sql)
+        self.assertIn("progress_percent=42", sql)
+        self.assertIn("stage='perturbing frames'", sql)
+        # Percent is clamped into [0, 100] before it ever reaches SQL.
+        clamped = _sql(update_progress_statement(
+            "00000000-0000-0000-0000-000000000001",
+            "gpu-a4500-01", datetime(2026, 8, 14, tzinfo=timezone.utc),
+            150, "Overshoot",
+        ))
+        self.assertIn("progress_percent=100", clamped)
+
     def test_expired_jobs_retry_until_ceiling_then_fail(self):
         from backend.workers.lease import requeue_expired_statement
 

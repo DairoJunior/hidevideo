@@ -14,6 +14,7 @@ from backend.workers.lease import (
     complete_owned_statement,
     renew_lease_statement,
     requeue_expired_statement,
+    update_progress_statement,
 )
 from backend.config import (
     MAX_ACTIVE_JOBS_PER_USER,
@@ -195,6 +196,20 @@ class PostgresJobRepository:
             record = dict(row)
             record["result_payload"] = None
             return self._load(record)
+
+    def update_progress(self, job_id: str, worker_id: str, percent: float, stage: str = "", message: str = None) -> bool:
+        """Write intermediate progress for a job a worker currently owns.
+
+        Returns True if the write landed (the worker still holds an unexpired
+        lease), False if the lease was lost — the caller should stop reporting
+        progress for a job it no longer owns.
+        """
+        now = datetime.now(timezone.utc)
+        with self.database.get_session() as session:
+            result = session.execute(
+                update_progress_statement(job_id, worker_id, now, percent, stage, message)
+            )
+            return result.rowcount == 1
 
     def renew_lease(self, job_id: str, worker_id: str, lease_seconds: int) -> bool:
         if lease_seconds <= 0:
