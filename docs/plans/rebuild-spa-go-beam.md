@@ -5,8 +5,13 @@
 Phase 0 (engine extraction + serverless-GPU workers) is landed as commits `1cfe4cf`, `8e892e9`,
 `d42e61d`, `9482ae5`, `6ef61ca` on `feat/deploy-tools`. Nothing after Phase 0 has been started.
 
-- **Done — `8e892e9`:** Fixed the progress split-brain (invariant "a", "c" from the risk
-  list) as the first concrete Phase-0 step. `backend/pipeline/orchestrator.py::run_pipeline`
+- **Done — `8e892e9`:** Fixed the progress split-brain (issue "a" from the risk list) as the
+  first concrete Phase-0 step. Note: issue "c" (the hardcoded `worker_id="gpu-primary"`) is
+  only *partly* addressed — distributed workers now write progress under their real claimed
+  worker id, but the in-process/desktop `PostgresJobRepository.save()` path at
+  `backend/storage/job_repository.py:132` still stamps `gpu-primary`. Confirmed still present
+  by a local run (a job row came back with `worker_id = gpu-primary`); finish this when the Go
+  control plane takes over job-state writes. `backend/pipeline/orchestrator.py::run_pipeline`
   no longer takes `manage_job_lifecycle: bool`; it takes an injectable `progress_sink`
   (defaults to `JobManagerSink()`, preserving today's CLI/desktop behavior exactly). Added
   `backend/workers/lease.py::update_progress_statement` (lease-guarded, same ownership pattern
@@ -101,6 +106,37 @@ Phase 0 (engine extraction + serverless-GPU workers) is landed as commits `1cfe4
 
   Landed as 5 separate commits (`git log --oneline`): the engine extraction, the progress-sink
   fix, the beam_app.py feature, and two small incidental Python-version bugfixes it surfaced.
+
+- **Verified by running the stack locally** (`scripts/hidevideo_local.py` →
+  `compose.local.yml`: Postgres + MinIO + web, all on loopback). Confirms the Phase-0 work
+  holds up outside the test suite:
+  - The image builds with `COPY engine/ ./engine/` (Step 9/15) — the Dockerfile fix in
+    `1cfe4cf` was load-bearing; without it the container build breaks.
+  - All 8 Alembic migrations apply cleanly (`0001` → `0008`); `/health/ready` returns
+    `{"ready": true, "revision": "0008"}`.
+  - The extracted package is live at runtime: startup logs `engine.core.device: Using CPU`.
+  - Admin login works; `/api/runtime/capabilities` and `/api/admin/workers` respond.
+  - An image upload succeeds end-to-end through `engine/core/{magic_bytes,image_safety}.py`
+    and `engine/storage/object_store.py`, landing in MinIO (`storage_backend: "s3-local"`).
+  - **The progress fix is confirmed against the DB, not just mocks.** A `hide_image_1` job
+    produced this `hidevideo.job_events` trail: `created` → `processing 0` → `processing 30`
+    → `failed 30`. Real intermediate progress, which is exactly what `8e892e9` set out to fix.
+  - The job then failed with `model_artifact_missing:yolov8n.pt` — the fail-closed offline
+    model gate behaving correctly, since no weights are seeded. **Processing any module
+    end-to-end requires seeding the ~1.96GB release** (`scripts/seed_local_models.py`, which
+    by design wants a pre-verified local cache; `MODEL_OFFLINE_REQUIRED=1` blocks runtime
+    downloads). That was not done here, so no module has actually been run to completion.
+  - Full suite in-container with real deps (fastapi/alembic/torch all present): **299 tests,
+    8 errors, 0 failures** — 6 errors are `pytest` missing from the runtime image (CI has it),
+    2 need the model weights above. No code defects.
+  - Incidental finding, fixed in `d482b41`: `tests/test_beam_app.py` errored wherever the
+    optional `beam-client` is absent — which includes CI. Now skips instead.
+  - Incidental finding, fixed: `scripts/hidevideo_local.py` shelled out to a standalone
+    `docker-compose` binary, which does not exist on a modern Docker install (Compose v1 is
+    EOL; it ships as the `docker compose` subcommand). The documented local flow could not
+    run at all on such a host. `compose_base()` now resolves the available front-end and
+    `_require_docker()` probes that it actually works; verified by deleting the local shim
+    and re-running `hidevideo_local.py status`/`verify` successfully.
 
 - **Not started:** the Go control plane, the Next.js SPA, Alembic migration 0009
   (`jobs.pool`/`worker_registry`/NOTIFY trigger), Fly.io/Beam/Cloudflare Pages deploy config

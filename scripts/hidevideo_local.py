@@ -28,13 +28,28 @@ DEFAULT_COMPOSE_FILE = Path("compose.local.yml")
 DEFAULT_HEALTH_URL = "http://127.0.0.1:8000/health/ready"
 
 
+def compose_base() -> list[str]:
+    """Return the Docker Compose invocation available on this machine.
+
+    Modern Docker ships Compose as a `docker compose` subcommand and has no
+    standalone `docker-compose` binary at all; Compose v1 (that binary) is
+    end-of-life. Prefer the plugin, and only fall back to the legacy binary on
+    a host that has it without `docker` itself.
+    """
+    if shutil.which("docker"):
+        return ["docker", "compose"]
+    if shutil.which("docker-compose"):
+        return ["docker-compose"]
+    return ["docker", "compose"]
+
+
 def compose_command(
     *arguments: str,
     env_file: Path = DEFAULT_ENV_FILE,
     compose_file: Path = DEFAULT_COMPOSE_FILE,
 ) -> list[str]:
     return [
-        "docker-compose",
+        *compose_base(),
         "--env-file",
         str(env_file),
         "-f",
@@ -119,9 +134,19 @@ def verify_local(url: str = DEFAULT_HEALTH_URL) -> dict:
     return payload
 
 
-def _require_docker() -> None:
-    if shutil.which("docker") is None or shutil.which("docker-compose") is None:
+def _require_docker(runner=subprocess.run) -> None:
+    if shutil.which("docker") is None and shutil.which("docker-compose") is None:
         raise RuntimeError("Docker and Docker Compose are required for the isolated local stack")
+    # Confirm the resolved Compose front-end actually works, so an old Docker
+    # Engine without the compose plugin fails here with a clear message rather
+    # than deep inside a `docker compose up`.
+    probe = runner([*compose_base(), "version"], capture_output=True, check=False)
+    if probe.returncode != 0:
+        raise RuntimeError(
+            "Docker Compose is not usable: "
+            f"`{' '.join([*compose_base(), 'version'])}` exited {probe.returncode}. "
+            "Install the Compose plugin (docker-compose-plugin) or Docker Desktop."
+        )
 
 
 def main() -> int:
