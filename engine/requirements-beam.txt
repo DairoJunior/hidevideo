@@ -1,0 +1,7 @@
+# Only needed to develop or deploy engine/beam_app.py (`beam deploy ...`).
+# Not a runtime dependency of the FastAPI web server or the legacy
+# Postgres-lease worker (backend/workers/*) — those don't import this file.
+# Each @task_queue pool's actual container image is declared inline in
+# beam_app.py via Image(python_packages=[...]), so this is a dev-machine
+# convenience, not the source of truth for what ships in a deployed worker.
+beam-client==0.2.207
