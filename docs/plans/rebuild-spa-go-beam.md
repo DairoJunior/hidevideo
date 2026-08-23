@@ -121,11 +121,32 @@ Phase 0 (engine extraction + serverless-GPU workers) is landed as commits `1cfe4
   - **The progress fix is confirmed against the DB, not just mocks.** A `hide_image_1` job
     produced this `hidevideo.job_events` trail: `created` → `processing 0` → `processing 30`
     → `failed 30`. Real intermediate progress, which is exactly what `8e892e9` set out to fix.
-  - The job then failed with `model_artifact_missing:yolov8n.pt` — the fail-closed offline
-    model gate behaving correctly, since no weights are seeded. **Processing any module
-    end-to-end requires seeding the ~1.96GB release** (`scripts/seed_local_models.py`, which
-    by design wants a pre-verified local cache; `MODEL_OFFLINE_REQUIRED=1` blocks runtime
-    downloads). That was not done here, so no module has actually been run to completion.
+  - The job first failed with `model_artifact_missing:yolov8n.pt` — the fail-closed offline
+    model gate behaving correctly, since no weights were seeded yet.
+
+- **Modules now verified running to completion, with the real model release seeded.** Staged
+  all 14 manifest artifacts (1.96GB) from their origin URLs, each checked against the
+  manifest's pinned size + SHA-256, then installed them with the project's own
+  `scripts/seed_local_models.py` (which re-verifies every artifact: "Modelos locais
+  verificados: 14"). Note the documented flow assumes a pre-existing
+  "cache-verificado" — there is no in-repo script that fetches the release from its origins,
+  so that first step had to be done with a throwaway fetcher. **Worth adding a
+  `scripts/fetch_model_release.py`** to close that onboarding gap.
+  - `hide_image_1` (PGD vs YOLO+CLIP) completes. Output is a genuine adversarial
+    perturbation, not a passthrough: 76,643 of 76,800 pixels changed, **max abs delta
+    exactly 4** — precisely the `eps=4/255` L∞ budget, i.e. the PGD clamp is correct —
+    mean abs delta 2.07.
+  - `hide_video_2` (LSB, streaming path) completes: 20 frames in / 20 out, output is valid
+    H.264 with the AAC audio track preserved (so `engine/core/video_io.py`'s ffmpeg
+    extract/reencode/mux all work), frames genuinely modified (mean delta ~1.7, consistent
+    with 1-bit LSB).
+  - Progress granularity confirmed in `hidevideo.job_events`: `hide_image_1` recorded
+    `0 → 30 → 80 → 95 → 100 → completed`, `hide_video_2` recorded
+    `0 → 10 → 22 → 74 → 95 → 100 → completed`. This is the clearest evidence the `8e892e9`
+    progress work does what it claims.
+  - Caveat: pointing the in-container test suite at the live local Postgres left a stray
+    test-created job row behind (`hide_video_1 / failed`). Harmless in a dev DB, but the
+    suite should target a throwaway database.
   - Full suite in-container with real deps (fastapi/alembic/torch all present): **299 tests,
     8 errors, 0 failures** — 6 errors are `pytest` missing from the runtime image (CI has it),
     2 need the model weights above. No code defects.
