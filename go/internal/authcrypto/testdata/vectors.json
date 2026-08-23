@@ -1,0 +1,210 @@
+{
+  "_comment": "Golden vectors emitted by go/internal/authcrypto/testdata/generate.py from backend/auth/{security,totp}.py. Test data only.",
+  "secret_key": "golden-vector-secret-do-not-use-in-production",
+  "pbkdf2": {
+    "iterations": 200000,
+    "dklen": 32,
+    "cases": [
+      {
+        "password": "correct horse battery staple",
+        "encoded": "pbkdf2$200000$oQ9tKgzqFUtsNdIwF5ALJw==$rLX40LLyS69IbvVru/XoIZ0/cXxl0TwbN+ruWOLKgak="
+      },
+      {
+        "password": "s3nh4-com-acento-çãõ",
+        "encoded": "pbkdf2$200000$dou+zOF2WbLbw8UvLN6JsQ==$X5YrbijCpEMRCKAb4qoy9spQafLyYI3DWhNPyT/jxGk="
+      },
+      {
+        "password": "trailing space ",
+        "encoded": "pbkdf2$200000$o9pD6AqIOCb+XuTxT1VjMg==$6WZ6LxNfce5cQWYQnOeNFz8fi011Adtwoa9/6ZVRmOk="
+      },
+      {
+        "password": "x",
+        "encoded": "pbkdf2$200000$6NY1AawRIohFCN1qb5IKSw==$wRjCqxdRwQPm0Tgwkjcv70ZxaoQcG1zfQFTpwAaMpEs="
+      },
+      {
+        "password": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP",
+        "encoded": "pbkdf2$200000$CV/rW25urDgJK/q5mlgJsw==$AKSHsqAk8rIwl0toBHFLn983oM+Qx/JwMvdD5WF7O04="
+      },
+      {
+        "password": "🔐 emoji-and-ünïcode",
+        "encoded": "pbkdf2$200000$COgE5r+azUvOc19qmH4sXA==$2fdLTP/f/rmoNKm3hGClqxEp/0kKKTG3gH/UIPTRr7U="
+      }
+    ],
+    "wrong_passwords": [
+      "correct horse battery stapl",
+      "Correct horse battery staple",
+      "",
+      "correct horse battery staple "
+    ],
+    "malformed": [
+      "",
+      "pbkdf2",
+      "pbkdf2$200000$onlythree",
+      "bcrypt$200000$c2FsdA==$aGFzaA==",
+      "pbkdf2$notanumber$c2FsdA==$aGFzaA==",
+      "pbkdf2$200000$!!!notbase64!!!$aGFzaA=="
+    ]
+  },
+  "tokens": {
+    "ttl_seconds": 3600,
+    "cases": [
+      {
+        "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI4M2RhMWVmNS01ZmYwLTRhNTctYTE1NS05MTg1NjMzZWM3MjIiLCJ1c2VybmFtZSI6ImFkbWluLWxvY2FsQGhpZGV2aWRlby5wcm8iLCJyb2xlIjoiYWRtaW4iLCJpYXQiOjE3ODc1MDE5NTUsImV4cCI6MTc4NzUwNTU1NSwiY2xpZW50X3R5cGUiOiJ3ZWIiLCJqdGkiOiJjYzg0YTVjNTM0N2M0MWZhOGYyNGI3YjNhNjBkOTYyMSJ9.IzDbxZlsbPs7gFNPtcH-vhHTaIVcYsjgOs72Co-Q-Uk",
+        "payload": {
+          "sub": "83da1ef5-5ff0-4a57-a155-9185633ec722",
+          "username": "admin-local@hidevideo.pro",
+          "role": "admin",
+          "iat": 1787501955,
+          "exp": 1787505555,
+          "client_type": "web",
+          "jti": "cc84a5c5347c41fa8f24b7b3a60d9621"
+        },
+        "header_b64": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+        "payload_b64": "eyJzdWIiOiI4M2RhMWVmNS01ZmYwLTRhNTctYTE1NS05MTg1NjMzZWM3MjIiLCJ1c2VybmFtZSI6ImFkbWluLWxvY2FsQGhpZGV2aWRlby5wcm8iLCJyb2xlIjoiYWRtaW4iLCJpYXQiOjE3ODc1MDE5NTUsImV4cCI6MTc4NzUwNTU1NSwiY2xpZW50X3R5cGUiOiJ3ZWIiLCJqdGkiOiJjYzg0YTVjNTM0N2M0MWZhOGYyNGI3YjNhNjBkOTYyMSJ9"
+      },
+      {
+        "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI4M2RhMWVmNS01ZmYwLTRhNTctYTE1NS05MTg1NjMzZWM3MjIiLCJ1c2VybmFtZSI6ImFkbWluLWxvY2FsQGhpZGV2aWRlby5wcm8iLCJyb2xlIjoidXNlciIsImlhdCI6MTc4NzUwMTk1NSwiZXhwIjoxNzg3NTA1NTU1LCJjbGllbnRfdHlwZSI6IndlYiIsImp0aSI6IjVlYzkwODdlYmQ0MTQ5MzQ4OWVlMjdkNTI5MDAzYjkxIn0.WS9cg2VE3u9lfndU46C44Ns0uCj_kfY_2004kK4Xv2k",
+        "payload": {
+          "sub": "83da1ef5-5ff0-4a57-a155-9185633ec722",
+          "username": "admin-local@hidevideo.pro",
+          "role": "user",
+          "iat": 1787501955,
+          "exp": 1787505555,
+          "client_type": "web",
+          "jti": "5ec9087ebd41493489ee27d529003b91"
+        },
+        "header_b64": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+        "payload_b64": "eyJzdWIiOiI4M2RhMWVmNS01ZmYwLTRhNTctYTE1NS05MTg1NjMzZWM3MjIiLCJ1c2VybmFtZSI6ImFkbWluLWxvY2FsQGhpZGV2aWRlby5wcm8iLCJyb2xlIjoidXNlciIsImlhdCI6MTc4NzUwMTk1NSwiZXhwIjoxNzg3NTA1NTU1LCJjbGllbnRfdHlwZSI6IndlYiIsImp0aSI6IjVlYzkwODdlYmQ0MTQ5MzQ4OWVlMjdkNTI5MDAzYjkxIn0"
+      },
+      {
+        "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI4M2RhMWVmNS01ZmYwLTRhNTctYTE1NS05MTg1NjMzZWM3MjIiLCJ1c2VybmFtZSI6ImFkbWluLWxvY2FsQGhpZGV2aWRlby5wcm8iLCJyb2xlIjoidXNlciIsImlhdCI6MTc4NzUwMTk1NSwiZXhwIjoxNzg3NTA1NTU1LCJjbGllbnRfdHlwZSI6ImRlc2t0b3AiLCJqdGkiOiI1ZDY1Y2IxZmE2NDI0ZTRiOGZlZDNmNGI3ZGE4M2MxMSIsImRlc2t0b3Bfc2Vzc2lvbl9pZCI6IjExMTExMTExLTIyMjItMzMzMy00NDQ0LTU1NTU1NTU1NTU1NSJ9.a8OUxjNyRpoBe8-bTFTqKIjR68r9o9fY55LvbAxRAbQ",
+        "payload": {
+          "sub": "83da1ef5-5ff0-4a57-a155-9185633ec722",
+          "username": "admin-local@hidevideo.pro",
+          "role": "user",
+          "iat": 1787501955,
+          "exp": 1787505555,
+          "client_type": "desktop",
+          "jti": "5d65cb1fa6424e4b8fed3f4b7da83c11",
+          "desktop_session_id": "11111111-2222-3333-4444-555555555555"
+        },
+        "header_b64": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+        "payload_b64": "eyJzdWIiOiI4M2RhMWVmNS01ZmYwLTRhNTctYTE1NS05MTg1NjMzZWM3MjIiLCJ1c2VybmFtZSI6ImFkbWluLWxvY2FsQGhpZGV2aWRlby5wcm8iLCJyb2xlIjoidXNlciIsImlhdCI6MTc4NzUwMTk1NSwiZXhwIjoxNzg3NTA1NTU1LCJjbGllbnRfdHlwZSI6ImRlc2t0b3AiLCJqdGkiOiI1ZDY1Y2IxZmE2NDI0ZTRiOGZlZDNmNGI3ZGE4M2MxMSIsImRlc2t0b3Bfc2Vzc2lvbl9pZCI6IjExMTExMTExLTIyMjItMzMzMy00NDQ0LTU1NTU1NTU1NTU1NSJ9"
+      }
+    ],
+    "invalid": [
+      {
+        "token": "",
+        "why": "empty"
+      },
+      {
+        "token": "a.b",
+        "why": "two segments"
+      },
+      {
+        "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI4M2RhMWVmNS01ZmYwLTRhNTctYTE1NS05MTg1NjMzZWM3MjIiLCJ1c2VybmFtZSI6ImFkbWluLWxvY2FsQGhpZGV2aWRlby5wcm8iLCJyb2xlIjoiYWRtaW4iLCJpYXQiOjE3ODc1MDE5NTUsImV4cCI6MTc4NzUwNTU1NSwiY2xpZW50X3R5cGUiOiJ3ZWIiLCJqdGkiOiJjYzg0YTVjNTM0N2M0MWZhOGYyNGI3YjNhNjBkOTYyMSJ9.IzDbxZlsbPs7gFNPtcH-vhHTaIVcYsjgOs72Co-Q-xx",
+        "why": "signature tampered"
+      },
+      {
+        "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI4M2RhMWVmNS01ZmYwLTRhNTctYTE1NS05MTg1NjMzZWM3MjIiLCJ1c2VybmFtZSI6ImFkbWluLWxvY2FsQGhpZGV2aWRlby5wcm8iLCJyb2xlIjoiYWRtaW4iLCJpYXQiOjE3ODc1MDE5NTUsImV4cCI6MTc4NzUwNTU1NSwiY2xpZW50X3R5cGUiOiJ3ZWIiLCJqdGkiOiJjYzg0YTVjNTM0N2M0MWZhOGYyNGI3YjNhNjBkOTYyMSJ9x.IzDbxZlsbPs7gFNPtcH-vhHTaIVcYsjgOs72Co-Q-Uk",
+        "why": "payload tampered"
+      },
+      {
+        "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI4M2RhMWVmNS01ZmYwLTRhNTctYTE1NS05MTg1NjMzZWM3MjIiLCJ1c2VybmFtZSI6ImFkbWluLWxvY2FsQGhpZGV2aWRlby5wcm8iLCJyb2xlIjoiYWRtaW4iLCJpYXQiOjE3ODc1MDE5NTUsImV4cCI6MTc4NzUwNTU1NSwiY2xpZW50X3R5cGUiOiJ3ZWIiLCJqdGkiOiJjYzg0YTVjNTM0N2M0MWZhOGYyNGI3YjNhNjBkOTYyMSJ9.",
+        "why": "empty signature"
+      }
+    ],
+    "expired": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1IiwidXNlcm5hbWUiOiJuIiwicm9sZSI6InVzZXIiLCJpYXQiOjE3ODc1MDE5NTUsImV4cCI6MTc4NzUwMTg5NSwiY2xpZW50X3R5cGUiOiJ3ZWIiLCJqdGkiOiI1ZGEwZGE0MzM4YmI0ZDU1ODZhYzE1Yjk5NTU4OGYxZCJ9.UfCQEMOhjy76s69qOeBvm9fYeAZ2hVwf6h6VSGkGuIE"
+  },
+  "totp": {
+    "digits": 6,
+    "period": 30,
+    "valid_window": 1,
+    "cases": [
+      {
+        "secret": "JBSWY3DPEHPK3PXP",
+        "unix": 0,
+        "counter": 0,
+        "code": "282760"
+      },
+      {
+        "secret": "JBSWY3DPEHPK3PXP",
+        "unix": 29,
+        "counter": 0,
+        "code": "282760"
+      },
+      {
+        "secret": "JBSWY3DPEHPK3PXP",
+        "unix": 30,
+        "counter": 1,
+        "code": "996554"
+      },
+      {
+        "secret": "JBSWY3DPEHPK3PXP",
+        "unix": 59,
+        "counter": 1,
+        "code": "996554"
+      },
+      {
+        "secret": "JBSWY3DPEHPK3PXP",
+        "unix": 60,
+        "counter": 2,
+        "code": "602287"
+      },
+      {
+        "secret": "JBSWY3DPEHPK3PXP",
+        "unix": 1700000000,
+        "counter": 56666666,
+        "code": "324550"
+      },
+      {
+        "secret": "JBSWY3DPEHPK3PXP",
+        "unix": 1700000029,
+        "counter": 56666667,
+        "code": "367665"
+      },
+      {
+        "secret": "KZ4XI2DBOJUWG33OM4ZA",
+        "unix": 0,
+        "counter": 0,
+        "code": "597217"
+      },
+      {
+        "secret": "KZ4XI2DBOJUWG33OM4ZA",
+        "unix": 29,
+        "counter": 0,
+        "code": "597217"
+      },
+      {
+        "secret": "KZ4XI2DBOJUWG33OM4ZA",
+        "unix": 30,
+        "counter": 1,
+        "code": "871252"
+      },
+      {
+        "secret": "KZ4XI2DBOJUWG33OM4ZA",
+        "unix": 59,
+        "counter": 1,
+        "code": "871252"
+      },
+      {
+        "secret": "KZ4XI2DBOJUWG33OM4ZA",
+        "unix": 60,
+        "counter": 2,
+        "code": "790718"
+      },
+      {
+        "secret": "KZ4XI2DBOJUWG33OM4ZA",
+        "unix": 1700000000,
+        "counter": 56666666,
+        "code": "372671"
+      },
+      {
+        "secret": "KZ4XI2DBOJUWG33OM4ZA",
+        "unix": 1700000029,
+        "counter": 56666667,
+        "code": "562149"
+      }
+    ]
+  }
+}
