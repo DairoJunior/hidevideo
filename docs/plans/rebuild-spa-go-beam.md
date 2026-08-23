@@ -5,6 +5,10 @@
 Phase 0 (engine extraction + serverless-GPU workers) is landed as commits `1cfe4cf`, `8e892e9`,
 `d42e61d`, `9482ae5`, `6ef61ca` on `feat/deploy-tools`. Nothing after Phase 0 has been started.
 
+For the dispatch/progress mechanism drawn out — where the queue lives, who may write job state,
+and how the three pools differ — see `docs/architecture/phase0-queue-and-dispatch.html`
+(open it in a browser).
+
 - **Done — `8e892e9`:** Fixed the progress split-brain (issue "a" from the risk list) as the
   first concrete Phase-0 step. Note: issue "c" (the hardcoded `worker_id="gpu-primary"`) is
   only *partly* addressed — distributed workers now write progress under their real claimed

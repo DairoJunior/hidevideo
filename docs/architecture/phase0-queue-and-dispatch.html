@@ -1,0 +1,608 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Phase 0 of the HideVideo rebuild: moving job dispatch off the Postgres lease table onto a real broker, and removing database credentials from the GPU workers.">
+<title>HideVideo Phase 0</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500&amp;display=swap">
+
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --surface: #ffffff;
+    --ink: #111820;
+    --ink-dim: #5a6673;
+    --rule: #d8dde4;
+    --rule-soft: #e7eaef;
+    --legacy: #9a5b08;
+    --target: #0b7c7c;
+    --flag: #a3341f;
+
+    --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+    --body: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0d1116;
+      --surface: #141a21;
+      --ink: #e4e9ef;
+      --ink-dim: #8e9aa8;
+      --rule: #242c36;
+      --rule-soft: #1c232b;
+      --legacy: #e0a44e;
+      --target: #43cfc6;
+      --flag: #ea7a5f;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --bg: #0d1116;
+    --surface: #141a21;
+    --ink: #e4e9ef;
+    --ink-dim: #8e9aa8;
+    --rule: #242c36;
+    --rule-soft: #1c232b;
+    --legacy: #e0a44e;
+    --target: #43cfc6;
+    --flag: #ea7a5f;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--body);
+    font-size: 16px;
+    line-height: 1.62;
+    margin: 0;
+    padding: 0 24px 96px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap {
+    max-width: 940px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  /* ---------- masthead ---------- */
+
+  header.masthead {
+    padding: 72px 0 32px;
+    border-bottom: 1px solid var(--rule);
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+    color: var(--ink-dim);
+    margin: 0;
+  }
+
+  h1 {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: clamp(2.1rem, 5.6vw, 3.15rem);
+    line-height: 1.04;
+    letter-spacing: -0.022em;
+    text-wrap: balance;
+    margin: 0;
+    max-width: 22ch;
+  }
+
+  .standfirst {
+    font-size: 1.075rem;
+    color: var(--ink-dim);
+    max-width: 64ch;
+    margin: 0;
+  }
+
+  .statusline {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 28px;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: var(--ink-dim);
+    margin: 6px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .statusline b { color: var(--ink); font-weight: 500; }
+
+  /* ---------- sections ---------- */
+
+  section {
+    padding: 44px 0 8px;
+    border-bottom: 1px solid var(--rule-soft);
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  section:last-of-type { border-bottom: none; }
+
+  h2 {
+    font-family: var(--display);
+    font-weight: 600;
+    font-size: 1.42rem;
+    letter-spacing: -0.012em;
+    line-height: 1.22;
+    text-wrap: balance;
+    margin: 0;
+    max-width: 34ch;
+  }
+
+  p { margin: 0; max-width: 68ch; }
+  p + p { margin-top: -4px; }
+
+  code {
+    font-family: var(--mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    border: 1px solid var(--rule-soft);
+    border-radius: 3px;
+    padding: 0.08em 0.32em;
+  }
+
+  em.term { font-style: normal; color: var(--target); font-weight: 500; }
+  em.was  { font-style: normal; color: var(--legacy); font-weight: 500; }
+
+  /* ---------- figures ---------- */
+
+  figure {
+    margin: 6px 0 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .plate {
+    overflow-x: auto;
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    padding: 20px 18px;
+  }
+
+  .plate svg {
+    display: block;
+    width: 100%;
+    min-width: 640px;
+    max-width: 100%;
+    height: auto;
+  }
+
+  figcaption {
+    font-size: 0.9rem;
+    color: var(--ink-dim);
+    max-width: 70ch;
+  }
+  figcaption b { color: var(--ink); font-weight: 500; }
+
+  /* svg typography */
+  .n-label { font-family: var(--body); font-size: 13px; font-weight: 500; }
+  .n-sub   { font-family: var(--mono); font-size: 10.5px; }
+  .a-label { font-family: var(--mono); font-size: 10.5px; }
+  .row-tag { font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: 0.1em; }
+
+  /* ---------- evidence ---------- */
+
+  .evidence {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 1px;
+    background: var(--rule-soft);
+    border: 1px solid var(--rule-soft);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .cell {
+    background: var(--surface);
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .cell .k {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ink-dim);
+  }
+  .cell .v {
+    font-family: var(--display);
+    font-weight: 600;
+    font-size: 1.42rem;
+    letter-spacing: -0.015em;
+    font-variant-numeric: tabular-nums;
+  }
+  .cell .n { font-size: 0.845rem; color: var(--ink-dim); line-height: 1.45; }
+
+  /* ---------- lists ---------- */
+
+  ul.notes { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; }
+  ul.notes > li {
+    display: grid;
+    grid-template-columns: 15px 1fr;
+    gap: 12px;
+    max-width: 72ch;
+    font-size: 0.955rem;
+  }
+  ul.notes > li::before {
+    content: "";
+    width: 7px; height: 7px;
+    margin-top: 9px;
+    border: 1px solid currentColor;
+    color: var(--ink-dim);
+  }
+  li.open::before { background: var(--flag); border-color: var(--flag); color: var(--flag); }
+  li.done::before { background: var(--target); border-color: var(--target); color: var(--target); }
+
+  .trail {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: var(--ink-dim);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    align-items: baseline;
+  }
+  .trail b { color: var(--ink); font-weight: 500; }
+  .trail .t { color: var(--target); }
+
+  a { color: var(--target); text-underline-offset: 2px; }
+  a:focus-visible, .plate:focus-visible {
+    outline: 2px solid var(--target);
+    outline-offset: 3px;
+  }
+
+  @media (max-width: 640px) {
+    header.masthead { padding-top: 48px; }
+    body { padding: 0 18px 64px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="masthead">
+    <p class="eyebrow">HideVideo · rebuild</p>
+    <h1>Taking the queue out of the database</h1>
+    <p class="standfirst">
+      Phase&nbsp;0 of the HideVideo rebuild moves job dispatch off a Postgres lease table and onto a
+      real broker, and strips database credentials out of the GPU workers entirely. Three diagrams
+      below show what actually changes — and what is still only written down.
+    </p>
+    <ul class="statusline">
+      <li><b>Phase 0</b> landed · 9 commits</li>
+      <li>branch <b>feat/deploy-tools</b></li>
+      <li>head <b>6dfc058</b></li>
+    </ul>
+  </header>
+
+  <!-- ================= FIG 1 ================= -->
+  <section>
+    <p class="eyebrow">Mechanism · 01</p>
+    <h2>Where the queue lives</h2>
+    <p>
+      Today the <em class="was">database is the broker</em>. An always-on GPU worker reaches into
+      Postgres on a loop — <code>SELECT … FOR UPDATE SKIP LOCKED</code>, then a heartbeat to renew its
+      lease. The queue has no existence independent of the jobs table, and scaling means paying for a
+      VM that polls whether or not there is work.
+    </p>
+    <p>
+      In the target shape the Go API <em class="term">publishes</em> and Beam <em class="term">dispatches</em>.
+      The worker is never a poller; it is called. That is what makes scale-to-zero possible: with no
+      loop to keep running, an idle pool costs nothing.
+    </p>
+
+    <figure>
+      <div class="plate" tabindex="0">
+        <svg viewBox="0 0 880 250" role="img"
+             aria-label="Today, an always-on worker polls the Postgres jobs table, which doubles as the queue. In the target design the Go API publishes a job to a Beam task queue, which dispatches it to a worker that scales from zero.">
+
+          <!-- ---------- ROW A : today ---------- -->
+          <g style="color: var(--legacy)">
+            <text class="row-tag" x="30" y="24" fill="currentColor">TODAY</text>
+
+            <!-- API -->
+            <rect x="30" y="40" width="150" height="56" rx="3"
+                  fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <text class="n-label" x="105" y="66" text-anchor="middle" fill="var(--ink)">FastAPI</text>
+            <text class="n-sub" x="105" y="82" text-anchor="middle" fill="var(--ink-dim)">writes job row</text>
+
+            <!-- Postgres = queue -->
+            <rect x="365" y="40" width="150" height="56" rx="3"
+                  fill="none" stroke="currentColor" stroke-width="2.5"/>
+            <text class="n-label" x="440" y="66" text-anchor="middle" fill="var(--ink)">Postgres</text>
+            <text class="n-sub" x="440" y="82" text-anchor="middle" fill="currentColor">jobs table = the queue</text>
+
+            <!-- Worker -->
+            <rect x="700" y="40" width="150" height="56" rx="3"
+                  fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <text class="n-label" x="775" y="66" text-anchor="middle" fill="var(--ink)">GPU worker</text>
+            <text class="n-sub" x="775" y="82" text-anchor="middle" fill="var(--ink-dim)">always-on VM</text>
+
+            <!-- API -> Postgres -->
+            <line x1="180" y1="68" x2="356" y2="68" stroke="currentColor" stroke-width="1.5"/>
+            <polygon points="364,68 355,63.5 355,72.5" fill="currentColor"/>
+            <text class="a-label" x="268" y="60" text-anchor="middle" fill="var(--ink-dim)">insert pending</text>
+
+            <!-- Worker -> Postgres (leftward: worker reaches in) -->
+            <line x1="700" y1="68" x2="524" y2="68" stroke="currentColor" stroke-width="1.5"/>
+            <polygon points="516,68 525,63.5 525,72.5" fill="currentColor"/>
+            <text class="a-label" x="612" y="60" text-anchor="middle" fill="currentColor">polls · claims · renews lease</text>
+          </g>
+
+          <!-- ---------- ROW B : target ---------- -->
+          <g style="color: var(--target)">
+            <text class="row-tag" x="30" y="158" fill="currentColor">TARGET</text>
+
+            <rect x="30" y="174" width="150" height="56" rx="3"
+                  fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <text class="n-label" x="105" y="200" text-anchor="middle" fill="var(--ink)">Go API</text>
+            <text class="n-sub" x="105" y="216" text-anchor="middle" fill="var(--ink-dim)">not built yet</text>
+
+            <rect x="365" y="174" width="150" height="56" rx="3"
+                  fill="none" stroke="currentColor" stroke-width="2.5"/>
+            <text class="n-label" x="440" y="200" text-anchor="middle" fill="var(--ink)">Beam queue</text>
+            <text class="n-sub" x="440" y="216" text-anchor="middle" fill="currentColor">broker + autoscaler</text>
+
+            <rect x="700" y="174" width="150" height="56" rx="3"
+                  fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <text class="n-label" x="775" y="200" text-anchor="middle" fill="var(--ink)">Worker</text>
+            <text class="n-sub" x="775" y="216" text-anchor="middle" fill="var(--ink-dim)">scales from zero</text>
+
+            <line x1="180" y1="202" x2="356" y2="202" stroke="currentColor" stroke-width="1.5"/>
+            <polygon points="364,202 355,197.5 355,206.5" fill="currentColor"/>
+            <text class="a-label" x="268" y="194" text-anchor="middle" fill="currentColor">put(job)</text>
+
+            <line x1="515" y1="202" x2="691" y2="202" stroke="currentColor" stroke-width="1.5"/>
+            <polygon points="699,202 690,197.5 690,206.5" fill="currentColor"/>
+            <text class="a-label" x="603" y="194" text-anchor="middle" fill="currentColor">dispatch</text>
+          </g>
+        </svg>
+      </div>
+      <figcaption>
+        The arrow that reverses is the whole change. <b>Today</b> the rightmost box reaches leftward into
+        the database; <b>target</b>, every arrow points away from the producer and the worker is only ever
+        called. Amber marks what runs now, teal the target — a convention the next figure reuses.
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- ================= FIG 2 ================= -->
+  <section>
+    <p class="eyebrow">Mechanism · 02</p>
+    <h2>Who is allowed to write job state</h2>
+    <p>
+      This is where a real bug lived. In distributed mode the worker called the pipeline with
+      <code>manage_job_lifecycle=False</code>, which silently discarded every intermediate progress
+      update. Completion still landed, so a web job reported <em class="was">0% and then 100%</em> with
+      nothing in between — the split-brain.
+    </p>
+    <p>
+      The fix removed that flag in favour of an injected progress sink. In the target shape the worker
+      holds <em class="term">no database credentials at all</em>: it reports over HTTP and the Go API is
+      the single writer, which also keeps a scale-to-zero pool from stampeding the connection pool.
+    </p>
+
+    <figure>
+      <div class="plate" tabindex="0">
+        <svg viewBox="0 0 880 250" role="img"
+             aria-label="Today the worker writes completion and lease renewals to Postgres directly, while intermediate progress writes were dropped. In the target design the worker POSTs progress, completion and failure to the Go API, which is the only writer to Postgres.">
+
+          <!-- ---------- ROW A ---------- -->
+          <g style="color: var(--legacy)">
+            <text class="row-tag" x="30" y="24" fill="currentColor">TODAY</text>
+
+            <rect x="30" y="40" width="150" height="56" rx="3"
+                  fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <text class="n-label" x="105" y="66" text-anchor="middle" fill="var(--ink)">GPU worker</text>
+            <text class="n-sub" x="105" y="82" text-anchor="middle" fill="var(--ink-dim)">holds DB credentials</text>
+
+            <rect x="365" y="40" width="150" height="56" rx="3"
+                  fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <text class="n-label" x="440" y="66" text-anchor="middle" fill="var(--ink)">Postgres</text>
+            <text class="n-sub" x="440" y="82" text-anchor="middle" fill="var(--ink-dim)">job state</text>
+
+            <!-- solid: completion did land -->
+            <line x1="180" y1="56" x2="356" y2="56" stroke="currentColor" stroke-width="1.5"/>
+            <polygon points="364,56 355,51.5 355,60.5" fill="currentColor"/>
+            <text class="a-label" x="268" y="48" text-anchor="middle" fill="var(--ink-dim)">completion · lease</text>
+
+            <!-- dashed + struck: progress was dropped -->
+            <line x1="180" y1="84" x2="356" y2="84" stroke="var(--flag)" stroke-width="1.5"
+                  stroke-dasharray="5 4"/>
+            <polygon points="364,84 355,79.5 355,88.5" fill="var(--flag)" opacity="0.45"/>
+            <line x1="262" y1="77" x2="276" y2="91" stroke="var(--flag)" stroke-width="1.8"/>
+            <line x1="276" y1="77" x2="262" y2="91" stroke="var(--flag)" stroke-width="1.8"/>
+            <text class="a-label" x="440" y="118" text-anchor="middle" fill="var(--flag)">intermediate progress — dropped</text>
+          </g>
+
+          <!-- ---------- ROW B ---------- -->
+          <g style="color: var(--target)">
+            <text class="row-tag" x="30" y="158" fill="currentColor">TARGET</text>
+
+            <rect x="30" y="174" width="150" height="56" rx="3"
+                  fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <text class="n-label" x="105" y="200" text-anchor="middle" fill="var(--ink)">Worker</text>
+            <text class="n-sub" x="105" y="216" text-anchor="middle" fill="currentColor">no DB access</text>
+
+            <rect x="365" y="174" width="150" height="56" rx="3"
+                  fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <text class="n-label" x="440" y="200" text-anchor="middle" fill="var(--ink)">Go API</text>
+            <text class="n-sub" x="440" y="216" text-anchor="middle" fill="currentColor">sole writer</text>
+
+            <rect x="700" y="174" width="150" height="56" rx="3"
+                  fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <text class="n-label" x="775" y="200" text-anchor="middle" fill="var(--ink)">Postgres</text>
+            <text class="n-sub" x="775" y="216" text-anchor="middle" fill="var(--ink-dim)">job ledger</text>
+
+            <line x1="180" y1="202" x2="356" y2="202" stroke="currentColor" stroke-width="1.5"/>
+            <polygon points="364,202 355,197.5 355,206.5" fill="currentColor"/>
+            <text class="a-label" x="268" y="194" text-anchor="middle" fill="currentColor">POST progress · complete · fail</text>
+
+            <line x1="515" y1="202" x2="691" y2="202" stroke="currentColor" stroke-width="1.5"/>
+            <polygon points="699,202 690,197.5 690,206.5" fill="currentColor"/>
+            <text class="a-label" x="603" y="194" text-anchor="middle" fill="currentColor">writes</text>
+          </g>
+        </svg>
+      </div>
+      <figcaption>
+        The struck dashed edge is the bug: those writes were issued by the pipeline and thrown away, so
+        the row in <code>hidevideo.jobs</code> never moved between 0 and 100. <b>Target</b> replaces a
+        credential with a callback — one hop longer, one blast radius smaller.
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- ================= FIG 3 ================= -->
+  <section>
+    <p class="eyebrow">Mechanism · 03</p>
+    <h2>Three pools, three payloads</h2>
+    <p>
+      GPU-seconds dominate the bill, so the pools are split by what each module actually needs rather
+      than by module count. Two of the six modules never touch a GPU and none of them needs the whole
+      1.96&nbsp;GB model release — so no pool ships it. <code>ModelManifest.for_modules()</code> filters
+      the release per pool at container start.
+    </p>
+
+    <figure>
+      <div class="plate" tabindex="0">
+        <svg viewBox="0 0 880 300" role="img"
+             aria-label="Modules route to three worker pools. The cpu pool takes hide_video_2, both image modules and compress with no GPU and no model weights. The cuda pool takes hide_video_1 and hide_video_3 on an RTX 4090 with YOLO, CLIP and torchvision weights. The whisper pool takes hide_video_4 on an RTX 4090 with only the whisper weights.">
+
+          <!-- pool 1 : cpu -->
+          <text class="a-label" x="300" y="54" text-anchor="end" fill="var(--ink-dim)">hide_video_2 · hide_image_1</text>
+          <text class="a-label" x="300" y="70" text-anchor="end" fill="var(--ink-dim)">hide_image_2 · compress</text>
+          <line x1="312" y1="60" x2="351" y2="60" stroke="var(--ink-dim)" stroke-width="1.5"/>
+          <polygon points="359,60 350,55.5 350,64.5" fill="var(--ink-dim)"/>
+          <rect x="360" y="30" width="500" height="60" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
+          <text class="n-label" x="382" y="56" fill="var(--target)">cpu</text>
+          <text class="n-sub" x="382" y="74" fill="var(--ink-dim)">no GPU · no model weights · cheapest compute</text>
+
+          <!-- pool 2 : cuda -->
+          <text class="a-label" x="300" y="155" text-anchor="end" fill="var(--ink-dim)">hide_video_1 · hide_video_3</text>
+          <line x1="312" y1="150" x2="351" y2="150" stroke="var(--ink-dim)" stroke-width="1.5"/>
+          <polygon points="359,150 350,145.5 350,154.5" fill="var(--ink-dim)"/>
+          <rect x="360" y="120" width="500" height="60" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
+          <text class="n-label" x="382" y="146" fill="var(--target)">cuda</text>
+          <text class="n-sub" x="382" y="164" fill="var(--ink-dim)">RTX 4090 · YOLO + CLIP + torchvision ≈ 1.5 GB</text>
+
+          <!-- pool 3 : whisper -->
+          <text class="a-label" x="300" y="245" text-anchor="end" fill="var(--ink-dim)">hide_video_4</text>
+          <line x1="312" y1="240" x2="351" y2="240" stroke="var(--ink-dim)" stroke-width="1.5"/>
+          <polygon points="359,240 350,235.5 350,244.5" fill="var(--ink-dim)"/>
+          <rect x="360" y="210" width="500" height="60" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
+          <text class="n-label" x="382" y="236" fill="var(--target)">whisper</text>
+          <text class="n-sub" x="382" y="254" fill="var(--ink-dim)">RTX 4090 · whisper weights only ≈ 215 MB</text>
+        </svg>
+      </div>
+      <figcaption>
+        Routing is by resource profile, not by module family — which is why <code>compress</code>, an
+        ffmpeg rescale, sits beside the steganography and image modules. The <b>cpu</b> pool is the
+        cost lever: it ships no CUDA runtime and no weights at all.
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- ================= EVIDENCE ================= -->
+  <section>
+    <p class="eyebrow">Verified locally</p>
+    <h2>What was actually run, not just written</h2>
+    <p>
+      The stack was brought up on <code>compose.local.yml</code> — Postgres, MinIO and the web image on
+      loopback — with the real 1.96&nbsp;GB model release seeded through the project's own
+      <code>seed_local_models.py</code>. Two modules were driven end to end through the HTTP API.
+    </p>
+
+    <div class="evidence">
+      <div class="cell">
+        <span class="k">L∞ clamp</span>
+        <span class="v">4 / 255</span>
+        <span class="n">Max absolute pixel delta was exactly 4, matching the <code>eps</code> budget — the PGD clamp is provably correct, not a passthrough.</span>
+      </div>
+      <div class="cell">
+        <span class="k">Pixels changed</span>
+        <span class="v">76,643</span>
+        <span class="n">of 76,800 in <code>hide_image_1</code>; mean absolute delta 2.07 — imperceptible but unmistakably present.</span>
+      </div>
+      <div class="cell">
+        <span class="k">Video path</span>
+        <span class="v">20 → 20</span>
+        <span class="n">frames through <code>hide_video_2</code>, output valid H.264 with the AAC track preserved, so the ffmpeg extract/reencode/mux chain survived the extraction.</span>
+      </div>
+      <div class="cell">
+        <span class="k">Suite in container</span>
+        <span class="v">299</span>
+        <span class="n">tests, 0 failures. All 8 errors are environmental — 6 need <code>pytest</code>, 2 need model weights.</span>
+      </div>
+    </div>
+
+    <p>
+      The strongest evidence for figure&nbsp;02 is the event trail the fixed sink left in
+      <code>hidevideo.job_events</code> — real granularity where there used to be none:
+    </p>
+    <p class="trail">
+      <b>hide_image_1</b> <span class="t">0 → 30 → 80 → 95 → 100</span> · completed
+    </p>
+    <p class="trail">
+      <b>hide_video_2</b> <span class="t">0 → 10 → 22 → 74 → 95 → 100</span> · completed
+    </p>
+  </section>
+
+  <!-- ================= OPEN ================= -->
+  <section>
+    <p class="eyebrow">Still open</p>
+    <h2>What the diagrams promise and the repo does not yet keep</h2>
+    <p>
+      The teal halves above are a target, not a description. Being precise about the gap matters more
+      than the picture looking finished:
+    </p>
+    <ul class="notes">
+      <li class="open">
+        <span><b>The Go API does not exist.</b> The callback endpoints in figure&nbsp;02
+        (<code>/internal/jobs/{id}/progress</code> and friends) have no server. <code>beam_app.py</code>
+        is written and imports against the real SDK, but nothing has ever run on Beam's infrastructure.</span>
+      </li>
+      <li class="open">
+        <span><b>Worker identity is still stubbed.</b> The in-process <code>save()</code> path stamps
+        <code>worker_id="gpu-primary"</code>; a live job row confirmed it. Only the distributed path
+        writes a real id.</span>
+      </li>
+      <li class="open">
+        <span><b>One deliberate boundary violation remains.</b> The face-impersonate attack still reaches
+        into the DB-bound <code>file_store</code>, so a credential-free worker cannot run that path until
+        the reference face is resolved into the job payload instead.</span>
+      </li>
+      <li class="open">
+        <span><b>No in-repo way to fetch the model release.</b> The documented flow assumes a verified
+        cache already exists on disk; nothing in the repo creates one.</span>
+      </li>
+      <li class="done">
+        <span><b>Landed:</b> the <code>engine/</code> extraction, the progress sink, the three Beam pool
+        definitions, and two portability fixes surfaced by actually running the stack — Compose v2
+        support and an optional-dependency guard that would otherwise have reddened CI.</span>
+      </li>
+    </ul>
+  </section>
+
+</div>
+</body>
+</html>
