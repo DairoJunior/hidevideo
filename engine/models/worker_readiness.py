@@ -56,7 +56,7 @@ def warm_verified_artifacts(manifest, root: str | Path, *, loader=None) -> None:
     os.replace(temporary, marker)
 
 
-def prepare_worker_models(*, worker_id, object_store, model_repository, manifest_path=None, cache_root=None, warm=None):
+def prepare_worker_models(*, worker_id, object_store, model_repository, manifest_path=None, cache_root=None, warm=None, modules=None):
     manifest_file = Path(manifest_path or os.environ.get(
         "MODEL_MANIFEST_PATH",
         Path(__file__).resolve().parents[2] / "packaging" / "model_manifest.json",
@@ -64,6 +64,8 @@ def prepare_worker_models(*, worker_id, object_store, model_repository, manifest
     root = Path(cache_root or os.environ.get("ADVERSARIAL_VIDEO_MODEL_DIR", "/var/lib/hidevideo/models"))
     try:
         manifest = ModelManifest.load(manifest_file)
+        if modules is not None:
+            manifest = manifest.for_modules(modules)
         active = model_repository.active_release()
         if not active or active["release"] != manifest.release:
             return WorkerReadiness("blocked", manifest.release, errors=("active_release_mismatch",))

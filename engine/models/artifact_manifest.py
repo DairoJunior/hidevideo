@@ -33,6 +33,25 @@ class ModelManifest:
     release: str
     artifacts: tuple[ModelArtifact, ...]
 
+    def for_modules(self, modules: Iterable[str]) -> "ModelManifest":
+        """Return a manifest containing only artifacts used by ``modules``.
+
+        Lets a resource-profiled worker (e.g. a cpu-only Beam pool that never
+        runs hide_video_1/3) sync and warm only the weights it actually
+        needs, instead of the full release — the whisper pool's ~215MB
+        instead of the full ~1.96GB, the cpu pool's ~0 bytes instead of
+        either.
+        """
+        wanted = frozenset(modules)
+        return ModelManifest(
+            schema_version=self.schema_version,
+            release=self.release,
+            artifacts=tuple(
+                artifact for artifact in self.artifacts
+                if wanted & frozenset(artifact.modules)
+            ),
+        )
+
     @classmethod
     def load(cls, path: str | Path) -> "ModelManifest":
         raw = json.loads(Path(path).read_text(encoding="utf-8"))

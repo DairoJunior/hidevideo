@@ -1,0 +1,335 @@
+"""Beam serverless-GPU task-queue handlers for the adversarial processing engine.
+
+This is the DB-less worker side of the queue contract described in the
+rebuild plan: the Go control plane is the sole Postgres writer, and workers
+here never open a database connection at all. Beam's own `@task_queue` is the
+"real queue" — a genuine distributed queue with retries, a dead-letter path
+(via `retries`/`task_policy`), and a `QueueDepthAutoscaler` — so there is no
+separate broker to run. The contract is:
+
+    Go API  --.put(job)-->  Beam @task_queue  -->  a handler below
+                                                       |
+                            downloads input from R2 ---+--- runs engine.pipeline
+                            uploads result to R2   <---+--- reports progress/
+                                                            completion/failure
+                                                            over HTTP to the
+                                                            Go API (see
+                                                            HttpCallbackProgressSink)
+
+Three separate queues exist so each pulls only the resources its modules
+need — this is "workers looking for the resources they need" at the Beam
+level (the queue-routing/pool-claim level is the Go control plane's job):
+
+    cpu      hide_video_2, hide_image_1, hide_image_2, compress   — no GPU, no model weights
+    cuda     hide_video_1, hide_video_3                            — RTX 4090, full CV/CLIP/YOLO stack
+    whisper  hide_video_4                                          — RTX 4090, Whisper weights only (~215MB)
+
+KNOWN GAP (tracked, not accidental): `_StaticModelRepository` below is a
+placeholder for `prepare_worker_models()`'s `model_repository` parameter,
+which in the legacy Postgres-lease worker (`backend/workers/runner.py`) is a
+`PostgresModelRepository` — a direct DB write, which a DB-less Beam worker
+must never do. Until the Go control plane exposes an HTTP endpoint for
+worker/model-readiness reporting, this container trusts its own locally
+configured manifest as "the active release" and drops
+`record_worker_state()` calls. Wire that endpoint in once it exists (see
+`backend/models/artifact_repository.py::record_worker_state` for the shape
+the Go side needs to persist).
+
+The `face_mode="impersonate"` reference-face lookup
+(`engine/attacks/{combined_attack,uap_attack}.py`) has the same kind of gap,
+flagged inline where it lives.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import tempfile
+import urllib.error
+import urllib.request
+import uuid
+from pathlib import Path
+
+import beam
+from beam import Image, QueueDepthAutoscaler, Volume
+
+from engine.jobs import Job
+from engine.models.worker_readiness import prepare_worker_models
+from engine.pipeline.orchestrator import ProgressSink, run_pipeline
+from engine.storage.object_store import ObjectStore
+
+# Mirrors backend/core/execution_policy.py's per-module resource profiles —
+# kept as a separate, small, engine-local map rather than importing that
+# (web-only) module, since engine may not import backend.
+POOL_MODULES = {
+    "cpu": ("hide_video_2", "hide_image_1", "hide_image_2", "compress"),
+    "cuda": ("hide_video_1", "hide_video_3"),
+    "whisper": ("hide_video_4",),
+}
+
+
+class _StaticModelRepository:
+    """Placeholder for `prepare_worker_models()`'s `model_repository` param.
+
+    See the KNOWN GAP note in this module's docstring: a real implementation
+    posts to the Go control plane over HTTP instead of writing to Postgres.
+    """
+
+    def __init__(self, release: str):
+        self._release = release
+
+    def active_release(self) -> dict:
+        return {"id": self._release, "release": self._release}
+
+    def record_worker_state(self, **_kwargs) -> None:
+        pass
+
+
+class HttpCallbackProgressSink(ProgressSink):
+    """Reports progress to the Go control plane over HTTP.
+
+    The worker has no database credentials at all — every lifecycle event
+    (progress, completion, failure) is a callback to an API endpoint
+    authenticated by a shared secret, never a direct write. Only `progress()`
+    is used as a `ProgressSink`; completion/failure go through
+    `report_completion`/`report_failure` below instead, once the result's R2
+    key and checksum are known (mirroring how the legacy
+    `PostgresLeaseProgressSink` in `backend/workers/runner.py` also leaves
+    completion to its caller rather than to the sink itself).
+    """
+
+    def __init__(self, base_url: str, token: str, worker_id: str, timeout: float = 10.0):
+        self._base_url = base_url.rstrip("/")
+        self._token = token
+        self._worker_id = worker_id
+        self._timeout = timeout
+
+    def _post(self, path: str, payload: dict) -> None:
+        body = json.dumps(payload).encode("utf-8")
+        request = urllib.request.Request(
+            f"{self._base_url}{path}",
+            data=body,
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {self._token}",
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self._timeout):
+                pass
+        except (urllib.error.URLError, OSError):
+            # Progress is best-effort: a dropped callback must never crash a
+            # job that would otherwise complete successfully. A timed-out or
+            # refused connection can surface as a bare OSError (e.g.
+            # socket.timeout) rather than always being wrapped in URLError,
+            # so both must be caught. The Go-side
+            # reconciler is the backstop for jobs that go quiet.
+            pass
+
+    def progress(self, job_id: str, percent: float, stage: str) -> None:
+        self._post(
+            f"/internal/jobs/{job_id}/progress",
+            {"worker_id": self._worker_id, "percent": max(0, min(100, percent)), "stage": stage},
+        )
+
+    def completed(self, job_id: str, results: dict) -> None:
+        pass
+
+    def failed(self, job_id: str, error_message: str) -> None:
+        pass
+
+    def report_completion(self, job_id: str, *, object_key: str, byte_size: int, checksum: str, payload: dict) -> None:
+        self._post(
+            f"/internal/jobs/{job_id}/complete",
+            {
+                "worker_id": self._worker_id,
+                "object_key": object_key,
+                "byte_size": byte_size,
+                "checksum": checksum,
+                "payload": payload,
+            },
+        )
+
+    def report_failure(self, job_id: str, error_message: str) -> None:
+        self._post(
+            f"/internal/jobs/{job_id}/fail",
+            {"worker_id": self._worker_id, "error": error_message[:4000]},
+        )
+
+
+def _progress_sink(worker_id: str) -> HttpCallbackProgressSink:
+    return HttpCallbackProgressSink(
+        base_url=os.environ["HIDEVIDEO_API_BASE_URL"],
+        token=os.environ["HIDEVIDEO_INTERNAL_API_TOKEN"],
+        worker_id=worker_id,
+    )
+
+
+def _output_path(job: Job, results: dict) -> Path:
+    # run_pipeline's results dict carries "output_video" or "output_image",
+    # not a single normalized key — reconstruct it the same way the legacy
+    # worker's `_run_job_pipeline` does (backend/workers/runner.py). Fixing
+    # the orchestrator to always return "output_path" directly is a small,
+    # separate cleanup that both callers could then drop.
+    value = results.get("output_video") or results.get("output_image")
+    if value:
+        return Path(value)
+    is_image = job.config.get("hide_mode", "").startswith("hide_image")
+    return job.output_image_path if is_image else job.output_video_path
+
+
+def _run_job(*, job_id: str, owner_id: str, video_id: str, input_key: str, config: dict, attempt: int, worker_id: str) -> dict:
+    sink = _progress_sink(worker_id)
+    store = ObjectStore.from_environment()
+    with tempfile.TemporaryDirectory(prefix=f"hidevideo-{job_id}-") as workspace:
+        job = Job(
+            job_id=job_id, video_id=video_id, owner_id=owner_id,
+            config=config, workspace_root=Path(workspace), attempt_count=attempt,
+        )
+        source = Path(workspace) / "input"
+        store.download_file(input_key, source)
+
+        try:
+            results = run_pipeline(job, str(source), progress_sink=sink)
+        except Exception as error:
+            sink.report_failure(job_id, f"{type(error).__name__}: {error}")
+            raise
+
+        output = _output_path(job, results)
+        if not output.is_file():
+            error = f"pipeline_output_missing:{output}"
+            sink.report_failure(job_id, error)
+            raise FileNotFoundError(error)
+
+        suffix = output.suffix or ".bin"
+        object_key = f"results/{owner_id}/{job_id}/attempt-{attempt}/output{suffix}"
+        store.put_file(object_key, output)
+
+        digest = hashlib.sha256()
+        with output.open("rb") as result_file:
+            for chunk in iter(lambda: result_file.read(1024 * 1024), b""):
+                digest.update(chunk)
+
+        payload = {k: v for k, v in results.items() if k not in ("output_video", "output_image")}
+        payload.setdefault("schema_version", 1)
+        sink.report_completion(
+            job_id, object_key=object_key, byte_size=output.stat().st_size,
+            checksum=digest.hexdigest(), payload=payload,
+        )
+        return {"object_key": object_key, "byte_size": output.stat().st_size, "checksum": digest.hexdigest()}
+
+
+def _on_start(pool: str):
+    """Runs once per container, before it can claim tasks — the fail-closed
+    model-readiness gate. Syncs and warms only the artifacts `pool`'s modules
+    need (see `POOL_MODULES` and `ModelManifest.for_modules`).
+    """
+
+    def _start():
+        worker_id = os.environ.get("HIDEVIDEO_WORKER_ID", f"beam-{pool}-{uuid.uuid4().hex[:8]}")
+        release = os.environ.get("HIDEVIDEO_MODEL_RELEASE", "")
+        store = ObjectStore.from_environment()
+        readiness = prepare_worker_models(
+            worker_id=worker_id,
+            object_store=store,
+            model_repository=_StaticModelRepository(release),
+            modules=POOL_MODULES[pool],
+        )
+        if not readiness.ready:
+            raise RuntimeError(f"model_readiness_blocked:{pool}:{readiness.errors}")
+        return {"worker_id": worker_id, "pool": pool}
+
+    return _start
+
+
+# Container images per pool — the whole point of splitting these three
+# queues is that the cpu pool never pulls in CUDA or ~2GB of model weights.
+_CPU_IMAGE = Image(
+    python_packages=[
+        "numpy==2.0.2", "opencv-python-headless==4.13.0.92", "pillow==12.3.0",
+        "scipy==1.13.1",
+    ],
+)
+_CUDA_IMAGE = Image(
+    python_packages=[
+        "torch==2.13.0", "torchvision==0.28.0", "ultralytics==8.4.14",
+        "numpy==2.0.2", "opencv-python-headless==4.13.0.92", "pillow==12.3.0",
+        "scipy==1.13.1",
+    ],
+)
+_WHISPER_IMAGE = Image(
+    python_packages=[
+        "torch==2.13.0", "openai-whisper==20250625", "numpy==2.0.2",
+        "opencv-python-headless==4.13.0.92",
+    ],
+)
+
+_MODEL_VOLUME_CPU = Volume(name="hidevideo-models-cpu", mount_path="/data/model_weights")
+_MODEL_VOLUME_CUDA = Volume(name="hidevideo-models-cuda", mount_path="/data/model_weights")
+_MODEL_VOLUME_WHISPER = Volume(name="hidevideo-models-whisper", mount_path="/data/model_weights")
+
+
+@beam.task_queue(
+    app="hidevideo-cpu",
+    cpu=2,
+    memory="4Gi",
+    image=_CPU_IMAGE,
+    volumes=[_MODEL_VOLUME_CPU],
+    on_start=_on_start("cpu"),
+    autoscaler=QueueDepthAutoscaler(max_containers=8, tasks_per_container=1, min_containers=0),
+    keep_warm_seconds=10,
+    timeout=600,
+    retries=3,
+)
+def process_cpu(job_id: str, owner_id: str, video_id: str, input_key: str, config: dict, attempt: int = 0):
+    worker_id = os.environ.get("HIDEVIDEO_WORKER_ID", "beam-cpu")
+    return _run_job(
+        job_id=job_id, owner_id=owner_id, video_id=video_id,
+        input_key=input_key, config=config, attempt=attempt, worker_id=worker_id,
+    )
+
+
+@beam.task_queue(
+    app="hidevideo-cuda",
+    gpu="RTX4090",
+    gpu_count=1,
+    cpu=4,
+    memory="16Gi",
+    image=_CUDA_IMAGE,
+    volumes=[_MODEL_VOLUME_CUDA],
+    on_start=_on_start("cuda"),
+    autoscaler=QueueDepthAutoscaler(max_containers=4, tasks_per_container=1, min_containers=0),
+    keep_warm_seconds=10,
+    timeout=1800,
+    retries=3,
+)
+def process_cuda(job_id: str, owner_id: str, video_id: str, input_key: str, config: dict, attempt: int = 0):
+    worker_id = os.environ.get("HIDEVIDEO_WORKER_ID", "beam-cuda")
+    return _run_job(
+        job_id=job_id, owner_id=owner_id, video_id=video_id,
+        input_key=input_key, config=config, attempt=attempt, worker_id=worker_id,
+    )
+
+
+@beam.task_queue(
+    app="hidevideo-whisper",
+    gpu="RTX4090",
+    gpu_count=1,
+    cpu=2,
+    memory="8Gi",
+    image=_WHISPER_IMAGE,
+    volumes=[_MODEL_VOLUME_WHISPER],
+    on_start=_on_start("whisper"),
+    autoscaler=QueueDepthAutoscaler(max_containers=2, tasks_per_container=1, min_containers=0),
+    keep_warm_seconds=10,
+    timeout=1800,
+    retries=3,
+)
+def process_whisper(job_id: str, owner_id: str, video_id: str, input_key: str, config: dict, attempt: int = 0):
+    worker_id = os.environ.get("HIDEVIDEO_WORKER_ID", "beam-whisper")
+    return _run_job(
+        job_id=job_id, owner_id=owner_id, video_id=video_id,
+        input_key=input_key, config=config, attempt=attempt, worker_id=worker_id,
+    )
