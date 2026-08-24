@@ -542,13 +542,54 @@ and how the three pools differ — see `docs/architecture/phase0-queue-and-dispa
   whose pool has no deployment produced `dispatch_failed:no_pool_configured` rather than a job
   accepted and lost.
 
-- **Next in Phase 2:** the reconciler — the backstop for a lost callback or a worker that dies
-  mid-job, sweeping `queued`/`processing` past a timeout on the `ix_jobs_dispatch_watchdog`
-  index, re-dispatching against `attempt_count`/`max_attempts`, and taking over re-dispatch of
-  jobs that failed to reach the platform. Media validation becomes a cpu-pool job in the same
-  area, which is what lets `/api/multipart/{id}/complete` finish moving to Go. Then
-  `/api/runtime/*`, `/api/export` and `/api/stream`. Still unverified against real Beam: the
-  account, the deployments and the invoke URLs this plan lists as not started.
+- **Phase 2 — the reconciler.** `internal/reconciler` sweeps on a ticker for work that has
+  stopped moving and either gives it another attempt or fails it. This replaces the Postgres
+  lease reaper, which worked from a lease Beam workers do not hold.
+
+  Beam owns worker liveness; what it cannot cover is the gap *between* the two systems — a
+  dispatch that never landed, a task accepted whose container never started, a worker that ran
+  and whose completion callback was lost. Each leaves a row saying "in progress" forever, holding
+  the account's quota and telling the user something is happening when nothing is.
+
+  **Three states, three timeouts**, because they mean different things: `pending` with no
+  `dispatched_at` never reached the platform (2 min), `queued` is waiting on a cold start
+  measured in seconds (5 min), `processing` may be inside one long pipeline step (30 min). The
+  defaults are deliberately generous — sweeping too eagerly restarts a job that was working and
+  throws away the GPU time it had already spent. Each failure records which way it died
+  (`dispatch_failed:never_reached_the_worker_platform`, `dispatch_timeout:no_worker_started_the_job`,
+  `worker_timeout:no_progress_reported`) so whoever reads it can tell a platform that never took
+  the work from work that started and stopped.
+
+  **Two safety properties carry the design.** Every write is conditional on the `updated_at` the
+  sweep read, so a worker that reported in between the scan and the decision keeps its job — the
+  reconciler is a backstop, not an authority on liveness. And a session-level advisory lock
+  (884220, outside both ranges the Python app uses) makes the sweep single-flight across
+  instances; it is non-blocking, because a missed pass costs nothing and queueing behind another
+  instance would only pile up sweeps that find the work already done. It is held on one acquired
+  connection, so a crashed process drops it rather than wedging the sweep.
+
+  **This let the dispatch-failure path become the right one.** `POST /api/process` no longer
+  fails a job the platform would not take; it leaves it `pending` with no `dispatched_at` — which
+  is exactly what the sweep looks for — and reports `pending`, the state the row is really in. A
+  platform blip now resolves itself instead of burning the user's request. That was only safe
+  once something existed to pick the job up.
+
+  **Verified live against the real database**, with a stub that refuses and then accepts. A
+  refused job was admitted `pending`, retried as attempts 1, 2 and 3 — the stub saw
+  `attempt: [0, 1, 2, 3]`, so the number a worker is told matches the one recorded — and then
+  failed with `dispatch_timeout:no_worker_started_the_job`, leaving a history of
+  `created → queued ×3 → failed`. A job planted as `processing` at 40% with a worker an hour
+  silent came back to `queued` at 0% with the dead worker cleared and re-dispatched. A job
+  reporting progress every 6s against a 15s timeout was untouched: attempt still 0, worker
+  preserved. And with **two instances sweeping every second for eight seconds**, the job advanced
+  two attempts, not sixteen — one per timeout window, not one per instance per tick.
+
+- **Next in Phase 2:** media validation as a cpu-pool job, which is what lets
+  `/api/multipart/{id}/complete` finish moving to Go. Then `/api/runtime/*`, `/api/export` and
+  `/api/stream`. Still unverified against real Beam: the account, the deployments and the invoke
+  URLs this plan lists as not started — the dispatch contract is pinned to the SDK's documented
+  request shape and exercised against a stub, but a first real deployment is where the response
+  shape and any auth quirks will show up.
 
 - **Not started:** the Next.js SPA, Fly.io/Beam/Cloudflare Pages deploy config and actual
   account setup, and Phases 3–4 of the strangler cutover. Also still open: the
