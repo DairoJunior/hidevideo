@@ -1,0 +1,160 @@
+/*
+ * Hand-written rather than a framework.
+ *
+ * The bundle is scanned for sensitive strings before every deploy and the CSP
+ * forbids inline styles, so every dependency here is something that has to be
+ * audited and hashed. A few hundred lines of CSS is cheaper than that.
+ */
+
+:root {
+  --bg: #0b0d12;
+  --surface: #141821;
+  --surface-raised: #1c212d;
+  --border: #262d3b;
+  --text: #e8ecf4;
+  --text-dim: #93a0b8;
+  --accent: #4c8dff;
+  --accent-text: #ffffff;
+  --danger: #ff6b6b;
+  --radius: 10px;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: var(--accent); }
+
+.centered {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.card {
+  width: 100%;
+  max-width: 380px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 28px;
+}
+
+.card h1 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  letter-spacing: -0.01em;
+}
+
+.card p.subtitle {
+  margin: 0 0 20px;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.field { margin-bottom: 14px; }
+
+.field label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.field input {
+  width: 100%;
+  padding: 9px 11px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--text);
+  font: inherit;
+}
+
+.field input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+button.primary {
+  width: 100%;
+  padding: 10px;
+  background: var(--accent);
+  color: var(--accent-text);
+  border: 0;
+  border-radius: 7px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button.primary:disabled { opacity: 0.55; cursor: default; }
+
+button.link {
+  background: none;
+  border: 0;
+  color: var(--text-dim);
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+  text-decoration: underline;
+}
+
+/*
+ * role="alert" so a screen reader announces a failed sign-in; a colour change
+ * alone would be silent.
+ */
+.error {
+  margin: 0 0 14px;
+  padding: 9px 11px;
+  background: rgba(255, 107, 107, 0.1);
+  border: 1px solid rgba(255, 107, 107, 0.35);
+  border-radius: 7px;
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.notice {
+  margin: 0 0 14px;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.appbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 20px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.appbar .who { color: var(--text-dim); font-size: 13px; }
+
+main.page { padding: 24px; max-width: 900px; margin: 0 auto; }
+
+.module-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.module {
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+}
+
+.module h3 { margin: 0 0 4px; font-size: 15px; }
+.module p { margin: 0; color: var(--text-dim); font-size: 13px; }

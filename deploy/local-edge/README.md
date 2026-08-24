@@ -15,19 +15,37 @@ part of the isolated stack.
 
 ## Run it
 
-Start the stack and the control plane first, then:
+Build the SPA first — the proxy mounts its output and the CSP include the build
+generates, which carries that build's script hashes:
+
+```sh
+(cd webapp && npm install && npm run build)
+```
+
+Then start the stack and the control plane, and:
 
 ```sh
 docker run -d --name hv-edge --restart unless-stopped \
-  --network hidevideo-local_default -p 127.0.0.1:8080:8080 \
+  --network hidevideo-local_default \
+  -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 \
   -v "$PWD/deploy/local-edge/nginx.conf:/etc/nginx/nginx.conf:ro" \
   -v "$PWD/deploy/local-edge/proxy.inc:/etc/nginx/proxy.inc:ro" \
+  -v "$PWD/deploy/local-edge/spa-headers.inc:/etc/nginx/spa-headers.inc:ro" \
+  -v "$PWD/webapp/out:/srv/webapp:ro" \
   nginx:alpine
 ```
 
-The app is then at <http://127.0.0.1:8080>. The two upstreams stay reachable on
-their own ports (8000 FastAPI, 8090 Go) for comparing the same request against
-both.
+Two ports, on purpose:
+
+- **<http://127.0.0.1:8081>** — the SPA at the root with `/api` and `/ws`
+  proxied to Go. One origin, exactly the shape Cloudflare will serve: the
+  export emits root-absolute asset paths, and the session cookie only travels
+  because the two halves share an origin.
+- **<http://127.0.0.1:8080>** — the old `frontend/`, against the same API, so
+  the two can be used side by side while the rewrite proceeds.
+
+The two upstreams stay reachable on their own ports (8000 FastAPI, 8090 Go) for
+comparing the same request against both.
 
 `docker rm -f hv-edge` to stop it. Nothing else depends on it.
 
