@@ -280,24 +280,26 @@ and how the three pools differ — see `docs/architecture/phase0-queue-and-dispa
   the same 404, with the same wording, for a job that belongs to someone else and one that does
   not exist — on `/api/status`, `/api/results`, the SSE stream and the WebSocket handshake.
 
-  **Two deliberate divergences, both hardening.** First: the WebSocket rejects a cross-origin
-  handshake (Starlette does not check `Origin`). The socket authenticates with the session
-  cookie, so without that check any page could open one on a visitor's behalf; `SameSite=Strict`
-  already withholds the cookie cross-site, and this is the second lock. Confirmed live — a
-  handshake from another origin gets a 403.
+  **One deliberate divergence, hardening:** the WebSocket rejects a cross-origin handshake
+  (Starlette does not check `Origin`). The socket authenticates with the session cookie, so
+  without that check any page could open one on a visitor's behalf; `SameSite=Strict` already
+  withholds the cookie cross-site, and this is the second lock. Confirmed live — a handshake
+  from another origin gets a 403.
 
-  Second, and worth acting on: **the Python app leaks real model names through `job.error`.**
-  `progress_for_user`/`sanitize_for_user` are applied to the stage, the message and the results,
-  but `job.error` is passed through untouched on `/api/status`, `/api/results` and the
-  WebSocket — and a real failure from this pipeline reads `model_artifact_missing:yolov8n.pt`,
-  which two jobs in the local database still carry. A non-admin whose job fails is therefore
-  handed the exact model name every other field goes to lengths to hide. The Go endpoints run
-  the reason through the same table (`model_artifact_missing:Modelo A.pt`); admins still see the
-  real text. That is the *only* difference between the two stacks' non-admin output — 14 of 16
-  responses match, and the 2 that differ are this fix. **The FastAPI side is still exposed until
-  the edge routes these paths to Go**; the fix there is to wrap `job.error` in
-  `sanitize_for_user` in `routes_results.py` and `websocket_progress.py`, and it has not been
-  applied, since changing the running app was outside this slice.
+  **A real leak found and closed on both stacks — `job.error` bypassed the label map.**
+  `progress_for_user`/`sanitize_for_user` were applied to the stage, the message and the
+  results, but `job.error` was passed through untouched on `/api/status`, `/api/results` and the
+  WebSocket. A real failure from this pipeline reads `model_artifact_missing:yolov8n.pt` — two
+  jobs in the local database still carry exactly that — so any non-admin whose job failed was
+  handed the model name every other field goes to lengths to hide. Fixed in the Go endpoints
+  first, then in the FastAPI app: `routes_results.py` gained a `_visible_error` helper used by
+  both routes, and `websocket_progress.py` masks the same field. Both now answer
+  `model_artifact_missing:Modelo A.pt` to a regular user and the real text to an admin, verified
+  live on all three surfaces against both stacks. `sanitize_for_user` returns `None` unchanged,
+  so a successful job still serialises `"error": null`. Python suite went 300 → 305 tests with
+  the same 8 pre-existing errors (6 are `pytest` missing from the runtime image, 2 need the
+  model weights) and zero failures before and after — measured, by running the suite with the
+  change stashed and unstashed.
 
   One real bug the live diff caught and nothing else would have: result payloads were being
   decoded through `float64`, so a stored `0.0`/`10.0` came back as `0`/`10`, and any integer
@@ -321,9 +323,15 @@ and how the three pools differ — see `docs/architecture/phase0-queue-and-dispa
 - **Not started:** the Next.js SPA, Alembic migration 0009 (`jobs.external_task_id`,
   `dispatched_at`, `pool`, and the `queued` state), Fly.io/Beam/Cloudflare Pages deploy config
   and actual account setup, and Phases 2–4 of the strangler cutover. Also still open: the
-  face-"impersonate" `file_store` boundary violation flagged in `engine/attacks/*`, wiring
-  `_StaticModelRepository`/readiness-reporting to a real Go endpoint once that API exists, and
-  the `job.error` leak in the FastAPI app described above.
+  face-"impersonate" `file_store` boundary violation flagged in `engine/attacks/*`, and wiring
+  `_StaticModelRepository`/readiness-reporting to a real Go endpoint once that API exists.
+
+  One thing the local edge made visible and Phase 2 should settle: `clientIP` deliberately reads
+  `RemoteAddr` and ignores `X-Forwarded-For`, because a client-settable header would let an
+  attacker rotate their own login-lockout key. Behind a real edge that collapses the per-IP half
+  of the key — every caller shares Cloudflare's address. The Python app has the same behaviour
+  behind its Tunnel today, so this is parity rather than a regression, but a trusted forwarded
+  header validated against the proxy's ranges belongs in the Go `clientIP` before launch.
 
 
 ## Context

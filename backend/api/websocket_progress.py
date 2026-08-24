@@ -8,7 +8,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from backend.auth import settings
 from backend.auth.security import decode_token
 from backend.auth.dependencies import get_user_repository
-from backend.auth.labels import progress_for_user
+from backend.auth.labels import progress_for_user, sanitize_for_user
 from backend.core.job_manager import job_manager
 
 router = APIRouter()
@@ -80,7 +80,10 @@ async def websocket_progress(websocket: WebSocket, job_id: str):
                 }
 
                 if status == "failed":
-                    msg["error"] = job.error
+                    # Masked like every other field on this socket: a failure
+                    # reason such as "model_artifact_missing:yolov8n.pt" would
+                    # otherwise hand a regular user the model name directly.
+                    msg["error"] = sanitize_for_user(job.error, requester)
 
                 await websocket.send_json(msg)
                 last_percent = current_percent
