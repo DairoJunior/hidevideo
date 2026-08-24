@@ -584,12 +584,55 @@ and how the three pools differ — see `docs/architecture/phase0-queue-and-dispa
   preserved. And with **two instances sweeping every second for eight seconds**, the job advanced
   two attempts, not sixteen — one per timeout window, not one per instance per tick.
 
-- **Next in Phase 2:** media validation as a cpu-pool job, which is what lets
-  `/api/multipart/{id}/complete` finish moving to Go. Then `/api/runtime/*`, `/api/export` and
-  `/api/stream`. Still unverified against real Beam: the account, the deployments and the invoke
-  URLs this plan lists as not started — the dispatch contract is pinned to the SDK's documented
-  request shape and exercised against a stub, but a first real deployment is where the response
-  shape and any auth quirks will show up.
+- **Phase 2 — media validation as a cpu-pool job, and `/complete` on Go.** The last route held
+  back by compute has moved. `engine/beam_app.py` gains a `validate_upload` handler — its own
+  deployment on the CPU profile, no GPU and no weights, because a probe reads a file rather than
+  running a model — which downloads the object, checks its size, hashes it, checks its magic
+  bytes and probes it with the same OpenCV the pipeline uses, then posts the verdict to
+  `/internal/uploads/{id}/{validated,rejected}`.
+
+  **This is the change that makes the whole thing asynchronous, and it moves work the client has
+  to do.** The probe cannot answer inside the request any more, so `POST /complete` assembles the
+  object, records `uploaded_unverified`, asks a worker, and returns with `media_info` empty and
+  `state` saying where the upload really is. `frontend/js/multipart-upload.js` now waits for the
+  verdict — polling `GET /api/multipart/{id}`, which gained `media_info` and `validation_error`
+  so both outcomes are readable from it — and surfaces a rejection's reason rather than handing
+  the caller a file nothing has looked at.
+
+  **`POST /api/process` now refuses an upload that is not `available`**, which closes the gap
+  flagged two slices ago. Python did not check this: with an in-process pipeline the job merely
+  failed. Dispatching one now means paying for a container to open a file that was rejected, or
+  never validated at all. The refusal is a 409 and says which case it is, because "still being
+  checked" is worth waiting for and "not available" is not.
+
+  Three things make the async hand-off safe. The verdict callback is **not** best-effort like
+  progress is — a lost one strands the upload — so the worker raises on a failed post and lets
+  Beam retry the whole task; the control plane treats a repeated verdict as a no-op
+  (`applied: false`), so running it twice costs nothing. The reconciler gained a second sweep for
+  uploads sitting `uploaded_unverified` past a timeout, claiming each by bumping `updated_at`
+  before re-requesting so a verdict that landed in the meantime wins and the next pass does not
+  pick up the same upload. And the dispatch contract test now covers both payload types:
+  `validate_upload` takes a different set of arguments from the pipeline handlers, and sending
+  one where the other is expected would unpack as garbage inside a container that had already
+  been billed.
+
+  **Verified live end to end.** An upload completed to `uploaded_unverified`; `/api/process`
+  refused it with *"O arquivo ainda está sendo verificado"*; the worker received the task with
+  the right object key, kind and declared size; the verdict landed and the row became
+  `available/available` with its hash and `media_facts`; `/api/process` then queued a job. A
+  repeated verdict answered `applied: false` and left the row untouched. A rejected upload became
+  `deleted/rejected` carrying its reason, the client's poll read that reason back, and processing
+  it was refused. The reconciler was seen re-requesting a verdict that never came.
+
+  One bug worth recording because of how it hid: wiring the validator into `main.go` was a string
+  replace that silently missed after gofmt realigned the struct fields, so the callback route was
+  never mounted and the worker's verdict got a 404. Every other edit in this work asserted its
+  anchor first; that one did not.
+
+- **Next in Phase 2:** `/api/runtime/*`, `/api/export` and `/api/stream` — the last user-facing
+  surfaces on Python, and `/api/export` is where the object store's presigned GET finally earns
+  its keep. Still unverified against real Beam: the account, the deployments and the four invoke
+  URLs this plan lists as not started.
 
 - **Not started:** the Next.js SPA, Fly.io/Beam/Cloudflare Pages deploy config and actual
   account setup, and Phases 3–4 of the strangler cutover. Also still open: the
