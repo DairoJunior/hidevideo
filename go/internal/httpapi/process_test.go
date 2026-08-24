@@ -2,8 +2,12 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"strings"
 	"testing"
+
+	"github.com/DairoJunior/hidevideo/go/internal/dispatch"
 
 	"github.com/DairoJunior/hidevideo/go/internal/jobs"
 	"github.com/DairoJunior/hidevideo/go/internal/uploads"
@@ -388,5 +392,194 @@ func TestProcessPassesTheConfiguredQuotas(t *testing.T) {
 
 	if enqueue.quotas.MaxActivePerUser != 2 || enqueue.quotas.MaxPendingGlobal != 100 {
 		t.Errorf("quotas: %+v", enqueue.quotas)
+	}
+}
+
+// --- dispatch -------------------------------------------------------------
+
+type fakeDispatcher struct {
+	taskID string
+	err    error
+	pool   string
+	job    dispatch.Job
+	calls  int
+}
+
+func (f *fakeDispatcher) Dispatch(_ context.Context, pool string, job dispatch.Job) (string, error) {
+	f.calls++
+	f.pool, f.job = pool, job
+	return f.taskID, f.err
+}
+
+type fakeJobsDispatch struct {
+	dispatched  []string
+	taskIDs     []string
+	failed      []string
+	reasons     []string
+	markMoved   bool
+	markErr     error
+	markFailErr error
+}
+
+func (f *fakeJobsDispatch) MarkDispatched(_ context.Context, jobID, taskID string) (bool, error) {
+	f.dispatched = append(f.dispatched, jobID)
+	f.taskIDs = append(f.taskIDs, taskID)
+	return f.markMoved, f.markErr
+}
+
+func (f *fakeJobsDispatch) MarkDispatchFailed(_ context.Context, jobID, reason string) error {
+	f.failed = append(f.failed, jobID)
+	f.reasons = append(f.reasons, reason)
+	return f.markFailErr
+}
+
+func withDispatch(t *testing.T, h *harness, d *fakeDispatcher, marks *fakeJobsDispatch) {
+	t.Helper()
+	marks.markMoved = true
+	h.server.dispatcher = d
+	h.server.jobsDispatch = marks
+	h.handler = h.server.Handler()
+}
+
+func TestProcessDispatchesAndQueues(t *testing.T) {
+	user := grantedUser(t, "hide_video_1")
+	h, enqueue, store := processHarness(t, user)
+	store.byID[testVideoID] = uploads.Record{
+		UploadID: testVideoID, OwnerID: user.ID, Kind: "video", State: "available",
+		ObjectKey: "uploads/owner/upload/original.mp4",
+	}
+	dispatcher := &fakeDispatcher{taskID: "beam-task-9"}
+	marks := &fakeJobsDispatch{}
+	withProcess(t, h, enqueue, store)
+	withDispatch(t, h, dispatcher, marks)
+
+	res, body := h.call(t, http.MethodPost, "/api/process", map[string]any{
+		"video_id": testVideoID, "hide_mode": "hide_video_1",
+	}, withCookie("adv_session", h.token(t, user, nil)))
+
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status: got %d, want 200 (%v)", res.StatusCode, body)
+	}
+	// The client is told the state the row is actually in.
+	if body["status"] != "queued" {
+		t.Errorf("status: got %v, want queued", body["status"])
+	}
+	if dispatcher.pool != "cuda" {
+		t.Errorf("pool: got %q, want cuda", dispatcher.pool)
+	}
+	// A worker holds no database credentials, so the input location travels
+	// with the job.
+	if dispatcher.job.InputKey != "uploads/owner/upload/original.mp4" {
+		t.Errorf("input_key: got %q", dispatcher.job.InputKey)
+	}
+	if dispatcher.job.JobID != testJobUUID || dispatcher.job.OwnerID != user.ID {
+		t.Errorf("dispatched job: %+v", dispatcher.job)
+	}
+	if dispatcher.job.Config["hide_mode"] != "hide_video_1" {
+		t.Errorf("the config did not travel: %v", dispatcher.job.Config)
+	}
+	if len(marks.taskIDs) != 1 || marks.taskIDs[0] != "beam-task-9" {
+		t.Errorf("task id recorded: %v", marks.taskIDs)
+	}
+}
+
+// Without a dispatcher the job stays pending for the Postgres lease worker,
+// which is how the route behaved before the task queue existed.
+func TestProcessLeavesJobsPendingWithoutADispatcher(t *testing.T) {
+	user := grantedUser(t, "hide_video_1")
+	h, _, _ := processHarness(t, user)
+
+	_, body := h.call(t, http.MethodPost, "/api/process", map[string]any{
+		"video_id": testVideoID, "hide_mode": "hide_video_1",
+	}, withCookie("adv_session", h.token(t, user, nil)))
+
+	if body["status"] != "pending" {
+		t.Errorf("status: got %v, want pending", body["status"])
+	}
+}
+
+// A job the platform will not take must not sit pending: with a task queue as
+// the only worker, nothing would ever claim it and it would consume the
+// account's quota invisibly.
+func TestProcessFailsTheJobWhenDispatchIsRefused(t *testing.T) {
+	cases := map[string]struct {
+		err    error
+		reason string
+	}{
+		"platform down": {dispatch.ErrUnavailable, "dispatch_failed:platform_unavailable"},
+		"pool missing":  {dispatch.ErrNoPool, "dispatch_failed:no_pool_configured"},
+	}
+	user := grantedUser(t, "hide_video_1")
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			h, enqueue, store := processHarness(t, user)
+			dispatcher := &fakeDispatcher{err: tc.err}
+			marks := &fakeJobsDispatch{}
+			withProcess(t, h, enqueue, store)
+			withDispatch(t, h, dispatcher, marks)
+
+			res, body := h.call(t, http.MethodPost, "/api/process", map[string]any{
+				"video_id": testVideoID, "hide_mode": "hide_video_1",
+			}, withCookie("adv_session", h.token(t, user, nil)))
+
+			// 503, not 500: the request was fine and retrying may well work.
+			if res.StatusCode != http.StatusServiceUnavailable {
+				t.Fatalf("status: got %d, want 503 (%v)", res.StatusCode, body)
+			}
+			if len(marks.failed) != 1 || marks.reasons[0] != tc.reason {
+				t.Errorf("the row was not failed with a usable reason: %v %v",
+					marks.failed, marks.reasons)
+			}
+			if len(marks.dispatched) != 0 {
+				t.Error("a refused job was marked queued")
+			}
+			// The internal error must not reach the user.
+			if detail, _ := body["detail"].(string); strings.Contains(detail, "dispatch") {
+				t.Errorf("the internal reason leaked: %q", detail)
+			}
+		})
+	}
+}
+
+// The task is queued and will run; only the bookkeeping failed. The worker's
+// first callback moves the row on regardless, so this must not be reported as
+// a failure to the user.
+func TestProcessSucceedsWhenOnlyTheBookkeepingFails(t *testing.T) {
+	user := grantedUser(t, "hide_video_1")
+	h, enqueue, store := processHarness(t, user)
+	dispatcher := &fakeDispatcher{taskID: "beam-task-9"}
+	marks := &fakeJobsDispatch{markErr: errors.New("connection reset")}
+	withProcess(t, h, enqueue, store)
+	withDispatch(t, h, dispatcher, marks)
+
+	res, body := h.call(t, http.MethodPost, "/api/process", map[string]any{
+		"video_id": testVideoID, "hide_mode": "hide_video_1",
+	}, withCookie("adv_session", h.token(t, user, nil)))
+
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status: got %d, want 200 (%v)", res.StatusCode, body)
+	}
+	if len(marks.failed) != 0 {
+		t.Error("a queued task was failed because its bookkeeping did not land")
+	}
+}
+
+// A dispatcher is only consulted once the job row exists, so a refused request
+// never reaches the platform.
+func TestProcessDoesNotDispatchARefusedRequest(t *testing.T) {
+	user := grantedUser(t, "hide_video_2")
+	h, enqueue, store := processHarness(t, user)
+	dispatcher := &fakeDispatcher{taskID: "x"}
+	withProcess(t, h, enqueue, store)
+	withDispatch(t, h, dispatcher, &fakeJobsDispatch{})
+
+	// A module this user was not granted.
+	h.call(t, http.MethodPost, "/api/process", map[string]any{
+		"video_id": testVideoID, "hide_mode": "hide_video_1",
+	}, withCookie("adv_session", h.token(t, user, nil)))
+
+	if dispatcher.calls != 0 {
+		t.Error("a refused request was dispatched")
 	}
 }

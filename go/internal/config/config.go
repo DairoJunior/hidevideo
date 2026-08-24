@@ -86,6 +86,10 @@ type Config struct {
 	// Enqueue admission limits, from backend/config.py.
 	Jobs JobConfig
 
+	// Worker platform. Empty means no dispatcher is built and an admitted job
+	// stays pending for the Postgres lease worker.
+	Beam BeamConfig
+
 	// Label recorded on job_results.storage_backend. The worker does not know
 	// which bucket this deployment points at, so the control plane supplies it.
 	// Mirrors engine/config.py::get_object_storage_backend.
@@ -116,6 +120,19 @@ type UploadConfig struct {
 	MaxIncompletePerUser int
 	MaxTotalStorageBytes int64
 	Retention            time.Duration
+}
+
+// BeamConfig wires the deployed task queues. One URL per worker profile,
+// because each pool is its own deployment with its own image — that
+// separation is what keeps the CPU pool from paying for CUDA.
+type BeamConfig struct {
+	Token    string
+	PoolURLs map[string]string
+}
+
+// Configured reports whether dispatch can be attempted at all.
+func (b BeamConfig) Configured() bool {
+	return b.Token != "" && len(b.PoolURLs) > 0
 }
 
 // JobConfig bounds how much work one account, and the whole install, may have
@@ -189,6 +206,22 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 	cfg.Jobs = JobConfig{
 		MaxActivePerUser: int(activePerUser),
 		MaxPendingGlobal: int(pendingGlobal),
+	}
+
+	cfg.Beam = BeamConfig{Token: get("HIDEVIDEO_BEAM_TOKEN"), PoolURLs: map[string]string{}}
+	for pool, name := range map[string]string{
+		"cpu":     "HIDEVIDEO_BEAM_URL_CPU",
+		"cuda":    "HIDEVIDEO_BEAM_URL_CUDA",
+		"whisper": "HIDEVIDEO_BEAM_URL_WHISPER",
+	} {
+		if url := get(name); url != "" {
+			cfg.Beam.PoolURLs[pool] = url
+		}
+	}
+	if len(cfg.Beam.PoolURLs) > 0 && cfg.Beam.Token == "" {
+		// A URL with no token would dispatch every job into a 401. Louder to
+		// refuse at boot than to fail one job at a time.
+		return Config{}, errors.New("config: HIDEVIDEO_BEAM_TOKEN is required when a pool URL is set")
 	}
 
 	if err := ValidateIsolation(get); err != nil {

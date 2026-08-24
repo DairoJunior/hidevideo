@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/DairoJunior/hidevideo/go/internal/authstore"
 	"github.com/DairoJunior/hidevideo/go/internal/config"
 	"github.com/DairoJunior/hidevideo/go/internal/db"
+	"github.com/DairoJunior/hidevideo/go/internal/dispatch"
 	"github.com/DairoJunior/hidevideo/go/internal/httpapi"
 	"github.com/DairoJunior/hidevideo/go/internal/ids"
 	"github.com/DairoJunior/hidevideo/go/internal/jobs"
@@ -92,6 +94,26 @@ func run(log *slog.Logger) error {
 		log.Warn("TOTP_ENCRYPTION_KEY is unset; accounts with 2FA enrolled cannot sign in")
 	}
 
+	// The worker platform. Optional: without it an admitted job stays pending
+	// for the Postgres lease worker to claim, which is how the route behaved
+	// before the task queue existed and is what makes local development work
+	// with no Beam account at all.
+	var dispatcher dispatch.Dispatcher
+	if cfg.Beam.Configured() {
+		beam, err := dispatch.NewBeam(dispatch.Config{
+			Token:    cfg.Beam.Token,
+			PoolURLs: cfg.Beam.PoolURLs,
+		})
+		if err != nil {
+			return err
+		}
+		dispatcher = beam
+		log.Info("dispatching to the task queue",
+			slog.String("pools", strings.Join(beam.Pools(), ",")))
+	} else {
+		log.Info("no worker platform configured; jobs stay pending for a lease worker")
+	}
+
 	// One broker per process: the worker callbacks publish into it and the
 	// progress streams subscribe.
 	broker := progress.New()
@@ -145,17 +167,19 @@ func run(log *slog.Logger) error {
 	server := &http.Server{
 		Addr: cfg.Addr,
 		Handler: httpapi.New(cfg, httpapi.Deps{
-			Readiness: pool,
-			Jobs:      jobStore,
-			JobReader: jobStore,
-			Progress:  broker,
-			Multipart: multipartService,
-			Enqueue:   jobStore,
-			Uploads:   uploadStore,
-			Users:     users.NewStore(pool.Pool(), totpCipher),
-			Logins:    authstore.NewAttempts(pool.Pool()),
-			Sessions:  authstore.NewSessions(pool.Pool(), ids.New),
-			Log:       log,
+			Readiness:    pool,
+			Jobs:         jobStore,
+			JobReader:    jobStore,
+			Progress:     broker,
+			Multipart:    multipartService,
+			Enqueue:      jobStore,
+			Uploads:      uploadStore,
+			Dispatcher:   dispatcher,
+			JobsDispatch: jobStore,
+			Users:        users.NewStore(pool.Pool(), totpCipher),
+			Logins:       authstore.NewAttempts(pool.Pool()),
+			Sessions:     authstore.NewSessions(pool.Pool(), ids.New),
+			Log:          log,
 		}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		// No WriteTimeout: the progress endpoint will stream server-sent

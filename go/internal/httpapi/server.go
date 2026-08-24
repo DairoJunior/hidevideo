@@ -10,6 +10,7 @@ import (
 
 	"github.com/DairoJunior/hidevideo/go/internal/config"
 	"github.com/DairoJunior/hidevideo/go/internal/db"
+	"github.com/DairoJunior/hidevideo/go/internal/dispatch"
 	"github.com/DairoJunior/hidevideo/go/internal/ids"
 )
 
@@ -32,10 +33,15 @@ type Deps struct {
 	Multipart MultipartService
 	Enqueue   JobEnqueuer
 	Uploads   UploadReader
-	Users     UserStore
-	Logins    LoginGuard
-	Sessions  SessionStore
-	Log       *slog.Logger
+	// Dispatcher is optional: without one an admitted job stays pending for
+	// the Postgres lease worker, which is how the route behaved before the
+	// task queue existed.
+	Dispatcher   dispatch.Dispatcher
+	JobsDispatch JobDispatcher
+	Users        UserStore
+	Logins       LoginGuard
+	Sessions     SessionStore
+	Log          *slog.Logger
 }
 
 // Server wires the routes. Kept small and explicit rather than pulling in a
@@ -50,10 +56,13 @@ type Server struct {
 	multipart MultipartService
 	enqueue   JobEnqueuer
 	uploads   UploadReader
-	users     UserStore
-	logins    LoginGuard
-	sessions  SessionStore
-	log       *slog.Logger
+
+	dispatcher   dispatch.Dispatcher
+	jobsDispatch JobDispatcher
+	users        UserStore
+	logins       LoginGuard
+	sessions     SessionStore
+	log          *slog.Logger
 
 	// Injected so token minting and lockout arithmetic are deterministic under
 	// test; production always gets the real clock and crypto/rand.
@@ -73,12 +82,15 @@ func New(cfg config.Config, deps Deps) *Server {
 		multipart: deps.Multipart,
 		enqueue:   deps.Enqueue,
 		uploads:   deps.Uploads,
-		users:     deps.Users,
-		logins:    deps.Logins,
-		sessions:  deps.Sessions,
-		log:       deps.Log,
-		now:       func() time.Time { return time.Now().UTC() },
-		newID:     ids.New,
+
+		dispatcher:   deps.Dispatcher,
+		jobsDispatch: deps.JobsDispatch,
+		users:        deps.Users,
+		logins:       deps.Logins,
+		sessions:     deps.Sessions,
+		log:          deps.Log,
+		now:          func() time.Time { return time.Now().UTC() },
+		newID:        ids.New,
 	}
 }
 

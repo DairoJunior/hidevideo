@@ -5,12 +5,23 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
+
+	"github.com/DairoJunior/hidevideo/go/internal/dispatch"
 
 	"github.com/DairoJunior/hidevideo/go/internal/execpolicy"
 	"github.com/DairoJunior/hidevideo/go/internal/jobconfig"
 	"github.com/DairoJunior/hidevideo/go/internal/jobs"
 	"github.com/DairoJunior/hidevideo/go/internal/uploads"
 )
+
+// JobDispatcher hands an admitted job to the worker platform and records the
+// outcome. Split from JobEnqueuer because dispatch happens after the row
+// exists and can fail on its own.
+type JobDispatcher interface {
+	MarkDispatched(ctx context.Context, jobID, taskID string) (bool, error)
+	MarkDispatchFailed(ctx context.Context, jobID, reason string) error
+}
 
 // JobEnqueuer admits a job. Separate from JobWriter and JobReader because it
 // is the only surface that takes the enqueue lock and the quotas with it.
@@ -164,13 +175,26 @@ func (s *Server) handleProcess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	pool := poolByModule[module]
+	state := "pending"
+	if s.dispatcher != nil {
+		if !s.dispatchJob(r, w, jobID, pool, upload, user.ID, config.Values) {
+			return
+		}
+		state = "queued"
+	}
+
 	s.log.Info("job enqueued",
 		slog.String("job_id", jobID), slog.String("module", module),
-		slog.String("pool", poolByModule[module]), slog.String("owner", user.ID))
+		slog.String("pool", pool), slog.String("owner", user.ID),
+		slog.String("state", state))
 
 	writeJSON(w, http.StatusOK, processResponse{
-		JobID:  jobID,
-		Status: "pending",
+		JobID: jobID,
+		// The state the row is actually in. Without a dispatcher the job stays
+		// pending for the Postgres lease worker to claim; with one it is
+		// already with the task queue.
+		Status: state,
 		// "Processing queued" is what Python says when workers are
 		// distributed, which is always true here — this tier never runs a
 		// pipeline itself.
@@ -178,6 +202,73 @@ func (s *Server) handleProcess(w http.ResponseWriter, r *http.Request) {
 		ExecutionRoute:   decision.SelectedRoute,
 		ExecutionReasons: decision.Reasons,
 	})
+}
+
+// dispatchJob hands the job to the worker platform and moves it to queued.
+// Writes the response and returns false when it could not.
+func (s *Server) dispatchJob(r *http.Request, w http.ResponseWriter, jobID, pool string, upload uploads.Record, ownerID string, config map[string]any) bool {
+	// Detached from the request context on purpose. A client that gives up
+	// mid-dispatch must not leave a job that was accepted by the platform but
+	// never marked queued — the row would sit pending while a worker was
+	// already running it.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), dispatchDeadline)
+	defer cancel()
+
+	taskID, err := s.dispatcher.Dispatch(ctx, pool, dispatch.Job{
+		JobID:   jobID,
+		OwnerID: ownerID,
+		VideoID: upload.UploadID,
+		// The worker holds no database credentials, so where to read the input
+		// from has to travel with the job.
+		InputKey: upload.ObjectKey,
+		Config:   config,
+		Attempt:  0,
+	})
+	if err != nil {
+		s.log.Error("dispatch failed",
+			slog.String("job_id", jobID), slog.String("pool", pool),
+			slog.String("error", err.Error()))
+		// Fail the row rather than leave it pending: with a task queue as the
+		// only worker, nothing would ever claim it and it would sit consuming
+		// the account's quota invisibly.
+		if markErr := s.jobsDispatch.MarkDispatchFailed(ctx, jobID, dispatchFailureReason(err)); markErr != nil {
+			s.log.Error("could not record the dispatch failure",
+				slog.String("job_id", jobID), slog.String("error", markErr.Error()))
+		}
+		writeDetail(w, http.StatusServiceUnavailable,
+			"O processamento não pôde ser iniciado. Tente novamente em instantes.")
+		return false
+	}
+
+	moved, err := s.jobsDispatch.MarkDispatched(ctx, jobID, taskID)
+	if err != nil {
+		// The task is queued and will run; only the bookkeeping failed. The
+		// worker's first callback moves the row on regardless, so this is
+		// logged rather than surfaced.
+		s.log.Error("could not record the dispatch",
+			slog.String("job_id", jobID), slog.String("error", err.Error()))
+		return true
+	}
+	if !moved {
+		// A worker was fast enough to report progress before this returned.
+		s.log.Info("job had already moved on before dispatch was recorded",
+			slog.String("job_id", jobID))
+	}
+	return true
+}
+
+// dispatchDeadline bounds the enqueue plus the state write.
+const dispatchDeadline = 20 * time.Second
+
+// dispatchFailureReason is what lands in error_summary. Kept short and
+// classified rather than echoing a whole HTTP body into the job record.
+func dispatchFailureReason(err error) string {
+	switch {
+	case errors.Is(err, dispatch.ErrNoPool):
+		return "dispatch_failed:no_pool_configured"
+	default:
+		return "dispatch_failed:platform_unavailable"
+	}
 }
 
 // faceReferenceIsUsable checks an impersonation reference belongs to the
