@@ -665,11 +665,36 @@ and how the three pools differ — see `docs/architecture/phase0-queue-and-dispa
   route references it — and with a redirect the API never learns the download happened, so it
   could not be ported even if it were live. Retention already expires both.
 
-- **Next in Phase 2:** `/api/runtime/*` — the last user-facing surface still on Python, and a
-  small one: the web tier's capability report is a fixed document and `recommend` is
-  `internal/execpolicy`, which already exists and is pinned. After that Phase 2's exit condition
-  is met and the SPA is what remains. Still unverified against real Beam: the account, the
-  deployments and the four invoke URLs this plan lists as not started.
+- **Phase 2 — `/api/runtime/*` on Go.** `GET /capabilities` and `POST /recommend`, both behind
+  the session check the Python router applies at the router level. Small, because
+  `internal/execpolicy` already existed and was already pinned: `recommend` is that package plus
+  the same 409 envelope `/api/process` uses, and `capabilities` is a constant.
+
+  A constant because it describes the *client*, and from a browser there is nothing to probe —
+  the desktop app measures its own machine and sends that instead. Declaring zeros is the honest
+  answer, and it is what makes every module's local profile fail. The document is compared field
+  by field against what Python emits, reusing the `web_report` already captured in the execpolicy
+  vectors.
+
+  **The live comparison is worth recording because it looked like a total failure and was not.**
+  Compared against the local stack, all 18 module/route combinations differed. That is a
+  *configuration* difference: `is_desktop_runtime()` is true when an install has no distributed
+  workers, so the local Python app answers as a desktop runtime and reports the container's real
+  hardware — which makes `hide_video_2` and the image modules come back `local_supported: true`.
+  Go is a server and is never a desktop runtime. Run against a Python instance with
+  `HIDEVIDEO_DISTRIBUTED_WORKERS=1`, which is what the web tier actually is, `capabilities` is
+  identical and **all 18 recommend combinations match on both status and body**.
+
+- **Phase 2 is nearly closed.** Auth, progress, status, results, uploads, dispatch,
+  reconciliation, downloads and routing all serve from Go. What the plan still lists under this
+  phase and has not been done: `/api/upload-reference-face` and `/api/compress/{id}` as async
+  cpu-pool jobs, and the export rescale as one — all three are the same shape as the media
+  validation that landed above, and all three need a client that can wait for a job, which is
+  what Phase 3 brings. The legacy chunked upload stays as the fallback the direct path falls back
+  *to*.
+
+  Still unverified against real Beam: the account, the deployments and the four invoke URLs this
+  plan lists as not started. That is the single largest piece of unproven ground in the rebuild.
 
 - **Not started:** the Next.js SPA, Fly.io/Beam/Cloudflare Pages deploy config and actual
   account setup, and Phases 3–4 of the strangler cutover. Also still open: the
