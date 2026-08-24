@@ -22,7 +22,7 @@ func newServer(t *testing.T, readiness db.Readiness, cfg config.Config) http.Han
 	// Discard logs: the 503 paths log a warning by design and that is not what
 	// these tests are asserting.
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return New(cfg, fakeReadiness{readiness}, &fakeJobWriter{}, log).Handler()
+	return New(cfg, Deps{Readiness: fakeReadiness{readiness}, Jobs: &fakeJobWriter{}, Log: log}).Handler()
 }
 
 func get(t *testing.T, handler http.Handler, path string) (*http.Response, map[string]any) {
@@ -160,7 +160,9 @@ func TestHSTSOnlyWhenCookiesAreSecure(t *testing.T) {
 // edge router's path split is the only thing deciding who serves what.
 func TestUnmigratedRoutesAreNotServed(t *testing.T) {
 	handler := newServer(t, db.Readiness{Ready: true}, config.Config{})
-	for _, path := range []string{"/api/auth/login", "/api/process", "/", "/admin"} {
+	// /api/auth/* is deliberately absent: Phase 1 cut it over. What is left
+	// here are surfaces Phase 2 and Phase 3 still owe.
+	for _, path := range []string{"/api/process", "/api/status/x", "/", "/admin"} {
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != http.StatusNotFound {

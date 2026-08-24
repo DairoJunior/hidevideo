@@ -257,3 +257,66 @@ func TestLoadNormalizesSQLAlchemyDSN(t *testing.T) {
 		t.Errorf("driver suffix survived Load: %q", cfg.DatabaseURL)
 	}
 }
+
+// The session lifetime has to track Python's, or a cookie issued by one stack
+// would outlive what the other calls a session.
+func TestTokenTTL(t *testing.T) {
+	cases := []struct {
+		raw     string
+		want    string
+		wantErr bool
+	}{
+		{raw: "", want: "12h0m0s"},
+		{raw: "43200", want: "12h0m0s"},
+		{raw: "60", want: "1m0s"},
+		// A value an operator meant as a duration must be loud, not silently
+		// replaced by the default they were trying to change.
+		{raw: "12h", wantErr: true},
+		{raw: "0", wantErr: true},
+		{raw: "-1", wantErr: true},
+	}
+
+	for _, tc := range cases {
+		env := localEnv()
+		if tc.raw != "" {
+			env["AUTH_TOKEN_TTL"] = tc.raw
+		}
+		cfg, err := load(lookup(env))
+		if tc.wantErr {
+			if err == nil {
+				t.Errorf("AUTH_TOKEN_TTL=%q was accepted", tc.raw)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("AUTH_TOKEN_TTL=%q: %v", tc.raw, err)
+			continue
+		}
+		if got := cfg.TokenTTL.String(); got != tc.want {
+			t.Errorf("AUTH_TOKEN_TTL=%q: got %s, want %s", tc.raw, got, tc.want)
+		}
+	}
+}
+
+// The TOTP key is optional at load time — a deployment with nobody enrolled has
+// no secrets to open — and the user store is what fails closed when a row
+// actually carries one.
+func TestTOTPKeyIsOptional(t *testing.T) {
+	cfg, err := load(lookup(localEnv()))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.TOTPEncryptionKey != "" {
+		t.Errorf("expected no key, got %q", cfg.TOTPEncryptionKey)
+	}
+
+	env := localEnv()
+	env["TOTP_ENCRYPTION_KEY"] = "aBQyM4dRZ_aMBxG9Vp0eDx7-p2vFKfKzZgXCXnJVCsM="
+	cfg, err = load(lookup(env))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.TOTPEncryptionKey != env["TOTP_ENCRYPTION_KEY"] {
+		t.Errorf("key not carried through: %q", cfg.TOTPEncryptionKey)
+	}
+}

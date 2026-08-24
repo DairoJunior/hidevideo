@@ -31,7 +31,7 @@ func TestMaintenanceGateWithholdsTrafficButNotHealth(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ready := &countingReadiness{result: db.Readiness{Reason: db.ReasonUnreachable}}
 	cfg := config.Config{InternalToken: "t", ObjectStorageBackend: "r2"}
-	handler := New(cfg, ready, &fakeJobWriter{}, log).Handler()
+	handler := New(cfg, Deps{Readiness: ready, Jobs: &fakeJobWriter{}, Log: log}).Handler()
 
 	// A worker callback must be refused while the database is unusable —
 	// otherwise it would fail deeper in, after the worker believed it reported.
@@ -62,7 +62,7 @@ func TestMaintenanceGateLetsTrafficThroughWhenReady(t *testing.T) {
 	ready := &countingReadiness{result: db.Readiness{Ready: true, Reason: db.ReasonReady, Revision: "0008"}}
 	cfg := config.Config{InternalToken: "t", ObjectStorageBackend: "r2"}
 	writer := &fakeJobWriter{outcome: jobsOutcomeApplied()}
-	handler := New(cfg, ready, writer, log).Handler()
+	handler := New(cfg, Deps{Readiness: ready, Jobs: writer, Log: log}).Handler()
 
 	rec := post(t, handler, "/internal/jobs/j/progress", "t", `{"worker_id":"w","percent":1,"stage":"s"}`)
 	if rec.Code != http.StatusOK {

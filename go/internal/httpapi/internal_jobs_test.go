@@ -54,7 +54,7 @@ func internalServer(t *testing.T, writer JobWriter, token string) http.Handler {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := config.Config{InternalToken: token, ObjectStorageBackend: "s3-local"}
 	ready := fakeReadiness{db.Readiness{Ready: true, Reason: db.ReasonReady, Revision: "0008"}}
-	return New(cfg, ready, writer, log).Handler()
+	return New(cfg, Deps{Readiness: ready, Jobs: writer, Log: log}).Handler()
 }
 
 func post(t *testing.T, handler http.Handler, path, token, body string) *httptest.ResponseRecorder {

@@ -32,6 +32,8 @@ if str(PROJECT_ROOT) not in sys.path:
 # Fixed so the fixture is reproducible in shape; overridable for spot checks.
 SECRET = os.environ.setdefault("AUTH_SECRET_KEY", "golden-vector-secret-do-not-use-in-production")
 
+from cryptography.fernet import Fernet  # noqa: E402
+
 from backend.auth import security, totp  # noqa: E402
 
 # Passwords chosen to cover the encodings that actually break across
@@ -54,6 +56,21 @@ TOTP_SECRETS = [
 # Timestamps chosen to sit at a period boundary and just either side of it,
 # so an off-by-one in the counter arithmetic shows up.
 TOTP_TIMES = [0, 29, 30, 59, 60, 1_700_000_000, 1_700_000_029]
+
+# Fixed throwaway Fernet key. Go must open secrets encrypted with the real one
+# in production, and the only way to know it can is to pin the format here.
+# Never a live key: users.totp_secret_encrypted is written with TOTP_ENCRYPTION_KEY.
+FERNET_KEY = "aBQyM4dRZ_aMBxG9Vp0eDx7-p2vFKfKzZgXCXnJVCsM="
+
+# Usernames chosen for the escaping differences between Python's quote() and
+# Go's url.QueryEscape: a space (Go would write "+"), an "@", and a plus sign.
+PROVISIONING_USERS = [
+    "admin",
+    "admin-local@hidevideo.pro",
+    "first last",
+    "a+b/c",
+    "usuário-çãõ",
+]
 
 
 def main() -> int:
@@ -98,6 +115,26 @@ def main() -> int:
             "period": totp._PERIOD,
             "valid_window": totp._VALID_WINDOW,
             "cases": [],
+            # otpauth:// URIs, which pin the percent-encoding rules.
+            "provisioning": [
+                {"username": name, "secret": TOTP_SECRETS[0],
+                 "uri": totp.provisioning_uri(TOTP_SECRETS[0], name)}
+                for name in PROVISIONING_USERS
+            ],
+        },
+        # Fernet is how backend/auth/postgres_user_repository.py protects
+        # users.totp_secret_encrypted at rest. Go reimplements it from the spec,
+        # so these are the proof it reads what the real library wrote.
+        "fernet": {
+            "key": FERNET_KEY,
+            "cases": [
+                {"plaintext": value,
+                 "token": Fernet(FERNET_KEY.encode("ascii")).encrypt(value.encode("utf-8")).decode("ascii")}
+                for value in TOTP_SECRETS + ["", "x", "a" * 16, "a" * 17, "ünïcode-çãõ"]
+            ],
+            # Must all be refused. The tampered case is the important one: a
+            # decrypter that skipped the HMAC would happily return garbage.
+            "malformed": [],
         },
     }
 
@@ -153,6 +190,19 @@ def main() -> int:
                     "code": totp._hotp(secret, counter),
                 }
             )
+
+    # --- fernet: tampered / truncated tokens Go must refuse ---
+    valid = vectors["fernet"]["cases"][0]["token"]
+    vectors["fernet"]["malformed"] = [
+        {"token": "", "why": "empty"},
+        {"token": "not-base64!!", "why": "not base64"},
+        {"token": valid[:-4], "why": "truncated hmac"},
+        # Flip a bit inside the ciphertext: valid base64, valid length, wrong MAC.
+        {"token": valid[:40] + ("A" if valid[40] != "A" else "B") + valid[41:],
+         "why": "ciphertext tampered"},
+        {"token": Fernet(Fernet.generate_key()).encrypt(b"other-key").decode("ascii"),
+         "why": "signed with a different key"},
+    ]
 
     json.dump(vectors, sys.stdout, indent=2, ensure_ascii=False, sort_keys=False)
     sys.stdout.write("\n")

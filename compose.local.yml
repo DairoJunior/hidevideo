@@ -63,6 +63,7 @@
         "MIGRATION_DATABASE_URL": "postgresql+psycopg://hidevideo_local:${POSTGRES_PASSWORD}@local-db:5432/hidevideo_local",
         "AUTH_SECRET_KEY": "${AUTH_SECRET_KEY:?missing AUTH_SECRET_KEY}",
         "AUTH_COOKIE_SECURE": "0",
+        "TOTP_ENCRYPTION_KEY": "${TOTP_ENCRYPTION_KEY:-}",
         "ADMIN_USERNAME": "${ADMIN_USERNAME:-admin-local@hidevideo.pro}",
         "ADMIN_PASSWORD": "${ADMIN_PASSWORD:?missing ADMIN_PASSWORD}",
         "PUBLIC_BASE_URL": "http://127.0.0.1:8000",

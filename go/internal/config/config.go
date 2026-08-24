@@ -17,7 +17,9 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // Hosts the local-isolation guard accepts. Mirrors _LOCAL_HOSTS and
@@ -51,6 +53,17 @@ type Config struct {
 	AuthSecret   []byte
 	CookieName   string
 	CookieSecure bool
+
+	// Session lifetime. Both stacks mint tokens against the same secret, so
+	// this has to track AUTH_TOKEN_TTL or a cookie issued by one would outlive
+	// what the other considers a session.
+	TokenTTL time.Duration
+
+	// Fernet key protecting users.totp_secret_encrypted. Optional: a
+	// deployment with no 2FA enrolled has no secrets to open. When a row does
+	// carry one and this is unset, the read fails closed rather than logging
+	// the user in without their second factor.
+	TOTPEncryptionKey string
 
 	// Shared secret the Beam workers present on /internal/* callbacks. They
 	// hold no database credentials, so this is the only thing standing between
@@ -91,9 +104,16 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 		AuthSecret:           []byte(get("AUTH_SECRET_KEY")),
 		CookieName:           firstNonEmpty(get("AUTH_COOKIE_NAME"), "adv_session"),
 		CookieSecure:         get("AUTH_COOKIE_SECURE") == "1",
+		TOTPEncryptionKey:    get("TOTP_ENCRYPTION_KEY"),
 		InternalToken:        get("HIDEVIDEO_INTERNAL_API_TOKEN"),
 		ObjectStorageBackend: firstNonEmpty(strings.ToLower(get("OBJECT_STORAGE_BACKEND")), "r2"),
 	}
+
+	ttl, err := tokenTTL(get("AUTH_TOKEN_TTL"))
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.TokenTTL = ttl
 
 	if err := ValidateIsolation(get); err != nil {
 		return Config{}, err
@@ -120,6 +140,24 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 	}
 	cfg.DatabaseURL = NormalizeDatabaseURL(cfg.DatabaseURL)
 	return cfg, nil
+}
+
+// defaultTokenTTL matches backend/auth/settings.py's twelve hours.
+const defaultTokenTTL = 12 * time.Hour
+
+// tokenTTL parses AUTH_TOKEN_TTL, which Python reads as a plain number of
+// seconds. A malformed value is fatal rather than silently falling back: an
+// operator who typed "12h" meant to change the lifetime, and quietly serving
+// the default would hide that.
+func tokenTTL(raw string) (time.Duration, error) {
+	if raw == "" {
+		return defaultTokenTTL, nil
+	}
+	seconds, err := strconv.Atoi(raw)
+	if err != nil || seconds <= 0 {
+		return 0, errors.New("config: AUTH_TOKEN_TTL must be a positive number of seconds")
+	}
+	return time.Duration(seconds) * time.Second, nil
 }
 
 // NormalizeDatabaseURL strips SQLAlchemy's driver suffix from the scheme.

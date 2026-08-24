@@ -47,7 +47,23 @@ type vectors struct {
 			Counter uint64 `json:"counter"`
 			Code    string `json:"code"`
 		} `json:"cases"`
+		Provisioning []struct {
+			Username string `json:"username"`
+			Secret   string `json:"secret"`
+			URI      string `json:"uri"`
+		} `json:"provisioning"`
 	} `json:"totp"`
+	Fernet struct {
+		Key   string `json:"key"`
+		Cases []struct {
+			Plaintext string `json:"plaintext"`
+			Token     string `json:"token"`
+		} `json:"cases"`
+		Malformed []struct {
+			Token string `json:"token"`
+			Why   string `json:"why"`
+		} `json:"malformed"`
+	} `json:"fernet"`
 }
 
 func load(t *testing.T) vectors {

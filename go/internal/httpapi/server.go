@@ -10,6 +10,7 @@ import (
 
 	"github.com/DairoJunior/hidevideo/go/internal/config"
 	"github.com/DairoJunior/hidevideo/go/internal/db"
+	"github.com/DairoJunior/hidevideo/go/internal/ids"
 )
 
 // ReadinessChecker reports whether the database is reachable and on the schema
@@ -20,6 +21,18 @@ type ReadinessChecker interface {
 	Check(ctx context.Context) db.Readiness
 }
 
+// Deps are the collaborators the routes need. Grouped into a struct rather
+// than a growing parameter list so adding a surface in a later phase does not
+// churn every call site, and so each one is named where it is supplied.
+type Deps struct {
+	Readiness ReadinessChecker
+	Jobs      JobWriter
+	Users     UserStore
+	Logins    LoginGuard
+	Sessions  SessionStore
+	Log       *slog.Logger
+}
+
 // Server wires the routes. Kept small and explicit rather than pulling in a
 // framework: the surface is plain REST plus one streaming endpoint, and
 // net/http covers that.
@@ -27,17 +40,30 @@ type Server struct {
 	cfg       config.Config
 	readiness ReadinessChecker
 	jobs      JobWriter
+	users     UserStore
+	logins    LoginGuard
+	sessions  SessionStore
 	log       *slog.Logger
+
+	// Injected so token minting and lockout arithmetic are deterministic under
+	// test; production always gets the real clock and crypto/rand.
+	now   func() time.Time
+	newID func() (string, error)
 }
 
-// New builds the server. readiness is wrapped in a short-lived cache so the
+// New builds the server. Readiness is wrapped in a short-lived cache so the
 // maintenance gate cannot turn a slow database into a per-request pile-up.
-func New(cfg config.Config, readiness ReadinessChecker, jobWriter JobWriter, log *slog.Logger) *Server {
+func New(cfg config.Config, deps Deps) *Server {
 	return &Server{
 		cfg:       cfg,
-		readiness: newCachedReadiness(readiness, 5*time.Second),
-		jobs:      jobWriter,
-		log:       log,
+		readiness: newCachedReadiness(deps.Readiness, 5*time.Second),
+		jobs:      deps.Jobs,
+		users:     deps.Users,
+		logins:    deps.Logins,
+		sessions:  deps.Sessions,
+		log:       deps.Log,
+		now:       func() time.Time { return time.Now().UTC() },
+		newID:     ids.New,
 	}
 }
 
@@ -50,6 +76,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", s.handleLive)
 	mux.HandleFunc("GET /health/ready", s.handleReady)
+	s.registerAuthRoutes(mux)
 	s.registerInternalRoutes(mux)
 
 	// Order matters: the maintenance gate runs before any handler so no route

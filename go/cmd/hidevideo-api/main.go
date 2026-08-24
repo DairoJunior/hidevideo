@@ -15,10 +15,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/DairoJunior/hidevideo/go/internal/authcrypto"
+	"github.com/DairoJunior/hidevideo/go/internal/authstore"
 	"github.com/DairoJunior/hidevideo/go/internal/config"
 	"github.com/DairoJunior/hidevideo/go/internal/db"
 	"github.com/DairoJunior/hidevideo/go/internal/httpapi"
+	"github.com/DairoJunior/hidevideo/go/internal/ids"
 	"github.com/DairoJunior/hidevideo/go/internal/jobs"
+	"github.com/DairoJunior/hidevideo/go/internal/users"
 )
 
 func main() {
@@ -70,9 +74,30 @@ func run(log *slog.Logger) error {
 		log.Warn("HIDEVIDEO_INTERNAL_API_TOKEN is unset; worker callbacks will be refused")
 	}
 
+	// A malformed TOTP key is fatal — it can only be a typo, and discovering it
+	// on the first 2FA login instead would lock that user out. An *absent* key
+	// is not: a deployment with nobody enrolled has no secrets to open, and the
+	// user store fails closed the moment it meets a row that carries one.
+	var totpCipher *authcrypto.Fernet
+	if cfg.TOTPEncryptionKey != "" {
+		totpCipher, err = authcrypto.NewFernet(cfg.TOTPEncryptionKey)
+		if err != nil {
+			return err
+		}
+	} else {
+		log.Warn("TOTP_ENCRYPTION_KEY is unset; accounts with 2FA enrolled cannot sign in")
+	}
+
 	server := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           httpapi.New(cfg, pool, jobs.NewStore(pool.Pool()), log).Handler(),
+		Addr: cfg.Addr,
+		Handler: httpapi.New(cfg, httpapi.Deps{
+			Readiness: pool,
+			Jobs:      jobs.NewStore(pool.Pool()),
+			Users:     users.NewStore(pool.Pool(), totpCipher),
+			Logins:    authstore.NewAttempts(pool.Pool()),
+			Sessions:  authstore.NewSessions(pool.Pool(), ids.New),
+			Log:       log,
+		}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		// No WriteTimeout: the progress endpoint will stream server-sent
 		// events, and a write deadline would sever long-lived streams.

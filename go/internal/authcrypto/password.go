@@ -13,6 +13,7 @@ package authcrypto
 import (
 	"crypto/hmac"
 	"crypto/pbkdf2"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
@@ -56,6 +57,19 @@ func HashPassword(password string, salt []byte) (string, error) {
 		base64.StdEncoding.EncodeToString(salt),
 		base64.StdEncoding.EncodeToString(dk),
 	}, "$"), nil
+}
+
+// HashNewPassword hashes a password with a fresh random salt.
+//
+// The salt is generated here rather than by the caller so there is exactly one
+// place that decides how much entropy a new password record gets; HashPassword
+// keeps taking an explicit salt only so the golden vectors can pin the output.
+func HashNewPassword(password string) (string, error) {
+	salt := make([]byte, pbkdf2SaltBytes)
+	if _, err := rand.Read(salt); err != nil {
+		return "", err
+	}
+	return HashPassword(password, salt)
 }
 
 // VerifyPassword checks a password against a stored encoding in constant time.
