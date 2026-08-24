@@ -3,8 +3,9 @@
 ## Progress log
 
 Phase 0 (engine extraction + serverless-GPU workers) is landed as commits `1cfe4cf`, `8e892e9`,
-`d42e61d`, `9482ae5`, `6ef61ca` on `feat/deploy-tools`. Phase 1 (the Go control plane) is
-underway in `go/` — see the Phase 1 entry below for what exists and what does not.
+`d42e61d`, `9482ae5`, `6ef61ca` on `feat/deploy-tools`. **Phase 1 (the Go control plane) is
+complete**: health, auth, worker callbacks, maintenance mode, and progress/status/results all
+serve from `go/`. Phase 2 (uploads and job submission) is next.
 
 For the dispatch/progress mechanism drawn out — where the queue lives, who may write job state,
 and how the three pools differ — see `docs/architecture/phase0-queue-and-dispatch.html`
@@ -252,12 +253,77 @@ and how the three pools differ — see `docs/architecture/phase0-queue-and-dispa
   by hand was not a good trade; the SPA will render this client-side in Phase 3, at which point
   the dependency can go.
 
-- **Not started:** the rest of Phase 1 (SSE progress + `/ws/progress/*`, `/api/status/{id}`,
-  `/api/results/{id}`), the Next.js SPA, Alembic migration 0009 (`jobs.external_task_id`,
+- **Phase 1 is complete — progress, status and results are on Go too.** `GET /api/status/{id}`,
+  `GET /api/results/{id}`, a new SSE stream at `GET /api/progress/{id}/events`, and
+  `GET /ws/progress/{id}` kept bit-compatible so today's `frontend/js/websocket.js` talks to it
+  unchanged. New packages: `internal/labels` (the masking port), `internal/progress` (the
+  in-process fan-out) and `jobs.Snapshot` (the read side of the store).
+
+  **The poll is gone.** A worker callback into `/internal/jobs/*` now publishes to a broker and
+  every stream watching that job wakes at once; measured end-to-end on the live stack, a
+  callback reached a connected SSE client in **30–40 ms**, against the 0–500 ms the FastAPI
+  loop's half-second poll cost — and it costs one database read per *change* instead of two per
+  second per connected client. A one-second backstop re-read stays for now, and it is not
+  decoration: while FastAPI still runs jobs in-process, those writes land in the database
+  without ever passing through this process, and the backstop is what lets a Go-served stream
+  follow a Python-run job. It can be lengthened to a pure lost-callback net once dispatch is
+  Go-owned. Both transports re-read the row when woken rather than trusting a payload on the
+  signal, so there is exactly one source of truth for what a client is told.
+
+  **Verified live, side by side.** Across every job in the local database, all 16 admin
+  responses (`/api/status` and `/api/results`) are identical to FastAPI's, and `/api/status` is
+  identical byte-for-byte. Two Python WebSocket clients — one against each stack, on the same
+  job — received **frame-for-frame identical messages**, same keys, same order, same values,
+  both closing cleanly on completion; the Go one was driven only by the backstop, since the
+  writes went straight to the database. The callback path was exercised separately end to end
+  (`progress` ×3 then `complete`), and a failed job's payload matches too. An IDOR probe returns
+  the same 404, with the same wording, for a job that belongs to someone else and one that does
+  not exist — on `/api/status`, `/api/results`, the SSE stream and the WebSocket handshake.
+
+  **Two deliberate divergences, both hardening.** First: the WebSocket rejects a cross-origin
+  handshake (Starlette does not check `Origin`). The socket authenticates with the session
+  cookie, so without that check any page could open one on a visitor's behalf; `SameSite=Strict`
+  already withholds the cookie cross-site, and this is the second lock. Confirmed live — a
+  handshake from another origin gets a 403.
+
+  Second, and worth acting on: **the Python app leaks real model names through `job.error`.**
+  `progress_for_user`/`sanitize_for_user` are applied to the stage, the message and the results,
+  but `job.error` is passed through untouched on `/api/status`, `/api/results` and the
+  WebSocket — and a real failure from this pipeline reads `model_artifact_missing:yolov8n.pt`,
+  which two jobs in the local database still carry. A non-admin whose job fails is therefore
+  handed the exact model name every other field goes to lengths to hide. The Go endpoints run
+  the reason through the same table (`model_artifact_missing:Modelo A.pt`); admins still see the
+  real text. That is the *only* difference between the two stacks' non-admin output — 14 of 16
+  responses match, and the 2 that differ are this fix. **The FastAPI side is still exposed until
+  the edge routes these paths to Go**; the fix there is to wrap `job.error` in
+  `sanitize_for_user` in `routes_results.py` and `websocket_progress.py`, and it has not been
+  applied, since changing the running app was outside this slice.
+
+  One real bug the live diff caught and nothing else would have: result payloads were being
+  decoded through `float64`, so a stored `0.0`/`10.0` came back as `0`/`10`, and any integer
+  above 2^53 would have silently lost precision. `jobs.Get` now decodes with `UseNumber`, and
+  masking passes `json.Number` through untouched (it is a named type, so the type switch does
+  not mistake it for text).
+
+  Test suite: 190 cases, zero skips, race-clean. The masking port is cross-checked against the
+  live Python implementation — the full label table entry by entry, every progress percentage
+  from -5 to 104, and a nested payload — because a name present in one table and not the other
+  is a leak on whichever stack is missing it.
+
+  Second dependency taken: `github.com/gorilla/websocket` (BSD, no transitive deps). A
+  hand-rolled frame codec in a control plane is where subtle bugs live, and the endpoint has to
+  stay bit-compatible with a client already in the field.
+
+  Two cosmetic non-differences an operator diffing the stacks should expect: Go's
+  `json.Encoder` appends a trailing newline, and Go sorts JSON object keys where Python
+  preserves insertion order. Neither is observable after `JSON.parse`.
+
+- **Not started:** the Next.js SPA, Alembic migration 0009 (`jobs.external_task_id`,
   `dispatched_at`, `pool`, and the `queued` state), Fly.io/Beam/Cloudflare Pages deploy config
-  and actual account setup, and all four phases of the strangler cutover. Also still open: the
-  face-"impersonate" `file_store` boundary violation flagged in `engine/attacks/*`, and wiring
-  `_StaticModelRepository`/readiness-reporting to a real Go endpoint once that API exists.
+  and actual account setup, and Phases 2–4 of the strangler cutover. Also still open: the
+  face-"impersonate" `file_store` boundary violation flagged in `engine/attacks/*`, wiring
+  `_StaticModelRepository`/readiness-reporting to a real Go endpoint once that API exists, and
+  the `job.error` leak in the FastAPI app described above.
 
 
 ## Context
