@@ -494,11 +494,61 @@ and how the three pools differ — see `docs/architecture/phase0-queue-and-dispa
   paying for a container start on media that is already gone. Worth refusing a non-`available`
   upload when the reconciler slice lands.
 
-- **Next in Phase 2:** Beam dispatch — `beam.put` and the `pending → queued` transition, which
-  needs the deploy config and account setup this plan still lists as not started, plus a local
-  worker so the path is exercisable without Beam. Media validation becomes a cpu-pool job in the
-  same slice, which is what lets `/api/multipart/{id}/complete` finish moving to Go. Then
-  `/api/runtime/*`, `/api/export`, `/api/stream`, and the reconciler.
+- **Phase 2 — Beam dispatch.** `internal/dispatch` hands an admitted job to the task queue and
+  `jobs.MarkDispatched` moves it `pending → queued` with the task id and `dispatched_at` —
+  the columns migration 0009 added.
+
+  **The transport needed establishing rather than assuming.** Beam's Python SDK enqueues over
+  **gRPC**, through a stub id obtained by preparing a runtime — none of which a Go server can
+  do, and reproducing it would mean reimplementing an internal protocol. A *deployed* task queue
+  also answers plain HTTP, and that is what this uses: the request shape is the one the SDK
+  itself prints as a deployment's invocation snippet (`POST`, a JSON body of the handler's
+  keyword arguments, `Authorization: Bearer`), so it is the platform's public contract rather
+  than a private one copied by hand. The response shape is *not* documented there, so an
+  accepted task whose body carries no readable id is still treated as accepted — losing the id
+  costs only a cross-reference in Beam's dashboard, and the reconciler sweeps on `dispatched_at`,
+  which is always set.
+
+  The payload is pinned to the workers: a test reads the `process_cpu`/`process_cuda`/
+  `process_whisper` signatures out of `engine/beam_app.py` with `ast` — no import, so it runs in
+  CI where `beam-client` is absent — and fails if the keys Go sends and the arguments the
+  handlers take disagree. A parameter added to a handler that nothing sends would otherwise
+  surface as a TypeError inside a container that has already been started and billed, long after
+  the call that caused it returned 200.
+
+  **A refused dispatch fails the job rather than leaving it pending.** With a task queue as the
+  only worker, a pending row nothing claims would sit consuming the account's quota with no sign
+  of trouble; a visible failure the user can retry is the honest outcome. `error_summary` gets a
+  classified reason (`dispatch_failed:no_pool_configured`, `dispatch_failed:platform_unavailable`)
+  and the client a 503, which is the status that reads as "try again" rather than "this request
+  was wrong". That becomes the reconciler's job when it lands, at which point an undispatched job
+  can be retried on a timer instead. The converse case is handled the other way: if the *task*
+  was accepted and only the state write failed, the request still succeeds — the worker's first
+  callback moves the row on regardless. Dispatch also runs on a context detached from the
+  request, so a client that gives up mid-call cannot leave a job accepted by the platform but
+  never marked queued.
+
+  **The dispatcher is optional, and that is what keeps the route testable.** With no
+  `HIDEVIDEO_BEAM_*` configured, an admitted job stays `pending` for the Postgres lease worker —
+  how the route behaved before the queue existed, and what makes local development work with no
+  Beam account at all.
+
+  **Verified live against the real database**, dispatching to a stub that speaks the documented
+  contract: a job went to `queued` with `external_task_id` and `dispatched_at` set, the stub
+  received `POST /cpu` with the bearer token and a body carrying exactly the six keyword
+  arguments (including the `input_key` a credential-less worker needs to find its input), and the
+  worker callbacks then drove it `queued → processing → completed` with the task id preserved. A
+  refusing platform produced `failed` + `dispatch_failed:platform_unavailable` + 503; a module
+  whose pool has no deployment produced `dispatch_failed:no_pool_configured` rather than a job
+  accepted and lost.
+
+- **Next in Phase 2:** the reconciler — the backstop for a lost callback or a worker that dies
+  mid-job, sweeping `queued`/`processing` past a timeout on the `ix_jobs_dispatch_watchdog`
+  index, re-dispatching against `attempt_count`/`max_attempts`, and taking over re-dispatch of
+  jobs that failed to reach the platform. Media validation becomes a cpu-pool job in the same
+  area, which is what lets `/api/multipart/{id}/complete` finish moving to Go. Then
+  `/api/runtime/*`, `/api/export` and `/api/stream`. Still unverified against real Beam: the
+  account, the deployments and the invoke URLs this plan lists as not started.
 
 - **Not started:** the Next.js SPA, Fly.io/Beam/Cloudflare Pages deploy config and actual
   account setup, and Phases 3–4 of the strangler cutover. Also still open: the
