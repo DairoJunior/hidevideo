@@ -5,7 +5,8 @@
 Phase 0 (engine extraction + serverless-GPU workers) is landed as commits `1cfe4cf`, `8e892e9`,
 `d42e61d`, `9482ae5`, `6ef61ca` on `feat/deploy-tools`. **Phase 1 (the Go control plane) is
 complete**: health, auth, worker callbacks, maintenance mode, and progress/status/results all
-serve from `go/`. Phase 2 (uploads and job submission) is next.
+serve from `go/`. **Phase 2 is under way** — migration 0009 and the `queued` state have landed
+on both stacks; uploads and job submission are next.
 
 For the dispatch/progress mechanism drawn out — where the queue lives, who may write job state,
 and how the three pools differ — see `docs/architecture/phase0-queue-and-dispatch.html`
@@ -320,9 +321,59 @@ and how the three pools differ — see `docs/architecture/phase0-queue-and-dispa
   `json.Encoder` appends a trailing newline, and Go sorts JSON object keys where Python
   preserves insertion order. Neither is observable after `JSON.parse`.
 
-- **Not started:** the Next.js SPA, Alembic migration 0009 (`jobs.external_task_id`,
-  `dispatched_at`, `pool`, and the `queued` state), Fly.io/Beam/Cloudflare Pages deploy config
-  and actual account setup, and Phases 2–4 of the strangler cutover. Also still open: the
+- **Phase 2 started — migration 0009 and the `queued` state, on both stacks.** The schema
+  foundation everything else in this phase sits on: `jobs.external_task_id`,
+  `jobs.dispatched_at`, `jobs.pool` (backfilled from `module_id`, with a value constraint), a
+  partial `ix_jobs_dispatch_watchdog` on `dispatched_at` for the reconciler's sweep, and
+  `queued` added to `ck_jobs_state`.
+
+  **The state was the risky part, and it is not a schema-only change.** `PostgresJobRepository`
+  builds a `JobStatus` from whatever the row says, so a value the enum did not know would raise
+  rather than degrade — a job the Go side queued would have broken every Python read of it.
+  Three more places decided "is this job still active?" by listing states by hand: the enqueue
+  quota, the duplicate-job check, and the upload-delete guard. A queued job missing from any of
+  them means a user can exceed their quota, or delete the upload out from under a job that is
+  about to run. Those literals are now one `ACTIVE_JOB_STATES` tuple in `job_repository.py`
+  that all three read, which is the actual fix — the duplication is what made this dangerous.
+  On the Go side `isLive` gained `queued` too: without it the *first* worker callback after
+  dispatch would be dropped as late and the job would sit at 0% forever. The legacy frontend
+  needed nothing — its batch renderer passes a literal `'processing'` and only branches on
+  `completed`/`failed`, so an unknown state passes through harmlessly.
+
+  `pool` is deliberately **nullable**: the FastAPI enqueue path is still in service and does not
+  set it. Tightening it to NOT NULL belongs in a later migration, once that path is gone.
+
+  **Verified against the live database.** 0008 → 0009 applied cleanly, `pool` backfilled
+  correctly (`hide_video_1`→cuda, `hide_video_2`/`hide_image_1`→cpu), constraints and the
+  partial index in place. A job written in the new state round-trips: Python reads it as
+  `JobStatus.QUEUED`, Go's `/api/status` reports `"status":"queued"`, a worker callback against
+  it is **applied** (`{"applied":true,"state":"processing"}`) rather than dropped, the
+  duplicate-job check counts it, and `DELETE /api/uploads/{id}` refuses with *"Este arquivo esta
+  sendo processado"*. The skew gate was exercised in the direction that matters: with the
+  database on 0009 and a Go build expecting 0008, `/health/ready` returned 503
+  `migration_required` and every API route served maintenance — fail-closed, as designed — and
+  went green once rebuilt.
+
+  Two tests exist to stop this drifting. The migration duplicates `POOL_MODULES` rather than
+  importing it (a migration must keep emitting the same SQL forever), so a test reads the
+  worker's table out of `engine/beam_app.py` with `ast` — no import, so it runs in CI where
+  `beam-client` is absent — and fails if the two disagree. And a Go test reads
+  `backend/persistence/database.py` to assert both revision gates name the same revision; if
+  they diverge, one stack serves maintenance to every request while the other serves traffic.
+  Incidentally fixed `test_default_expected_revision_tracks_current_migration_head`, which
+  hardcoded `"0008"` despite its name — it now derives the head from the migration files, so it
+  tests what it claims and stops being a chore on every migration.
+
+  Python suite 305 → 316, zero failures, same 8 pre-existing errors. Go suite race-clean.
+
+- **Next in Phase 2:** the R2/S3 client in Go (presigned PUT/GET plus the multipart control
+  calls), then `/api/multipart/*`, then `POST /api/process` — the advisory-lock enqueue
+  mirroring `job_repository.py::create`, followed by `beam.put` and the `queued` transition this
+  migration just enabled — then `/api/runtime/*`, `/api/export`, `/api/stream`, and the
+  reconciler.
+
+- **Not started:** the Next.js SPA, Fly.io/Beam/Cloudflare Pages deploy config and actual
+  account setup, and Phases 3–4 of the strangler cutover. Also still open: the
   face-"impersonate" `file_store` boundary violation flagged in `engine/attacks/*`, and wiring
   `_StaticModelRepository`/readiness-reporting to a real Go endpoint once that API exists.
 
