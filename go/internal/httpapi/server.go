@@ -27,6 +27,8 @@ type ReadinessChecker interface {
 type Deps struct {
 	Readiness ReadinessChecker
 	Jobs      JobWriter
+	JobReader JobReader
+	Progress  ProgressBroker
 	Users     UserStore
 	Logins    LoginGuard
 	Sessions  SessionStore
@@ -40,6 +42,8 @@ type Server struct {
 	cfg       config.Config
 	readiness ReadinessChecker
 	jobs      JobWriter
+	jobReader JobReader
+	progress  ProgressBroker
 	users     UserStore
 	logins    LoginGuard
 	sessions  SessionStore
@@ -58,6 +62,8 @@ func New(cfg config.Config, deps Deps) *Server {
 		cfg:       cfg,
 		readiness: newCachedReadiness(deps.Readiness, 5*time.Second),
 		jobs:      deps.Jobs,
+		jobReader: deps.JobReader,
+		progress:  deps.Progress,
 		users:     deps.Users,
 		logins:    deps.Logins,
 		sessions:  deps.Sessions,
@@ -77,6 +83,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /health/live", s.handleLive)
 	mux.HandleFunc("GET /health/ready", s.handleReady)
 	s.registerAuthRoutes(mux)
+	s.registerJobReadRoutes(mux)
+	s.registerProgressRoutes(mux)
 	s.registerInternalRoutes(mux)
 
 	// Order matters: the maintenance gate runs before any handler so no route

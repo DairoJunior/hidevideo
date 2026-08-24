@@ -15,6 +15,7 @@ import (
 	"github.com/DairoJunior/hidevideo/go/internal/authcrypto"
 	"github.com/DairoJunior/hidevideo/go/internal/config"
 	"github.com/DairoJunior/hidevideo/go/internal/db"
+	"github.com/DairoJunior/hidevideo/go/internal/progress"
 	"github.com/DairoJunior/hidevideo/go/internal/users"
 )
 
@@ -163,6 +164,8 @@ type harness struct {
 	users    *fakeUsers
 	logins   *fakeLogins
 	sessions *fakeSessions
+	jobs     *fakeJobReader
+	broker   *progress.Broker
 	now      time.Time
 }
 
@@ -172,6 +175,8 @@ func newAuthHarness(t *testing.T, records ...users.User) *harness {
 		users:    newFakeUsers(records...),
 		logins:   &fakeLogins{},
 		sessions: newFakeSessions(),
+		jobs:     &fakeJobReader{},
+		broker:   progress.New(),
 		now:      time.Unix(1_700_000_000, 0).UTC(),
 	}
 	cfg := config.Config{
@@ -182,6 +187,8 @@ func newAuthHarness(t *testing.T, records ...users.User) *harness {
 	h.server = New(cfg, Deps{
 		Readiness: fakeReadiness{db.Readiness{Ready: true, Reason: db.ReasonReady}},
 		Jobs:      &fakeJobWriter{},
+		JobReader: h.jobs,
+		Progress:  h.broker,
 		Users:     h.users,
 		Logins:    h.logins,
 		Sessions:  h.sessions,
@@ -231,6 +238,27 @@ func (h *harness) call(t *testing.T, method, path string, body any, opts ...func
 		}
 	}
 	return res, decoded
+}
+
+// raw returns the response body verbatim, for the few assertions that are
+// about the bytes on the wire rather than the decoded value.
+func (h *harness) raw(t *testing.T, method, path string, body any, opts ...func(*http.Request)) string {
+	t.Helper()
+	var reader io.Reader
+	if body != nil {
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		reader = strings.NewReader(string(encoded))
+	}
+	req := httptest.NewRequest(method, path, reader)
+	for _, opt := range opts {
+		opt(req)
+	}
+	rec := httptest.NewRecorder()
+	h.handler.ServeHTTP(rec, req)
+	return rec.Body.String()
 }
 
 // token mints a session the way the server would, for authenticating requests.

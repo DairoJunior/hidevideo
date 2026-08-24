@@ -22,6 +22,7 @@ import (
 	"github.com/DairoJunior/hidevideo/go/internal/httpapi"
 	"github.com/DairoJunior/hidevideo/go/internal/ids"
 	"github.com/DairoJunior/hidevideo/go/internal/jobs"
+	"github.com/DairoJunior/hidevideo/go/internal/progress"
 	"github.com/DairoJunior/hidevideo/go/internal/users"
 )
 
@@ -88,11 +89,19 @@ func run(log *slog.Logger) error {
 		log.Warn("TOTP_ENCRYPTION_KEY is unset; accounts with 2FA enrolled cannot sign in")
 	}
 
+	// One broker per process: the worker callbacks publish into it and the
+	// progress streams subscribe.
+	broker := progress.New()
+
+	jobStore := jobs.NewStore(pool.Pool())
+
 	server := &http.Server{
 		Addr: cfg.Addr,
 		Handler: httpapi.New(cfg, httpapi.Deps{
 			Readiness: pool,
-			Jobs:      jobs.NewStore(pool.Pool()),
+			Jobs:      jobStore,
+			JobReader: jobStore,
+			Progress:  broker,
 			Users:     users.NewStore(pool.Pool(), totpCipher),
 			Logins:    authstore.NewAttempts(pool.Pool()),
 			Sessions:  authstore.NewSessions(pool.Pool(), ids.New),

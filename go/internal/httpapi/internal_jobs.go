@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/DairoJunior/hidevideo/go/internal/jobs"
+	"github.com/DairoJunior/hidevideo/go/internal/progress"
 )
 
 // JobWriter is the job-state surface the worker callbacks need. Interface so
@@ -151,6 +152,11 @@ func (s *Server) writeOutcome(w http.ResponseWriter, r *http.Request, kind strin
 			slog.String("callback", kind),
 			slog.String("job_id", r.PathValue("id")),
 			slog.String("state", outcome.State))
+	} else if s.progress != nil {
+		// The write is committed, so every stream watching this job can read
+		// the new state. This is what makes progress arrive the moment a
+		// worker reports it instead of on the next poll.
+		s.progress.Publish(progress.Signal{JobID: r.PathValue("id")})
 	}
 	writeJSON(w, http.StatusOK, outcomeResponse{
 		Applied:  outcome.Applied,
