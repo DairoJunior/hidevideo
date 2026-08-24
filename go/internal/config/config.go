@@ -41,7 +41,7 @@ var (
 // /health/ready reports not-ready when the database is on a different one, so
 // a rollout cannot silently serve traffic against a schema it disagrees with.
 // Kept in lockstep with backend/persistence/database.py's expected_revision.
-const ExpectedRevision = "0008"
+const ExpectedRevision = "0009"
 
 // Config is the validated environment. Secrets are held as values here and
 // never logged; String() is deliberately not implemented to avoid accidental

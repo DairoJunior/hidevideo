@@ -20,6 +20,12 @@ _JOBS_DIR = Path(os.environ.get("ADVERSARIAL_VIDEO_JOBS_DIR", Path(__file__).par
 
 class JobStatus(str, Enum):
     PENDING = "pending"
+    # Handed to the task queue, waiting for a worker container. Written by the
+    # Go control plane; the in-process and desktop paths go straight from
+    # PENDING to PROCESSING and never see it. It exists here so a job the Go
+    # side queued can still be read by this code — ``JobStatus(row["state"])``
+    # raises on an unknown value.
+    QUEUED = "queued"
     PROCESSING = "processing"
     COMPLETED = "completed"
     FAILED = "failed"

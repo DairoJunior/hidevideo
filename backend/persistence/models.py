@@ -181,10 +181,15 @@ jobs = Table(
     Column("progress_percent", Integer, nullable=False, server_default="0"),
     Column("stage", Text), Column("processed_frames", Integer), Column("total_frames", Integer),
     Column("message", Text), Column("config", JSONB, nullable=False), Column("error_summary", Text),
+    # Beam dispatch bookkeeping (0009). ``pool`` stays nullable while the
+    # FastAPI enqueue path, which does not set it, is still in service.
+    Column("external_task_id", Text), Column("dispatched_at", DateTime(timezone=True)),
+    Column("pool", Text),
     Column("queued_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
     Column("started_at", DateTime(timezone=True)), Column("completed_at", DateTime(timezone=True)),
     Column("interrupted_at", DateTime(timezone=True)), *timestamps(),
-    CheckConstraint("state in ('pending','processing','completed','failed','interrupted','expired','cancelled')", name="ck_jobs_state"),
+    CheckConstraint("state in ('pending','queued','processing','completed','failed','interrupted','expired','cancelled')", name="ck_jobs_state"),
+    CheckConstraint("pool is null or pool in ('cpu', 'cuda', 'whisper')", name="ck_jobs_pool"),
     CheckConstraint("progress_percent between 0 and 100", name="ck_jobs_progress"),
     CheckConstraint("attempt_count >= 0 and attempt_count <= max_attempts", name="ck_jobs_attempt_count"),
     CheckConstraint("max_attempts between 1 and 10", name="ck_jobs_max_attempts"),
@@ -195,6 +200,7 @@ Index("ix_jobs_owner_id", jobs.c.owner_id)
 Index("ix_jobs_upload_id", jobs.c.upload_id)
 Index("ix_jobs_claimable", jobs.c.priority.desc(), jobs.c.queue_sequence, postgresql_where=text("state = 'pending'"))
 Index("ix_jobs_expired_lease", jobs.c.lease_expires_at, postgresql_where=text("state = 'processing' and lease_expires_at is not null"))
+Index("ix_jobs_dispatch_watchdog", jobs.c.dispatched_at, postgresql_where=text("state in ('queued', 'processing')"))
 
 job_events = Table(
     "job_events", metadata,

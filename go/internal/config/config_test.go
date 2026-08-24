@@ -2,6 +2,8 @@ package config
 
 import (
 	"errors"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -318,5 +320,29 @@ func TestTOTPKeyIsOptional(t *testing.T) {
 	}
 	if cfg.TOTPEncryptionKey != env["TOTP_ENCRYPTION_KEY"] {
 		t.Errorf("key not carried through: %q", cfg.TOTPEncryptionKey)
+	}
+}
+
+// Both stacks gate on the Alembic revision, and they read the same database.
+// If they disagree, one of them serves maintenance to every request while the
+// other serves traffic — so the two constants have to move together, and this
+// is the only place that notices when they do not.
+func TestExpectedRevisionMatchesPython(t *testing.T) {
+	source, err := os.ReadFile("../../../backend/persistence/database.py")
+	if err != nil {
+		t.Skipf("python backend not present: %v", err)
+	}
+
+	// expected_revision: str = "0009"
+	pattern := regexp.MustCompile(`expected_revision:\s*str\s*=\s*"([^"]+)"`)
+	match := pattern.FindSubmatch(source)
+	if match == nil {
+		t.Fatal("could not find expected_revision in backend/persistence/database.py")
+	}
+
+	if got := string(match[1]); got != ExpectedRevision {
+		t.Errorf("revision gates disagree: go expects %q, python expects %q — "+
+			"whichever is behind will serve maintenance against the other's schema",
+			ExpectedRevision, got)
 	}
 }

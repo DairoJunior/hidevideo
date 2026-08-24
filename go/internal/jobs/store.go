@@ -284,8 +284,13 @@ func (s *Store) inTx(ctx context.Context, fn func(pgx.Tx) error) error {
 	return tx.Commit(ctx)
 }
 
+// isLive reports whether a job may still be moved.
+//
+// 'queued' counts: it is what a job becomes the moment it is handed to Beam,
+// and the very next thing to happen is a worker callback. Treating it as
+// finished would drop that callback and strand the job at 0%.
 func isLive(state string) bool {
-	return state == "pending" || state == "processing"
+	return state == "pending" || state == "queued" || state == "processing"
 }
 
 // crossedMilestone matches Python's `previous // 10 != current // 10`.

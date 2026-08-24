@@ -18,7 +18,8 @@ from backend.config import (
     UPLOAD_DIR,
 )
 from engine.core.ffmpeg_path import get_ffmpeg
-from backend.core.job_manager import JobStatus, job_manager
+from backend.core.job_manager import job_manager
+from backend.storage.job_repository import ACTIVE_JOB_STATES
 from engine.core.magic_bytes import is_valid_signature
 from engine.core.image_safety import validate_image_bytes, validate_image_file
 from engine.core.video_io import get_video_info, validate_video_facts
@@ -158,7 +159,9 @@ async def abort_resumable_upload(upload_id: str, user: User = Depends(get_curren
     service = _resumable_service()
     row = _owned_or_404(service, upload_id, user.id)
     related_jobs = [job for job in job_manager.list_jobs() if job.video_id == upload_id]
-    if any(job.status in {JobStatus.PENDING, JobStatus.PROCESSING} for job in related_jobs):
+    # Deleting the upload under a job that has not finished would strand it
+    # with nothing to read, so this uses the same set the enqueue quotas do.
+    if any(job.status.value in ACTIVE_JOB_STATES for job in related_jobs):
         raise HTTPException(
             status_code=409,
             detail="Este arquivo esta sendo processado e nao pode ser removido agora",

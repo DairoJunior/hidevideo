@@ -27,6 +27,20 @@ class JobQueueFull(RuntimeError):
     pass
 
 
+# The states in which a job still owns resources: it counts against quotas, it
+# blocks a second job on the same upload, it stops that upload being deleted,
+# and a restart has to account for it.
+#
+# One tuple rather than a literal repeated per call site — the list gained
+# 'queued' in migration 0009, and a site that had been missed would have let a
+# user exceed their quota or delete an upload out from under a running job.
+ACTIVE_JOB_STATES = (
+    JobStatus.PENDING.value,
+    JobStatus.QUEUED.value,
+    JobStatus.PROCESSING.value,
+)
+
+
 def _timestamp(value):
     return value.timestamp() if value else None
 
@@ -71,7 +85,7 @@ class PostgresJobRepository:
         now = datetime.now(timezone.utc)
         with self.database.get_session() as session:
             session.execute(select(func.pg_advisory_xact_lock(884211)))
-            active_states = ("pending", "processing")
+            active_states = ACTIVE_JOB_STATES
             owner_active = session.execute(select(func.count()).select_from(jobs).where(
                 jobs.c.owner_id == uuid.UUID(job.owner_id), jobs.c.state.in_(active_states)
             )).scalar_one()
@@ -160,7 +174,7 @@ class PostgresJobRepository:
         now = datetime.now(timezone.utc)
         with self.database.get_session() as session:
             stale_ids = session.execute(select(jobs.c.id).where(
-                jobs.c.state.in_((JobStatus.PENDING.value, JobStatus.PROCESSING.value))
+                jobs.c.state.in_(ACTIVE_JOB_STATES)
             )).scalars().all()
             if not stale_ids:
                 return 0

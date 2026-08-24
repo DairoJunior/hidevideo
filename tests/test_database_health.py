@@ -1,7 +1,42 @@
+import ast
+import pathlib
 import unittest
 from types import SimpleNamespace
 
 from backend.persistence.settings import DatabaseSettings
+
+_VERSIONS = (
+    pathlib.Path(__file__).resolve().parents[1]
+    / "backend" / "persistence" / "migrations" / "versions"
+)
+
+
+def _migration_head():
+    """Return the revision nothing else supersedes.
+
+    Derived from the migration files rather than written down here, so this
+    test keeps testing what its name says instead of becoming a literal that
+    has to be bumped by hand on every migration — which is the same chore the
+    revision gate exists to catch.
+    """
+    revisions, superseded = set(), set()
+    for path in _VERSIONS.glob("[0-9]*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in tree.body:
+            if not isinstance(node, ast.Assign):
+                continue
+            for target in node.targets:
+                if not isinstance(target, ast.Name):
+                    continue
+                value = ast.literal_eval(node.value)
+                if target.id == "revision":
+                    revisions.add(value)
+                elif target.id == "down_revision" and value is not None:
+                    superseded.add(value)
+
+    heads = revisions - superseded
+    assert len(heads) == 1, f"expected exactly one migration head, found {sorted(heads)}"
+    return heads.pop()
 
 
 class _Connection:
@@ -67,9 +102,16 @@ class DatabaseHealthTests(unittest.TestCase):
             database_url="postgresql+psycopg://app:pw@db/app",
             migration_database_url="postgresql+psycopg://migrate:pw@db/app",
         )
-        readiness = Database(settings, engine=_Engine(_Connection("0008"))).check_ready()
+        head = _migration_head()
+        readiness = Database(
+            settings, engine=_Engine(_Connection(head))
+        ).check_ready()
 
-        self.assertTrue(readiness.ready)
+        self.assertTrue(
+            readiness.ready,
+            f"the app expects a revision other than the migration head {head!r}; "
+            "a deploy would come up in maintenance mode",
+        )
 
 
 if __name__ == "__main__":
