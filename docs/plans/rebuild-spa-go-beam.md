@@ -450,11 +450,55 @@ and how the three pools differ — see `docs/architecture/phase0-queue-and-dispa
   constant. It now tracks whether the routes are actually mounted, so an operator is not sent
   looking in the wrong place.
 
-- **Next in Phase 2:** `POST /api/process` — the advisory-lock enqueue mirroring
-  `job_repository.py::create`, followed by `beam.put` and the `queued` transition migration 0009
-  enabled. Media validation becomes a cpu-pool job in the same slice, which is what lets
-  `/api/multipart/{id}/complete` finish moving to Go. Then `/api/runtime/*`, `/api/export`,
-  `/api/stream`, and the reconciler.
+- **Phase 2 — `POST /api/process` on Go.** Module authorization, execution routing, upload
+  ownership, the full request validation, and the advisory-lock enqueue with its quotas. Three
+  new packages: `internal/jobconfig`, `internal/execpolicy`, and `jobs.Create`.
+
+  **The sixty-parameter request is the substance here, and its bounds are cost controls.**
+  `uap_epochs`, `hv4_steps`, `batch_size` and `quality` decide how long a job occupies a GPU
+  billed by the second; `eps` decides whether the output is usable at all. A table that size
+  cannot be kept in step by eye, so `ProcessRequest` is dumped from pydantic into
+  `testdata/fields.json` and a Go test compares the table field by field — name, type, default
+  and every bound. A field in one and not the other fails the build with a message saying which
+  way the leak runs: a missing field would be silently dropped from the config the engine reads,
+  and an extra one would be stored on jobs nothing knows how to run. All 54 fields match.
+
+  The routing decision is pinned the same way. `recommend_route` weighs six thresholds against a
+  capability report, and the control plane always supplies the *web* one, which declares
+  nothing — so the outcome collapses to a function of module and requested route, but the
+  reasons are user-facing Portuguese assembled from those thresholds. All 18 combinations are
+  recorded from Python and reproduced exactly.
+
+  **The job is enqueued as `pending`, not `queued`, and that is deliberate.** Nothing dispatches
+  yet, so it is left in the state the existing Postgres lease worker already claims — which
+  means the route could be cut over and exercised *before* the worker platform exists. Dispatch
+  moves it to `queued` with the task id when Beam lands.
+
+  **Verified live against the real database, both stacks up.** A request through Go produced a
+  row with the right module, `pool = cpu` (Go sets it; Python leaves it null), 58 config keys and
+  the routing decision recorded, plus the `created` event. `PostgresJobRepository.claim_next` —
+  the *existing Python worker's own claim query* — then claimed that row and read it back
+  correctly: right owner, right upload, all 58 keys, `eps` intact. The same request to both
+  stacks returns byte-identical responses down to the Portuguese reason strings, and the two
+  stored configs have the same key set with **no differing values**. Quotas hold across the
+  cutover in both directions: a second job on the same upload is refused 429 *"This upload
+  already has an active job"*, and Python refused an enqueue because the job **Go** had created
+  counted against the account's limit.
+
+  Two environment gaps this surfaced, neither caused by the change: the distributed worker will
+  not start locally because the model-release registry from 0008 was never seeded
+  (`active_release_mismatch`), which is the same onboarding gap as the missing
+  `scripts/fetch_model_release.py`; and every upload in the local database had been swept to
+  `deleted` by retention. Related: `/api/process` accepts an upload in any state, matching
+  Python — with an in-process pipeline that merely fails, but once dispatch is real it means
+  paying for a container start on media that is already gone. Worth refusing a non-`available`
+  upload when the reconciler slice lands.
+
+- **Next in Phase 2:** Beam dispatch — `beam.put` and the `pending → queued` transition, which
+  needs the deploy config and account setup this plan still lists as not started, plus a local
+  worker so the path is exercisable without Beam. Media validation becomes a cpu-pool job in the
+  same slice, which is what lets `/api/multipart/{id}/complete` finish moving to Go. Then
+  `/api/runtime/*`, `/api/export`, `/api/stream`, and the reconciler.
 
 - **Not started:** the Next.js SPA, Fly.io/Beam/Cloudflare Pages deploy config and actual
   account setup, and Phases 3–4 of the strangler cutover. Also still open: the
