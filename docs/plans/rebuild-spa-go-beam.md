@@ -202,10 +202,59 @@ and how the three pools differ — see `docs/architecture/phase0-queue-and-dispa
     the **real** `worker_id`, which is the other half of issue "c". Pausing the database
     container confirmed a fresh server boots into maintenance and recovers unaided.
 
-- **Not started:** the rest of Phase 1 (auth endpoints, the `/internal/jobs/*` callbacks that
-  `engine/beam_app.py` already posts to, SSE progress, `/api/status`, `/api/results`), the
-  Next.js SPA, Alembic migration 0009
-  (`jobs.pool`/`worker_registry`/NOTIFY trigger), Fly.io/Beam/Cloudflare Pages deploy config
+- **Auth is cut over — the whole `/api/auth/*` surface now runs on Go.** `POST /login`
+  (rate-limited, TOTP-aware), `POST /logout`, `GET /me`, `POST /2fa/{setup,verify,disable}`
+  and the admin `GET|POST /users`, `PATCH /users/{id}/modules`, `DELETE /users/{id}`. New
+  packages: `internal/users` (accounts + module grants), `internal/authstore` (lockout
+  counters, the revocation list, the desktop-session binding) and `internal/ids`.
+  `authcrypto` grew a from-scratch **Fernet** implementation, because
+  `users.totp_secret_encrypted` is written by Python's `cryptography.fernet` and a Go server
+  that cannot open it is a 2FA user locked out of their own account. `Server` now takes a
+  `Deps` struct instead of a widening parameter list.
+
+  The four checks Python performs on a session are all present, and each is load-bearing:
+  signature+expiry, the revocation list (which is what makes logout mean anything for a
+  stateless token — and it **fails closed** if that lookup errors), the account still existing
+  and being active, and, for a `client_type=desktop` token, its `desktop_sessions` row still
+  being live. Errors use FastAPI's `{"detail": ...}` envelope with Python's exact strings,
+  since the legacy frontend reads `data.detail` on every failed call. The unknown-username path
+  still burns 200k PBKDF2 iterations against a dummy hash (there is a test asserting the login
+  does not return in microseconds) — skipping it is a username oracle.
+
+  **Verified live against the running local stack, against both apps at once.** The load-bearing
+  property is that sessions are interchangeable, and it holds in both directions: a cookie Go
+  issued is accepted by FastAPI and vice versa, and the `/api/auth/me` payloads are
+  byte-identical — including `created_at`, which needed `ISOFormat` because Python's
+  `datetime.isoformat()` writes `+00:00` and six fixed fraction digits where Go's RFC3339Nano
+  writes `Z` and trims trailing zeros. Also confirmed on the real database: Go logs in against
+  the PBKDF2 hash **Python wrote**; a user created through Go logs in on **FastAPI**; logout on
+  Go writes `sessions.token_hash = sha256(jti)` and the token is then refused by *both* stacks;
+  five bad passwords produce a lockout that FastAPI reports with the identical message and
+  remaining seconds (`Too many attempts. Try again in 899s.`); `GET /users` output diffs clean
+  against FastAPI's; a 2FA secret enrolled through Go decrypts under `cryptography.fernet` with
+  the same key, and the `qr_data_uri` is a real 530×530 PNG. A revoked-session desktop token,
+  a non-admin hitting the admin surface, self-deletion, and a malformed user id (a clean 404,
+  where Python raises and answers 500) all match too. No `ERROR` lines in the server log
+  throughout; test rows were cleaned up afterwards.
+
+  Test suite: 148 cases, zero skips. The golden-vector generator now also emits Fernet
+  ciphertexts and `otpauth://` URIs — the latter pins percent-encoding, where Go's
+  `url.QueryEscape` would have written `+` for a space and named the authenticator entry wrong.
+  Deliberately **not** ported: `ensure_initial_admin` (Python still owns seeding) and the
+  desktop bundle's `desktop_launch_authenticated` env-var path, which belongs to the local
+  desktop app rather than a server. One incidental gap closed: `TOTP_ENCRYPTION_KEY` was
+  undocumented in `.env.example` even though `postgres_user_repository.py` has always required
+  it for any account with 2FA — now documented, and threaded through `compose.local.yml` as an
+  optional variable so existing `.env.local` files keep working.
+
+  Took one dependency, `github.com/skip2/go-qrcode` (MIT, no transitive deps), for the
+  `qr_data_uri` the legacy admin page assigns straight to an `<img>` src. Writing a QR encoder
+  by hand was not a good trade; the SPA will render this client-side in Phase 3, at which point
+  the dependency can go.
+
+- **Not started:** the rest of Phase 1 (SSE progress + `/ws/progress/*`, `/api/status/{id}`,
+  `/api/results/{id}`), the Next.js SPA, Alembic migration 0009 (`jobs.external_task_id`,
+  `dispatched_at`, `pool`, and the `queued` state), Fly.io/Beam/Cloudflare Pages deploy config
   and actual account setup, and all four phases of the strangler cutover. Also still open: the
   face-"impersonate" `file_store` boundary violation flagged in `engine/attacks/*`, and wiring
   `_StaticModelRepository`/readiness-reporting to a real Go endpoint once that API exists.
