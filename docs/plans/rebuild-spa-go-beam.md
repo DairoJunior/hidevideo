@@ -405,9 +405,55 @@ and how the three pools differ — see `docs/architecture/phase0-queue-and-dispa
   status as the answer would record a completed upload that does not exist, so every response is
   scanned for an `<Error>` regardless of status.
 
-- **Next in Phase 2:** `/api/multipart/*` on Go against this client, then `POST /api/process` —
-  the advisory-lock enqueue mirroring `job_repository.py::create`, followed by `beam.put` and
-  the `queued` transition migration 0009 enabled — then `/api/runtime/*`, `/api/export`,
+- **Phase 2 — `/api/multipart/*` on Go, except completion.** `POST /start`,
+  `GET /{id}`, `POST /{id}/parts/sign` and `DELETE /{id}` now serve from Go, against the
+  object-store client above. New packages: `internal/uploads` (the multipart half of
+  `upload_repository.py`, including the advisory-lock-guarded reservation) and
+  `internal/multipart` (the service: idempotency, part accounting, the state machine). The API
+  never sees the file bytes — it admits the upload, opens a multipart against the bucket, and
+  hands out presigned URLs the browser PUTs to directly.
+
+  **Completion deliberately stays with FastAPI, and this is the interesting finding.**
+  `POST /{id}/complete` does two things: assemble the object, which is control plane, and
+  validate the media, which is not. The validation reads frame counts through
+  `cv2.VideoCapture` — **OpenCV, not ffprobe** — and OpenCV's `CAP_PROP_FRAME_COUNT` is an
+  estimate for several containers that ffprobe does not reproduce. Porting it to Go would mean
+  a video one stack accepts and the other rejects, and `media_facts` that disagree with what the
+  pipeline later sees. It is genuinely engine work. Completion moves over when validation
+  becomes a cpu-pool job, which is blocked on Beam dispatch — the next slice. The local edge
+  carves out that one path with a regex `location`, which nginx gives precedence over the
+  prefix.
+
+  **Verified end to end against real Postgres and real MinIO, with both stacks running.** Go
+  admitted a 40 MiB upload and signed three parts; a client holding no credentials PUT all three
+  straight to the bucket; `GET /{id}` then reported the parts and their sizes from the bucket;
+  re-signing returned **none** (a resumed upload does not re-send what already landed); and
+  FastAPI completed the upload Go had started — the cross-stack handoff — assembling all 40 MiB.
+  That file was random bytes behind an MP4 header, so validation rejected it and marked the row
+  `rejected`/`deleted`, which is the step working. A real ffmpeg-generated MP4 then went through
+  the whole path to `state=available` with correct `media_facts` (320×240, 10 fps, 30 frames).
+  Idempotency holds live: a repeated `start` returns the same upload, leaves one row, and opens
+  **no second bucket upload**; the same key for a different file is refused. A second
+  authenticated user gets 404 on every route for someone else's upload, and the row is untouched.
+
+  **Three parity gaps the live comparison caught**, none of which unit tests would have: Go's
+  errors rendered as `multipart: upload rejected: unsupported media type` — a Go error chain in
+  the user's browser — where Python says `Unsupported media type for multipart upload`; and two
+  field bounds (the size ceiling and the idempotency-key pattern) answered 400 where pydantic
+  answers **422**, because it enforces them on the request model before any business rule runs.
+  All three fixed; all four rejection cases now match Python on both status and message. The one
+  remaining difference is that a 422 body carries a string where FastAPI emits pydantic's
+  structured list — the same known difference as the auth routes, and the legacy frontend
+  renders that list as `[object Object]` anyway.
+
+  Also fixed: `/health/ready` still reported `direct_r2_upload: false` from a hardcoded
+  constant. It now tracks whether the routes are actually mounted, so an operator is not sent
+  looking in the wrong place.
+
+- **Next in Phase 2:** `POST /api/process` — the advisory-lock enqueue mirroring
+  `job_repository.py::create`, followed by `beam.put` and the `queued` transition migration 0009
+  enabled. Media validation becomes a cpu-pool job in the same slice, which is what lets
+  `/api/multipart/{id}/complete` finish moving to Go. Then `/api/runtime/*`, `/api/export`,
   `/api/stream`, and the reconciler.
 
 - **Not started:** the Next.js SPA, Fly.io/Beam/Cloudflare Pages deploy config and actual
