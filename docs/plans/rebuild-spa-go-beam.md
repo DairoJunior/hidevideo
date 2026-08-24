@@ -696,6 +696,50 @@ and how the three pools differ — see `docs/architecture/phase0-queue-and-dispa
   Still unverified against real Beam: the account, the deployments and the four invoke URLs this
   plan lists as not started. That is the single largest piece of unproven ground in the rebuild.
 
+- **Phase 3 started — `webapp/`, the SPA's foundation.** A Next.js static export with strict
+  TypeScript, hand-scaffolded rather than generated: the API client, the session, sign-in
+  including the second factor, and a module list. Small on screen, but it settles every decision
+  the rest of the phase builds on.
+
+  **Static export because there is no server.** Cloudflare serves the files at the root and
+  routes `/api` and `/ws` to Fly, so both halves share an origin — which is what makes the API's
+  `SameSite=Strict` cookie work and means this code never holds a token. No server components,
+  no route handlers; every byte of data is fetched from the browser at runtime.
+
+  **The two build gates the plan called for are in place and both were load-bearing
+  immediately.** `emit-headers.mjs` writes a Content-Security-Policy with **no `unsafe-inline`**,
+  by hashing the inline bootstrap Next emitted for that exact build and naming those hashes in
+  `script-src`; verified by re-hashing every inline script in the export and confirming all ten
+  are covered, with neither `unsafe-inline` nor `unsafe-eval` present. It emits the Pages
+  `_headers` file *and* the nginx include the local proxy uses, from the same values — a CSP that
+  is strict in production and lax in development is one that gets discovered in production. That
+  include is generated, not committed, because a stale copy would block the very scripts it is
+  meant to allow.
+
+  `check-bundle.mjs` reads the denylist out of `labels.py` rather than copying it, and it fired
+  on the first run — on `clip`, which is a CSS property and appears in React as `clipPath` and
+  `clipboardData`. Real false positives, and the fix is the interesting part: a leaked name
+  arrives as a *value*, so all-lowercase and all-uppercase entries are matched only as whole
+  quoted strings, while anything with a digit, a separator or mixed case — `yolov8n`,
+  `ViT-B/32`, `ArcFace` — is matched anywhere. That keeps the strict half strict.
+
+  **A security finding on the way in.** The Next version pinned from memory (15.5.4) carries a
+  critical advisory; 15.5.23 fixes it but leaves two transitive highs (`sharp`/libvips,
+  `postcss`) whose only fix is Next 16. On a greenfield app with nothing depending on framework
+  internals that is the cheapest it will ever be, so the app is on **16.3.2 with zero
+  advisories**.
+
+  Verified in the shape it deploys in: the local edge grew a second listener on **:8081** that
+  serves the export at the root with `/api` and `/ws` proxied to Go — one origin, root-absolute
+  asset paths resolving, sign-in and `/me` working on the session cookie alone. Port **:8080**
+  keeps serving the old frontend against the same API, so the two run side by side while the
+  rewrite proceeds.
+
+  **Next in Phase 3:** upload (the multipart client, which now has to wait for validation),
+  the schema-driven config form for all six modules, `useJobProgress` (SSE → WS → poll), and
+  comparison/export. Then admin and desktop-authorize. No Playwright yet — the parity suite the
+  plan asks for needs enough screens to compare.
+
 - **Not started:** the Next.js SPA, Fly.io/Beam/Cloudflare Pages deploy config and actual
   account setup, and Phases 3–4 of the strangler cutover. Also still open: the
   face-"impersonate" `file_store` boundary violation flagged in `engine/attacks/*`, and wiring
