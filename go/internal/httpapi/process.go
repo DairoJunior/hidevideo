@@ -135,6 +135,15 @@ func (s *Server) handleProcess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// An upload whose bytes nothing has looked at must not reach a worker.
+	// Python did not check this — with an in-process pipeline the job merely
+	// failed — but dispatching one now means paying for a container to open a
+	// file that was rejected, or never validated at all.
+	if upload.State != "available" {
+		writeDetail(w, http.StatusConflict, uploadNotReadyMessage(upload))
+		return
+	}
+
 	if reference, set := config.OptString("face_reference_id"); set {
 		if !s.faceReferenceIsUsable(r.Context(), reference, user.ID, user.IsAdmin(), w) {
 			return
@@ -278,6 +287,15 @@ func (s *Server) faceReferenceIsUsable(ctx context.Context, referenceID, userID 
 		return false
 	}
 	return true
+}
+
+// uploadNotReadyMessage explains the wait, because the two cases mean
+// different things to whoever is looking at the screen.
+func uploadNotReadyMessage(upload uploads.Record) string {
+	if upload.MultipartState == uploads.StateUnverified {
+		return "O arquivo ainda está sendo verificado. Tente novamente em instantes."
+	}
+	return "O arquivo não está disponível para processamento."
 }
 
 func allowedModule(granted []string, module string) bool {

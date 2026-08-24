@@ -20,6 +20,7 @@ import (
 
 	"github.com/DairoJunior/hidevideo/go/internal/dispatch"
 	"github.com/DairoJunior/hidevideo/go/internal/jobs"
+	"github.com/DairoJunior/hidevideo/go/internal/uploads"
 )
 
 // Store is the job-state surface the sweep needs.
@@ -28,6 +29,19 @@ type Store interface {
 	BeginRetry(ctx context.Context, job jobs.Stalled) (int, error)
 	MarkRedispatched(ctx context.Context, jobID, taskID string) error
 	FailStalled(ctx context.Context, job jobs.Stalled, reason string) error
+}
+
+// Uploads is the validation side of the sweep. A verdict that never arrives
+// strands an upload as surely as a lost job callback: the bytes are in the
+// bucket, the row says unverified, and nothing will ever move it.
+type Uploads interface {
+	FindUnvalidated(ctx context.Context, before time.Time, limit int) ([]uploads.Unvalidated, error)
+	TouchValidation(ctx context.Context, uploadID string, seen time.Time) (bool, error)
+}
+
+// Validator asks for a verdict again.
+type Validator interface {
+	DispatchValidation(ctx context.Context, task dispatch.ValidationTask) (string, error)
 }
 
 // Leaser hands out the exclusive right to sweep. Only one instance may run a
@@ -54,6 +68,8 @@ type Settings struct {
 	// longest gap between progress callbacks a real job produces, or a slow
 	// step looks like a death.
 	ProcessingTimeout time.Duration
+	// ValidationTimeout: assembled, but no verdict came back.
+	ValidationTimeout time.Duration
 	// Batch bounds one pass, so a large backlog is worked through over several
 	// ticks rather than in one long transaction.
 	Batch int
@@ -63,6 +79,8 @@ type Settings struct {
 type Reconciler struct {
 	store      Store
 	dispatcher dispatch.Dispatcher
+	uploads    Uploads
+	validator  Validator
 	leaser     Leaser
 	settings   Settings
 	log        *slog.Logger
@@ -78,6 +96,14 @@ func New(store Store, dispatcher dispatch.Dispatcher, leaser Leaser, settings Se
 		settings: settings, log: log,
 		now: func() time.Time { return time.Now().UTC() },
 	}
+}
+
+// WithUploads adds the validation sweep. Optional, because it needs somewhere
+// to send the request: an install with no validation dispatcher has nothing to
+// ask again.
+func (r *Reconciler) WithUploads(store Uploads, validator Validator) *Reconciler {
+	r.uploads, r.validator = store, validator
+	return r
 }
 
 // Run sweeps until the context is cancelled.
@@ -126,6 +152,12 @@ func (r *Reconciler) Sweep(ctx context.Context) error {
 	defer release()
 
 	now := r.now()
+	// Uploads first: a job cannot be admitted for one that is still
+	// unverified, so clearing them is what unblocks the queue behind them.
+	if err := r.sweepValidations(ctx, now); err != nil {
+		return err
+	}
+
 	stalled, err := r.store.FindStalled(ctx,
 		now.Add(-r.settings.PendingTimeout),
 		now.Add(-r.settings.QueuedTimeout),
@@ -151,6 +183,56 @@ func (r *Reconciler) Sweep(ctx context.Context) error {
 		slog.Int("retried", outcome.Retried),
 		slog.Int("failed", outcome.Failed),
 		slog.Int("skipped", outcome.Skipped))
+	return nil
+}
+
+// sweepValidations asks again for verdicts that never came back.
+//
+// There is no attempt counter here, and deliberately so: validation is
+// deterministic and cheap, its worker deletes the object when it genuinely
+// fails, and a file that keeps timing out is an operational problem rather
+// than a user error. Retention expires the row eventually either way.
+func (r *Reconciler) sweepValidations(ctx context.Context, now time.Time) error {
+	if r.uploads == nil || r.validator == nil {
+		return nil
+	}
+
+	stranded, err := r.uploads.FindUnvalidated(ctx,
+		now.Add(-r.settings.ValidationTimeout), r.settings.Batch)
+	if err != nil {
+		return err
+	}
+
+	for _, upload := range stranded {
+		if ctx.Err() != nil {
+			return nil
+		}
+		logger := r.log.With(slog.String("upload_id", upload.UploadID))
+
+		// Claim it by bumping updated_at, conditional on nothing having moved
+		// it. A verdict that landed a moment ago wins, and the bump is also
+		// what stops the very next pass picking the same upload up again.
+		claimed, err := r.uploads.TouchValidation(ctx, upload.UploadID, upload.Seen)
+		if err != nil {
+			logger.Error("could not claim a stranded upload", slog.String("error", err.Error()))
+			continue
+		}
+		if !claimed {
+			continue
+		}
+
+		if _, err := r.validator.DispatchValidation(ctx, dispatch.ValidationTask{
+			UploadID:     upload.UploadID,
+			ObjectKey:    upload.ObjectKey,
+			Kind:         upload.Kind,
+			ExpectedSize: upload.ExpectedSize,
+		}); err != nil {
+			logger.Warn("could not re-request validation; it will be tried again",
+				slog.String("error", err.Error()))
+			continue
+		}
+		logger.Info("validation re-requested for a stranded upload")
+	}
 	return nil
 }
 

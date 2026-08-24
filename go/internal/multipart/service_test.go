@@ -96,13 +96,17 @@ func (f *fakeCatalog) MarkAborted(_ context.Context, id, _ string) (bool, error)
 }
 
 type fakeBucket struct {
-	created   []string
-	aborted   []string
-	deleted   []string
-	held      []objectstore.Part
-	signed    []int
-	createErr error
-	listErr   error
+	created       []string
+	aborted       []string
+	deleted       []string
+	held          []objectstore.Part
+	signed        []int
+	createErr     error
+	listErr       error
+	completeErr   error
+	completed     []string
+	assembledSize int64
+	headSize      int64
 }
 
 func (f *fakeBucket) CreateMultipart(_ context.Context, key, _ string) (string, error) {
@@ -120,6 +124,21 @@ func (f *fakeBucket) PresignUploadPart(key, uploadID string, number int, _ time.
 
 func (f *fakeBucket) ListParts(context.Context, string, string) ([]objectstore.Part, error) {
 	return f.held, f.listErr
+}
+
+func (f *fakeBucket) CompleteMultipart(_ context.Context, key, _ string, parts []objectstore.Part) (*objectstore.ObjectMetadata, error) {
+	if f.completeErr != nil {
+		return nil, f.completeErr
+	}
+	f.completed = append(f.completed, key)
+	return &objectstore.ObjectMetadata{Key: key, Size: f.assembledSize, ETag: "assembled"}, nil
+}
+
+func (f *fakeBucket) Head(_ context.Context, key string) (*objectstore.ObjectMetadata, error) {
+	if f.headSize == 0 {
+		return nil, nil
+	}
+	return &objectstore.ObjectMetadata{Key: key, Size: f.headSize}, nil
 }
 
 func (f *fakeBucket) AbortMultipart(_ context.Context, key, _ string) error {
@@ -147,7 +166,7 @@ func itoa(value int) string {
 func newService(t *testing.T) (*Service, *fakeCatalog, *fakeBucket) {
 	t.Helper()
 	catalog, bucket := newCatalog(), &fakeBucket{}
-	service := New(catalog, bucket, settings())
+	service := New(catalog, bucket, nil, settings())
 	counter := 0
 	service.newID = func() (string, error) {
 		counter++

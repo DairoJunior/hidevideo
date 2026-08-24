@@ -15,15 +15,11 @@ import (
 )
 
 // MultipartService is the upload orchestration the routes drive.
-//
-// Completion is deliberately absent: that route also validates the media, and
-// the validation reads frame counts through the same OpenCV the pipeline uses.
-// It stays with FastAPI until validation becomes a cpu-pool job. The edge
-// routes POST /api/multipart/{id}/complete to Python accordingly.
 type MultipartService interface {
 	Start(ctx context.Context, ownerID, filename string, size int64, mediaType, kind, idempotencyKey string) (multipart.View, error)
 	Status(ctx context.Context, uploadID, ownerID string) (multipart.View, error)
 	SignParts(ctx context.Context, uploadID, ownerID string, partNumbers []int) ([]multipart.SignedPart, error)
+	Complete(ctx context.Context, uploadID, ownerID string, parts []objectstore.Part) (uploads.Record, error)
 	Abort(ctx context.Context, uploadID, ownerID string) (bool, error)
 }
 
@@ -36,6 +32,7 @@ func (s *Server) registerMultipartRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/multipart/start", s.requireUser(http.HandlerFunc(s.handleMultipartStart)))
 	mux.Handle("GET /api/multipart/{upload_id}", s.requireUser(http.HandlerFunc(s.handleMultipartStatus)))
 	mux.Handle("POST /api/multipart/{upload_id}/parts/sign", s.requireUser(http.HandlerFunc(s.handleMultipartSign)))
+	mux.Handle("POST /api/multipart/{upload_id}/complete", s.requireUser(http.HandlerFunc(s.handleMultipartComplete)))
 	mux.Handle("DELETE /api/multipart/{upload_id}", s.requireUser(http.HandlerFunc(s.handleMultipartAbort)))
 }
 
@@ -85,6 +82,12 @@ type viewResponse struct {
 	ExpectedParts  int             `json:"expected_parts"`
 	CompletedParts []completedPart `json:"completed_parts"`
 	State          string          `json:"state"`
+
+	// The verdict, once a worker has produced one. The client polls this
+	// endpoint after completing an upload, so both outcomes have to be
+	// readable here — omitted while there is nothing to say.
+	MediaInfo       map[string]any `json:"media_info,omitempty"`
+	ValidationError string         `json:"validation_error,omitempty"`
 }
 
 // completedPart mirrors the dict object_store.py::list_uploaded_parts builds;
@@ -102,10 +105,15 @@ func viewPayload(view multipart.View) viewResponse {
 			PartNumber: part.PartNumber, ETag: part.ETag, Size: part.Size,
 		})
 	}
-	return viewResponse{
+	response := viewResponse{
 		UploadID: view.UploadID, PartSize: view.PartSize,
 		ExpectedParts: view.ExpectedParts, CompletedParts: parts, State: view.State,
+		ValidationError: view.ValidationError,
 	}
+	if len(view.MediaFacts) > 0 {
+		response.MediaInfo = view.MediaFacts
+	}
+	return response
 }
 
 func (s *Server) handleMultipartStart(w http.ResponseWriter, r *http.Request) {
@@ -177,6 +185,69 @@ func (s *Server) handleMultipartSign(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, signResponse{Parts: parts})
+}
+
+type completePart struct {
+	PartNumber int    `json:"part_number"`
+	ETag       string `json:"etag"`
+}
+
+type completeRequestBody struct {
+	Parts []completePart `json:"parts"`
+}
+
+// completeResponse matches what the Python route returned, with one change
+// that is unavoidable: media_info is empty here.
+//
+// The probe now runs on a worker, so the facts do not exist yet when this
+// answers. `state` reports where the upload really is — uploaded_unverified —
+// and the client waits for it to become available. Keeping the field means a
+// client that reads it gets null rather than a missing key.
+type completeResponse struct {
+	UploadID  string         `json:"upload_id"`
+	State     string         `json:"state"`
+	Size      int64          `json:"size"`
+	MediaInfo map[string]any `json:"media_info"`
+}
+
+func (s *Server) handleMultipartComplete(w http.ResponseWriter, r *http.Request) {
+	var body completeRequestBody
+	if !s.decodeAuthBody(w, r, &body) {
+		return
+	}
+	// Bounded like the pydantic model: an upload has at most ten thousand
+	// parts, and a list longer than that is not a real one.
+	if len(body.Parts) < 1 || len(body.Parts) > 10000 {
+		writeDetail(w, http.StatusUnprocessableEntity,
+			"parts must contain between 1 and 10000 entries")
+		return
+	}
+
+	parts := make([]objectstore.Part, 0, len(body.Parts))
+	for _, part := range body.Parts {
+		parts = append(parts, objectstore.Part{PartNumber: part.PartNumber, ETag: part.ETag})
+	}
+
+	record, err := s.multipart.Complete(r.Context(),
+		r.PathValue("upload_id"), currentUser(r).ID, parts)
+	if errors.Is(err, multipart.ErrValidationNotStarted) {
+		// The object is assembled and recorded; only the verdict request did
+		// not go out. The sweep will ask again, so this is a normal response
+		// with the upload sitting unverified — not a failure.
+		s.log.Warn("upload assembled but validation was not dispatched",
+			slog.String("upload_id", record.UploadID))
+	} else if err != nil {
+		s.writeMultipartError(w, r, "complete", err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, completeResponse{
+		UploadID: record.UploadID,
+		State:    record.MultipartState,
+		Size:     record.Size,
+		// Deliberately empty: the probe has not run yet.
+		MediaInfo: map[string]any{},
+	})
 }
 
 func (s *Server) handleMultipartAbort(w http.ResponseWriter, r *http.Request) {

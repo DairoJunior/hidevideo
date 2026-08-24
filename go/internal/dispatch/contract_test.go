@@ -38,7 +38,9 @@ import ast, json, sys
 tree = ast.parse(open(sys.argv[1], encoding="utf-8").read())
 handlers = {}
 for node in tree.body:
-    if isinstance(node, ast.FunctionDef) and node.name.startswith("process_"):
+    if isinstance(node, ast.FunctionDef) and (
+        node.name.startswith("process_") or node.name == "validate_upload"
+    ):
         args = [a.arg for a in node.args.args] + [a.arg for a in node.args.kwonlyargs]
         handlers[node.name] = args
 print(json.dumps(handlers))
@@ -57,9 +59,21 @@ print(json.dumps(handlers))
 		t.Fatal("no process_* handlers found in engine/beam_app.py")
 	}
 
-	sent := jobJSONFields(t)
+	// Two payload types, two families of handler. validate_upload takes a
+	// different set from the pipeline handlers because it does different work,
+	// and conflating them would send an inspection request that the worker
+	// unpacks as a job.
+	payloads := map[string][]string{
+		"process_": jsonFields(t, Job{}),
+		"validate": jsonFields(t, ValidationTask{}),
+	}
+
 	for name, params := range handlers {
 		t.Run(name, func(t *testing.T) {
+			sent, ok := payloads[prefixFor(name)]
+			if !ok {
+				t.Fatalf("%s has no dispatch payload in Go — nothing can enqueue it", name)
+			}
 			want := append([]string(nil), params...)
 			sort.Strings(want)
 			if !reflect.DeepEqual(sent, want) {
@@ -70,11 +84,18 @@ print(json.dumps(handlers))
 	}
 }
 
-// jobJSONFields returns the JSON keys a dispatched Job serialises to, read off
-// the struct tags so the test cannot drift from the type.
-func jobJSONFields(t *testing.T) []string {
+func prefixFor(handler string) string {
+	if strings.HasPrefix(handler, "validate") {
+		return "validate"
+	}
+	return "process_"
+}
+
+// jsonFields returns the JSON keys a payload serialises to, read off the
+// struct tags so the test cannot drift from the type.
+func jsonFields(t *testing.T, value any) []string {
 	t.Helper()
-	typ := reflect.TypeOf(Job{})
+	typ := reflect.TypeOf(value)
 	names := make([]string, 0, typ.NumField())
 	for i := range typ.NumField() {
 		tag := typ.Field(i).Tag.Get("json")

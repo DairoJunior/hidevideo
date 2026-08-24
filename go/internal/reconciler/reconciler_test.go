@@ -10,6 +10,7 @@ import (
 
 	"github.com/DairoJunior/hidevideo/go/internal/dispatch"
 	"github.com/DairoJunior/hidevideo/go/internal/jobs"
+	"github.com/DairoJunior/hidevideo/go/internal/uploads"
 )
 
 type fakeStore struct {
@@ -311,5 +312,119 @@ func TestRunStopsOnContextCancellation(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("Run did not stop when its context was cancelled")
+	}
+}
+
+// --- stranded validations -------------------------------------------------
+
+type fakeUploads struct {
+	stranded []uploads.Unvalidated
+	touched  []string
+	claimed  bool
+	findErr  error
+	touchErr error
+	before   time.Time
+}
+
+func (f *fakeUploads) FindUnvalidated(_ context.Context, before time.Time, _ int) ([]uploads.Unvalidated, error) {
+	f.before = before
+	return f.stranded, f.findErr
+}
+
+func (f *fakeUploads) TouchValidation(_ context.Context, uploadID string, _ time.Time) (bool, error) {
+	if f.touchErr != nil {
+		return false, f.touchErr
+	}
+	f.touched = append(f.touched, uploadID)
+	return f.claimed, nil
+}
+
+type fakeValidator struct {
+	tasks []dispatch.ValidationTask
+	err   error
+}
+
+func (f *fakeValidator) DispatchValidation(_ context.Context, task dispatch.ValidationTask) (string, error) {
+	f.tasks = append(f.tasks, task)
+	return "validation-task", f.err
+}
+
+func strandedUpload() uploads.Unvalidated {
+	return uploads.Unvalidated{
+		UploadID: "4033aa11-9a72-4e5b-864a-9b3f5c0e9762", OwnerID: "owner",
+		ObjectKey: "uploads/owner/upload/original.mp4", Kind: "video",
+		ExpectedSize: 41943040, Seen: time.Unix(1_700_000_000, 0).UTC(),
+	}
+}
+
+// A verdict that never arrives strands an upload permanently: the bytes are in
+// the bucket, the row says unverified, and nothing else will ever move it.
+func TestSweepRequestsValidationAgain(t *testing.T) {
+	uploadStore := &fakeUploads{stranded: []uploads.Unvalidated{strandedUpload()}, claimed: true}
+	validator := &fakeValidator{}
+	reconciler := newReconciler(newStore(), &fakeDispatcher{}, &fakeLeaser{}).
+		WithUploads(uploadStore, validator)
+	reconciler.settings.ValidationTimeout = 5 * time.Minute
+
+	if err := reconciler.Sweep(context.Background()); err != nil {
+		t.Fatalf("sweep: %v", err)
+	}
+
+	if len(validator.tasks) != 1 {
+		t.Fatalf("dispatched %v", validator.tasks)
+	}
+	task := validator.tasks[0]
+	// The worker needs to find the object and know what it claims to be.
+	if task.ObjectKey != "uploads/owner/upload/original.mp4" || task.Kind != "video" {
+		t.Errorf("task: %+v", task)
+	}
+	if task.ExpectedSize != 41943040 {
+		t.Errorf("expected size: %d", task.ExpectedSize)
+	}
+}
+
+// A verdict that landed between the scan and the claim wins; the sweep must
+// not ask again for an upload that has already moved on.
+func TestSweepSkipsAnUploadItCannotClaim(t *testing.T) {
+	uploadStore := &fakeUploads{stranded: []uploads.Unvalidated{strandedUpload()}, claimed: false}
+	validator := &fakeValidator{}
+	reconciler := newReconciler(newStore(), &fakeDispatcher{}, &fakeLeaser{}).
+		WithUploads(uploadStore, validator)
+
+	if err := reconciler.Sweep(context.Background()); err != nil {
+		t.Fatalf("sweep: %v", err)
+	}
+	if len(validator.tasks) != 0 {
+		t.Error("an upload that had already moved on was re-validated")
+	}
+}
+
+// The claim is also what stops the next pass picking the same upload up while
+// the first request is still in flight.
+func TestSweepClaimsBeforeDispatching(t *testing.T) {
+	uploadStore := &fakeUploads{stranded: []uploads.Unvalidated{strandedUpload()}, claimed: true}
+	reconciler := newReconciler(newStore(), &fakeDispatcher{}, &fakeLeaser{}).
+		WithUploads(uploadStore, &fakeValidator{})
+
+	if err := reconciler.Sweep(context.Background()); err != nil {
+		t.Fatalf("sweep: %v", err)
+	}
+	if len(uploadStore.touched) != 1 {
+		t.Errorf("the upload was not claimed: %v", uploadStore.touched)
+	}
+}
+
+// Without somewhere to send the request there is nothing to ask again, and the
+// jobs half of the sweep must still run.
+func TestSweepSkipsValidationsWithoutAValidator(t *testing.T) {
+	store := newStore(stalledJob("queued", 0, 3))
+	dispatcher := &fakeDispatcher{taskID: "t"}
+	reconciler := newReconciler(store, dispatcher, &fakeLeaser{})
+
+	if err := reconciler.Sweep(context.Background()); err != nil {
+		t.Fatalf("sweep: %v", err)
+	}
+	if len(store.retried) != 1 {
+		t.Error("the jobs sweep did not run")
 	}
 }

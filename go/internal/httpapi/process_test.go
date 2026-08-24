@@ -574,3 +574,54 @@ func TestProcessDoesNotDispatchARefusedRequest(t *testing.T) {
 		t.Error("a refused request was dispatched")
 	}
 }
+
+// An upload whose bytes nothing has looked at must not reach a worker.
+// Dispatching one means paying for a container to open a file that was
+// rejected, or that was never validated at all.
+func TestProcessRefusesAnUnvalidatedUpload(t *testing.T) {
+	cases := map[string]uploads.Record{
+		"still being validated": {
+			UploadID: testVideoID, OwnerID: regularID, Kind: "video",
+			State: "missing", MultipartState: uploads.StateUnverified,
+		},
+		"rejected by validation": {
+			UploadID: testVideoID, OwnerID: regularID, Kind: "video",
+			State: "deleted", MultipartState: uploads.StateRejected,
+		},
+		"expired": {
+			UploadID: testVideoID, OwnerID: regularID, Kind: "video", State: "expired",
+		},
+	}
+	user := grantedUser(t, "hide_video_1")
+
+	for name, record := range cases {
+		t.Run(name, func(t *testing.T) {
+			h, enqueue, store := processHarness(t, user)
+			store.byID[testVideoID] = record
+			withProcess(t, h, enqueue, store)
+
+			res, body := h.call(t, http.MethodPost, "/api/process", map[string]any{
+				"video_id": testVideoID, "hide_mode": "hide_video_1",
+			}, withCookie("adv_session", h.token(t, user, nil)))
+
+			// 409, not 404: the upload exists and is theirs, it is just not
+			// ready — and the two mean different things to whoever is waiting.
+			if res.StatusCode != http.StatusConflict {
+				t.Fatalf("status: got %d, want 409 (%v)", res.StatusCode, body)
+			}
+			if enqueue.calls != 0 {
+				t.Error("an unvalidated upload was enqueued")
+			}
+			detail, _ := body["detail"].(string)
+			if detail == "" {
+				t.Error("the refusal should explain itself")
+			}
+			// A file still in the queue is worth waiting for; a rejected one
+			// is not, and the wording says so.
+			if record.MultipartState == uploads.StateUnverified &&
+				!strings.Contains(detail, "verificado") {
+				t.Errorf("a file being validated should say so: %q", detail)
+			}
+		})
+	}
+}

@@ -31,6 +31,7 @@ type Deps struct {
 	JobReader JobReader
 	Progress  ProgressBroker
 	Multipart MultipartService
+	Validator UploadValidator
 	Enqueue   JobEnqueuer
 	Uploads   UploadReader
 	// Dispatcher is optional: without one an admitted job stays pending for
@@ -54,6 +55,7 @@ type Server struct {
 	jobReader JobReader
 	progress  ProgressBroker
 	multipart MultipartService
+	validator UploadValidator
 	enqueue   JobEnqueuer
 	uploads   UploadReader
 
@@ -80,6 +82,7 @@ func New(cfg config.Config, deps Deps) *Server {
 		jobReader: deps.JobReader,
 		progress:  deps.Progress,
 		multipart: deps.Multipart,
+		validator: deps.Validator,
 		enqueue:   deps.Enqueue,
 		uploads:   deps.Uploads,
 
@@ -109,6 +112,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerProcessRoutes(mux)
 	s.registerProgressRoutes(mux)
 	s.registerInternalRoutes(mux)
+	s.registerInternalUploadRoutes(mux)
 
 	// Order matters: the maintenance gate runs before any handler so no route
 	// touches the database while it is unusable, and the security headers wrap

@@ -55,6 +55,7 @@ import beam
 from beam import Image, QueueDepthAutoscaler, Volume
 
 from engine.jobs import Job
+from engine.core.media_inspection import inspect_object
 from engine.models.worker_readiness import prepare_worker_models
 from engine.pipeline.orchestrator import ProgressSink, run_pipeline
 from engine.storage.object_store import ObjectStore
@@ -157,6 +158,98 @@ class HttpCallbackProgressSink(ProgressSink):
             f"/internal/jobs/{job_id}/fail",
             {"worker_id": self._worker_id, "error": error_message[:4000]},
         )
+
+
+class UploadValidationCallback:
+    """Reports an upload's validation verdict to the Go control plane.
+
+    Unlike progress, this one is *not* best-effort. Progress that goes missing
+    is cosmetic — the next report supersedes it — but a lost verdict leaves the
+    upload stuck in `uploaded_unverified` forever, with nothing able to process
+    it. So a failed post raises, which makes Beam retry the whole task; the
+    validation is deterministic and the control plane treats a repeated verdict
+    as a no-op, so running it twice is safe.
+    """
+
+    def __init__(self, base_url: str, token: str, worker_id: str, timeout: float = 15.0):
+        self._base_url = base_url.rstrip("/")
+        self._token = token
+        self._worker_id = worker_id
+        self._timeout = timeout
+
+    def _post(self, path: str, payload: dict) -> None:
+        request = urllib.request.Request(
+            f"{self._base_url}{path}",
+            data=json.dumps(payload).encode("utf-8"),
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {self._token}",
+            },
+        )
+        with urllib.request.urlopen(request, timeout=self._timeout):
+            pass
+
+    def validated(self, upload_id: str, *, byte_size: int, checksum: str, media_facts: dict) -> None:
+        self._post(
+            f"/internal/uploads/{upload_id}/validated",
+            {
+                "worker_id": self._worker_id,
+                "byte_size": byte_size,
+                "checksum": checksum,
+                "media_facts": media_facts,
+            },
+        )
+
+    def rejected(self, upload_id: str, reason: str) -> None:
+        self._post(
+            f"/internal/uploads/{upload_id}/rejected",
+            {"worker_id": self._worker_id, "reason": reason[:500]},
+        )
+
+
+def _validate_upload(*, upload_id: str, object_key: str, kind: str, expected_size: int, worker_id: str) -> dict:
+    """Inspect an uploaded object and report the verdict.
+
+    This is the work that used to run inside the completion request: download
+    the object, confirm it is the size that was declared, hash it, check its
+    magic bytes against the declared extension, and probe it with the same
+    OpenCV/PIL the pipeline will use. It moved here because it is compute, and
+    because the numbers it produces have to be the ones the pipeline sees —
+    reproducing `cv2.VideoCapture`'s frame counts anywhere else would mean a
+    file one tier accepts and another rejects.
+
+    A rejected upload has its object deleted: the bytes failed validation, so
+    nothing may read them, and leaving them costs storage.
+    """
+    callback = UploadValidationCallback(
+        base_url=os.environ["HIDEVIDEO_API_BASE_URL"],
+        token=os.environ["HIDEVIDEO_INTERNAL_API_TOKEN"],
+        worker_id=worker_id,
+    )
+    store = ObjectStore.from_environment()
+    upload = {"object_key": object_key, "kind": kind, "expected_size": int(expected_size)}
+
+    with tempfile.TemporaryDirectory(prefix=f"validate-{upload_id}-") as workspace:
+        try:
+            inspection = inspect_object(upload, store, Path(workspace))
+        except Exception as error:
+            reason = f"{type(error).__name__}: {error}"
+            try:
+                store.delete(object_key)
+            finally:
+                # Raises on a failed post, so Beam retries the task. A verdict
+                # that never lands strands the upload.
+                callback.rejected(upload_id, reason)
+            return {"upload_id": upload_id, "state": "rejected", "reason": reason}
+
+    callback.validated(
+        upload_id,
+        byte_size=inspection.byte_size,
+        checksum=inspection.sha256,
+        media_facts=inspection.media_facts,
+    )
+    return {"upload_id": upload_id, "state": "available", "byte_size": inspection.byte_size}
 
 
 def _progress_sink(worker_id: str) -> HttpCallbackProgressSink:
@@ -288,6 +381,29 @@ def process_cpu(job_id: str, owner_id: str, video_id: str, input_key: str, confi
     return _run_job(
         job_id=job_id, owner_id=owner_id, video_id=video_id,
         input_key=input_key, config=config, attempt=attempt, worker_id=worker_id,
+    )
+
+
+@beam.task_queue(
+    app="hidevideo-cpu",
+    cpu=2,
+    memory="4Gi",
+    image=_CPU_IMAGE,
+    # No model volume and no readiness gate: validation probes a file, it does
+    # not run a model, so making it wait on a weight sync would delay every
+    # upload for nothing.
+    autoscaler=QueueDepthAutoscaler(max_containers=8, tasks_per_container=1, min_containers=0),
+    keep_warm_seconds=30,
+    # Bounded by the largest upload the API admits plus its probe, not by a
+    # pipeline run.
+    timeout=300,
+    retries=3,
+)
+def validate_upload(upload_id: str, object_key: str, kind: str, expected_size: int):
+    worker_id = os.environ.get("HIDEVIDEO_WORKER_ID", "beam-cpu")
+    return _validate_upload(
+        upload_id=upload_id, object_key=object_key, kind=kind,
+        expected_size=expected_size, worker_id=worker_id,
     )
 
 

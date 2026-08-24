@@ -38,10 +38,33 @@ type Job struct {
 	Attempt  int            `json:"attempt"`
 }
 
+// ValidationTask asks a worker to inspect an assembled upload. The field names
+// are validate_upload's keyword arguments in engine/beam_app.py.
+//
+// Separate from Job because it is a different handler, and therefore a
+// different deployment with its own URL: Beam gives every decorated function
+// its own stub, even two in the same app.
+type ValidationTask struct {
+	UploadID     string `json:"upload_id"`
+	ObjectKey    string `json:"object_key"`
+	Kind         string `json:"kind"`
+	ExpectedSize int64  `json:"expected_size"`
+}
+
+// ValidationTarget is the key its deployment URL is configured under. Not a
+// pool name — validation runs on the CPU profile but is its own endpoint.
+const ValidationTarget = "validate"
+
 // Dispatcher hands a job to a pool and returns the platform's id for it, when
 // it gives one.
 type Dispatcher interface {
 	Dispatch(ctx context.Context, pool string, job Job) (taskID string, err error)
+}
+
+// ValidationDispatcher hands an upload to the validation queue. Narrow on
+// purpose: the multipart service needs this and nothing else.
+type ValidationDispatcher interface {
+	DispatchValidation(ctx context.Context, task ValidationTask) (taskID string, err error)
 }
 
 var (
@@ -114,12 +137,23 @@ type taskResponse struct {
 }
 
 func (b *Beam) Dispatch(ctx context.Context, pool string, job Job) (string, error) {
-	url, ok := b.urls[pool]
+	return b.post(ctx, pool, job)
+}
+
+// DispatchValidation enqueues an inspection.
+func (b *Beam) DispatchValidation(ctx context.Context, task ValidationTask) (string, error) {
+	return b.post(ctx, ValidationTarget, task)
+}
+
+// post is the one place a task reaches the platform. target selects the
+// deployment; the payload is serialised as the handler's keyword arguments.
+func (b *Beam) post(ctx context.Context, target string, task any) (string, error) {
+	url, ok := b.urls[target]
 	if !ok {
-		return "", fmt.Errorf("%w: %s", ErrNoPool, pool)
+		return "", fmt.Errorf("%w: %s", ErrNoPool, target)
 	}
 
-	payload, err := json.Marshal(job)
+	payload, err := json.Marshal(task)
 	if err != nil {
 		return "", err
 	}

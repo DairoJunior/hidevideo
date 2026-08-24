@@ -15,6 +15,7 @@ import (
 	"path"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -41,17 +42,18 @@ type Bucket interface {
 	CreateMultipart(ctx context.Context, key, contentType string) (string, error)
 	PresignUploadPart(key, uploadID string, partNumber int, expires time.Duration) (string, error)
 	ListParts(ctx context.Context, key, uploadID string) ([]objectstore.Part, error)
+	CompleteMultipart(ctx context.Context, key, uploadID string, parts []objectstore.Part) (*objectstore.ObjectMetadata, error)
 	AbortMultipart(ctx context.Context, key, uploadID string) error
+	Head(ctx context.Context, key string) (*objectstore.ObjectMetadata, error)
 	Delete(ctx context.Context, key string) (bool, error)
 }
 
-// Note there is no CompleteMultipart here. Assembling the object is control
-// plane and would belong in this package, but the completion *route* also
-// validates the media — and that validation reads frame counts through the
-// same OpenCV the pipeline uses, whose numbers cannot be reproduced from
-// ffprobe. Rewriting it in Go would mean a video one stack accepts and the
-// other rejects, so completion stays with FastAPI until validation becomes a
-// cpu-pool job and this package dispatches it.
+// Validator hands the assembled object to a worker that can actually look at
+// it. Optional: without one, completion stops at uploaded_unverified and the
+// upload waits — which is what the reconciler's sweep is for.
+type Validator interface {
+	Validate(ctx context.Context, upload uploads.Record) error
+}
 
 // Catalog is the upload-row surface.
 type Catalog interface {
@@ -96,14 +98,18 @@ func rejected(format string, args ...any) error {
 var idempotencyPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{8,128}$`)
 
 type Service struct {
-	catalog  Catalog
-	bucket   Bucket
-	settings Settings
-	newID    func() (string, error)
+	catalog   Catalog
+	bucket    Bucket
+	validator Validator
+	settings  Settings
+	newID     func() (string, error)
 }
 
-func New(catalog Catalog, bucket Bucket, settings Settings) *Service {
-	return &Service{catalog: catalog, bucket: bucket, settings: settings, newID: ids.New}
+func New(catalog Catalog, bucket Bucket, validator Validator, settings Settings) *Service {
+	return &Service{
+		catalog: catalog, bucket: bucket, validator: validator,
+		settings: settings, newID: ids.New,
+	}
 }
 
 // View is what a client is told about an upload in progress.
@@ -113,6 +119,12 @@ type View struct {
 	ExpectedParts  int
 	CompletedParts []objectstore.Part
 	State          string
+
+	// Filled in once a worker has inspected the object. The client polls this
+	// endpoint after completion, so the verdict has to be readable from it:
+	// MediaFacts on success, ValidationError on rejection.
+	MediaFacts      map[string]any
+	ValidationError string
 }
 
 // Start admits an upload and opens it against the bucket.
@@ -263,6 +275,78 @@ func (s *Service) SignParts(ctx context.Context, uploadID, ownerID string, partN
 	return signed, nil
 }
 
+// Complete assembles the uploaded parts into one object and hands it off for
+// validation.
+//
+// Assembly is control plane and belongs here. Looking at the bytes is not: the
+// probe reads frame counts through the same OpenCV the pipeline uses, and
+// those numbers have to be the ones the pipeline will see. So the object is
+// assembled, the row moves to uploaded_unverified, and a worker is asked for a
+// verdict — which arrives later, on a callback.
+func (s *Service) Complete(ctx context.Context, uploadID, ownerID string, parts []objectstore.Part) (uploads.Record, error) {
+	record, err := s.catalog.MarkCompleting(ctx, uploadID, ownerID)
+	if errors.Is(err, uploads.ErrNotFound) {
+		// Distinguish "no such upload" from "not completable", which the
+		// claim's state guard cannot tell apart on its own.
+		if _, missing := s.catalog.GetOwned(ctx, uploadID, ownerID); missing != nil {
+			return uploads.Record{}, missing
+		}
+		return uploads.Record{}, ErrNotUploadable
+	}
+	if err != nil {
+		return uploads.Record{}, err
+	}
+
+	metadata, err := s.bucket.CompleteMultipart(ctx, record.ObjectKey, record.MultipartUploadID, parts)
+	if err != nil {
+		// A completion that timed out may still have assembled the object, so
+		// ask before assuming the worst — otherwise a slow bucket costs the
+		// client every part it uploaded.
+		metadata, _ = s.bucket.Head(ctx, record.ObjectKey)
+		if metadata == nil || metadata.Size != record.ExpectedSize {
+			if _, reopenErr := s.catalog.Reopen(ctx, uploadID, ownerID); reopenErr != nil {
+				return uploads.Record{}, reopenErr
+			}
+			return uploads.Record{}, err
+		}
+	}
+
+	if metadata.Size != record.ExpectedSize {
+		// The assembled object is not the file that was declared. Nothing may
+		// read it, so it goes.
+		if _, err := s.bucket.Delete(ctx, record.ObjectKey); err != nil {
+			return uploads.Record{}, err
+		}
+		if _, err := s.catalog.MarkAborted(ctx, uploadID, ownerID); err != nil {
+			return uploads.Record{}, err
+		}
+		return uploads.Record{}, rejected("Completed object size does not match the upload declaration")
+	}
+
+	assembled := make(map[string]string, len(parts))
+	for _, part := range parts {
+		assembled[strconv.Itoa(part.PartNumber)] = strings.Trim(part.ETag, `"`)
+	}
+	stored, err := s.catalog.MarkUploadedUnverified(ctx, uploadID, ownerID, metadata.Size, assembled)
+	if err != nil {
+		return uploads.Record{}, err
+	}
+
+	if s.validator != nil {
+		if err := s.validator.Validate(ctx, stored); err != nil {
+			// The object is assembled and the row records that. A validation
+			// that never started is what the reconciler sweeps for, so this is
+			// reported and left rather than failed.
+			return stored, ErrValidationNotStarted
+		}
+	}
+	return stored, nil
+}
+
+// ErrValidationNotStarted means the object is assembled but no worker was
+// asked to look at it. The upload is not lost — it is waiting for the sweep.
+var ErrValidationNotStarted = errors.New("multipart: validation could not be started")
+
 // Abort tears the upload down and releases the parts.
 func (s *Service) Abort(ctx context.Context, uploadID, ownerID string) (bool, error) {
 	record, err := s.catalog.GetOwned(ctx, uploadID, ownerID)
@@ -299,7 +383,9 @@ func (s *Service) view(ctx context.Context, record uploads.Record) (View, error)
 		ExpectedParts: expectedParts(record.ExpectedSize, s.settings.PartSize),
 		State:         record.MultipartState,
 		// Non-nil so an upload with nothing uploaded yet serialises as [].
-		CompletedParts: []objectstore.Part{},
+		CompletedParts:  []objectstore.Part{},
+		MediaFacts:      record.MediaFacts,
+		ValidationError: record.ValidationError,
 	}
 	if view.State == "" {
 		view.State = uploads.StateUploading

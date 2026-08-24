@@ -133,6 +133,7 @@ type ReconcilerConfig struct {
 	PendingTimeout    time.Duration
 	QueuedTimeout     time.Duration
 	ProcessingTimeout time.Duration
+	ValidationTimeout time.Duration
 	Batch             int
 }
 
@@ -233,6 +234,9 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 		"cpu":     "HIDEVIDEO_BEAM_URL_CPU",
 		"cuda":    "HIDEVIDEO_BEAM_URL_CUDA",
 		"whisper": "HIDEVIDEO_BEAM_URL_WHISPER",
+		// Its own deployment, not a pool: validate_upload is a separate
+		// decorated function and Beam gives each one its own stub.
+		"validate": "HIDEVIDEO_BEAM_URL_VALIDATE",
 	} {
 		if url := get(name); url != "" {
 			cfg.Beam.PoolURLs[pool] = url
@@ -381,6 +385,7 @@ func reconcilerConfig(get func(string) string) (ReconcilerConfig, error) {
 		PendingTimeout:    time.Duration(seconds["HIDEVIDEO_RECONCILE_PENDING_SEC"]) * time.Second,
 		QueuedTimeout:     time.Duration(seconds["HIDEVIDEO_RECONCILE_QUEUED_SEC"]) * time.Second,
 		ProcessingTimeout: time.Duration(seconds["HIDEVIDEO_RECONCILE_PROCESSING_SEC"]) * time.Second,
+		ValidationTimeout: time.Duration(seconds["HIDEVIDEO_RECONCILE_VALIDATION_SEC"]) * time.Second,
 		Batch:             int(seconds["HIDEVIDEO_RECONCILE_BATCH"]),
 	}, nil
 }

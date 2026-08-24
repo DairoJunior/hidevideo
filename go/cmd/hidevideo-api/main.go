@@ -136,8 +136,12 @@ func run(log *slog.Logger) error {
 				PendingTimeout:    cfg.Reconciler.PendingTimeout,
 				QueuedTimeout:     cfg.Reconciler.QueuedTimeout,
 				ProcessingTimeout: cfg.Reconciler.ProcessingTimeout,
+				ValidationTimeout: cfg.Reconciler.ValidationTimeout,
 				Batch:             cfg.Reconciler.Batch,
 			}, log)
+		if beam, ok := dispatcher.(*dispatch.Beam); ok {
+			sweeper = sweeper.WithUploads(uploadStore, beam)
+		}
 		go sweeper.Run(ctx)
 	}
 
@@ -163,9 +167,17 @@ func run(log *slog.Logger) error {
 		if err != nil {
 			return err
 		}
+		// Validation runs on a worker, so it needs a dispatcher. Without one
+		// completion stops at uploaded_unverified and the reconciler's sweep
+		// is what eventually moves it.
+		var validator multipart.Validator
+		if beam, ok := dispatcher.(*dispatch.Beam); ok {
+			validator = multipart.NewBeamValidator(beam)
+		}
 		multipartService = multipart.New(
 			uploadStore,
 			bucket,
+			validator,
 			multipart.Settings{
 				PartSize:          cfg.Uploads.PartSizeBytes,
 				URLTTL:            cfg.Uploads.URLTTL,
@@ -188,6 +200,7 @@ func run(log *slog.Logger) error {
 			JobReader:    jobStore,
 			Progress:     broker,
 			Multipart:    multipartService,
+			Validator:    uploadStore,
 			Enqueue:      jobStore,
 			Uploads:      uploadStore,
 			Dispatcher:   dispatcher,
