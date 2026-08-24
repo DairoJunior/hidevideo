@@ -34,6 +34,7 @@ type Deps struct {
 	Validator UploadValidator
 	Enqueue   JobEnqueuer
 	Uploads   UploadReader
+	Presigner Presigner
 	// Dispatcher is optional: without one an admitted job stays pending for
 	// the Postgres lease worker, which is how the route behaved before the
 	// task queue existed.
@@ -58,6 +59,7 @@ type Server struct {
 	validator UploadValidator
 	enqueue   JobEnqueuer
 	uploads   UploadReader
+	presigner Presigner
 
 	dispatcher   dispatch.Dispatcher
 	jobsDispatch JobDispatcher
@@ -85,6 +87,7 @@ func New(cfg config.Config, deps Deps) *Server {
 		validator: deps.Validator,
 		enqueue:   deps.Enqueue,
 		uploads:   deps.Uploads,
+		presigner: deps.Presigner,
 
 		dispatcher:   deps.Dispatcher,
 		jobsDispatch: deps.JobsDispatch,
@@ -110,6 +113,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerJobReadRoutes(mux)
 	s.registerMultipartRoutes(mux)
 	s.registerProcessRoutes(mux)
+	s.registerExportRoutes(mux)
 	s.registerProgressRoutes(mux)
 	s.registerInternalRoutes(mux)
 	s.registerInternalUploadRoutes(mux)

@@ -36,6 +36,11 @@ type Snapshot struct {
 	// there is no artifact yet or the payload was empty. Python collapses an
 	// empty dict to None and the client checks for it.
 	Results map[string]any
+
+	// ResultObjectKey is where the finished media actually lives. Empty until
+	// a worker reports a completion, and the only thing the export routes need
+	// in order to hand a client a signed URL for it.
+	ResultObjectKey string
 }
 
 // Terminal reports whether the job has stopped moving, so a progress stream
@@ -69,13 +74,13 @@ func (s *Store) Get(ctx context.Context, jobID string) (Snapshot, error) {
 	err := s.pool.QueryRow(ctx, `
 		select j.id, j.owner_id, j.upload_id, j.state, j.progress_percent,
 		       j.stage, j.message, j.processed_frames, j.total_frames,
-		       j.error_summary, r.payload
+		       j.error_summary, r.payload, coalesce(r.object_key, '')
 		  from hidevideo.jobs j
 		  left join hidevideo.job_results r on r.job_id = j.id
 		 where j.id = $1`, jobID).Scan(
 		&snapshot.ID, &snapshot.OwnerID, &snapshot.UploadID, &snapshot.State,
 		&snapshot.Percent, &stage, &message, &processed, &total,
-		&snapshot.Error, &payload)
+		&snapshot.Error, &payload, &snapshot.ResultObjectKey)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Snapshot{}, ErrNotFound
 	}

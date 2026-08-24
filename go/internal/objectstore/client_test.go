@@ -307,3 +307,68 @@ func TestHostHeaderDropsDefaultPorts(t *testing.T) {
 		}
 	}
 }
+
+// A redirect cannot set a download header — the API never sees the response —
+// so the filename and media type have to travel inside the signed URL, where
+// they are covered by the signature and cannot be edited by the client.
+func TestPresignGetAsCarriesTheResponseHeaders(t *testing.T) {
+	client := clientFor(t, load(t))
+
+	signed, err := client.PresignGetAs("results/o/j/output.mp4", 15*time.Minute,
+		"video/mp4", `attachment; filename="approved_clip.mp4"`)
+	if err != nil {
+		t.Fatalf("presign: %v", err)
+	}
+	parsed, err := url.Parse(signed)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	query := parsed.Query()
+
+	if got := query.Get("response-content-type"); got != "video/mp4" {
+		t.Errorf("response-content-type: %q", got)
+	}
+	if got := query.Get("response-content-disposition"); got != `attachment; filename="approved_clip.mp4"` {
+		t.Errorf("response-content-disposition: %q", got)
+	}
+	// Signed, not merely appended: editing either would invalidate the URL.
+	if !strings.Contains(query.Get("X-Amz-SignedHeaders"), "host") {
+		t.Errorf("signed headers: %q", query.Get("X-Amz-SignedHeaders"))
+	}
+	if query.Get("X-Amz-Signature") == "" {
+		t.Error("no signature")
+	}
+
+	// Changing a response header must break the signature, or a client could
+	// rename someone else's download.
+	tampered := *parsed
+	values := tampered.Query()
+	values.Set("response-content-disposition", `attachment; filename="other.mp4"`)
+	tampered.RawQuery = values.Encode()
+
+	fresh, err := client.PresignGetAs("results/o/j/output.mp4", 15*time.Minute,
+		"video/mp4", `attachment; filename="other.mp4"`)
+	if err != nil {
+		t.Fatalf("presign: %v", err)
+	}
+	if freshParsed, _ := url.Parse(fresh); freshParsed.Query().Get("X-Amz-Signature") ==
+		query.Get("X-Amz-Signature") {
+		t.Error("two different dispositions produced the same signature")
+	}
+}
+
+// The plain form stays as it was: no response overrides, nothing extra signed.
+func TestPresignGetHasNoResponseOverrides(t *testing.T) {
+	client := clientFor(t, load(t))
+
+	signed, err := client.PresignGet("results/o/j/output.mp4", time.Minute)
+	if err != nil {
+		t.Fatalf("presign: %v", err)
+	}
+	parsed, _ := url.Parse(signed)
+	for _, name := range []string{"response-content-type", "response-content-disposition"} {
+		if parsed.Query().Has(name) {
+			t.Errorf("%s should be absent, got %q", name, parsed.Query().Get(name))
+		}
+	}
+}

@@ -148,16 +148,15 @@ func run(log *slog.Logger) error {
 	// Direct browser-to-bucket upload. Built only when the flag is on and the
 	// bucket is fully configured; otherwise the routes are not served and the
 	// client falls back to the legacy upload, which is what the flag is for.
-	var multipartService httpapi.MultipartService
-	switch {
-	case !cfg.DirectR2Upload:
-		log.Info("direct bucket upload is disabled; /api/multipart/* stays with the Python app")
-	case !cfg.Bucket.Configured():
-		// Loud, because the flag says an operator meant to enable it.
-		log.Error("HIDEVIDEO_DIRECT_R2_UPLOAD is set but the R2_* configuration is incomplete; " +
-			"direct upload will not be served")
-	default:
-		bucket, err := objectstore.New(objectstore.Config{
+	// One bucket client, two uses. The export routes only ever hand out signed
+	// URLs, so they work wherever the bucket is configured — independently of
+	// whether *uploads* go direct, which is its own flag.
+	var (
+		bucket    *objectstore.Client
+		presigner httpapi.Presigner
+	)
+	if cfg.Bucket.Configured() {
+		bucket, err = objectstore.New(objectstore.Config{
 			Endpoint:        cfg.Bucket.Endpoint,
 			Bucket:          cfg.Bucket.Bucket,
 			AccessKeyID:     cfg.Bucket.AccessKeyID,
@@ -167,6 +166,23 @@ func run(log *slog.Logger) error {
 		if err != nil {
 			return err
 		}
+		presigner = bucket
+	} else {
+		log.Info("no bucket configured; downloads stay with the Python app")
+	}
+
+	// Direct browser-to-bucket upload. Built only when the flag is on and the
+	// bucket is fully configured; otherwise the routes are not served and the
+	// client falls back to the legacy upload, which is what the flag is for.
+	var multipartService httpapi.MultipartService
+	switch {
+	case !cfg.DirectR2Upload:
+		log.Info("direct bucket upload is disabled; /api/multipart/* stays with the Python app")
+	case bucket == nil:
+		// Loud, because the flag says an operator meant to enable it.
+		log.Error("HIDEVIDEO_DIRECT_R2_UPLOAD is set but the R2_* configuration is incomplete; " +
+			"direct upload will not be served")
+	default:
 		// Validation runs on a worker, so it needs a dispatcher. Without one
 		// completion stops at uploaded_unverified and the reconciler's sweep
 		// is what eventually moves it.
@@ -201,6 +217,7 @@ func run(log *slog.Logger) error {
 			Progress:     broker,
 			Multipart:    multipartService,
 			Validator:    uploadStore,
+			Presigner:    presigner,
 			Enqueue:      jobStore,
 			Uploads:      uploadStore,
 			Dispatcher:   dispatcher,

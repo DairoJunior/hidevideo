@@ -167,10 +167,31 @@ func (c *Client) PresignUploadPart(key, uploadID string, partNumber int, expires
 // PresignGet returns a URL for downloading an object directly, used by the
 // export and stream routes so result media does not proxy through the API.
 func (c *Client) PresignGet(key string, expires time.Duration) (string, error) {
+	return c.PresignGetAs(key, expires, "", "")
+}
+
+// PresignGetAs is PresignGet with the response headers the bucket should send.
+//
+// S3 lets a signed GET override Content-Type and Content-Disposition through
+// query parameters, which is the only way a *redirect* can still produce a
+// download with the right filename — the API never sees the response, so it
+// cannot set the header itself. They are part of what is signed, so a client
+// cannot rename someone else's file by editing the URL.
+func (c *Client) PresignGetAs(key string, expires time.Duration, contentType, disposition string) (string, error) {
 	if err := ValidateKey(key); err != nil {
 		return "", err
 	}
 	target := c.objectURL(key)
+
+	query := url.Values{}
+	if contentType != "" {
+		query.Set("response-content-type", contentType)
+	}
+	if disposition != "" {
+		query.Set("response-content-disposition", disposition)
+	}
+	target.RawQuery = query.Encode()
+
 	req := &http.Request{Method: http.MethodGet, URL: target, Host: target.Host}
 	return c.signer.Presign(req, expires, c.now())
 }
