@@ -1,0 +1,226 @@
+// Package reconciler is the backstop for work that stops moving.
+//
+// Beam owns worker liveness: a container that dies is its problem, and its
+// retries are its own. What it cannot cover is the gap between the two
+// systems — a dispatch that never landed, a task that was accepted and never
+// started, a worker that ran and whose completion callback was lost. Those
+// leave a row in the ledger saying "in progress" forever, holding the
+// account's quota and telling the user something is happening when nothing is.
+//
+// This sweeps for them on a ticker, gives them another attempt, and fails them
+// when the attempts run out. It replaces the Postgres lease reaper, which
+// worked from a lease that Beam workers do not hold.
+package reconciler
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/DairoJunior/hidevideo/go/internal/dispatch"
+	"github.com/DairoJunior/hidevideo/go/internal/jobs"
+)
+
+// Store is the job-state surface the sweep needs.
+type Store interface {
+	FindStalled(ctx context.Context, pendingBefore, queuedBefore, processingBefore time.Time, limit int) ([]jobs.Stalled, error)
+	BeginRetry(ctx context.Context, job jobs.Stalled) (int, error)
+	MarkRedispatched(ctx context.Context, jobID, taskID string) error
+	FailStalled(ctx context.Context, job jobs.Stalled, reason string) error
+}
+
+// Leaser hands out the exclusive right to sweep. Only one instance may run a
+// pass at a time, or two of them would re-dispatch the same job twice.
+type Leaser interface {
+	// TryLock returns a release function, or false when another instance holds
+	// the lease. It must not block: a missed pass costs nothing, the next tick
+	// comes soon.
+	TryLock(ctx context.Context) (release func(), ok bool, err error)
+}
+
+// Settings are the timeouts. They are deliberately generous: the cost of
+// sweeping too eagerly is a job restarted while it was working, which wastes
+// the GPU time it had already spent.
+type Settings struct {
+	// Interval between passes.
+	Interval time.Duration
+	// PendingTimeout: admitted but never handed to the platform.
+	PendingTimeout time.Duration
+	// QueuedTimeout: accepted by the platform but no container ever reported.
+	// Cold start is seconds, so this only has to outlast a queue backlog.
+	QueuedTimeout time.Duration
+	// ProcessingTimeout: a worker went quiet mid-job. This has to exceed the
+	// longest gap between progress callbacks a real job produces, or a slow
+	// step looks like a death.
+	ProcessingTimeout time.Duration
+	// Batch bounds one pass, so a large backlog is worked through over several
+	// ticks rather than in one long transaction.
+	Batch int
+}
+
+// Reconciler runs the sweep.
+type Reconciler struct {
+	store      Store
+	dispatcher dispatch.Dispatcher
+	leaser     Leaser
+	settings   Settings
+	log        *slog.Logger
+	now        func() time.Time
+}
+
+func New(store Store, dispatcher dispatch.Dispatcher, leaser Leaser, settings Settings, log *slog.Logger) *Reconciler {
+	if settings.Batch <= 0 {
+		settings.Batch = 25
+	}
+	return &Reconciler{
+		store: store, dispatcher: dispatcher, leaser: leaser,
+		settings: settings, log: log,
+		now: func() time.Time { return time.Now().UTC() },
+	}
+}
+
+// Run sweeps until the context is cancelled.
+func (r *Reconciler) Run(ctx context.Context) {
+	ticker := time.NewTicker(r.settings.Interval)
+	defer ticker.Stop()
+
+	r.log.Info("reconciler started",
+		slog.Duration("interval", r.settings.Interval),
+		slog.Duration("queued_timeout", r.settings.QueuedTimeout),
+		slog.Duration("processing_timeout", r.settings.ProcessingTimeout))
+
+	for {
+		select {
+		case <-ctx.Done():
+			r.log.Info("reconciler stopped")
+			return
+		case <-ticker.C:
+			if err := r.Sweep(ctx); err != nil && ctx.Err() == nil {
+				// A failed pass is not fatal; the next tick tries again.
+				r.log.Error("reconciler pass failed", slog.String("error", err.Error()))
+			}
+		}
+	}
+}
+
+// Outcome counts what a pass did, for logging and for tests.
+type Outcome struct {
+	Scanned     int
+	Retried     int
+	Failed      int
+	Skipped     int
+	LockUnavail bool
+}
+
+// Sweep runs one pass.
+func (r *Reconciler) Sweep(ctx context.Context) error {
+	release, ok, err := r.leaser.TryLock(ctx)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		// Another instance is sweeping. Nothing to do, and nothing wrong.
+		return nil
+	}
+	defer release()
+
+	now := r.now()
+	stalled, err := r.store.FindStalled(ctx,
+		now.Add(-r.settings.PendingTimeout),
+		now.Add(-r.settings.QueuedTimeout),
+		now.Add(-r.settings.ProcessingTimeout),
+		r.settings.Batch)
+	if err != nil {
+		return err
+	}
+	if len(stalled) == 0 {
+		return nil
+	}
+
+	outcome := Outcome{Scanned: len(stalled)}
+	for _, job := range stalled {
+		if ctx.Err() != nil {
+			break
+		}
+		r.reconcile(ctx, job, &outcome)
+	}
+
+	r.log.Info("reconciler pass",
+		slog.Int("scanned", outcome.Scanned),
+		slog.Int("retried", outcome.Retried),
+		slog.Int("failed", outcome.Failed),
+		slog.Int("skipped", outcome.Skipped))
+	return nil
+}
+
+func (r *Reconciler) reconcile(ctx context.Context, job jobs.Stalled, outcome *Outcome) {
+	logger := r.log.With(
+		slog.String("job_id", job.JobID),
+		slog.String("state", job.State),
+		slog.Int("attempt", job.Attempt))
+
+	if !job.Retriable() {
+		// Out of attempts. This is the dead-letter end of the line: the job is
+		// failed with a reason a person can act on rather than retried forever.
+		if err := r.store.FailStalled(ctx, job, exhaustedReason(job)); err != nil {
+			logger.Error("could not fail an exhausted job", slog.String("error", err.Error()))
+			return
+		}
+		logger.Warn("job failed after exhausting its attempts")
+		outcome.Failed++
+		return
+	}
+
+	attempt, err := r.store.BeginRetry(ctx, job)
+	if errors.Is(err, jobs.ErrJobMoved) {
+		// A worker reported in between the scan and now. It is alive after
+		// all, so leave it be.
+		outcome.Skipped++
+		return
+	}
+	if err != nil {
+		logger.Error("could not claim a stalled job", slog.String("error", err.Error()))
+		return
+	}
+
+	taskID, err := r.dispatcher.Dispatch(ctx, job.Pool, dispatch.Job{
+		JobID:    job.JobID,
+		OwnerID:  job.OwnerID,
+		VideoID:  job.UploadID,
+		InputKey: job.ObjectKey,
+		Config:   job.Config,
+		Attempt:  attempt,
+	})
+	if err != nil {
+		// The claim already moved it to queued with the attempt spent. Leaving
+		// it there is right: the next pass will find it stalled again and
+		// either retry or, once the attempts are gone, fail it. That is how a
+		// platform outage resolves itself without a person.
+		logger.Warn("re-dispatch failed; it will be retried on a later pass",
+			slog.String("error", err.Error()))
+		outcome.Retried++
+		return
+	}
+
+	if err := r.store.MarkRedispatched(ctx, job.JobID, taskID); err != nil {
+		// The task is queued and will run; only the bookkeeping failed.
+		logger.Error("could not record a re-dispatch", slog.String("error", err.Error()))
+	}
+	logger.Info("job re-dispatched", slog.Int("attempt", attempt))
+	outcome.Retried++
+}
+
+// exhaustedReason says which way the job died, because the two mean different
+// things to whoever reads it: one is a platform that never took the work, the
+// other is work that started and stopped.
+func exhaustedReason(job jobs.Stalled) string {
+	switch job.State {
+	case "pending":
+		return "dispatch_failed:never_reached_the_worker_platform"
+	case "queued":
+		return "dispatch_timeout:no_worker_started_the_job"
+	default:
+		return "worker_timeout:no_progress_reported"
+	}
+}

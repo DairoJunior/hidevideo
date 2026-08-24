@@ -27,6 +27,7 @@ import (
 	"github.com/DairoJunior/hidevideo/go/internal/multipart"
 	"github.com/DairoJunior/hidevideo/go/internal/objectstore"
 	"github.com/DairoJunior/hidevideo/go/internal/progress"
+	"github.com/DairoJunior/hidevideo/go/internal/reconciler"
 	"github.com/DairoJunior/hidevideo/go/internal/uploads"
 	"github.com/DairoJunior/hidevideo/go/internal/users"
 )
@@ -124,6 +125,21 @@ func run(log *slog.Logger) error {
 		MaxTotalStorageBytes: cfg.Uploads.MaxTotalStorageBytes,
 		Retention:            cfg.Uploads.Retention,
 	}, cfg.ObjectStorageBackend)
+
+	// The reconciler only runs where it can act: without a dispatcher there is
+	// nothing to re-dispatch to, and a stalled job is the Postgres lease
+	// worker's problem — it holds the lease this would be second-guessing.
+	if dispatcher != nil {
+		sweeper := reconciler.New(jobStore, dispatcher, jobs.NewLeases(pool.Pool()),
+			reconciler.Settings{
+				Interval:          cfg.Reconciler.Interval,
+				PendingTimeout:    cfg.Reconciler.PendingTimeout,
+				QueuedTimeout:     cfg.Reconciler.QueuedTimeout,
+				ProcessingTimeout: cfg.Reconciler.ProcessingTimeout,
+				Batch:             cfg.Reconciler.Batch,
+			}, log)
+		go sweeper.Run(ctx)
+	}
 
 	// Direct browser-to-bucket upload. Built only when the flag is on and the
 	// bucket is fully configured; otherwise the routes are not served and the

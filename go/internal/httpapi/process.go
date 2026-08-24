@@ -20,7 +20,6 @@ import (
 // exists and can fail on its own.
 type JobDispatcher interface {
 	MarkDispatched(ctx context.Context, jobID, taskID string) (bool, error)
-	MarkDispatchFailed(ctx context.Context, jobID, reason string) error
 }
 
 // JobEnqueuer admits a job. Separate from JobWriter and JobReader because it
@@ -177,10 +176,7 @@ func (s *Server) handleProcess(w http.ResponseWriter, r *http.Request) {
 
 	pool := poolByModule[module]
 	state := "pending"
-	if s.dispatcher != nil {
-		if !s.dispatchJob(r, w, jobID, pool, upload, user.ID, config.Values) {
-			return
-		}
+	if s.dispatcher != nil && s.dispatchJob(r, jobID, pool, upload, user.ID, config.Values) {
 		state = "queued"
 	}
 
@@ -204,9 +200,10 @@ func (s *Server) handleProcess(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// dispatchJob hands the job to the worker platform and moves it to queued.
-// Writes the response and returns false when it could not.
-func (s *Server) dispatchJob(r *http.Request, w http.ResponseWriter, jobID, pool string, upload uploads.Record, ownerID string, config map[string]any) bool {
+// dispatchJob hands the job to the worker platform and moves it to queued,
+// reporting whether it got there. A job that did not is left pending for the
+// reconciler; the caller tells the client which state it is in.
+func (s *Server) dispatchJob(r *http.Request, jobID, pool string, upload uploads.Record, ownerID string, config map[string]any) bool {
 	// Detached from the request context on purpose. A client that gives up
 	// mid-dispatch must not leave a job that was accepted by the platform but
 	// never marked queued — the row would sit pending while a worker was
@@ -225,18 +222,17 @@ func (s *Server) dispatchJob(r *http.Request, w http.ResponseWriter, jobID, pool
 		Attempt:  0,
 	})
 	if err != nil {
-		s.log.Error("dispatch failed",
+		s.log.Warn("dispatch failed; the job stays pending for the reconciler",
 			slog.String("job_id", jobID), slog.String("pool", pool),
 			slog.String("error", err.Error()))
-		// Fail the row rather than leave it pending: with a task queue as the
-		// only worker, nothing would ever claim it and it would sit consuming
-		// the account's quota invisibly.
-		if markErr := s.jobsDispatch.MarkDispatchFailed(ctx, jobID, dispatchFailureReason(err)); markErr != nil {
-			s.log.Error("could not record the dispatch failure",
-				slog.String("job_id", jobID), slog.String("error", markErr.Error()))
-		}
-		writeDetail(w, http.StatusServiceUnavailable,
-			"O processamento não pôde ser iniciado. Tente novamente em instantes.")
+		// Left pending on purpose. The row has no dispatched_at, which is
+		// exactly what the reconciler sweeps for, so a platform blip resolves
+		// itself on the next pass instead of burning the user's request. The
+		// response reports `pending`, which is the state the row is really in.
+		//
+		// This is only safe because the reconciler exists: before it, an
+		// undispatched job was invisible work nothing would ever claim, and
+		// failing it outright was the lesser evil.
 		return false
 	}
 
@@ -259,17 +255,6 @@ func (s *Server) dispatchJob(r *http.Request, w http.ResponseWriter, jobID, pool
 
 // dispatchDeadline bounds the enqueue plus the state write.
 const dispatchDeadline = 20 * time.Second
-
-// dispatchFailureReason is what lands in error_summary. Kept short and
-// classified rather than echoing a whole HTTP body into the job record.
-func dispatchFailureReason(err error) string {
-	switch {
-	case errors.Is(err, dispatch.ErrNoPool):
-		return "dispatch_failed:no_pool_configured"
-	default:
-		return "dispatch_failed:platform_unavailable"
-	}
-}
 
 // faceReferenceIsUsable checks an impersonation reference belongs to the
 // caller and is actually an image. Writes the response and returns false when

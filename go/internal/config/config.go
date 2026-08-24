@@ -86,6 +86,9 @@ type Config struct {
 	// Enqueue admission limits, from backend/config.py.
 	Jobs JobConfig
 
+	// Reconciler timings.
+	Reconciler ReconcilerConfig
+
 	// Worker platform. Empty means no dispatcher is built and an admitted job
 	// stays pending for the Postgres lease worker.
 	Beam BeamConfig
@@ -120,6 +123,17 @@ type UploadConfig struct {
 	MaxIncompletePerUser int
 	MaxTotalStorageBytes int64
 	Retention            time.Duration
+}
+
+// ReconcilerConfig is how patient the sweep is. The defaults are deliberately
+// generous: sweeping too eagerly restarts a job that was working, throwing
+// away the GPU time it had already spent.
+type ReconcilerConfig struct {
+	Interval          time.Duration
+	PendingTimeout    time.Duration
+	QueuedTimeout     time.Duration
+	ProcessingTimeout time.Duration
+	Batch             int
 }
 
 // BeamConfig wires the deployed task queues. One URL per worker profile,
@@ -207,6 +221,12 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 		MaxActivePerUser: int(activePerUser),
 		MaxPendingGlobal: int(pendingGlobal),
 	}
+
+	reconcilerCfg, err := reconcilerConfig(get)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.Reconciler = reconcilerCfg
 
 	cfg.Beam = BeamConfig{Token: get("HIDEVIDEO_BEAM_TOKEN"), PoolURLs: map[string]string{}}
 	for pool, name := range map[string]string{
@@ -326,6 +346,42 @@ func uploadConfig(get func(string) string) (UploadConfig, error) {
 		MaxIncompletePerUser: int(incomplete),
 		MaxTotalStorageBytes: storage * 1024 * 1024,
 		Retention:            defaultUploadRetentionH * time.Hour,
+	}, nil
+}
+
+// Reconciler defaults, in seconds. A queued job is waiting on a cold start
+// measured in seconds, so five minutes is already generous; a processing job
+// may sit in one long pipeline step, so it gets much longer.
+const (
+	defaultReconcileInterval = 60
+	defaultPendingTimeout    = 120
+	defaultQueuedTimeout     = 300
+	defaultProcessingTimeout = 1800
+	defaultReconcileBatch    = 25
+)
+
+func reconcilerConfig(get func(string) string) (ReconcilerConfig, error) {
+	seconds := map[string]int64{}
+	for name, fallback := range map[string]int64{
+		"HIDEVIDEO_RECONCILE_INTERVAL_SEC":   defaultReconcileInterval,
+		"HIDEVIDEO_RECONCILE_PENDING_SEC":    defaultPendingTimeout,
+		"HIDEVIDEO_RECONCILE_QUEUED_SEC":     defaultQueuedTimeout,
+		"HIDEVIDEO_RECONCILE_PROCESSING_SEC": defaultProcessingTimeout,
+		"HIDEVIDEO_RECONCILE_BATCH":          defaultReconcileBatch,
+	} {
+		value, err := positiveInt(get(name), fallback, name)
+		if err != nil {
+			return ReconcilerConfig{}, err
+		}
+		seconds[name] = value
+	}
+
+	return ReconcilerConfig{
+		Interval:          time.Duration(seconds["HIDEVIDEO_RECONCILE_INTERVAL_SEC"]) * time.Second,
+		PendingTimeout:    time.Duration(seconds["HIDEVIDEO_RECONCILE_PENDING_SEC"]) * time.Second,
+		QueuedTimeout:     time.Duration(seconds["HIDEVIDEO_RECONCILE_QUEUED_SEC"]) * time.Second,
+		ProcessingTimeout: time.Duration(seconds["HIDEVIDEO_RECONCILE_PROCESSING_SEC"]) * time.Second,
+		Batch:             int(seconds["HIDEVIDEO_RECONCILE_BATCH"]),
 	}, nil
 }
 

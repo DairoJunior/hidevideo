@@ -427,12 +427,6 @@ func (f *fakeJobsDispatch) MarkDispatched(_ context.Context, jobID, taskID strin
 	return f.markMoved, f.markErr
 }
 
-func (f *fakeJobsDispatch) MarkDispatchFailed(_ context.Context, jobID, reason string) error {
-	f.failed = append(f.failed, jobID)
-	f.reasons = append(f.reasons, reason)
-	return f.markFailErr
-}
-
 func withDispatch(t *testing.T, h *harness, d *fakeDispatcher, marks *fakeJobsDispatch) {
 	t.Helper()
 	marks.markMoved = true
@@ -498,23 +492,21 @@ func TestProcessLeavesJobsPendingWithoutADispatcher(t *testing.T) {
 	}
 }
 
-// A job the platform will not take must not sit pending: with a task queue as
-// the only worker, nothing would ever claim it and it would consume the
-// account's quota invisibly.
-func TestProcessFailsTheJobWhenDispatchIsRefused(t *testing.T) {
-	cases := map[string]struct {
-		err    error
-		reason string
-	}{
-		"platform down": {dispatch.ErrUnavailable, "dispatch_failed:platform_unavailable"},
-		"pool missing":  {dispatch.ErrNoPool, "dispatch_failed:no_pool_configured"},
+// A job the platform will not take is left pending with no dispatched_at,
+// which is exactly what the reconciler sweeps for. The request succeeds and
+// reports the state the row is really in, so a platform blip resolves itself
+// instead of burning the user's request.
+func TestProcessLeavesARefusedDispatchForTheReconciler(t *testing.T) {
+	cases := map[string]error{
+		"platform down": dispatch.ErrUnavailable,
+		"pool missing":  dispatch.ErrNoPool,
 	}
 	user := grantedUser(t, "hide_video_1")
 
-	for name, tc := range cases {
+	for name, dispatchErr := range cases {
 		t.Run(name, func(t *testing.T) {
 			h, enqueue, store := processHarness(t, user)
-			dispatcher := &fakeDispatcher{err: tc.err}
+			dispatcher := &fakeDispatcher{err: dispatchErr}
 			marks := &fakeJobsDispatch{}
 			withProcess(t, h, enqueue, store)
 			withDispatch(t, h, dispatcher, marks)
@@ -523,13 +515,12 @@ func TestProcessFailsTheJobWhenDispatchIsRefused(t *testing.T) {
 				"video_id": testVideoID, "hide_mode": "hide_video_1",
 			}, withCookie("adv_session", h.token(t, user, nil)))
 
-			// 503, not 500: the request was fine and retrying may well work.
-			if res.StatusCode != http.StatusServiceUnavailable {
-				t.Fatalf("status: got %d, want 503 (%v)", res.StatusCode, body)
+			if res.StatusCode != http.StatusOK {
+				t.Fatalf("status: got %d, want 200 (%v)", res.StatusCode, body)
 			}
-			if len(marks.failed) != 1 || marks.reasons[0] != tc.reason {
-				t.Errorf("the row was not failed with a usable reason: %v %v",
-					marks.failed, marks.reasons)
+			// Honest about where it got to, rather than claiming queued.
+			if body["status"] != "pending" {
+				t.Errorf("status: got %v, want pending", body["status"])
 			}
 			if len(marks.dispatched) != 0 {
 				t.Error("a refused job was marked queued")
