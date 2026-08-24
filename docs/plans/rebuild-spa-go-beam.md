@@ -366,11 +366,49 @@ and how the three pools differ — see `docs/architecture/phase0-queue-and-dispa
 
   Python suite 305 → 316, zero failures, same 8 pre-existing errors. Go suite race-clean.
 
-- **Next in Phase 2:** the R2/S3 client in Go (presigned PUT/GET plus the multipart control
-  calls), then `/api/multipart/*`, then `POST /api/process` — the advisory-lock enqueue
-  mirroring `job_repository.py::create`, followed by `beam.put` and the `queued` transition this
-  migration just enabled — then `/api/runtime/*`, `/api/export`, `/api/stream`, and the
-  reconciler.
+- **Phase 2 — `internal/objectstore`: SigV4 signed by hand, pinned against botocore.** The
+  bucket client the upload and export routes need: `CreateMultipart`, `PresignUploadPart`,
+  `ListParts`, `CompleteMultipart`, `AbortMultipart`, `PresignGet`, `Head` and `Delete`, plus
+  the path-escape guard ported from `object_store.py::_validate_key`. Roughly 830 lines
+  including the SigV4 implementation, and **no new dependency** — the AWS SDK would have
+  brought about fifteen modules to provide eight calls.
+
+  Writing a signer is only defensible if it can be held to the reference, so it is:
+  `testdata/generate.py` emits vectors from **botocore itself** — twelve presigned URLs and five
+  header-signed requests, over keys chosen for the encodings that break signers (a space, `+`,
+  `&`, a literal `%`, non-ASCII, and the characters SigV4 calls unreserved but Go's escaper does
+  not). Each presigned URL carries the instant it was signed, so the Go test reads that back and
+  signs at the same moment; all seventeen match. Same arrangement as
+  `internal/authcrypto/testdata`, and it runs in CI, where boto3 is absent.
+
+  **The vectors immediately earned themselves — they caught two real bugs.** `objectURL` built
+  its path with `path.Join(endpoint.Path, bucket, key)`, and against an endpoint with no path of
+  its own that yields `bucket/key` with **no leading slash**: a perfectly valid-looking URL
+  whose canonical request is wrong, failing only as `SignatureDoesNotMatch` against a live
+  bucket. And the emitted URL left `+`, `=` and `&` literal in the path — legal, and the
+  signature was correct either way, but botocore percent-encodes them and a bare `&` in a path
+  handed to a browser is asking for an intermediary to mangle it. A third was caught in the
+  generator rather than the signer: it used botocore's generic `SigV4Auth` where boto3's S3
+  client uses `S3SigV4Auth`, which is the one that signs `x-amz-content-sha256`.
+
+  **Verified live against a real S3 implementation**, not only against vectors: a throwaway
+  MinIO, a two-part 5 MiB multipart upload pushed through presigned URLs by a bare HTTP client
+  holding no credentials (exactly what the browser has), parts listed back with the right sizes,
+  completion submitted **deliberately out of order** to prove the client sorts, the assembled
+  object downloaded through a presigned GET and compared byte for byte, then deleted. A URL with
+  four characters of its signature altered is refused. `AbortMultipart` releases the parts and
+  is idempotent, so a retry is not an error. Those tests are opt-in through
+  `HIDEVIDEO_TEST_S3_ENDPOINT` so CI does not trip over them.
+
+  One trap handled that is easy to miss: `CompleteMultipartUpload` answers **200 and then
+  reports failure in the body**, streaming whitespace while S3 assembles the object. Reading the
+  status as the answer would record a completed upload that does not exist, so every response is
+  scanned for an `<Error>` regardless of status.
+
+- **Next in Phase 2:** `/api/multipart/*` on Go against this client, then `POST /api/process` —
+  the advisory-lock enqueue mirroring `job_repository.py::create`, followed by `beam.put` and
+  the `queued` transition migration 0009 enabled — then `/api/runtime/*`, `/api/export`,
+  `/api/stream`, and the reconciler.
 
 - **Not started:** the Next.js SPA, Fly.io/Beam/Cloudflare Pages deploy config and actual
   account setup, and Phases 3–4 of the strangler cutover. Also still open: the
