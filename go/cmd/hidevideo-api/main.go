@@ -97,6 +97,11 @@ func run(log *slog.Logger) error {
 	broker := progress.New()
 
 	jobStore := jobs.NewStore(pool.Pool())
+	uploadStore := uploads.NewStore(pool.Pool(), uploads.Limits{
+		MaxIncompletePerUser: cfg.Uploads.MaxIncompletePerUser,
+		MaxTotalStorageBytes: cfg.Uploads.MaxTotalStorageBytes,
+		Retention:            cfg.Uploads.Retention,
+	}, cfg.ObjectStorageBackend)
 
 	// Direct browser-to-bucket upload. Built only when the flag is on and the
 	// bucket is fully configured; otherwise the routes are not served and the
@@ -121,11 +126,7 @@ func run(log *slog.Logger) error {
 			return err
 		}
 		multipartService = multipart.New(
-			uploads.NewStore(pool.Pool(), uploads.Limits{
-				MaxIncompletePerUser: cfg.Uploads.MaxIncompletePerUser,
-				MaxTotalStorageBytes: cfg.Uploads.MaxTotalStorageBytes,
-				Retention:            cfg.Uploads.Retention,
-			}, cfg.ObjectStorageBackend),
+			uploadStore,
 			bucket,
 			multipart.Settings{
 				PartSize:          cfg.Uploads.PartSizeBytes,
@@ -149,6 +150,8 @@ func run(log *slog.Logger) error {
 			JobReader: jobStore,
 			Progress:  broker,
 			Multipart: multipartService,
+			Enqueue:   jobStore,
+			Uploads:   uploadStore,
 			Users:     users.NewStore(pool.Pool(), totpCipher),
 			Logins:    authstore.NewAttempts(pool.Pool()),
 			Sessions:  authstore.NewSessions(pool.Pool(), ids.New),

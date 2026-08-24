@@ -83,6 +83,9 @@ type Config struct {
 	// Upload admission and chunking, from the same HIDEVIDEO_* variables.
 	Uploads UploadConfig
 
+	// Enqueue admission limits, from backend/config.py.
+	Jobs JobConfig
+
 	// Label recorded on job_results.storage_backend. The worker does not know
 	// which bucket this deployment points at, so the control plane supplies it.
 	// Mirrors engine/config.py::get_object_storage_backend.
@@ -113,6 +116,13 @@ type UploadConfig struct {
 	MaxIncompletePerUser int
 	MaxTotalStorageBytes int64
 	Retention            time.Duration
+}
+
+// JobConfig bounds how much work one account, and the whole install, may have
+// in flight at once.
+type JobConfig struct {
+	MaxActivePerUser int
+	MaxPendingGlobal int
 }
 
 // IsolationError marks a refusal by the local-isolation guard, so the caller
@@ -167,6 +177,19 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, err
 	}
 	cfg.Uploads = uploadCfg
+
+	activePerUser, err := positiveInt(get("HIDEVIDEO_MAX_ACTIVE_JOBS_PER_USER"), defaultMaxActivePerUser, "HIDEVIDEO_MAX_ACTIVE_JOBS_PER_USER")
+	if err != nil {
+		return Config{}, err
+	}
+	pendingGlobal, err := positiveInt(get("HIDEVIDEO_MAX_PENDING_JOBS_GLOBAL"), defaultMaxPendingGlobal, "HIDEVIDEO_MAX_PENDING_JOBS_GLOBAL")
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.Jobs = JobConfig{
+		MaxActivePerUser: int(activePerUser),
+		MaxPendingGlobal: int(pendingGlobal),
+	}
 
 	if err := ValidateIsolation(get); err != nil {
 		return Config{}, err
@@ -223,6 +246,8 @@ const (
 	defaultMaxIncomplete    = 3
 	defaultMaxStorageMB     = 5000
 	defaultUploadRetentionH = 24
+	defaultMaxActivePerUser = 2
+	defaultMaxPendingGlobal = 100
 )
 
 // uploadConfig reads the upload limits. Each is fatal when malformed rather

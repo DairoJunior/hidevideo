@@ -1,0 +1,392 @@
+package httpapi
+
+import (
+	"context"
+	"net/http"
+	"testing"
+
+	"github.com/DairoJunior/hidevideo/go/internal/jobs"
+	"github.com/DairoJunior/hidevideo/go/internal/uploads"
+	"github.com/DairoJunior/hidevideo/go/internal/users"
+)
+
+type fakeEnqueuer struct {
+	jobID  string
+	err    error
+	last   jobs.NewJob
+	quotas jobs.Quotas
+	calls  int
+}
+
+func (f *fakeEnqueuer) Create(_ context.Context, job jobs.NewJob, quotas jobs.Quotas) (string, error) {
+	f.calls++
+	f.last, f.quotas = job, quotas
+	if f.err != nil {
+		return "", f.err
+	}
+	return f.jobID, nil
+}
+
+type fakeUploads struct {
+	byID map[string]uploads.Record
+	err  error
+}
+
+func (f *fakeUploads) GetOwned(_ context.Context, uploadID, ownerID string) (uploads.Record, error) {
+	if f.err != nil {
+		return uploads.Record{}, f.err
+	}
+	record, ok := f.byID[uploadID]
+	if !ok || record.OwnerID != ownerID {
+		return uploads.Record{}, uploads.ErrNotFound
+	}
+	return record, nil
+}
+
+func (f *fakeUploads) GetAny(_ context.Context, uploadID string) (uploads.Record, error) {
+	if f.err != nil {
+		return uploads.Record{}, f.err
+	}
+	record, ok := f.byID[uploadID]
+	if !ok {
+		return uploads.Record{}, uploads.ErrNotFound
+	}
+	return record, nil
+}
+
+const (
+	testVideoID = "1d07a94a-2fe6-4841-b910-fffa85727dc8"
+	testJobUUID = "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
+)
+
+func withProcess(t *testing.T, h *harness, enqueue *fakeEnqueuer, store *fakeUploads) {
+	t.Helper()
+	h.server.enqueue = enqueue
+	h.server.uploads = store
+	h.server.cfg.Jobs.MaxActivePerUser = 2
+	h.server.cfg.Jobs.MaxPendingGlobal = 100
+	h.handler = h.server.Handler()
+}
+
+func uploadOwnedBy(ownerID string) *fakeUploads {
+	return &fakeUploads{byID: map[string]uploads.Record{
+		testVideoID: {UploadID: testVideoID, OwnerID: ownerID, Kind: "video", State: "available"},
+	}}
+}
+
+func processHarness(t *testing.T, user users.User) (*harness, *fakeEnqueuer, *fakeUploads) {
+	t.Helper()
+	h := newAuthHarness(t, user)
+	enqueue := &fakeEnqueuer{jobID: testJobUUID}
+	store := uploadOwnedBy(user.ID)
+	withProcess(t, h, enqueue, store)
+	return h, enqueue, store
+}
+
+func grantedUser(t *testing.T, modules ...string) users.User {
+	t.Helper()
+	user := testUser(t, regularID, "regular", users.RoleUser)
+	user.AllowedModules = modules
+	return user
+}
+
+func TestProcessEnqueuesAJob(t *testing.T) {
+	user := grantedUser(t, "hide_video_1")
+	h, enqueue, _ := processHarness(t, user)
+
+	res, body := h.call(t, http.MethodPost, "/api/process", map[string]any{
+		"video_id": testVideoID, "hide_mode": "hide_video_1", "method": "pgd",
+	}, withCookie("adv_session", h.token(t, user, nil)))
+
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status: got %d, want 200 (%v)", res.StatusCode, body)
+	}
+	// The keys frontend/js/app.js reads off this response.
+	if body["job_id"] != testJobUUID || body["status"] != "pending" {
+		t.Errorf("body: %v", body)
+	}
+	if body["execution_route"] != "cloud" {
+		t.Errorf("execution_route: %v", body["execution_route"])
+	}
+	if reasons, _ := body["execution_reasons"].([]any); len(reasons) == 0 {
+		t.Error("a routing decision should come with its reasons")
+	}
+
+	// The pool is decided here, so dispatch has nothing left to work out.
+	if enqueue.last.Pool != "cuda" || enqueue.last.ModuleID != "hide_video_1" {
+		t.Errorf("enqueued: module=%q pool=%q", enqueue.last.ModuleID, enqueue.last.Pool)
+	}
+	// The owner comes from the session, never the body.
+	if enqueue.last.OwnerID != user.ID {
+		t.Errorf("owner: got %q, want the session's user", enqueue.last.OwnerID)
+	}
+	// Every parameter, defaults filled, plus how the route was chosen.
+	if enqueue.last.Config["eps"] == nil || enqueue.last.Config["metadata_clean"] != true {
+		t.Errorf("defaults are missing from the stored config: %v", enqueue.last.Config)
+	}
+	if enqueue.last.Config["execution_route"] != "cloud" ||
+		enqueue.last.Config["execution_policy_version"] != 1 {
+		t.Errorf("the routing decision was not recorded: %v", enqueue.last.Config)
+	}
+}
+
+func TestProcessRoutesModulesToPools(t *testing.T) {
+	want := map[string]string{
+		"hide_video_1": "cuda", "hide_video_3": "cuda",
+		"hide_video_2": "cpu", "hide_image_1": "cpu", "hide_image_2": "cpu",
+		"hide_video_4": "whisper",
+	}
+	for module, pool := range want {
+		t.Run(module, func(t *testing.T) {
+			user := grantedUser(t, module)
+			h, enqueue, _ := processHarness(t, user)
+
+			body := map[string]any{"video_id": testVideoID, "hide_mode": module}
+			if module == "hide_video_4" {
+				body["hv4_target_text"] = "olá"
+			}
+			res, decoded := h.call(t, http.MethodPost, "/api/process", body,
+				withCookie("adv_session", h.token(t, user, nil)))
+
+			if res.StatusCode != http.StatusOK {
+				t.Fatalf("status: got %d (%v)", res.StatusCode, decoded)
+			}
+			if enqueue.last.Pool != pool {
+				t.Errorf("pool: got %q, want %q", enqueue.last.Pool, pool)
+			}
+		})
+	}
+}
+
+// The frontend hides modules a user was not granted; nothing stops the request
+// being made directly, which is why the check is here too.
+func TestProcessRefusesAModuleTheUserWasNotGranted(t *testing.T) {
+	user := grantedUser(t, "hide_video_2")
+	h, enqueue, _ := processHarness(t, user)
+
+	res, body := h.call(t, http.MethodPost, "/api/process", map[string]any{
+		"video_id": testVideoID, "hide_mode": "hide_video_1",
+	}, withCookie("adv_session", h.token(t, user, nil)))
+
+	if res.StatusCode != http.StatusForbidden {
+		t.Fatalf("status: got %d, want 403 (%v)", res.StatusCode, body)
+	}
+	if body["detail"] != "You do not have access to this module." {
+		t.Errorf("detail: %v", body["detail"])
+	}
+	if enqueue.calls != 0 {
+		t.Error("a refused module still reached the queue")
+	}
+}
+
+// An admin has every module regardless of what is stored for them.
+func TestProcessAllowsAdminsEveryModule(t *testing.T) {
+	admin := testUser(t, adminID, "admin", users.RoleAdmin)
+	h := newAuthHarness(t, admin)
+	enqueue := &fakeEnqueuer{jobID: testJobUUID}
+	// Owned by somebody else entirely.
+	withProcess(t, h, enqueue, uploadOwnedBy(regularID))
+
+	res, body := h.call(t, http.MethodPost, "/api/process", map[string]any{
+		"video_id": testVideoID, "hide_mode": "hide_video_3",
+	}, withCookie("adv_session", h.token(t, admin, nil)))
+
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status: got %d, want 200 (%v)", res.StatusCode, body)
+	}
+}
+
+// Another user's upload is indistinguishable from one that does not exist.
+func TestProcessIsIDORSafe(t *testing.T) {
+	user := grantedUser(t, "hide_video_1")
+
+	foreign := newAuthHarness(t, user)
+	withProcess(t, foreign, &fakeEnqueuer{jobID: testJobUUID}, uploadOwnedBy(adminID))
+	foreignRes, foreignBody := foreign.call(t, http.MethodPost, "/api/process",
+		map[string]any{"video_id": testVideoID, "hide_mode": "hide_video_1"},
+		withCookie("adv_session", foreign.token(t, user, nil)))
+
+	missing := newAuthHarness(t, user)
+	withProcess(t, missing, &fakeEnqueuer{jobID: testJobUUID}, &fakeUploads{byID: map[string]uploads.Record{}})
+	missingRes, missingBody := missing.call(t, http.MethodPost, "/api/process",
+		map[string]any{"video_id": testVideoID, "hide_mode": "hide_video_1"},
+		withCookie("adv_session", missing.token(t, user, nil)))
+
+	if foreignRes.StatusCode != http.StatusNotFound || missingRes.StatusCode != http.StatusNotFound {
+		t.Fatalf("statuses: foreign %d, missing %d", foreignRes.StatusCode, missingRes.StatusCode)
+	}
+	if foreignBody["detail"] != missingBody["detail"] {
+		t.Errorf("the two 404s differ: %q vs %q", foreignBody["detail"], missingBody["detail"])
+	}
+}
+
+// The web tier dispatches; it does not run pipelines. A caller insisting on
+// local execution gets told, rather than silently getting cloud.
+func TestProcessRefusesLocalExecution(t *testing.T) {
+	user := grantedUser(t, "hide_video_1")
+	h, enqueue, _ := processHarness(t, user)
+
+	res, body := h.call(t, http.MethodPost, "/api/process", map[string]any{
+		"video_id": testVideoID, "hide_mode": "hide_video_1", "execution_route": "local",
+	}, withCookie("adv_session", h.token(t, user, nil)))
+
+	if res.StatusCode != http.StatusConflict {
+		t.Fatalf("status: got %d, want 409 (%v)", res.StatusCode, body)
+	}
+	// frontend/js/execution-routing.js reads detail.message and detail.decision.
+	detail, ok := body["detail"].(map[string]any)
+	if !ok {
+		t.Fatalf("detail should be an object the routing client can read: %v", body["detail"])
+	}
+	if detail["message"] == nil || detail["decision"] == nil {
+		t.Errorf("detail: %v", detail)
+	}
+	if enqueue.calls != 0 {
+		t.Error("a refused route still reached the queue")
+	}
+}
+
+func TestProcessQuotaFailuresAre429(t *testing.T) {
+	cases := map[string]error{
+		"This upload already has an active job": jobs.ErrDuplicateJob,
+		"Too many active jobs for this account": jobs.ErrUserBusy,
+		"Processing queue is temporarily full":  jobs.ErrQueueFull,
+	}
+	user := grantedUser(t, "hide_video_1")
+
+	for message, err := range cases {
+		t.Run(message, func(t *testing.T) {
+			h, enqueue, store := processHarness(t, user)
+			enqueue.err = err
+			withProcess(t, h, enqueue, store)
+
+			res, body := h.call(t, http.MethodPost, "/api/process", map[string]any{
+				"video_id": testVideoID, "hide_mode": "hide_video_1",
+			}, withCookie("adv_session", h.token(t, user, nil)))
+
+			if res.StatusCode != http.StatusTooManyRequests {
+				t.Fatalf("status: got %d, want 429 (%v)", res.StatusCode, body)
+			}
+			// The message tells the user which limit they hit.
+			if body["detail"] != message {
+				t.Errorf("detail: got %v, want %q", body["detail"], message)
+			}
+		})
+	}
+}
+
+func TestProcessValidatesTheConfig(t *testing.T) {
+	user := grantedUser(t, "hide_video_1", "hide_video_4")
+	cases := map[string]map[string]any{
+		"missing video_id":   {"hide_mode": "hide_video_1"},
+		"unknown module":     {"video_id": testVideoID, "hide_mode": "hide_video_9"},
+		"eps out of range":   {"video_id": testVideoID, "eps": 5.0},
+		"hv4 with no target": {"video_id": testVideoID, "hide_mode": "hide_video_4"},
+		"bad audio mode":     {"video_id": testVideoID, "audio_mode": "teleport"},
+	}
+
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			h, enqueue, _ := processHarness(t, user)
+
+			res, decoded := h.call(t, http.MethodPost, "/api/process", body,
+				withCookie("adv_session", h.token(t, user, nil)))
+
+			if res.StatusCode != http.StatusUnprocessableEntity {
+				t.Fatalf("status: got %d, want 422 (%v)", res.StatusCode, decoded)
+			}
+			if enqueue.calls != 0 {
+				t.Error("an invalid request reached the queue")
+			}
+		})
+	}
+}
+
+func TestProcessValidatesTheFaceReference(t *testing.T) {
+	user := grantedUser(t, "hide_video_1")
+	const referenceID = "4f4cdc8c-4a05-4e83-9bb6-4dfda5c4523d"
+
+	t.Run("missing", func(t *testing.T) {
+		h, enqueue, _ := processHarness(t, user)
+		res, body := h.call(t, http.MethodPost, "/api/process", map[string]any{
+			"video_id": testVideoID, "hide_mode": "hide_video_1",
+			"face_attack": true, "face_mode": "impersonate", "face_reference_id": referenceID,
+		}, withCookie("adv_session", h.token(t, user, nil)))
+		if res.StatusCode != http.StatusNotFound || body["detail"] != "Face reference not found" {
+			t.Errorf("got %d %v", res.StatusCode, body)
+		}
+		if enqueue.calls != 0 {
+			t.Error("a bad reference still reached the queue")
+		}
+	})
+
+	t.Run("wrong kind", func(t *testing.T) {
+		h, enqueue, store := processHarness(t, user)
+		store.byID[referenceID] = uploads.Record{
+			UploadID: referenceID, OwnerID: user.ID, Kind: "video",
+		}
+		withProcess(t, h, enqueue, store)
+
+		res, body := h.call(t, http.MethodPost, "/api/process", map[string]any{
+			"video_id": testVideoID, "hide_mode": "hide_video_1",
+			"face_attack": true, "face_mode": "impersonate", "face_reference_id": referenceID,
+		}, withCookie("adv_session", h.token(t, user, nil)))
+		if res.StatusCode != http.StatusBadRequest || body["detail"] != "Invalid face reference" {
+			t.Errorf("got %d %v", res.StatusCode, body)
+		}
+	})
+
+	t.Run("accepted", func(t *testing.T) {
+		h, enqueue, store := processHarness(t, user)
+		store.byID[referenceID] = uploads.Record{
+			UploadID: referenceID, OwnerID: user.ID, Kind: "image",
+		}
+		withProcess(t, h, enqueue, store)
+
+		res, body := h.call(t, http.MethodPost, "/api/process", map[string]any{
+			"video_id": testVideoID, "hide_mode": "hide_video_1",
+			"face_attack": true, "face_mode": "impersonate", "face_reference_id": referenceID,
+		}, withCookie("adv_session", h.token(t, user, nil)))
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("got %d %v", res.StatusCode, body)
+		}
+	})
+}
+
+func TestProcessRequiresAuthentication(t *testing.T) {
+	h := newAuthHarness(t)
+	withProcess(t, h, &fakeEnqueuer{}, &fakeUploads{byID: map[string]uploads.Record{}})
+
+	res, body := h.call(t, http.MethodPost, "/api/process",
+		map[string]any{"video_id": testVideoID})
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Errorf("got %d %v", res.StatusCode, body)
+	}
+}
+
+// The route is only mounted when its dependencies exist, so an install without
+// them keeps falling through to the Python app.
+func TestProcessAbsentWithoutItsDependencies(t *testing.T) {
+	user := grantedUser(t, "hide_video_1")
+	h := newAuthHarness(t, user)
+
+	res, _ := h.call(t, http.MethodPost, "/api/process",
+		map[string]any{"video_id": testVideoID},
+		withCookie("adv_session", h.token(t, user, nil)))
+	if res.StatusCode != http.StatusNotFound {
+		t.Errorf("got %d, want 404", res.StatusCode)
+	}
+}
+
+func TestProcessPassesTheConfiguredQuotas(t *testing.T) {
+	user := grantedUser(t, "hide_video_1")
+	h, enqueue, _ := processHarness(t, user)
+
+	h.call(t, http.MethodPost, "/api/process", map[string]any{
+		"video_id": testVideoID, "hide_mode": "hide_video_1",
+	}, withCookie("adv_session", h.token(t, user, nil)))
+
+	if enqueue.quotas.MaxActivePerUser != 2 || enqueue.quotas.MaxPendingGlobal != 100 {
+		t.Errorf("quotas: %+v", enqueue.quotas)
+	}
+}

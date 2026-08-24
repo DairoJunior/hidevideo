@@ -608,9 +608,13 @@ func (s *Server) saveUser(w http.ResponseWriter, r *http.Request, user users.Use
 // these endpoints face browsers and the desktop client, where a newer client
 // sending a field this build does not know yet must not fail the request.
 func (s *Server) decodeAuthBody(w http.ResponseWriter, r *http.Request, target any) bool {
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAuthBody)).Decode(target); err != nil {
-		// FastAPI answers 422 for a body it cannot validate, including
-		// malformed JSON.
+	return decodeJSONInto(w, r, target, maxAuthBody)
+}
+
+// decodeJSONInto reads a bounded JSON body, answering 422 for anything that
+// does not parse — which is what FastAPI does for a body it cannot validate.
+func decodeJSONInto(w http.ResponseWriter, r *http.Request, target any, limit int64) bool {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(target); err != nil {
 		writeDetail(w, http.StatusUnprocessableEntity, "Request body is not valid JSON.")
 		return false
 	}

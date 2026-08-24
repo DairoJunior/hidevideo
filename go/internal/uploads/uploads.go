@@ -280,6 +280,25 @@ func (s *Store) ReserveMultipart(ctx context.Context, params ReserveParams) (Rec
 // arrived yet. The column is NOT NULL and sized for a sha256.
 const zeroDigest = "0000000000000000000000000000000000000000000000000000000000000000"
 
+// GetAny reads an upload without an owner check.
+//
+// Only for the admin path in POST /api/process, which mirrors Python's
+// "admins may process anyone's upload". Every other caller must use GetOwned —
+// this one is why that distinction is worth keeping explicit.
+func (s *Store) GetAny(ctx context.Context, uploadID string) (Record, error) {
+	if !ids.IsUUID(uploadID) {
+		return Record{}, ErrNotFound
+	}
+	record, err := scanRecord(s.pool.QueryRow(ctx, `
+		select `+columns+`
+		  from hidevideo.uploads
+		 where id = $1`, uploadID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Record{}, ErrNotFound
+	}
+	return record, err
+}
+
 // GetByIdempotency finds an earlier reservation made with the same key, so a
 // retried request returns the original upload instead of starting a second.
 func (s *Store) GetByIdempotency(ctx context.Context, ownerID, key string) (Record, error) {

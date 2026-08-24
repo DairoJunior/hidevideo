@@ -30,6 +30,8 @@ type Deps struct {
 	JobReader JobReader
 	Progress  ProgressBroker
 	Multipart MultipartService
+	Enqueue   JobEnqueuer
+	Uploads   UploadReader
 	Users     UserStore
 	Logins    LoginGuard
 	Sessions  SessionStore
@@ -46,6 +48,8 @@ type Server struct {
 	jobReader JobReader
 	progress  ProgressBroker
 	multipart MultipartService
+	enqueue   JobEnqueuer
+	uploads   UploadReader
 	users     UserStore
 	logins    LoginGuard
 	sessions  SessionStore
@@ -67,6 +71,8 @@ func New(cfg config.Config, deps Deps) *Server {
 		jobReader: deps.JobReader,
 		progress:  deps.Progress,
 		multipart: deps.Multipart,
+		enqueue:   deps.Enqueue,
+		uploads:   deps.Uploads,
 		users:     deps.Users,
 		logins:    deps.Logins,
 		sessions:  deps.Sessions,
@@ -88,6 +94,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerAuthRoutes(mux)
 	s.registerJobReadRoutes(mux)
 	s.registerMultipartRoutes(mux)
+	s.registerProcessRoutes(mux)
 	s.registerProgressRoutes(mux)
 	s.registerInternalRoutes(mux)
 
