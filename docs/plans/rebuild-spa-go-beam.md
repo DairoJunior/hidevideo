@@ -629,10 +629,47 @@ and how the three pools differ — see `docs/architecture/phase0-queue-and-dispa
   never mounted and the worker's verdict got a 404. Every other edit in this work asserted its
   anchor first; that one did not.
 
-- **Next in Phase 2:** `/api/runtime/*`, `/api/export` and `/api/stream` — the last user-facing
-  surfaces on Python, and `/api/export` is where the object store's presigned GET finally earns
-  its keep. Still unverified against real Beam: the account, the deployments and the four invoke
-  URLs this plan lists as not started.
+- **Phase 2 — downloads and previews as signed redirects.** `GET /api/export/{id}`,
+  `GET /api/stream/{id}` and `GET /api/video/original/{id}` now serve from Go. None of them
+  reads any media: each checks who is asking, then answers **302** to a URL the client fetches
+  straight from the bucket. That is what keeps a multi-gigabyte download off a $2/month
+  instance, and it is what the signer was built for.
+
+  **The download filename was the interesting constraint.** A redirect cannot set
+  `Content-Disposition` — the API never sees the response — so it has to travel inside the
+  signed URL as S3's `response-content-disposition`, which means it is *covered by the
+  signature* and a client cannot rename someone else's file by editing the URL. The header is
+  the RFC 6266 pair: a sanitised ASCII `filename` (control characters, quotes and backslashes
+  become underscores, per rune rather than per byte so an accent does not become two) plus
+  `filename*=UTF-8''…` so the real name survives where it is understood. Names still read
+  `approved_<original stem>.<ext>`, as they did.
+
+  **Rescale stays on Python, and the edge splits on the query parameter.** `?resolution=WxH` is
+  ffmpeg work that cannot answer inside the plain navigation the download button performs
+  (`window.open`), so it belongs on a worker — and that needs a client able to wait for a job,
+  which is Phase 3's. An nginx `map` on `$arg_resolution` picks the upstream; Go answers **501**
+  if such a request reaches it anyway, rather than silently handing back the unscaled file, which
+  is the failure that would be hardest to notice. The eventual design is neat: a rescale becomes
+  its own cpu-pool job with its own `job_results` row, so `/api/export/{rescale_job_id}` needs no
+  special case at all and the `resolution` parameter disappears.
+
+  **Verified live against real MinIO**, following the redirect from inside the network: 302 with
+  `Cache-Control: no-store`, then 200 with `Content-Type: image/png`, the full
+  `Content-Disposition` in both forms, and bytes whose sha256 matched the object exactly. The
+  stream route carried no disposition. A URL with four characters of its signature altered was
+  refused by the bucket with 403. Through the edge, `?resolution=1080x1920` was answered by
+  Python while everything else was answered by Go — the query-argument split working.
+
+  One thing the export routes do *not* inherit: `routes_export.py::_cleanup_after_download`,
+  which deletes the upload and the job once a download finishes. It is dead code there — no
+  route references it — and with a redirect the API never learns the download happened, so it
+  could not be ported even if it were live. Retention already expires both.
+
+- **Next in Phase 2:** `/api/runtime/*` — the last user-facing surface still on Python, and a
+  small one: the web tier's capability report is a fixed document and `recommend` is
+  `internal/execpolicy`, which already exists and is pinned. After that Phase 2's exit condition
+  is met and the SPA is what remains. Still unverified against real Beam: the account, the
+  deployments and the four invoke URLs this plan lists as not started.
 
 - **Not started:** the Next.js SPA, Fly.io/Beam/Cloudflare Pages deploy config and actual
   account setup, and Phases 3–4 of the strangler cutover. Also still open: the
