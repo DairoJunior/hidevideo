@@ -183,6 +183,14 @@ func newAuthHarness(t *testing.T, records ...users.User) *harness {
 		AuthSecret: []byte(testSecret),
 		CookieName: "adv_session",
 		TokenTTL:   12 * time.Hour,
+		// The loader always supplies these; a zero ceiling would refuse every
+		// upload, so the harness carries the same defaults.
+		Uploads: config.UploadConfig{
+			PartSizeBytes: 16 << 20,
+			URLTTL:        30 * time.Minute,
+			MaxVideoBytes: 300 << 20,
+			MaxImageBytes: 20 << 20,
+		},
 	}
 	h.server = New(cfg, Deps{
 		Readiness: fakeReadiness{db.Readiness{Ready: true, Reason: db.ReasonReady}},
@@ -232,7 +240,11 @@ func (h *harness) call(t *testing.T, method, path string, body any, opts ...func
 	res := rec.Result()
 
 	decoded := map[string]any{}
-	if raw, _ := io.ReadAll(res.Body); len(raw) > 0 {
+	raw, _ := io.ReadAll(res.Body)
+	// An unrouted path is answered by net/http's mux in text/plain, which is a
+	// legitimate response from this server — so only a body that claims to be
+	// JSON is required to parse as JSON.
+	if strings.HasPrefix(res.Header.Get("Content-Type"), "application/json") && len(raw) > 0 {
 		if err := json.Unmarshal(raw, &decoded); err != nil {
 			t.Fatalf("%s %s: body is not JSON: %s", method, path, raw)
 		}

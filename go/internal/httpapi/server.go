@@ -29,6 +29,7 @@ type Deps struct {
 	Jobs      JobWriter
 	JobReader JobReader
 	Progress  ProgressBroker
+	Multipart MultipartService
 	Users     UserStore
 	Logins    LoginGuard
 	Sessions  SessionStore
@@ -44,6 +45,7 @@ type Server struct {
 	jobs      JobWriter
 	jobReader JobReader
 	progress  ProgressBroker
+	multipart MultipartService
 	users     UserStore
 	logins    LoginGuard
 	sessions  SessionStore
@@ -64,6 +66,7 @@ func New(cfg config.Config, deps Deps) *Server {
 		jobs:      deps.Jobs,
 		jobReader: deps.JobReader,
 		progress:  deps.Progress,
+		multipart: deps.Multipart,
 		users:     deps.Users,
 		logins:    deps.Logins,
 		sessions:  deps.Sessions,
@@ -84,6 +87,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /health/ready", s.handleReady)
 	s.registerAuthRoutes(mux)
 	s.registerJobReadRoutes(mux)
+	s.registerMultipartRoutes(mux)
 	s.registerProgressRoutes(mux)
 	s.registerInternalRoutes(mux)
 
@@ -141,9 +145,11 @@ func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
 		Ready:    readiness.Ready,
 		Reason:   readiness.Reason,
 		Revision: revision,
-		// These report the Go app's own feature state. Both are false until
-		// the corresponding surfaces are cut over from FastAPI.
-		DirectR2Upload: false,
+		// These report this process's own feature state, matching
+		// routes_health.py. Direct upload tracks the flag now that the
+		// multipart routes exist; desktop pairing is still FastAPI's, so this
+		// app reports it off however the variable is set.
+		DirectR2Upload: s.multipart != nil,
 		DesktopPairing: false,
 	})
 }

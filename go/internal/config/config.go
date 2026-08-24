@@ -70,10 +70,49 @@ type Config struct {
 	// an unauthenticated caller and a job-state write.
 	InternalToken string
 
+	// DirectR2Upload gates the browser-to-bucket upload path, mirroring
+	// backend/config.py::DIRECT_R2_UPLOAD_ENABLED. Off means the multipart
+	// routes are not served at all and the client falls back to the legacy
+	// upload, which is why the flag exists.
+	DirectR2Upload bool
+
+	// Bucket credentials, read from the same R2_* variables the Python app
+	// reads so both stacks address the same objects.
+	Bucket BucketConfig
+
+	// Upload admission and chunking, from the same HIDEVIDEO_* variables.
+	Uploads UploadConfig
+
 	// Label recorded on job_results.storage_backend. The worker does not know
 	// which bucket this deployment points at, so the control plane supplies it.
 	// Mirrors engine/config.py::get_object_storage_backend.
 	ObjectStorageBackend string
+}
+
+// BucketConfig is the S3-compatible endpoint holding uploads and results.
+type BucketConfig struct {
+	Endpoint        string
+	Bucket          string
+	AccessKeyID     string
+	SecretAccessKey string
+	Region          string
+}
+
+// Configured reports whether every value needed to reach the bucket is set.
+// Mirrors get_r2_settings, which raises when any of the four is missing.
+func (b BucketConfig) Configured() bool {
+	return b.Endpoint != "" && b.Bucket != "" && b.AccessKeyID != "" && b.SecretAccessKey != ""
+}
+
+// UploadConfig carries the limits both stacks enforce on an upload.
+type UploadConfig struct {
+	PartSizeBytes        int64
+	URLTTL               time.Duration
+	MaxVideoBytes        int64
+	MaxImageBytes        int64
+	MaxIncompletePerUser int
+	MaxTotalStorageBytes int64
+	Retention            time.Duration
 }
 
 // IsolationError marks a refusal by the local-isolation guard, so the caller
@@ -98,14 +137,22 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 	}
 
 	cfg := Config{
-		Environment:          strings.ToLower(get("HIDEVIDEO_ENVIRONMENT")),
-		Addr:                 firstNonEmpty(get("HIDEVIDEO_API_ADDR"), ":8080"),
-		DatabaseURL:          get("DATABASE_URL"),
-		AuthSecret:           []byte(get("AUTH_SECRET_KEY")),
-		CookieName:           firstNonEmpty(get("AUTH_COOKIE_NAME"), "adv_session"),
-		CookieSecure:         get("AUTH_COOKIE_SECURE") == "1",
-		TOTPEncryptionKey:    get("TOTP_ENCRYPTION_KEY"),
-		InternalToken:        get("HIDEVIDEO_INTERNAL_API_TOKEN"),
+		Environment:       strings.ToLower(get("HIDEVIDEO_ENVIRONMENT")),
+		Addr:              firstNonEmpty(get("HIDEVIDEO_API_ADDR"), ":8080"),
+		DatabaseURL:       get("DATABASE_URL"),
+		AuthSecret:        []byte(get("AUTH_SECRET_KEY")),
+		CookieName:        firstNonEmpty(get("AUTH_COOKIE_NAME"), "adv_session"),
+		CookieSecure:      get("AUTH_COOKIE_SECURE") == "1",
+		TOTPEncryptionKey: get("TOTP_ENCRYPTION_KEY"),
+		InternalToken:     get("HIDEVIDEO_INTERNAL_API_TOKEN"),
+		DirectR2Upload:    get("HIDEVIDEO_DIRECT_R2_UPLOAD") == "1",
+		Bucket: BucketConfig{
+			Endpoint:        get("R2_ENDPOINT_URL"),
+			Bucket:          get("R2_BUCKET"),
+			AccessKeyID:     get("R2_ACCESS_KEY_ID"),
+			SecretAccessKey: get("R2_SECRET_ACCESS_KEY"),
+			Region:          firstNonEmpty(get("R2_REGION"), "auto"),
+		},
 		ObjectStorageBackend: firstNonEmpty(strings.ToLower(get("OBJECT_STORAGE_BACKEND")), "r2"),
 	}
 
@@ -114,6 +161,12 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, err
 	}
 	cfg.TokenTTL = ttl
+
+	uploadCfg, err := uploadConfig(get)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.Uploads = uploadCfg
 
 	if err := ValidateIsolation(get); err != nil {
 		return Config{}, err
@@ -158,6 +211,75 @@ func tokenTTL(raw string) (time.Duration, error) {
 		return 0, errors.New("config: AUTH_TOKEN_TTL must be a positive number of seconds")
 	}
 	return time.Duration(seconds) * time.Second, nil
+}
+
+// Defaults from backend/config.py. Kept in step so a deployment that sets none
+// of these behaves identically on either stack.
+const (
+	defaultPartSizeBytes    = 16 * 1024 * 1024
+	defaultURLTTLSeconds    = 1800
+	defaultMaxVideoMB       = 300
+	defaultMaxImageMB       = 20
+	defaultMaxIncomplete    = 3
+	defaultMaxStorageMB     = 5000
+	defaultUploadRetentionH = 24
+)
+
+// uploadConfig reads the upload limits. Each is fatal when malformed rather
+// than silently defaulted: an operator who set a value meant to change it, and
+// quietly ignoring a typo would let an upload through that they had tried to
+// forbid.
+func uploadConfig(get func(string) string) (UploadConfig, error) {
+	partSize, err := positiveInt(get("HIDEVIDEO_MULTIPART_PART_BYTES"), defaultPartSizeBytes, "HIDEVIDEO_MULTIPART_PART_BYTES")
+	if err != nil {
+		return UploadConfig{}, err
+	}
+	// S3 will not assemble parts below five MiB, so a smaller size produces
+	// uploads that pass every local check and then fail at completion.
+	if partSize < 5*1024*1024 {
+		return UploadConfig{}, errors.New("config: HIDEVIDEO_MULTIPART_PART_BYTES must be at least 5 MiB (S3's minimum part size)")
+	}
+	ttl, err := positiveInt(get("HIDEVIDEO_MULTIPART_URL_TTL_SEC"), defaultURLTTLSeconds, "HIDEVIDEO_MULTIPART_URL_TTL_SEC")
+	if err != nil {
+		return UploadConfig{}, err
+	}
+	maxVideo, err := positiveInt(get("HIDEVIDEO_MAX_VIDEO_SIZE_MB"), defaultMaxVideoMB, "HIDEVIDEO_MAX_VIDEO_SIZE_MB")
+	if err != nil {
+		return UploadConfig{}, err
+	}
+	maxImage, err := positiveInt(get("ADVERSARIAL_VIDEO_MAX_IMAGE_MB"), defaultMaxImageMB, "ADVERSARIAL_VIDEO_MAX_IMAGE_MB")
+	if err != nil {
+		return UploadConfig{}, err
+	}
+	incomplete, err := positiveInt(get("HIDEVIDEO_MAX_INCOMPLETE_UPLOADS_PER_USER"), defaultMaxIncomplete, "HIDEVIDEO_MAX_INCOMPLETE_UPLOADS_PER_USER")
+	if err != nil {
+		return UploadConfig{}, err
+	}
+	storage, err := positiveInt(get("ADVERSARIAL_VIDEO_MAX_STORAGE_MB"), defaultMaxStorageMB, "ADVERSARIAL_VIDEO_MAX_STORAGE_MB")
+	if err != nil {
+		return UploadConfig{}, err
+	}
+
+	return UploadConfig{
+		PartSizeBytes:        partSize,
+		URLTTL:               time.Duration(ttl) * time.Second,
+		MaxVideoBytes:        maxVideo * 1024 * 1024,
+		MaxImageBytes:        maxImage * 1024 * 1024,
+		MaxIncompletePerUser: int(incomplete),
+		MaxTotalStorageBytes: storage * 1024 * 1024,
+		Retention:            defaultUploadRetentionH * time.Hour,
+	}, nil
+}
+
+func positiveInt(raw string, fallback int64, name string) (int64, error) {
+	if raw == "" {
+		return fallback, nil
+	}
+	value, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || value <= 0 {
+		return 0, fmt.Errorf("config: %s must be a positive integer", name)
+	}
+	return value, nil
 }
 
 // NormalizeDatabaseURL strips SQLAlchemy's driver suffix from the scheme.

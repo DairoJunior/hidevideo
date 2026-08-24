@@ -22,7 +22,10 @@ import (
 	"github.com/DairoJunior/hidevideo/go/internal/httpapi"
 	"github.com/DairoJunior/hidevideo/go/internal/ids"
 	"github.com/DairoJunior/hidevideo/go/internal/jobs"
+	"github.com/DairoJunior/hidevideo/go/internal/multipart"
+	"github.com/DairoJunior/hidevideo/go/internal/objectstore"
 	"github.com/DairoJunior/hidevideo/go/internal/progress"
+	"github.com/DairoJunior/hidevideo/go/internal/uploads"
 	"github.com/DairoJunior/hidevideo/go/internal/users"
 )
 
@@ -95,6 +98,49 @@ func run(log *slog.Logger) error {
 
 	jobStore := jobs.NewStore(pool.Pool())
 
+	// Direct browser-to-bucket upload. Built only when the flag is on and the
+	// bucket is fully configured; otherwise the routes are not served and the
+	// client falls back to the legacy upload, which is what the flag is for.
+	var multipartService httpapi.MultipartService
+	switch {
+	case !cfg.DirectR2Upload:
+		log.Info("direct bucket upload is disabled; /api/multipart/* stays with the Python app")
+	case !cfg.Bucket.Configured():
+		// Loud, because the flag says an operator meant to enable it.
+		log.Error("HIDEVIDEO_DIRECT_R2_UPLOAD is set but the R2_* configuration is incomplete; " +
+			"direct upload will not be served")
+	default:
+		bucket, err := objectstore.New(objectstore.Config{
+			Endpoint:        cfg.Bucket.Endpoint,
+			Bucket:          cfg.Bucket.Bucket,
+			AccessKeyID:     cfg.Bucket.AccessKeyID,
+			SecretAccessKey: cfg.Bucket.SecretAccessKey,
+			Region:          cfg.Bucket.Region,
+		})
+		if err != nil {
+			return err
+		}
+		multipartService = multipart.New(
+			uploads.NewStore(pool.Pool(), uploads.Limits{
+				MaxIncompletePerUser: cfg.Uploads.MaxIncompletePerUser,
+				MaxTotalStorageBytes: cfg.Uploads.MaxTotalStorageBytes,
+				Retention:            cfg.Uploads.Retention,
+			}, cfg.ObjectStorageBackend),
+			bucket,
+			multipart.Settings{
+				PartSize:          cfg.Uploads.PartSizeBytes,
+				URLTTL:            cfg.Uploads.URLTTL,
+				MaxVideoBytes:     cfg.Uploads.MaxVideoBytes,
+				MaxImageBytes:     cfg.Uploads.MaxImageBytes,
+				SupportedVideoExt: multipart.DefaultVideoExtensions(),
+				SupportedImageExt: multipart.DefaultImageExtensions(),
+			},
+		)
+		log.Info("direct bucket upload enabled",
+			slog.String("bucket", cfg.Bucket.Bucket),
+			slog.Int64("part_size", cfg.Uploads.PartSizeBytes))
+	}
+
 	server := &http.Server{
 		Addr: cfg.Addr,
 		Handler: httpapi.New(cfg, httpapi.Deps{
@@ -102,6 +148,7 @@ func run(log *slog.Logger) error {
 			Jobs:      jobStore,
 			JobReader: jobStore,
 			Progress:  broker,
+			Multipart: multipartService,
 			Users:     users.NewStore(pool.Pool(), totpCipher),
 			Logins:    authstore.NewAttempts(pool.Pool()),
 			Sessions:  authstore.NewSessions(pool.Pool(), ids.New),
