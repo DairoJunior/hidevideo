@@ -160,10 +160,14 @@ func TestHSTSOnlyWhenCookiesAreSecure(t *testing.T) {
 // edge router's path split is the only thing deciding who serves what.
 func TestUnmigratedRoutesAreNotServed(t *testing.T) {
 	handler := newServer(t, db.Readiness{Ready: true}, config.Config{})
-	// /api/auth/*, /api/status, /api/results and the progress streams are
-	// deliberately absent: Phase 1 cut them over. What is left here are
-	// surfaces Phase 2 and Phase 3 still owe.
-	for _, path := range []string{"/api/process", "/api/runtime/capabilities", "/", "/admin"} {
+	// The list shrinks as the cutover proceeds; everything Go serves is
+	// covered by its own tests. What is left are the surfaces Phase 3 and
+	// Phase 4 still owe: the legacy chunked upload, the synchronous ffmpeg
+	// helpers, the admin API, desktop pairing, billing, and the pages.
+	for _, path := range []string{
+		"/api/uploads/start", "/api/compress/x", "/api/upload-reference-face",
+		"/api/admin/workers", "/api/auth/desktop/authorize", "/", "/admin",
+	} {
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != http.StatusNotFound {
