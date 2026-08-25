@@ -1153,8 +1153,8 @@
       </div>
       <div class="cell">
         <span class="k">Browser suite</span>
-        <span class="v">48 / 50</span>
-        <span class="n">Playwright over six of the seven screens — desktop authorize is not covered — served with the deployed <code>_headers</code> CSP. Two admin specs fail against the fixture, which answers the account routes statically and so never reflects a write back to the panel.</span>
+        <span class="v">50 / 50</span>
+        <span class="n">Playwright over six of the seven screens — desktop authorize is not covered — served with the deployed <code>_headers</code> CSP, and stable across repeated runs. The account routes are the one part of the fixture that holds state, because the panel re-reads the list after every write.</span>
       </div>
       <div class="cell">
         <span class="k">Download</span>
@@ -1230,11 +1230,10 @@
         <code>frontend/</code> was never moved to <code>/legacy/</code> behind an admin flag.</span>
       </li>
       <li class="open">
-        <span><b>The browser suite is neither green nor wired in.</b> 48 of 50 specs pass; two admin
-        specs fail because the fixture answers the account routes statically, so a grant the panel
-        sends is never reflected back and the checkbox it asserts on never flips. And there is no
-        <code>test:e2e</code> script and no step for it in <code>ci.yml</code>, so nothing runs it on
-        a change.</span>
+        <span><b>The browser suite is green and wired to nothing.</b> All 50 specs pass, but there is
+        no <code>test:e2e</code> script and no step for it in <code>ci.yml</code> — so the one thing
+        here that opens a real browser runs only when somebody remembers to run it, which is the
+        state the <code>mime.types</code> incident was already in.</span>
       </li>
       <li class="open">
         <span><b>Worker identity is still stubbed on one path.</b> The in-process

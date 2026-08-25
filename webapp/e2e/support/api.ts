@@ -608,9 +608,104 @@ async function install(page: Page, undeclared: string[]): Promise<FakeApi> {
   await reply("**/api/uploads/*/chunk*", { upload_id: RESUMABLE_STARTED.upload_id, committed_offset: 1024 });
   await reply("**/api/uploads/*/complete", RESUMABLE_DONE);
 
-  await reply("**/api/auth/users", { users: [OPERATOR, ANALYST] });
-  await reply("**/api/auth/users/*", { ok: true });
-  await reply("**/api/auth/users/*/modules", { user: ANALYST });
+  /**
+   * The accounts are state, not a constant.
+   *
+   * Every other fixture here can be a fixed body because the screen that reads
+   * it never writes it. The operator panel does both: `act()` awaits the write
+   * and then re-reads `/api/auth/users`, and every control in the table is
+   * rendered from that answer. A grant handed out against a constant list is
+   * therefore un-handed the moment the reload lands — the checkbox flips back,
+   * and a test that clicks one is asserting on a state the panel is about to
+   * throw away. That is not the fixture being lax; it is the fixture
+   * contradicting the client, which is worse than answering nothing.
+   *
+   * So these four routes share a list and mutate it. What they reproduce of the
+   * Go handlers is what the screen can observe: the effective grant an admin
+   * always reports whatever is stored, the username order `List` returns rows
+   * in, the 201 a create answers with, and a delete that removes the row rather
+   * than returning it inactive. What they deliberately do not reproduce is
+   * every refusal — a taken username, an unknown module id, an admin deleting
+   * themselves — because those are the API's to enforce and Go tests them; a
+   * test that wants one asks for it with `api.refuse`.
+   */
+  const accounts: User[] = [{ ...OPERATOR }, { ...ANALYST }];
+
+  /**
+   * What the API reports for one account, which is not always what is stored:
+   * an admin's grants are complete however the row reads, so a panel that
+   * showed the stored subset would be showing a state the server cannot.
+   */
+  const asPublic = (account: User): User => ({
+    ...account,
+    allowed_modules: account.role === "admin" ? [...EVERY_MODULE] : [...account.allowed_modules],
+  });
+
+  // `List` orders by normalised username, so a created account arrives in the
+  // middle of the table rather than at the end of it — worth reproducing,
+  // because a test asserting on row order would otherwise be told a lie.
+  const listed = (): User[] =>
+    [...accounts]
+      .sort((a, b) => a.username.toLowerCase().localeCompare(b.username.toLowerCase()))
+      .map(asPublic);
+
+  const account = (path: string): User | undefined => {
+    const id = decodeURIComponent(path.split("/")[4] ?? "");
+    return accounts.find((candidate) => candidate.id === id);
+  };
+
+  const send = (route: Route, status: number, body: unknown): Promise<void> =>
+    route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+
+  await page.route("**/api/auth/users", (route) => {
+    if (route.request().method() !== "POST") return send(route, 200, { users: listed() });
+
+    const input = decode(route.request().postData()) as {
+      username: string;
+      role: "admin" | "user";
+      allowed_modules: ModuleId[];
+    };
+    const created: User = {
+      // Not a UUID, because nothing else in this file is one either: the two
+      // seeded ids are readable strings, and a realistic id here would only
+      // suggest a fidelity the rest of the fixture does not have.
+      id: `acct-${input.username}`,
+      username: input.username,
+      role: input.role,
+      created_at: "2026-03-02T11:00:00Z",
+      active: true,
+      // A new account has no second factor: enrolling one is something only the
+      // account itself can do.
+      totp_enabled: false,
+      allowed_modules: [...input.allowed_modules],
+    };
+    accounts.push(created);
+    return send(route, 201, { user: asPublic(created) });
+  });
+
+  await page.route("**/api/auth/users/*", (route) => {
+    const { pathname } = new URL(route.request().url());
+    const target = account(pathname);
+    if (target === undefined) return send(route, 404, { detail: "User not found" });
+    // A soft delete on the server, which `List` then filters out — so from this
+    // screen it is indistinguishable from the row being gone.
+    accounts.splice(accounts.indexOf(target), 1);
+    return send(route, 200, { ok: true });
+  });
+
+  await page.route("**/api/auth/users/*/modules", (route) => {
+    const { pathname } = new URL(route.request().url());
+    const target = account(pathname);
+    if (target === undefined) return send(route, 404, { detail: "User not found" });
+
+    const { allowed_modules: modules } = decode(route.request().postData()) as {
+      allowed_modules: ModuleId[];
+    };
+    // Stored for an admin too, exactly as the handler does, even though the
+    // answer reports the complete set regardless.
+    target.allowed_modules = [...modules];
+    return send(route, 200, { user: asPublic(target) });
+  });
   await reply("**/api/admin/workers", QUEUE);
   await reply("**/api/admin/models", MODELS);
   await reply("**/api/admin/models/promote", { ok: true });

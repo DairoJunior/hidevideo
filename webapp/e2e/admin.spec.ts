@@ -146,7 +146,12 @@ test("granting a module to a regular account sends the whole new set", async ({ 
   await expect(analystRow.getByLabel("video 1")).toBeChecked();
   await expect(analystRow.getByLabel("video 2")).not.toBeChecked();
 
-  await analystRow.getByLabel("video 2").check();
+  // `click`, not `check`. The checkbox is controlled by the fetched list, so
+  // the click does not set it — the round trip does, and `check` verifies the
+  // new state the instant it has clicked, before any of that has happened.
+  // Asserting afterwards is the same check with the wait Playwright retries.
+  await analystRow.getByLabel("video 2").click();
+  await expect(analystRow.getByLabel("video 2")).toBeChecked();
 
   await expect.poll(() => api.callsTo("/modules").length).toBeGreaterThan(0);
   const [granted] = api.callsTo("/modules");
@@ -179,8 +184,8 @@ test("a new account is created with nothing granted", async ({ page, api }) => {
   // that would come back 422.
   await expect(create).toBeDisabled();
 
-  await page.getByLabel("Usuário", { exact: true }).nth(1).fill("novata");
-  await page.getByLabel("Senha", { exact: true }).nth(1).fill("uma-senha-longa");
+  await page.getByLabel("Usuário", { exact: true }).fill("novata");
+  await page.getByLabel("Senha", { exact: true }).fill("uma-senha-longa");
   await create.click();
 
   await expect.poll(() => api.callsTo("/api/auth/users").length).toBeGreaterThan(0);
@@ -193,6 +198,13 @@ test("a new account is created with nothing granted", async ({ page, api }) => {
     role: "user",
     allowed_modules: [],
   });
+
+  // And the panel shows it, which is the half a request assertion cannot cover:
+  // `act()` re-reads the list after every write, so a row that does not appear
+  // here means the screen is displaying something the server has moved past.
+  const createdRow = page.getByRole("row").filter({ hasText: "novata" });
+  await expect(createdRow).toBeVisible();
+  await expect(createdRow.getByLabel("video 1")).not.toBeChecked();
 });
 
 test("the door to the old interface leaves the app instead of routing inside it", async ({
