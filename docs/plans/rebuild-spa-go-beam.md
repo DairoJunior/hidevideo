@@ -8,17 +8,26 @@ complete**: health, auth, worker callbacks, maintenance mode, and progress/statu
 serve from `go/`. **Phase 2 is closed** — uploads, dispatch, reconciliation, downloads and
 routing all serve from Go, and the three surfaces that were still doing compute inside a
 request (compress, the export rescale, the reference-face embedding) are media tasks on the
-worker platform. **Phase 3 is under way and the operator panel with it** — the SPA carries the
-whole user-facing loop (sign-in, upload, the schema-driven config form, live progress,
-comparison/export), a client that waits on a media task, an admin-only panel for the queue,
-the model releases and the accounts, and the desktop authorize screen. Billing is what is
-left, plus the Phase 3 screens listed at the end of this log.
+worker platform. **Phase 3 is complete**: the SPA carries the whole user-facing loop (sign-in,
+upload including batches of up to 20, the schema-driven config form, the estimate/routing
+screen, live progress, comparison/export), an admin-only panel for the queue, the model
+releases and the accounts, the desktop authorize screen, a browser suite over all six screens,
+and a tombstone that dismantles the old service worker. **Phase 4 is written and switched
+off**: billing serves from Go in shadow mode, pairing serves from Go behind a flag set to `0`,
+and nothing has been decommissioned — the FastAPI web tier, the Tunnel and the legacy pages are
+all still live.
+
+**The gap is now deployment rather than code.** The configuration exists for the Go app on Fly
+and for the Cloudflare edge; there is none for Beam, and nothing has been deployed anywhere —
+no Fly app, no published Worker, no Beam app, no account for any of the three. Everything this
+log calls verified was verified against the local compose stack. See "What is left" at the end.
 
 For the mechanisms drawn out — where the queue lives, who may write job state, the Beam
 deployments across the three profiles, what the browser reaches directly, the SSE→WS→poll ladder and
 the reconciler's timeouts, plus the current route split and what is still open — see
-`docs/architecture/phase0-queue-and-dispatch.html` (open it in a browser). It is kept current with
-this log.
+`docs/architecture/phase0-queue-and-dispatch.html` (open it in a browser). It was last updated at
+`1751e97` and is behind this log by five commits: it does not show media tasks, the readiness
+callbacks, the Fly deployment or the edge.
 
 - **Done — `8e892e9`:** Fixed the progress split-brain (issue "a" from the risk list) as the
   first concrete Phase-0 step. Note: issue "c" (the hardcoded `worker_id="gpu-primary"`) is
@@ -1260,52 +1269,206 @@ this log.
   `/health/ready` was a hardcoded false. Both had been fixed in code a slice
   earlier.
 
-- **What is left.** Kept current deliberately: the bullet that used to sit here still said "not
-  started: the Next.js SPA", which had been wrong for three slices.
+- **`a4021a4` — five stopped workflows, landed as one commit.** Five agent groups ran in parallel
+  and were stopped mid-review; what they had written was re-checked against the tree and committed
+  together rather than left in a working directory. It closes almost everything this log listed as
+  a Phase 3 leftover, opens Phase 4's billing half, and brings the first deployment configuration
+  the repository has ever had.
 
-  **Nothing is deployed.** This is the largest gap and the one that hides the others. There is no
-  `fly.toml`, no Beam deployment, no Cloudflare Pages project, and no account setup for any of
-  the three. Every "verified live" in this log means the local compose stack behind
-  `deploy/local-edge` — a real exercise of the code, and no evidence at all about Beam cold
-  starts, GPU-seconds, Fly's networking, or Cloudflare's routing. The 30-user burst test and the
-  per-module acceptance run against real Beam are still unwritten.
+  **Phase 3's leftovers are built.** Batch upload (`webapp/src/hooks/useBatchUpload.ts`, ≤20
+  files) and the estimate/routing screen (`useRouteRecommendation.ts`,
+  `components/ExecutionRoute.tsx`) — the SPA finally calls `/api/runtime/recommend`, which had
+  sat unused since Phase 2. The service-worker cutover is a **tombstone rather than a flag**:
+  `webapp/public/service-worker.js` unregisters itself and deletes the `hidevideo-shell-v6`
+  caches, and `emit-headers.mjs` serves it with the no-store headers the legacy origin already
+  sent for that URL — a client holding the old shell will fetch exactly one file from the
+  network, so that file has to be the one that dismantles it.
+  `tests/test_service_worker_tombstone.js` is what holds it.
 
-  **Still on FastAPI, and each for a stated reason.** Billing
-  (`/api/billing/hubla/webhook`) — the plan wants it in shadow mode, diffed
-  against Python, before the real URL is flipped. The legacy chunked upload
-  (`/api/uploads/*`, `/api/upload`, `/api/upload-image`,
-  `/api/upload-reference-face`), which stays while the legacy page does — its
-  successor, `POST /api/reference-face`, takes an upload id rather than a
-  multipart form. And the legacy HTML pages themselves.
+  **And there is a Playwright suite** — seven specs over the six screens, served by
+  `webapp/e2e/serve.mjs`, which parses `out/_headers` and replays it so the browser meets the
+  deployed CSP rather than a permissive test server's. `webapp/e2e/support/api.ts` answers every
+  request in-process, so it needs no database, bucket or worker platform. It exists because the
+  `mime.types` incident passed every status-code check ever written here. It passed when it was
+  written. It is **not in CI**, and there is no `test:e2e` script.
 
-  **Phase 3 leftovers.** Batch upload (≤20 files) and the estimate/routing screen are not built —
-  the SPA never calls `/api/runtime/recommend`, though the endpoint exists. `frontend/` is not yet
-  at `/legacy/` behind a flag, and there is no service-worker kill-switch for clients holding
-  `hidevideo-shell-v6`, which will keep serving a cached shell after the cutover. No Playwright
-  parity suite; there are now six screens to compare, and this session showed why a browser-level
-  suite is not optional — a missing `mime.types` meant the SPA could not boot in a browser at all
-  while every status-code check passed.
+  **Phase 4's billing half is in Go, in shadow mode** — `go/internal/billing/` and
+  `httpapi/billing.go`, with `tests/test_hubla_webhook_go_contract.py` as the cross-language
+  contract. Nothing has flipped: `HIDEVIDEO_BILLING_SHADOW=1`, so Go records what it would have
+  done and Python still owns the URL Hubla posts to.
 
-  **Documents the plan asks for and does not have.** `docs/architecture/queue-contract.md`, which
-  this file says to freeze. A validation record for the rebuilt stack — the existing one predates
-  it entirely and is now marked as history. And an architecture-of-record in Markdown; the v1.0
-  document describes the pre-rebuild system and is marked as such.
+  **The worker-readiness placeholder is gone.** `_StaticModelRepository`, which this log carried
+  as a known gap, is replaced by `engine/models/readiness_reporter.py` reporting to the new
+  `/internal/workers/*` callbacks (`go/internal/httpapi/internal_workers.go`), so the operator
+  panel's worker view reads readiness a worker actually claimed instead of a constant.
 
-  **Known gaps carried forward.** `_StaticModelRepository` in
-  `engine/beam_app.py` is still a placeholder waiting on a readiness-reporting
-  endpoint. (The face-"impersonate" `file_store` import that used to head this
-  list is closed — see the media-tasks entry above.) And `clientIP` reads `RemoteAddr` and ignores
-  `X-Forwarded-For` — correct today, but behind a real edge every caller shares Cloudflare's
-  address, which collapses the per-IP half of the login-lockout key. A trusted forwarded header,
-  validated against the proxy's ranges, belongs there before launch. Python has the same
-  behaviour behind its Tunnel, so this is parity rather than a regression.
+  **`clientIP` reads a forwarded header now, and only from a proxy it was told to trust.**
+  `HIDEVIDEO_TRUSTED_PROXIES` names the ranges and `go/internal/httpapi/session.go` takes the
+  entry that range appended, not the leftmost one a client can invent. A malformed entry is fatal
+  at startup rather than skipped, because the failure it prevents is the silent kind: the app
+  keeps serving, every request keys on the proxy's own address, and the per-IP half of the login
+  lockout collapses onto one bucket shared by the whole internet. That closes the last item on
+  the "known gaps" list below — in code. Setting it is a different matter; see what is left.
 
-  One thing the local edge made visible and Phase 2 should settle: `clientIP` deliberately reads
-  `RemoteAddr` and ignores `X-Forwarded-For`, because a client-settable header would let an
-  attacker rotate their own login-lockout key. Behind a real edge that collapses the per-IP half
-  of the key — every caller shares Cloudflare's address. The Python app has the same behaviour
-  behind its Tunnel today, so this is parity rather than a regression, but a trusted forwarded
-  header validated against the proxy's ranges belongs in the Go `clientIP` before launch.
+  **The local stack is one command** — `Makefile`, `compose.dev.yml`, `compose.local-worker.yml`,
+  `scripts/dev.py`, `scripts/local_worker.py`, `docs/local-development.md`: Postgres, MinIO, the
+  Go API and a worker that runs `run_pipeline` in a loop, which is what this file's "Local
+  development" section describes.
+
+  **And the deployment configuration for two of the three tiers**: `fly.toml` with the `[env]`
+  block, the pinned deploy invocation and the `[[files]]` stanza that installs the Supabase root
+  CA, `deploy/fly/README.md` as the runbook, and `.github/workflows/deploy.yml` running Alembic
+  to head before the rollout. Plus **`docs/architecture/queue-contract.md`, frozen** — the
+  document this file asks for under Verification and did not have.
+
+  It also carries `docs/handoff/` (`BLOCKERS.md`, `STATE.md`, and the five groups' task files,
+  which are the record of what the stopped agents had and had not finished) and a model-tier
+  review pipeline under `scripts/ci/` and `.claude/`, which is tooling rather than product.
+
+- **`2c0da52` — the worker fleet could not start, in seven ways.** The deployment research pass
+  produced a critic, and the critic produced thirteen code-level blockers; nine were repairs and
+  they are all here. Every Beam pool was unstartable and none of it was visible from a test,
+  because the decorators only run at import and `tests/test_beam_app.py` skips whenever
+  `beam-client` is absent — which is always, in CI.
+
+  `on_start=_on_start("cpu")` passed a closure, and Beam serialises the hook as
+  `<module>:<func.__name__>`, so the container looked up `engine.beam_app:_start` and found
+  nothing. `HIDEVIDEO_MODEL_RELEASE` was read with an empty default and set nowhere, so the
+  readiness gate that closure would have run blocked on `active_release_mismatch` regardless —
+  and it must *not* default to the manifest's release, because the comparison exists precisely
+  because image and release are set independently. No decorator declared `secrets=` or `env=`, so
+  no worker received the bucket credentials, the API base URL or the internal token. Three
+  deployments shared `app="hidevideo-cpu"` and two shared `app="hidevideo-cuda"` with no `name=`,
+  and `app` groups while `name` is the deployment. boto3 was in `requirements.txt` and in none of
+  the three images. Importing the module reaches `torch` through the orchestrator and `PIL`
+  through `media_inspection`, and the cpu image had no torch and the whisper image no pillow, so
+  containers of both died before claiming anything. The model volumes were mounted at
+  `/data/model_weights` with nothing pointing at them, so weights were re-downloaded on every
+  cold start into a directory the pipeline does not read. And the GPU pools could ask for eight
+  containers against a plan that allows five.
+
+  `tests/test_beam_deployment.py` is the part that keeps them fixed. It reads `engine/beam_app.py`
+  with `ast` instead of importing it — the only way any of this is checkable in CI — and it also
+  checks the general form of the last two: every third-party package reached during import,
+  computed from the source, must be installed by every image. Each check was verified by
+  reintroducing the blocker it covers.
+
+- **`0e473c7` — the readiness gate stops being an outage, and the two Origin checks learn where
+  they are.** The remaining blockers were decisions rather than repairs, and these two were taken.
+
+  **The revision gate now asks for "at least", not equality.** Exact equality made every schema
+  move an outage in both directions — migrating to 0012 took every running 0011 binary out of
+  service, and deploying an 0012 binary before its migration did the same in reverse — so there
+  was no ordering without a window and no rollback across a migration at all. That is the failure
+  that reads as a working deploy: a running machine, a passing `/health/live`, and every API call
+  a 503. What it gives up is the guarantee that a build never meets a schema it does not know, so
+  it holds only while migrations are additive; that condition is now a section in
+  `deploy/fly/README.md` rather than a commit message. Both stacks changed together —
+  `go/internal/db`'s `revisionAtLeast` and `backend/persistence/database.py`'s
+  `_revision_at_least` — and a pair of revisions that cannot be ordered numerically falls back to
+  exact equality, which also keeps a missing `alembic_version` row out of service rather than
+  reading it as revision zero.
+
+  **The Origin checks compare against a configured origin.** `progress_stream.go` kept gorilla's
+  default `CheckOrigin` and `admin.go` compared `parsed.Host == r.Host`; both are correct only
+  behind an edge that preserves Host, and the edge this stack is getting does not — a Worker
+  reaching the app with `fetch()` sends the Fly hostname, while Origin stays the public one, so
+  every admin mutation and every socket upgrade would have been refused.
+  `ADVERSARIAL_VIDEO_ALLOWED_ORIGINS` is now read for it — the variable the Python stack already
+  uses for the same question, rather than a second name for it, which would be one more way for
+  the two stacks to disagree about which origins are ours. Entries are normalised at load to the
+  `scheme://host` form a browser sends, and `httpapi.originAllowed` is the one comparison both
+  call sites make.
+
+- **`1cc9eae` — the public edge, with the worker callbacks left off it.** `deploy/cloudflare/` was
+  the last thing genuinely missing from the configuration, and the decision it waited on was
+  whether the eight `/internal/*` callbacks belong on the public hostname. They do not.
+
+  One Worker serves the Next export at `/` and proxies `/api/*` and `/ws/*` to Fly. Workers rather
+  than Pages because Cloudflare now points new projects there, and rather than pure configuration
+  because that path does not exist below Enterprise — Origin Rules' DNS-record override is
+  Enterprise-only and Snippets start at Pro with a 5 ms budget, which is not a WebSocket proxy.
+
+  `run_worker_first` is the security boundary and not a tuning knob: what it does not name is
+  served from the asset layer and never reaches an origin. It names `/api/*` and `/ws/*` and
+  nothing else, so through this hostname the callbacks are answered by the 404 page, and the
+  workers reach them at the Fly hostname — which is what `engine/beam_app.py`'s `_WORKER_SECRETS`
+  comment already required of `HIDEVIDEO_API_BASE_URL`, for this reason.
+
+  The route list is written twice, in `wrangler.toml` and again in `worker.js`, which refuses
+  anything outside its own allowlist — deliberate duplication, because a mistake in one of them
+  should not be enough to publish a route that moves job state.
+  `tests/test_cloudflare_edge.py` checks that the two agree, that neither grew an `/internal`
+  entry, and — the comparison nobody makes by hand — that every route registered in
+  `go/internal/httpapi` outside `/internal/` and `/health/` is one the edge admits, read out of
+  the Go source. Nine mutations, nine caught. The deploy workflow's new `edge` job asserts the
+  same pair against the live hostname after Fly: `/api/config-schema` answers 401 (Go answered)
+  and `/internal/workers/...` answers 404 (the asset layer did).
+
+- **What is left.** Kept current deliberately: the bullet that used to sit here still said there
+  was no `fly.toml` and no Cloudflare project, and still listed batch upload, the routing screen,
+  the service-worker kill-switch, `_StaticModelRepository` and the `clientIP` gap as open. All of
+  those had closed.
+
+  **Nothing is deployed.** Still the largest gap, and now the narrowest description of it: the
+  configuration exists for the Go app and for the edge, and no Fly app has been created, no Worker
+  published, no Beam app deployed, and no account set up for any of the three. Every "verified
+  live" in this log means the local compose stack behind `deploy/local-edge`, which is a real
+  exercise of the code and no evidence at all about Beam cold starts, GPU-seconds, Fly's
+  networking or Cloudflare's routing.
+
+  **Beam is the tier with no deploy path at all.** `deploy/beam/` does not exist,
+  `.github/workflows/deploy.yml` has `migrate`, `deploy` and `edge` jobs and no Beam job, and the
+  `beam secret create` invocations live in a comment in `engine/beam_app.py`. `docs/deployment.md`
+  does not exist either. Two images now have to be built and deployed per profile change, which is
+  the thing most worth automating before the first release rather than after it.
+
+  **Three settings that are empty or absent, each breaking something quietly.**
+  `HIDEVIDEO_TRUSTED_PROXIES` is implemented, validated, fatal-on-typo — and set nowhere: not in
+  `fly.toml`'s `[env]`, not in the Fly runbook, mentioned only in `deploy/cloudflare/README.md`.
+  Deployed as it stands, no proxy is trusted, `clientIP` reads Cloudflare's address, and the first
+  day behind the edge has exactly the lockout collapse that setting exists to prevent.
+  `PYTHON_ORIGIN` is `""` in `wrangler.toml`, so `/api/desktop/` and the Hubla webhook answer 503
+  instead of reaching the monolith — deliberately, since falling through to a Go build with those
+  routes unregistered would be worse, but nothing in this repository records where that monolith
+  runs in production. And the **Fly hostname still answers from the internet**, so the eight
+  `/internal/*` callbacks are off the public hostname and off the WAF's path but not unreachable,
+  with `HIDEVIDEO_INTERNAL_API_TOKEN` the only thing in front of them. Fly private networking or a
+  Worker-injected secret header closes it; `deploy/cloudflare/README.md` lays out both.
+
+  **Phase 4 remains, and every piece of it now waits on a deployment rather than on code.**
+  Billing is written and in shadow mode; the diff against Python has never been run, because
+  nothing is running. Desktop pairing is written; `fly.toml` sets `HIDEVIDEO_DESKTOP_PAIRING=0`
+  and the two edge lines still point at Python, and the flag cannot be exercised on the local
+  stack at all — the isolation policy requires it off, so this needs a second, non-local control
+  plane. The decommission has not started: the FastAPI web tier, the Cloudflare Tunnel and
+  `deploy/systemd/*` are all still live, the legacy chunked upload (`/api/uploads/*`,
+  `/api/upload`, `/api/upload-image`, `/api/upload-reference-face`) stays while the legacy pages
+  do, and `frontend/` was never moved to `/legacy/` behind an admin flag — the Worker has no
+  `legacy` route. The tombstone landing first is what makes leaving that one safe.
+
+  **Verification that has never met anything real.** Docker was down for the sessions that
+  produced the last four commits, so nothing in them has met a real ffmpeg, a real bucket, a real
+  Beam container, or a browser pointed at a live API. The Playwright suite passes and is not wired
+  to anything: no `test:e2e` script, no step in `ci.yml`. Every Beam-staging item in this file's
+  Verification section is untouched — the 30-user burst test, the per-module acceptance run
+  (HV1–HV4, HI1–HI2), cold-start and GPU-seconds-per-module measurement, and confirming the
+  reconciler re-dispatches a killed job. And the Go, SPA and local-dev groups' implementations are
+  **unreviewed**: the adversarial pass is exactly what the stop cut short, and `STATE.md` says so.
+
+  **Documents.** `queue-contract.md` is frozen, which leaves the two this file asks for and does
+  not have: an architecture-of-record in Markdown (the v1.0 document describes the pre-rebuild
+  system and is marked as such) and a validation record for the rebuilt stack
+  (`docs/validation-2026-08-14.md` predates it entirely). Smaller: the root `README.md` still says
+  the Alembic head is `0009`, and it is `0011`; and
+  `docs/architecture/phase0-queue-and-dispatch.html` was last updated at `1751e97`, so it does not
+  yet show media tasks, the readiness callbacks, the Fly deployment or the edge.
+
+  **Known gaps carried forward.** One, and it is small:
+  `backend/storage/job_repository.py:154` still stamps `worker_id = "gpu-primary"` on the
+  in-process/desktop save path — issue "c" from the original risk list, whose distributed half
+  closed in `8e892e9`. The `clientIP` and `_StaticModelRepository` items that used to head this
+  list are both closed above.
 
 
 ## Context
@@ -1328,7 +1491,7 @@ queue**. Confirmed platform choices:
 
 | Layer | Choice | Why |
 |---|---|---|
-| Frontend | **Cloudflare Pages** | Free, unlimited bandwidth, commercial OK; same account as R2 |
+| Frontend | **Cloudflare Workers** (static assets) | Free, unlimited bandwidth, commercial OK; same account as R2 |
 | API | **Fly.io** (always-on Go VM) | ~$2–5/mo, no WS/SSE time cap, ffmpeg in image, no handshake cold-start |
 | GPU workers + queue | **Beam** (serverless GPU) | RTX 4090 $0.42/hr, ~2–3s cold start, per-ms billing, **built-in `@task_queue` + autoscaler**, scale-to-zero, $30/mo credit |
 | Job ledger / users / billing | **Supabase Postgres** (kept) | Zero DB migration; Alembic stays migration owner |
@@ -1352,7 +1515,7 @@ issued by Python or Go validate on both — the property that makes the strangle
 
 ```
 Browser
-  │  ├─ static SPA ......... Cloudflare Pages (Next.js export)
+  │  ├─ static SPA ......... Cloudflare Workers, asset layer (Next.js export)
   │  ├─ direct multipart ... Cloudflare R2  (upload PUTs, signed by API)
   │  └─ API + SSE .......... Cloudflare proxy/WAF ─▶ Fly.io  (Go control plane)
   │                                                    │
@@ -1430,8 +1593,8 @@ engine/          NEW Python package (extracted from backend/) — the ML compute
 go/              NEW Go control plane (Fly.io)
   cmd/hidevideo/  internal/{config,db,queue(beam dispatch),progress,auth,httpapi,storage,
                   uploads,policy,reconciler,webassets}
-webapp/          NEW Next.js SPA (output:'export', TS strict, App Router) → Cloudflare Pages
-deploy/          fly.toml, beam configs, Cloudflare Pages config, docker-compose.local.yml
+webapp/          NEW Next.js SPA (output:'export', TS strict, App Router) → Cloudflare Workers
+deploy/          fly.toml, beam configs, the Cloudflare Worker, docker-compose.local.yml
 backend/         SHRINKS to: Alembic tree + desktop app; api/auth/billing/web deleted at the end
 frontend/        DELETED after SPA cutover
 desktop/         KEPT (PyInstaller bundle imports engine/, runs it in-process locally — no Beam)
@@ -1484,11 +1647,13 @@ cpu-pool Beam job), `/api/stream/{id}`, `/api/video/original/{id}`. `/api/upload
 and `/api/compress/{id}` become async cpu-pool jobs (no synchronous ML/ffmpeg in a request).
 Reconciler GA. **Exit:** the whole user-facing product runs on Go + Beam.
 
-**Phase 3 — Next.js SPA on Cloudflare Pages.** Build `webapp/` against the Go API: auth →
+**Phase 3 — Next.js SPA on the Cloudflare edge.** Build `webapp/` against the Go API: auth →
 upload (multipart, chunked, batch ≤20) → schema-driven config form (all 6 modules) →
 estimate/routing → progress (`useJobProgress`: SSE→WS→poll) → comparison/export → admin →
 desktop-authorize. Strict CSP without `unsafe-inline` (build-time SHA-256 of Next's inline
-bootstrap). Deploy to CF Pages; Cloudflare routes `/` to Pages and `/api|/ws` to Fly. Old
+bootstrap). Deploy to Cloudflare; one Worker serves the export at `/` from its asset layer and
+proxies `/api/*` and `/ws/*` to Fly — Workers rather than Pages, and rather than pure routing
+configuration, for the reasons recorded under `1cc9eae` in the progress log. Old
 `frontend/` kept at `/legacy/` behind an admin flag; service-worker kill-switch for clients on
 `hidevideo-shell-v6`. Playwright parity + bundle secret-gate green. **Exit:** `frontend/*`,
 `page_filter.py` deletable.
@@ -1499,7 +1664,7 @@ one-active-release invariant). Billing last (Hubla webhook in **shadow mode** fi
 Python, before flipping the real URL). Desktop pairing last (installed clients in the field;
 protocol bit-compatible, `tests/test_desktop_pairing_protocol.py` as contract). Delete the
 FastAPI web tier + the Cloudflare Tunnel + systemd units; `backend/` shrinks to Alembic +
-desktop. **Exit:** CF Pages + Fly Go API + Beam workers + Supabase + R2; parity 100%.
+desktop. **Exit:** the Cloudflare Worker + Fly Go API + Beam workers + Supabase + R2; parity 100%.
 
 ## Local development
 `docker-compose.local.yml`: Postgres + MinIO + the Go API + a **local engine worker** that runs
@@ -1508,9 +1673,11 @@ desktop. **Exit:** CF Pages + Fly Go API + Beam workers + Supabase + R2; parity 
 `validate_environment()` in the worker). Successor to today's `compose.local.yml`.
 
 ## Edge
-Replace the outbound-only Cloudflare Tunnel with **Cloudflare DNS proxy + WAF in front of the
-Fly app and CF Pages** (Fly serves public HTTPS; Cloudflare provides TLS, DDoS, WAF, rate
-limiting). Supabase reached over TLS verify-full; R2 over the S3 endpoint. Keep R2 CORS
+Replace the outbound-only Cloudflare Tunnel with **one Cloudflare Worker in front of the Fly
+app** (Fly serves public HTTPS; Cloudflare provides TLS, DDoS, WAF, rate limiting). The Worker
+serves the SPA from its asset layer and proxies only the prefixes it names, which is what keeps
+the eight `/internal/*` worker callbacks off the public hostname — see `deploy/cloudflare/` and
+the `1cc9eae` entry in the progress log. Supabase reached over TLS verify-full; R2 over the S3 endpoint. Keep R2 CORS
 (`deploy/r2-cors-production.json`).
 
 ## Critical files
@@ -1521,7 +1688,7 @@ limiting). Supabase reached over TLS verify-full; R2 over the S3 endpoint. Keep 
 - `backend/auth/{security,settings,totp,labels,page_filter}.py` — auth crypto to reproduce byte-for-byte; sanitization → Go serializer + role-filtered config-schema endpoint.
 - `backend/environment_policy.py`, `backend/persistence/settings.py` — fail-closed isolation + TLS, ported to Go and kept in the engine.
 - `frontend/js/{app,upload,multipart-upload,websocket,comparison,execution-routing}.js` — parity source of truth for the SPA.
-- `deploy/systemd/*.service`, `docker-compose.yml`, `compose.local.yml`, `.github/workflows/ci.yml` — replaced by fly.toml + Beam configs + CF Pages + docker-compose.local.yml + a build/deploy CI.
+- `deploy/systemd/*.service`, `docker-compose.yml`, `compose.local.yml`, `.github/workflows/ci.yml` — replaced by fly.toml + Beam configs + the Cloudflare Worker + docker-compose.local.yml + a build/deploy CI.
 
 ## Verification
 - **Contract tests**: freeze the queue/callback contract; golden vectors from Python for
@@ -1535,7 +1702,7 @@ limiting). Supabase reached over TLS verify-full; R2 over the S3 endpoint. Keep 
 - **Beam staging**: deploy the three Beam apps to a staging environment; run the 30-user burst
   load test (`scripts/load_test_30_users.py` adapted) to measure cold-start latency, GPU-seconds
   per module, and per-job cost; validate the reconciler re-dispatches a killed job.
-- **CI**: build + deploy Go (Fly), workers (Beam), SPA (CF Pages); run Playwright over the
+- **CI**: build + deploy Go (Fly), workers (Beam), SPA (the Cloudflare Worker); run Playwright over the
   wizard + admin plus the bundle secret-string gate; migrations run before the Go rollout.
 
 ## Cost & top risks

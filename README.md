@@ -15,14 +15,18 @@ final pretendido e o registro de progresso estão em
   Postgres; hoje o FastAPI ainda escreve nas superfícies que mantém. Lê a
   revisão do Alembic e se recusa a servir tráfego numa revisão com que não
   concorda. A imagem de `go/Dockerfile` é distroless e roda `go test ./...`
-  durante o build; o destino de deploy é o Fly.io, cuja configuração ainda não
-  está no repositório.
+  durante o build; o destino de deploy é o Fly.io. A configuração está no
+  repositório — `fly.toml`, o runbook em `deploy/fly/` e o job `deploy` de
+  `.github/workflows/deploy.yml` — mas nada foi implantado ainda.
 - `backend/` — o monólito FastAPI (Python 3.12): as superfícies ainda não
   reconstruídas, as páginas HTML legadas e o Alembic (`alembic.ini`, revisões em
-  `backend/persistence/migrations/versions/`, head `0009`).
+  `backend/persistence/migrations/versions/`, head `0011`).
 - `webapp/` — a SPA (Next.js 16.3.2, React 19, TypeScript estrito) com
-  `output: "export"`, publicada no Cloudflare Pages. Seis telas: login, módulos,
-  upload, process, job e admin.
+  `output: "export"`, publicada por um Worker do Cloudflare que serve o export
+  estático e encaminha só `/api/*` e `/ws/*` para o Fly. Sete telas: login,
+  módulos, upload, process, job, admin e a autorização do desktop.
+  `webapp/e2e/` é a suíte Playwright que abre o export num navegador de verdade,
+  servido com o CSP que vai para produção; ela ainda não roda na CI.
 - `engine/` — a metade de computação em Python (pipeline, modelos, object store)
   e `engine/beam_app.py`, os handlers `@task_queue` do Beam separados em três
   apps por perfil de recurso: `hidevideo-cpu`, `hidevideo-cuda` e
@@ -30,8 +34,10 @@ final pretendido e o registro de progresso estão em
   progresso, conclusão e falha por HTTP nas rotas `/internal/*` do Go.
 - `frontend/` — a UI legada em JavaScript puro, servida pelo próprio FastAPI.
   Some depois do corte da SPA.
-- `deploy/` — `local-edge/`, o nginx que imita a borda, mais os scripts e units
-  systemd dos contêineres atuais.
+- `deploy/` — `fly/` (o runbook e o certificado raiz do Supabase),
+  `cloudflare/` (o Worker, o `wrangler.toml` e a lista de rotas que ele admite),
+  `local-edge/`, o nginx que imita a borda, mais os scripts e units systemd dos
+  contêineres atuais.
 - `desktop/` e `packaging/` — o aplicativo nativo em Python, que pareia pelas
   rotas `/desktop/*` do FastAPI, e os scripts que geram o pacote offline de
   macOS a partir de `packaging/model_manifest.json`.
@@ -60,7 +66,7 @@ implementação.
 | `/api/runtime/*` e `/api/config-schema` | Go |
 | `/api/admin/*` | Go |
 | `/health/live` e `/health/ready` | Go |
-| `/internal/jobs/*` e `/internal/uploads/*` (callbacks dos workers) | Go |
+| `/internal/*` — jobs, uploads, tarefas de mídia e prontidão de modelo (callbacks dos workers) | Go |
 | `/api/uploads/*` e `/api/upload` (upload em partes pela API) | FastAPI |
 | `/api/upload-image` e `/api/upload-reference-face` | FastAPI |
 | `/api/compress/{id}` | FastAPI |
@@ -68,15 +74,21 @@ implementação.
 | `/desktop/authorize`, `/api/desktop/*`, `/api/billing/hubla/webhook` | FastAPI |
 | páginas e estáticos de `frontend/` | FastAPI |
 
+A tabela descreve a origem legada (a porta 8080 do `local-edge`, que serve as
+páginas de `frontend/`). Na origem da SPA, `/api/compress/{id}` é do Go, que
+responde com uma tarefa de mídia em vez das dimensões; a rota síncrona do Python
+fica na 8080 porque a página antiga lê o corpo da resposta e não sabe esperar por
+uma tarefa.
+
 O export é a única rota cujo upstream depende de um parâmetro de query.
-Redimensionar é trabalho de ffmpeg e não termina dentro da navegação que o pede,
-então continua no Python até virar job do pool de CPU; sem `resolution` (ou com
-`resolution=original`) quem responde é o Go, que assina uma URL do bucket e
-redireciona, de modo que a mídia não passa pela API nem pela borda. Se um pedido
-com redimensionamento chegar ao Go mesmo assim, ele responde 501 em vez de
-ignorar o parâmetro — uma divergência entre a borda e o binário precisa
-aparecer, não devolver a resolução errada em silêncio. A SPA nunca manda
-`resolution`; quem manda é o `frontend/` antigo.
+Redimensionar é trabalho de ffmpeg e não termina dentro da navegação que o pede:
+quem pede é o `POST /api/export/{id}/rescale`, que despacha uma tarefa de mídia,
+e o `GET` com `?resolution=WxH` só entrega um redimensionamento que já existe —
+um GET que sobe um contêiner é um GET que um prefetch ou uma pré-visualização de
+link pode cobrar da conta. Sem `resolution` (ou com `resolution=original`) o Go
+assina uma URL do bucket e redireciona, de modo que a mídia não passa pela API
+nem pela borda. Na origem legada o `?resolution=` continua indo para o Python,
+que redimensiona dentro do pedido, porque é isso que a página antiga espera.
 
 ## Requisitos
 
