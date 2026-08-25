@@ -40,8 +40,11 @@ var (
 )
 
 // ExpectedRevision is the Alembic revision this build is written against.
-// /health/ready reports not-ready when the database is on a different one, so
-// a rollout cannot silently serve traffic against a schema it disagrees with.
+// /health/ready reports not-ready when the database is *behind* it, so a
+// rollout cannot silently serve traffic against a schema that lacks what it
+// reads. A schema ahead of it is served: see db.revisionAtLeast for why the
+// rule is "at least" rather than equality, and for the expand/contract
+// discipline that makes it safe.
 // Kept in lockstep with backend/persistence/database.py's expected_revision.
 const ExpectedRevision = "0011"
 
@@ -60,6 +63,33 @@ type Config struct {
 	// this has to track AUTH_TOKEN_TTL or a cookie issued by one would outlive
 	// what the other considers a session.
 	TokenTTL time.Duration
+
+	// AllowedOrigins are the origins a browser may drive a state-changing
+	// request from: the admin mutations and the progress WebSocket upgrade. Each
+	// entry is a normalised scheme://host.
+	//
+	// Read from ADVERSARIAL_VIDEO_ALLOWED_ORIGINS, which the Python stack already
+	// uses for the same question and which this file already validated in local
+	// isolation mode without anything reading it in production. A second variable
+	// meaning the same thing would be one more way for the two stacks to
+	// disagree about which origins are ours.
+	//
+	// Empty — the default — means "compare the Origin to the Host the request
+	// arrived on", which is what both checks did before this was read and is
+	// correct for an edge that passes requests through: Cloudflare forwards the
+	// original Host, so on the public hostname the two agree. It stops being
+	// correct the moment anything fetches the origin server by its own name
+	// instead — a Worker or Pages Function doing fetch(flyURL, request), which
+	// cannot be made to preserve Host — because then Host is the Fly hostname
+	// while Origin is still the public one, and every admin mutation 403s and
+	// every socket upgrade is refused.
+	//
+	// A value that does not parse as scheme://host aborts the boot, for the same
+	// reason a bad CIDR in HIDEVIDEO_TRUSTED_PROXIES does: a typo that silently
+	// disabled an Origin check would be the worst way to find out. That is a
+	// change for a deployment that had a malformed entry here and got away with
+	// it while nothing read the variable.
+	AllowedOrigins []string
 
 	// TrustedProxies are the ranges whose forwarded client address may be
 	// believed. Empty — the default — means no forwarded header is read at all
@@ -286,6 +316,12 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, err
 	}
 	cfg.TrustedProxies = trusted
+
+	origins, err := allowedOrigins(get("ADVERSARIAL_VIDEO_ALLOWED_ORIGINS"))
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.AllowedOrigins = origins
 
 	uploadCfg, err := uploadConfig(get)
 	if err != nil {
@@ -670,6 +706,63 @@ func requireVerifiedTLS(databaseURL, environment string, get func(string) string
 		return errors.New("config: remote DATABASE_URL requires PGSSLROOTCERT")
 	}
 	return nil
+}
+
+// allowedOrigins parses ADVERSARIAL_VIDEO_ALLOWED_ORIGINS into normalised
+// scheme://host entries.
+//
+// Normalising here rather than at each comparison means the two call sites
+// compare like with like without either of them knowing the rules: the scheme
+// and host are lowercased, a trailing slash and any path, query or fragment are
+// dropped, and a default port written out explicitly ("https://x:443") is
+// reduced to the form a browser actually sends.
+//
+// A port that is not the scheme's default is kept, because it is part of the
+// origin — https://example.com and https://example.com:8443 are different
+// origins to a browser and must be to us.
+func allowedOrigins(value string) ([]string, error) {
+	var out []string
+	for _, item := range splitList(value) {
+		normalised, err := NormalizeOrigin(item)
+		if err != nil {
+			return nil, fmt.Errorf("config: ADVERSARIAL_VIDEO_ALLOWED_ORIGINS: %w", err)
+		}
+		out = append(out, normalised)
+	}
+	return out, nil
+}
+
+// NormalizeOrigin reduces an origin to the form a browser sends in an Origin
+// header: a lowercased scheme and host, an explicit port only when it is not the
+// scheme's default, and nothing else.
+//
+// Exported because the comparison happens in httpapi, against a header, and the
+// header has to be reduced by exactly the same rules as the configured value.
+func NormalizeOrigin(value string) (string, error) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return "", errors.New("an origin cannot be empty")
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil {
+		return "", fmt.Errorf("%q is not a URL: %w", value, err)
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return "", fmt.Errorf("%q needs an http or https scheme", value)
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if host == "" {
+		return "", fmt.Errorf("%q names no host", value)
+	}
+	port := parsed.Port()
+	if (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
+		port = ""
+	}
+	if port != "" {
+		return scheme + "://" + host + ":" + port, nil
+	}
+	return scheme + "://" + host, nil
 }
 
 func requireLocalURL(name, value string, allowed map[string]bool) error {

@@ -372,18 +372,50 @@ fly deploy --image registry.fly.io/hidevideo-api:deployment-<ID> --strategy imme
 Three things that redeploy does **not** undo, in order of how much trouble they
 cause:
 
-1. **Migrations.** The image goes back; the schema does not. If the bad release
-   carried a migration, the rolled-back build will read `alembic_version`, find
-   a revision it does not expect, and answer 503 on `/health/ready` — correctly.
-   A rollback across a migration is not a redeploy; it is a redeploy plus a
-   deliberate decision about the schema. This is the main reason migrations are
-   a separate CI step rather than a `release_command`: the two can be reasoned
-   about, and reversed, independently.
+1. **Migrations.** The image goes back; the schema does not. The rolled-back
+   build reads `alembic_version`, finds a revision *ahead* of the one it was
+   written against, and serves — because the readiness gate asks for "at least
+   this revision", not for equality. That is what makes this section a list of
+   three annoyances rather than an outage, and it is why the next section exists:
+   the rule holds only while migrations are additive. If the bad release carried
+   a migration that dropped or renamed something the previous build reads, the
+   gate will admit it and the queries will fail instead. Migrations are still a
+   separate CI step rather than a `release_command`, so the schema and the
+   rollout can be reasoned about, and reversed, independently.
 2. **`fly.toml`.** `fly deploy --image` uses the config in your working tree,
    not the config the old release shipped with. Check out the matching commit
    before rolling back, or you will pair an old binary with new health checks.
 3. **Secrets.** Current values, always. If the bad release came with a secret
    change, unset or re-set it by hand.
+
+## Migrations are additive
+
+The readiness gate in both stacks admits a schema at or ahead of the revision
+the build was written against (`go/internal/db/db.go`'s `revisionAtLeast`,
+`backend/persistence/database.py`'s `_revision_at_least`). Everything good about
+the deploy order above follows from that: the schema moves first and nothing goes
+out of service, a build rolls back across a migration and still serves, and there
+is no window where a running machine 503s every request.
+
+The condition is that a build can now meet a schema newer than it knows, so a
+migration must not remove or rename anything a running build still reads. In
+practice, two releases:
+
+1. **Expand.** Add the column, table or constraint. Deploy the build that writes
+   it as well as the old shape, or that reads the new shape and tolerates its
+   absence.
+2. **Contract.** Once no machine running the previous build is left — check
+   `fly status` and the release list, not the clock — a later migration drops
+   the old shape.
+
+A rename is an expand and a contract, never an `ALTER ... RENAME`. A `NOT NULL`
+column needs a default or a backfill in the expand step, because the previous
+build does not know to write it.
+
+What the gate no longer catches, and nothing else does either, is a contract
+migration run too early. That is the one failure this choice bought, and it is
+why the two steps are worth separating in the same way the migration and the
+rollout are.
 
 ## Cost, in real numbers
 
@@ -441,19 +473,33 @@ credentials wearing an expiry; pick a horizon you will actually rotate on.
 
 ## Changes needed outside this directory
 
-Three, found while writing this and not fixable from here.
+Three, found while writing this and not fixable from here. The first is now
+done; the other two are not.
 
-**The WebSocket and admin origin checks will reject every request that comes
-through Cloudflare.** `internal/httpapi/progress_stream.go` leaves gorilla's
-default `CheckOrigin`, and `internal/httpapi/admin.go`'s `sameOrigin` compares
-`Origin` against `r.Host`. Both are correct behind an edge that preserves
-`Host`; Cloudflare's Worker `fetch()` does not, and cannot be made to — the
-outbound `Host` follows the URL, and overriding the resolved origin is an
-Enterprise-only feature. So `Host` will be `hidevideo-api.fly.dev` while
-`Origin` is `https://hidevideo.pro`, and `/ws/progress/{job_id}` and every
-admin mutation will be refused. The fix is to compare against a configured
-public origin — `ADVERSARIAL_VIDEO_ALLOWED_ORIGINS` is already loaded and
-validated by `config.go` and is not used for this today.
+**~~The WebSocket and admin origin checks will reject every request that comes
+through Cloudflare.~~ Fixed.** The diagnosis was right and worth keeping: both
+checks compared `Origin` against `r.Host`, which is correct only behind an edge
+that preserves `Host`. Cloudflare's Worker `fetch()` does not, and cannot be made
+to — the outbound `Host` follows the URL, and overriding the resolved origin is
+an Enterprise-only feature — so `Host` would have been `hidevideo-api.fly.dev`
+while `Origin` stayed `https://hidevideo.pro`, and `/ws/progress/{job_id}` and
+every admin mutation would have been refused.
+
+`ADVERSARIAL_VIDEO_ALLOWED_ORIGINS` is now read for exactly this, as that
+paragraph suggested: `config.go` normalises each entry to the `scheme://host`
+form a browser sends, and `httpapi.originAllowed` is the single comparison both
+checks make. With the variable unset the old host-to-host comparison still
+applies, so nothing changes for a deployment that has not set it — but `fly.toml`
+does set it, to `https://hidevideo.pro`, so this app is on the new path from the
+first deploy. A malformed entry now aborts the boot, which is a change for
+anything that had one and got away with it while nothing read the variable.
+
+One deliberate asymmetry: a request with **no** `Origin` header is still refused
+for an admin mutation and still allowed for a WebSocket upgrade, which is
+gorilla's default. Only a browser can be made to issue a request its user did not
+intend, and a browser always sends `Origin` on a handshake, so a handshake
+without one is a non-browser client that no hostile page can drive. It is still
+authenticated by its session cookie.
 
 **`HIDEVIDEO_RECONCILE_VALIDATION_SEC` is read by nothing.**
 `reconcilerConfig` in `go/internal/config/config.go` builds its `seconds` map

@@ -4,6 +4,7 @@ package db
 import (
 	"context"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -20,6 +21,11 @@ type Readiness struct {
 }
 
 // Reason values, matching the Python implementation exactly.
+//
+// ReasonMigrationPending covers both directions: a schema behind the revision
+// this binary was written against, and one it cannot order against that
+// revision at all. It does not cover a schema *ahead* of it, which is now
+// served — see revisionAtLeast.
 const (
 	ReasonReady            = "ready"
 	ReasonUnreachable      = "database_unreachable"
@@ -65,6 +71,39 @@ func Open(databaseURL, expectedRevision string) (*Pool, error) {
 	return &Pool{pool: pool, expectedRevision: expectedRevision}, nil
 }
 
+// revisionAtLeast reports whether the schema at current is one this binary can
+// serve: the revision it was written against, or a later one.
+//
+// Exact equality was the earlier rule, and it made every schema move an outage
+// in both directions. Migrating to 0012 took every running 0011 binary out of
+// service; deploying an 0012 binary before the migration did the same in
+// reverse. There was no ordering without a window, and no rollback across a
+// migration at all — which is the failure that reads as a working deploy, since
+// the operator sees a running machine, a passing /health/live, and every API
+// call returning 503.
+//
+// What the looser rule gives up is the guarantee that a binary never meets a
+// schema it does not know, so it holds only while migrations are additive:
+// expand/contract, where a column or table is added in one release and removed
+// only once no binary that reads it is still running. A migration that drops or
+// renames something a live revision uses will now pass this gate. That
+// discipline is the price of the rule, and it is written down in
+// deploy/fly/README.md rather than only here.
+//
+// Anything that is not a plain revision number on both sides falls back to
+// exact equality. Alembic revisions here are zero-padded integers, but nothing
+// enforces that, and a pair this cannot order is a pair it must not guess about.
+//
+// Kept in lockstep with backend/persistence/database.py's _revision_at_least.
+func revisionAtLeast(current, expected string) bool {
+	currentNumber, currentErr := strconv.Atoi(current)
+	expectedNumber, expectedErr := strconv.Atoi(expected)
+	if currentErr != nil || expectedErr != nil {
+		return current == expected
+	}
+	return currentNumber >= expectedNumber
+}
+
 // Pool exposes the underlying pool for query code in other packages.
 func (p *Pool) Pool() *pgxpool.Pool { return p.pool }
 
@@ -99,7 +138,7 @@ func (p *Pool) Check(ctx context.Context) Readiness {
 	if revision != nil {
 		current = *revision
 	}
-	if current != p.expectedRevision {
+	if !revisionAtLeast(current, p.expectedRevision) {
 		return Readiness{Ready: false, Reason: ReasonMigrationPending, Revision: current}
 	}
 	return Readiness{Ready: true, Reason: ReasonReady, Revision: current}

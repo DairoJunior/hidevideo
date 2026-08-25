@@ -78,14 +78,21 @@ kill_timeout = "30s"
 # aborted by a timeout whose message says nothing about migrations.
 #
 # The second reason survives even if the image did carry Alembic. Both stacks
-# fail closed on the schema revision: `backend/persistence/database.py` and
+# gate on the schema revision: `backend/persistence/database.py` and
 # `go/internal/config/config.go` both pin `0011`, and /health/ready answers 503
-# on anything else. A release command runs inside the deploy, so a migration
-# and the rollout that depends on it succeed or fail as one unit — which sounds
-# like an advantage until the rollback. Rolling back across a migration means
-# redeploying the previous image, and the previous image expects the previous
-# revision; `fly deploy --image` re-runs the release command, which would
-# migrate *forward* again. There is no downgrade in that path, and Alembic's
+# when the database is *behind* that. It does not answer 503 when the database
+# is ahead — the rule is "at least this revision", which is what lets the schema
+# move first without taking the running machines out of service. That is a
+# deliberate choice with a condition attached: migrations have to be additive,
+# because a build can now meet a schema newer than it knows. See
+# `go/internal/db/db.go`'s revisionAtLeast, and "Migrations are additive" below
+# in deploy/fly/README.md.
+#
+# A release command runs inside the deploy, so a migration and the rollout that
+# depends on it succeed or fail as one unit — which sounds like an advantage
+# until the rollback. Rolling back means redeploying the previous image, and
+# `fly deploy --image` re-runs the release command, which would migrate
+# *forward* again. There is no downgrade in that path, and Alembic's
 # `downgrade` is not something to discover during an incident.
 #
 # So migrations are a separate, explicit step that runs before the rollout and
@@ -135,6 +142,16 @@ strategy = "rolling"
   # be minted and then withheld on the next request.
   AUTH_COOKIE_SECURE = "1"
   PUBLIC_BASE_URL = "https://hidevideo.pro"
+  # The origins a browser may drive a state-changing request from: every admin
+  # mutation and the progress WebSocket upgrade. Both used to compare Origin
+  # against the Host the request arrived on, which the Worker above breaks —
+  # `fetch()` sends the Host of the URL it is given, so Host would be
+  # hidevideo-api.fly.dev while Origin stayed https://hidevideo.pro, and both
+  # would refuse everything. Naming the public origin here makes the answer
+  # independent of what the edge does to Host. Shared with the Python stack,
+  # which reads the same variable for the same question, and validated at boot:
+  # an entry that is not scheme://host stops the process rather than quietly
+  # disabling the check.
   ADVERSARIAL_VIDEO_ALLOWED_ORIGINS = "https://hidevideo.pro"
   ADVERSARIAL_VIDEO_ALLOWED_HOSTS = "hidevideo.pro,www.hidevideo.pro"
 

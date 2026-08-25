@@ -331,6 +331,72 @@ func TestTOTPKeyIsOptional(t *testing.T) {
 // If they disagree, one of them serves maintenance to every request while the
 // other serves traffic — so the two constants have to move together, and this
 // is the only place that notices when they do not.
+// The origins a browser may drive a state-changing request from. Normalising
+// them at load means the comparison in httpapi is against the form a browser
+// actually sends, whatever form the operator wrote.
+//
+// These use a production environment rather than localEnv(), because local
+// isolation mode validates this variable itself — it requires local hosts — and
+// that check runs before the parse, so a local environment cannot show what the
+// parse does.
+func originEnv(value string) map[string]string {
+	env := map[string]string{
+		"HIDEVIDEO_ENVIRONMENT": "production",
+		"AUTH_SECRET_KEY":       "s",
+		"DATABASE_URL":          "postgresql://u:p@db.prod.example.com:5432/postgres?sslmode=verify-full",
+		"PGSSLROOTCERT":         "/etc/ssl/prod-ca.crt",
+	}
+	if value != "" {
+		env["ADVERSARIAL_VIDEO_ALLOWED_ORIGINS"] = value
+	}
+	return env
+}
+
+func TestAllowedOriginsAreNormalised(t *testing.T) {
+	cfg, err := load(lookup(originEnv(
+		"HTTPS://HideVideo.pro:443/, http://localhost:3000 ,https://x.example:8443")))
+	if err != nil {
+		t.Fatalf("loading: %v", err)
+	}
+
+	want := []string{"https://hidevideo.pro", "http://localhost:3000", "https://x.example:8443"}
+	if len(cfg.AllowedOrigins) != len(want) {
+		t.Fatalf("got %v, want %v", cfg.AllowedOrigins, want)
+	}
+	for i, expected := range want {
+		if cfg.AllowedOrigins[i] != expected {
+			t.Errorf("origin %d: got %q, want %q", i, cfg.AllowedOrigins[i], expected)
+		}
+	}
+}
+
+// Empty is the default, and it means "compare against the request's Host" —
+// what both Origin checks did before anything read this variable.
+func TestAllowedOriginsDefaultsToEmpty(t *testing.T) {
+	cfg, err := load(lookup(originEnv("")))
+	if err != nil {
+		t.Fatalf("loading: %v", err)
+	}
+	if len(cfg.AllowedOrigins) != 0 {
+		t.Errorf("expected no configured origins, got %v", cfg.AllowedOrigins)
+	}
+}
+
+// A typo that silently disabled an Origin check would be the worst way to find
+// out, so a malformed value aborts the boot the way a bad CIDR does.
+func TestAMalformedAllowedOriginAbortsTheBoot(t *testing.T) {
+	for _, value := range []string{
+		"hidevideo.pro",                    // no scheme, so no origin
+		"ftp://hidevideo.pro",              // not a scheme a browser sends
+		"https://",                         // no host
+		"https://hidevideo.pro, not a url", // one good entry does not excuse the other
+	} {
+		if _, err := load(lookup(originEnv(value))); err == nil {
+			t.Errorf("%q should not be accepted as an origin list", value)
+		}
+	}
+}
+
 func TestExpectedRevisionMatchesPython(t *testing.T) {
 	source, err := os.ReadFile("../../../backend/persistence/database.py")
 	if err != nil {

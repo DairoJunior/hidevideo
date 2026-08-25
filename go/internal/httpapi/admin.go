@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/DairoJunior/hidevideo/go/internal/admin"
+	"github.com/DairoJunior/hidevideo/go/internal/config"
 )
 
 // AdminStore is the operator surface's read and write access.
@@ -75,21 +76,57 @@ func (s *Server) requireAdminAction(next http.Handler) http.Handler {
 
 // sameOrigin ports require_same_origin from routes_admin_models.py.
 //
-// The comparison is against the host the request arrived on, because the app
-// is served from one origin and reached through an edge that rewrites nothing
-// about it. A request with no Origin header is refused rather than allowed:
-// browsers send it on every cross-origin request and on every POST, so its
-// absence means the request did not come from a page on this site.
+// A request with no Origin header is refused rather than allowed: browsers send
+// it on every cross-origin request and on every POST, so its absence means the
+// request did not come from a page on this site. That is where this differs from
+// the WebSocket upgrade's check, which allows a missing Origin — see
+// checkWebSocketOrigin for why the two are right to disagree about it.
 func (s *Server) sameOrigin(r *http.Request) bool {
-	origin := strings.TrimRight(r.Header.Get("Origin"), "/")
-	if origin == "" {
+	if strings.TrimSpace(r.Header.Get("Origin")) == "" {
 		return false
 	}
+	return s.originAllowed(r)
+}
+
+// originAllowed decides whether an Origin this deployment was actually sent is
+// one it accepts. Shared by the admin mutations and the WebSocket upgrade, which
+// have to answer the same question about the same header, and which used to
+// answer it with two different pieces of code — gorilla's default in one and a
+// hand-written comparison in the other.
+//
+// Where the accepted origin comes from is the part worth reading. With
+// ADVERSARIAL_VIDEO_ALLOWED_ORIGINS set, it is that list and nothing else. Unset, the
+// comparison falls back to the host the request arrived on, which is what both
+// checks did before the setting existed: correct for an edge that passes
+// requests through, since Cloudflare forwards the original Host, and silently
+// wrong for one that fetches the origin server by its own name — Host is then
+// the origin's hostname while Origin is still the public one, and every admin
+// mutation 403s and every socket upgrade is refused. The fallback is kept so
+// that setting the variable is a hardening step rather than a flag day.
+//
+// Callers handle a missing Origin themselves; this is only reached with one.
+func (s *Server) originAllowed(r *http.Request) bool {
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if len(s.cfg.AllowedOrigins) > 0 {
+		normalised, err := config.NormalizeOrigin(origin)
+		if err != nil {
+			return false
+		}
+		for _, allowed := range s.cfg.AllowedOrigins {
+			if normalised == allowed {
+				return true
+			}
+		}
+		return false
+	}
+	// No configured list, so compare host to host: r.Host carries no scheme,
+	// which is also why this form cannot tell an http origin from an https one
+	// and why the setting is the better answer.
 	parsed, err := url.Parse(origin)
 	if err != nil || parsed.Host == "" {
 		return false
 	}
-	return parsed.Host == r.Host
+	return strings.EqualFold(parsed.Host, r.Host)
 }
 
 func (s *Server) handleAdminWorkers(w http.ResponseWriter, r *http.Request) {

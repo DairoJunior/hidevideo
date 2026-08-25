@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -254,14 +255,40 @@ func (s *Server) handleProgressSSE(w http.ResponseWriter, r *http.Request) {
 // pin the goroutine indefinitely.
 const writeWait = 10 * time.Second
 
-var upgrader = websocket.Upgrader{
-	HandshakeTimeout: 10 * time.Second,
-	// Deliberately left at the default CheckOrigin, which rejects a request
-	// whose Origin is not this host. The socket authenticates with the session
-	// cookie, so without that check any page could open one on a visitor's
-	// behalf. SameSite=Strict already withholds the cookie cross-site; this is
-	// the second lock on the same door. (Starlette does not check Origin, so
-	// this is stricter than the FastAPI endpoint it replaces.)
+// upgraderFor builds the upgrader for one request's worth of work.
+//
+// A function rather than a package-level var because CheckOrigin has to consult
+// the server's configuration, and gorilla's default cannot. The default compares
+// Origin to the request's Host, which is the right question only for an edge
+// that passes requests through; see originAllowed.
+//
+// The check matters as much as it did: the socket authenticates with the session
+// cookie, so without it any page could open one on a visitor's behalf.
+// SameSite=Strict already withholds the cookie cross-site; this is the second
+// lock on the same door. (Starlette does not check Origin, so this is stricter
+// than the FastAPI endpoint it replaces.)
+func (s *Server) upgraderFor() websocket.Upgrader {
+	return websocket.Upgrader{
+		HandshakeTimeout: 10 * time.Second,
+		CheckOrigin:      s.checkWebSocketOrigin,
+	}
+}
+
+// checkWebSocketOrigin is originAllowed plus gorilla's rule for a handshake that
+// carries no Origin at all, which it allows.
+//
+// That is a real difference from the admin mutations, which refuse one, and both
+// are right. Only a browser can be made to issue a request its user did not
+// intend, and a browser always sends Origin on a WebSocket handshake — so a
+// handshake without one is a non-browser client, which no hostile page can
+// drive. Refusing it would buy nothing and would drop every non-browser reader
+// of a job's progress. The session cookie still has to be there and still has to
+// be valid: startStream has already run by the time the upgrade is attempted.
+func (s *Server) checkWebSocketOrigin(r *http.Request) bool {
+	if strings.TrimSpace(r.Header.Get("Origin")) == "" {
+		return true
+	}
+	return s.originAllowed(r)
 }
 
 type wsSink struct{ conn *websocket.Conn }
@@ -288,6 +315,7 @@ func (s *Server) handleProgressWebSocket(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	upgrader := s.upgraderFor()
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		// Upgrade has already written its own error response.

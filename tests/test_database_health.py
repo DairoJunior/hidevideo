@@ -95,6 +95,38 @@ class DatabaseHealthTests(unittest.TestCase):
         self.assertFalse(readiness.ready)
         self.assertEqual(readiness.reason, "migration_required")
 
+    def test_a_schema_ahead_of_this_build_is_still_served(self):
+        # Exact equality made every schema move an outage in both directions and
+        # made rollback across a migration impossible. Migrating first now leaves
+        # the running processes serving.
+        readiness = self._database(_Connection(revision="0002")).check_ready()
+
+        self.assertTrue(
+            readiness.ready,
+            "a schema ahead of this build should serve; expand/contract "
+            "migrations depend on it",
+        )
+
+    def test_a_schema_behind_this_build_is_withheld(self):
+        database = self._database(_Connection(revision="0001"))
+        database.expected_revision = "0002"
+
+        readiness = database.check_ready()
+
+        self.assertFalse(readiness.ready)
+        self.assertEqual(readiness.reason, "migration_required")
+
+    def test_an_unorderable_revision_falls_back_to_exact_equality(self):
+        # A revision this cannot order is one it must not guess about, so the
+        # old rule applies and the mismatch is withheld.
+        from backend.persistence.database import _revision_at_least
+
+        self.assertTrue(_revision_at_least("abc123", "abc123"))
+        self.assertFalse(_revision_at_least("abc123", "0011"))
+        self.assertFalse(_revision_at_least(None, "0011"))
+        # The case a lexicographic comparison gets wrong.
+        self.assertTrue(_revision_at_least("100", "99"))
+
     def test_default_expected_revision_tracks_current_migration_head(self):
         from backend.persistence.database import Database
 
