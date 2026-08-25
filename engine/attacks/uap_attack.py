@@ -12,6 +12,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from engine.attacks import face_reference
 from engine.attacks.frame_utils import frames_to_resized_tensors
 from engine.config import YOLO_INPUT_SIZE, CLIP_INPUT_SIZE
 from engine.core.device import get_device, empty_cache, supports_amp
@@ -93,6 +94,9 @@ class UAPAttack:
         face_feature_weight: float = 0.5,
         face_mode: str = "disrupt",
         face_reference_id: str = None,
+        # Local paths the caller already resolved — see
+        # engine/attacks/face_reference.py.
+        face_reference_paths: dict = None,
         face_ensemble: bool = False,
         face_freq_attack: bool = False,
         face_makeup_attack: bool = False,
@@ -123,6 +127,7 @@ class UAPAttack:
         self.face_feature_weight = face_feature_weight
         self.face_mode = face_mode
         self.face_reference_id = face_reference_id
+        self.face_reference_paths = face_reference_paths
         self.face_ensemble = face_ensemble
         self.face_freq_attack = face_freq_attack
         self.face_makeup_attack = face_makeup_attack
@@ -146,23 +151,10 @@ class UAPAttack:
 
         # Pre-load targeted face reference embedding once at init
         if self.face_attack and self.face_mode == "impersonate" and self.face_reference_id:
-            # KNOWN BOUNDARY VIOLATION (tracked, not accidental): see the
-            # identical note in engine/attacks/combined_attack.py.
-            from backend.storage.file_store import file_store
-            from pathlib import Path
-            ref_info = file_store.get_file(self.face_reference_id)
-            if ref_info:
-                emb_path = Path(ref_info["path"]).with_suffix(".pt")
-                if emb_path.exists():
-                    self._cached_ref_embedding = torch.load(
-                        str(emb_path), map_location=self.device,
-                        weights_only=True,
-                    )
-                    self._face_targeted = True
-                    logger.info(
-                        f"UAP targeted face: pre-loaded reference embedding "
-                        f"from {emb_path} (shape={self._cached_ref_embedding.shape})"
-                    )
+            self._cached_ref_embedding = face_reference.load_embedding(
+                self.face_reference_id, self.face_reference_paths, self.device, torch
+            )
+            self._face_targeted = self._cached_ref_embedding is not None
 
         self.target_features = None
         self.original_features = None
@@ -176,12 +168,11 @@ class UAPAttack:
     def _load_reference_face_crop(self, face_mean, face_std):
         """Load reference face image, detect face, and return normalized crop tensor."""
         try:
-            from backend.storage.file_store import file_store
-            from pathlib import Path
-            ref_info = file_store.get_file(self.face_reference_id)
-            if not ref_info:
+            ref_path = face_reference.image_path(
+                self.face_reference_id, self.face_reference_paths
+            )
+            if not ref_path:
                 return None
-            ref_path = ref_info["path"]
             ref_img = cv2.imread(ref_path)
             if ref_img is None:
                 return None
@@ -489,18 +480,12 @@ class UAPAttack:
             if self._cached_ref_embedding is not None:
                 original_face_features = self._cached_ref_embedding
             elif self.face_mode == "impersonate" and self.face_reference_id:
-                # Fallback: try loading from disk
-                from backend.storage.file_store import file_store
-                from pathlib import Path
-                ref_info = file_store.get_file(self.face_reference_id)
-                if ref_info:
-                    emb_path = Path(ref_info["path"]).with_suffix(".pt")
-                    if emb_path.exists():
-                        original_face_features = torch.load(
-                            str(emb_path), map_location=self.device,
-                            weights_only=True,
-                        )
-                        self._face_targeted = True
+                # Second chance: init already tried, so reaching here means it
+                # found nothing.
+                original_face_features = face_reference.load_embedding(
+                    self.face_reference_id, self.face_reference_paths, self.device, torch
+                )
+                self._face_targeted = original_face_features is not None
 
             # Untargeted mode (or fallback): extract from video's own face
             if original_face_features is None:

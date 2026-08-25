@@ -37,15 +37,19 @@ configured manifest as "the active release" and drops
 `backend/models/artifact_repository.py::record_worker_state` for the shape
 the Go side needs to persist).
 
-The `face_mode="impersonate"` reference-face lookup
-(`engine/attacks/{combined_attack,uap_attack}.py`) has the same kind of gap,
-flagged inline where it lives.
+The `face_mode="impersonate"` reference-face lookup used to have the same
+kind of gap. It does not any more: the control plane puts the reference's
+object keys in the job config, `_stage_face_reference` below brings them down
+next to the video, and `engine/attacks/face_reference.py` resolves from those
+paths — the `file_store` import survives there only for the desktop build,
+which has a local store and no control plane.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import tempfile
 import urllib.error
@@ -62,6 +66,8 @@ from engine.media_tasks import run_media_task
 from engine.models.worker_readiness import prepare_worker_models
 from engine.pipeline.orchestrator import ProgressSink, run_pipeline
 from engine.storage.object_store import ObjectStore
+
+logger = logging.getLogger(__name__)
 
 # Mirrors backend/core/execution_policy.py's per-module resource profiles —
 # kept as a separate, small, engine-local map rather than importing that
@@ -276,6 +282,47 @@ def _output_path(job: Job, results: dict) -> Path:
     return job.output_image_path if is_image else job.output_video_path
 
 
+def _stage_face_reference(config: dict, store, workspace: Path) -> None:
+    """Bring an impersonation reference down next to the video.
+
+    `face_mode="impersonate"` needs the embedding the reference-face task
+    produced, and the ensemble path needs the photo itself. The control plane
+    puts both object keys in the config, because a worker holding no database
+    credentials cannot look up where an upload lives — and until this existed
+    the attacks tried to, through a module a DB-less worker has no business
+    importing (see engine/attacks/face_reference.py).
+
+    A key that will not download is not fatal. The attack falls back to the
+    untargeted mode it would have used with no reference at all, which is a
+    weaker result rather than a lost job.
+    """
+    keys = {
+        "embedding": config.get("face_reference_embedding_key"),
+        "image": config.get("face_reference_image_key"),
+    }
+    if not any(keys.values()):
+        return
+
+    paths = {}
+    for name, key in keys.items():
+        if not key:
+            continue
+        destination = workspace / f"face-reference-{name}{Path(key).suffix}"
+        try:
+            store.download_file(key, destination)
+        except Exception as error:
+            # Logged, not raised: see the docstring.
+            logger.warning(
+                "Could not stage the %s of face reference %s: %s: %s",
+                name, key, type(error).__name__, error,
+            )
+            continue
+        paths[name] = str(destination)
+
+    if paths:
+        config["face_reference_paths"] = paths
+
+
 def _run_job(*, job_id: str, owner_id: str, video_id: str, input_key: str, config: dict, attempt: int, worker_id: str) -> dict:
     sink = _progress_sink(worker_id)
     store = ObjectStore.from_environment()
@@ -286,6 +333,7 @@ def _run_job(*, job_id: str, owner_id: str, video_id: str, input_key: str, confi
         )
         source = Path(workspace) / "input"
         store.download_file(input_key, source)
+        _stage_face_reference(job.config, store, Path(workspace))
 
         try:
             results = run_pipeline(job, str(source), progress_sink=sink)

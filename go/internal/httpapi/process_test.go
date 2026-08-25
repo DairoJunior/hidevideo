@@ -10,6 +10,7 @@ import (
 	"github.com/DairoJunior/hidevideo/go/internal/dispatch"
 
 	"github.com/DairoJunior/hidevideo/go/internal/jobs"
+	"github.com/DairoJunior/hidevideo/go/internal/mediatasks"
 	"github.com/DairoJunior/hidevideo/go/internal/uploads"
 	"github.com/DairoJunior/hidevideo/go/internal/users"
 )
@@ -623,5 +624,102 @@ func TestProcessRefusesAnUnvalidatedUpload(t *testing.T) {
 				t.Errorf("a file being validated should say so: %q", detail)
 			}
 		})
+	}
+}
+
+// --- the impersonation reference ------------------------------------------
+
+// referenceHarness wires process plus the media-task ledger, with an image the
+// caller owns standing in for the reference photo.
+func referenceHarness(t *testing.T, user users.User) (*harness, *fakeEnqueuer, *fakeMediaTasks) {
+	t.Helper()
+	h := newAuthHarness(t, user)
+	enqueue := &fakeEnqueuer{jobID: testJobUUID}
+	store := &fakeUploads{byID: map[string]uploads.Record{
+		testVideoID: {UploadID: testVideoID, OwnerID: user.ID, Kind: "video", State: "available"},
+		testRefID: {
+			UploadID: testRefID, OwnerID: user.ID, Kind: "image", State: "available",
+			ObjectKey: "uploads/o/r/original.jpg",
+		},
+	}}
+	tasks := newFakeMediaTasks()
+	withProcess(t, h, enqueue, store)
+	h.server.mediaTasks = tasks
+	h.handler = h.server.Handler()
+	return h, enqueue, tasks
+}
+
+const testRefID = "b2c3d4e5-6f70-4811-9223-334455667788"
+
+func impersonateBody() map[string]any {
+	return map[string]any{
+		"video_id": testVideoID, "hide_mode": "hide_video_1",
+		"face_attack": true, "face_mode": "impersonate",
+		"face_reference_id": testRefID,
+	}
+}
+
+// The whole point of resolving here: a worker holds no database credentials,
+// so where the reference lives has to travel with the job.
+func TestProcessPutsTheReferenceKeysInTheConfig(t *testing.T) {
+	user := grantedUser(t, "hide_video_1")
+	h, enqueue, tasks := referenceHarness(t, user)
+	tasks.seed(mediatasks.Record{
+		ID: testMediaTaskID, OwnerID: user.ID, Kind: mediatasks.KindReferenceFace,
+		State:  mediatasks.StateCompleted,
+		Result: map[string]any{"object_key": "media/o/r/embedding.pt"},
+	}, mediatasks.KindReferenceFace+":uploads/o/r/original.jpg")
+
+	res, _ := h.call(t, http.MethodPost, "/api/process", impersonateBody(),
+		withCookie("adv_session", h.token(t, user, nil)))
+
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", res.StatusCode)
+	}
+	if enqueue.last.Config["face_reference_embedding_key"] != "media/o/r/embedding.pt" {
+		t.Errorf("embedding key: %v", enqueue.last.Config["face_reference_embedding_key"])
+	}
+	// The photo travels too: the ensemble path crops it rather than reading
+	// the embedding.
+	if enqueue.last.Config["face_reference_image_key"] != "uploads/o/r/original.jpg" {
+		t.Errorf("image key: %v", enqueue.last.Config["face_reference_image_key"])
+	}
+}
+
+// Refused rather than run untargeted. The user chose to impersonate a specific
+// face, and silently doing something else is the worst of the three answers —
+// it is also exactly what used to happen, because the lookup the attacks did
+// could never succeed on a worker.
+func TestProcessRefusesAReferenceWithNoEmbedding(t *testing.T) {
+	user := grantedUser(t, "hide_video_1")
+	h, enqueue, _ := referenceHarness(t, user)
+
+	res, _ := h.call(t, http.MethodPost, "/api/process", impersonateBody(),
+		withCookie("adv_session", h.token(t, user, nil)))
+
+	if res.StatusCode != http.StatusConflict {
+		t.Fatalf("status: got %d, want 409", res.StatusCode)
+	}
+	if enqueue.calls != 0 {
+		t.Error("enqueued a job whose reference was never processed")
+	}
+}
+
+func TestProcessRefusesAReferenceStillBeingProcessed(t *testing.T) {
+	user := grantedUser(t, "hide_video_1")
+	h, enqueue, tasks := referenceHarness(t, user)
+	tasks.seed(mediatasks.Record{
+		ID: testMediaTaskID, OwnerID: user.ID, Kind: mediatasks.KindReferenceFace,
+		State: mediatasks.StateQueued,
+	}, mediatasks.KindReferenceFace+":uploads/o/r/original.jpg")
+
+	res, _ := h.call(t, http.MethodPost, "/api/process", impersonateBody(),
+		withCookie("adv_session", h.token(t, user, nil)))
+
+	if res.StatusCode != http.StatusConflict {
+		t.Fatalf("status: got %d, want 409", res.StatusCode)
+	}
+	if enqueue.calls != 0 {
+		t.Error("enqueued a job whose reference was not ready")
 	}
 }

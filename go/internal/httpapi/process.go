@@ -12,7 +12,9 @@ import (
 	"github.com/DairoJunior/hidevideo/go/internal/execpolicy"
 	"github.com/DairoJunior/hidevideo/go/internal/jobconfig"
 	"github.com/DairoJunior/hidevideo/go/internal/jobs"
+	"github.com/DairoJunior/hidevideo/go/internal/mediatasks"
 	"github.com/DairoJunior/hidevideo/go/internal/uploads"
+	"github.com/DairoJunior/hidevideo/go/internal/users"
 )
 
 // JobDispatcher hands an admitted job to the worker platform and records the
@@ -145,7 +147,7 @@ func (s *Server) handleProcess(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if reference, set := config.OptString("face_reference_id"); set {
-		if !s.faceReferenceIsUsable(r.Context(), reference, user.ID, user.IsAdmin(), w) {
+		if !s.resolveFaceReference(r.Context(), w, config.Values, reference, user) {
 			return
 		}
 	}
@@ -265,12 +267,17 @@ func (s *Server) dispatchJob(r *http.Request, jobID, pool string, upload uploads
 // dispatchDeadline bounds the enqueue plus the state write.
 const dispatchDeadline = 20 * time.Second
 
-// faceReferenceIsUsable checks an impersonation reference belongs to the
-// caller and is actually an image. Writes the response and returns false when
-// it does not.
-func (s *Server) faceReferenceIsUsable(ctx context.Context, referenceID, userID string, isAdmin bool, w http.ResponseWriter) bool {
-	reference, err := s.uploads.GetOwned(ctx, referenceID, userID)
-	if errors.Is(err, uploads.ErrNotFound) && isAdmin {
+// resolveFaceReference checks an impersonation reference and writes into the
+// config where the worker can find it. Writes the response and returns false
+// when the reference cannot be used.
+//
+// The keys are the point. A worker holds no database credentials, so it cannot
+// look up where an upload lives; before this the attacks tried to anyway,
+// through a control-plane module, and on a Beam worker that could only ever
+// have found nothing — an impersonation job would quietly run untargeted.
+func (s *Server) resolveFaceReference(ctx context.Context, w http.ResponseWriter, values map[string]any, referenceID string, user *users.User) bool {
+	reference, err := s.uploads.GetOwned(ctx, referenceID, user.ID)
+	if errors.Is(err, uploads.ErrNotFound) && user.IsAdmin() {
 		reference, err = s.uploads.GetAny(ctx, referenceID)
 	}
 	switch {
@@ -286,6 +293,41 @@ func (s *Server) faceReferenceIsUsable(ctx context.Context, referenceID, userID 
 		writeDetail(w, http.StatusBadRequest, "Invalid face reference")
 		return false
 	}
+	values["face_reference_image_key"] = reference.ObjectKey
+
+	if s.mediaTasks == nil {
+		// No media-task ledger means no embedding was ever produced here. The
+		// image still travels, which is what the ensemble path uses.
+		return true
+	}
+
+	embedding, err := s.mediaTasks.Find(ctx, reference.OwnerID,
+		mediatasks.KindReferenceFace+":"+reference.ObjectKey)
+	switch {
+	case errors.Is(err, mediatasks.ErrNotFound):
+		// Nothing has been asked for. Refused rather than run untargeted: the
+		// user chose to impersonate a specific face, and silently doing
+		// something else is the worst of the three answers.
+		writeDetail(w, http.StatusConflict,
+			"A referência de rosto ainda não foi processada. Envie-a novamente antes de continuar.")
+		return false
+	case err != nil:
+		s.log.Error("could not read the reference-face task", slog.String("error", err.Error()))
+		writeDetail(w, http.StatusInternalServerError, "Could not start processing.")
+		return false
+	}
+	if !embedding.Done() {
+		writeDetail(w, http.StatusConflict,
+			"A referência de rosto ainda está sendo processada. Tente novamente em instantes.")
+		return false
+	}
+	key, _ := embedding.Result["object_key"].(string)
+	if key == "" {
+		writeDetail(w, http.StatusConflict,
+			"Não foi possível usar essa referência de rosto. Envie outra foto.")
+		return false
+	}
+	values["face_reference_embedding_key"] = key
 	return true
 }
 

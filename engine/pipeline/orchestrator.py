@@ -189,6 +189,7 @@ def run_pipeline(
         attack_config["face_feature_weight"] = config.get("face_feature_weight", 0.5)
         attack_config["face_mode"] = config.get("face_mode", "disrupt")
         attack_config["face_reference_id"] = config.get("face_reference_id")
+        attack_config["face_reference_paths"] = config.get("face_reference_paths")
         attack_config["face_ensemble"] = config.get("face_ensemble", False)
         attack_config["face_freq_attack"] = config.get("face_freq_attack", False)
         attack_config["face_makeup_attack"] = config.get("face_makeup_attack", False)
@@ -408,6 +409,7 @@ def run_pipeline(
                 "face_feature_weight": attack_config.get("face_feature_weight", 0.5),
                 "face_mode": attack_config.get("face_mode", "disrupt"),
                 "face_reference_id": attack_config.get("face_reference_id"),
+                "face_reference_paths": attack_config.get("face_reference_paths"),
                 "face_ensemble": attack_config.get("face_ensemble", False),
                 "face_freq_attack": attack_config.get("face_freq_attack", False),
                 "face_makeup_attack": attack_config.get("face_makeup_attack", False),
@@ -721,6 +723,7 @@ def _run_image_pipeline(
         attack_config["face_feature_weight"] = config.get("face_feature_weight", 0.5)
         attack_config["face_mode"] = config.get("face_mode", "disrupt")
         attack_config["face_reference_id"] = config.get("face_reference_id")
+        attack_config["face_reference_paths"] = config.get("face_reference_paths")
         attack_config["face_ensemble"] = config.get("face_ensemble", False)
         attack_config["face_freq_attack"] = config.get("face_freq_attack", False)
         attack_config["face_makeup_attack"] = config.get("face_makeup_attack", False)
