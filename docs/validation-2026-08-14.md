@@ -1,5 +1,14 @@
 # Validação da fase híbrida — 2026-08-14
 
+> **Nota histórica — este é o registro de medição da fase híbrida, de 14 de agosto de 2026.**
+> Tudo aqui foi levantado contra o monólito FastAPI, o frontend legado em `frontend/` e uma
+> RTX A4500 que não está mais no caminho: hoje o processamento roda na Beam
+> (`engine/beam_app.py`, `RTX4090`), a API de controle é o serviço Go em `go/` e a interface é
+> a SPA em `webapp/`. Nada disto foi reexecutado contra esses três — a seção "Cache seguro",
+> por exemplo, descreve `frontend/service-worker.js`, e a SPA não registra service worker
+> nenhum. Portanto isto não vale como aceite do sistema atual. Para o estado corrente, veja
+> `docs/plans/rebuild-spa-go-beam.md`.
+
 ## Cache seguro
 
 - Cache Storage contém somente CSS e JavaScript públicos com hash de conteúdo.

@@ -25,7 +25,64 @@ after a redirect:
 (cd webapp && npm install && HIDEVIDEO_BUCKET_ORIGIN=http://127.0.0.1:9000 npm run build)
 ```
 
-Then start the stack and the control plane, and:
+Then start the stack, and the control plane the edge proxies to. `nginx.conf`
+names it rather than addressing it — `upstream go_control_plane { server
+hv-go-api:8080; }` — so the container has to be called exactly `hv-go-api` and
+sit on the compose network, and it has to be running before nginx starts: an
+`upstream` name is resolved once, at startup, and nginx exits when it cannot be
+resolved. The `resolver` line in the file is there for the one `proxy_pass`
+that takes a variable, not for this.
+
+Its environment is the one `compose.local.yml` gives `local-web`, because both
+stacks read the same variables and have to address the same database and the
+same bucket. `AUTH_SECRET_KEY` above all: sessions are signed with it, and
+behind one edge a cookie minted by Go is presented to Python on the next
+request. Take the values from `.env.local` rather than typing them in, and
+export a `HIDEVIDEO_INTERNAL_API_TOKEN` first — it is not in that file, and any
+string does:
+
+```sh
+docker build -t hidevideo-go-api go/
+
+set -a; . ./.env.local; set +a
+docker run -d --name hv-go-api --restart unless-stopped \
+  --network hidevideo-local_default \
+  -p 127.0.0.1:8090:8080 \
+  -e HIDEVIDEO_ENVIRONMENT=local \
+  -e DATABASE_URL="postgresql+psycopg://hidevideo_local:$POSTGRES_PASSWORD@local-db:5432/hidevideo_local" \
+  -e AUTH_SECRET_KEY="$AUTH_SECRET_KEY" \
+  -e AUTH_COOKIE_SECURE=0 \
+  -e TOTP_ENCRYPTION_KEY="$TOTP_ENCRYPTION_KEY" \
+  -e HIDEVIDEO_INTERNAL_API_TOKEN="$HIDEVIDEO_INTERNAL_API_TOKEN" \
+  -e PUBLIC_BASE_URL=http://127.0.0.1:8081 \
+  -e ADVERSARIAL_VIDEO_ALLOWED_ORIGINS=http://127.0.0.1:8081,http://127.0.0.1:8080 \
+  -e ADVERSARIAL_VIDEO_ALLOWED_HOSTS=127.0.0.1,localhost \
+  -e HIDEVIDEO_DISTRIBUTED_WORKERS=0 \
+  -e HIDEVIDEO_DIRECT_R2_UPLOAD=0 \
+  -e HIDEVIDEO_DESKTOP_PAIRING=0 \
+  -e OBJECT_STORAGE_BACKEND=s3-local \
+  -e R2_ENDPOINT_URL=http://local-object-store:9000 \
+  -e R2_PUBLIC_ENDPOINT_URL=http://127.0.0.1:9000 \
+  -e R2_BUCKET=hidevideo-local \
+  -e R2_REGION=us-east-1 \
+  -e R2_ACCESS_KEY_ID="$LOCAL_S3_ACCESS_KEY" \
+  -e R2_SECRET_ACCESS_KEY="$LOCAL_S3_SECRET_KEY" \
+  hidevideo-go-api
+```
+
+Most of that list exists to satisfy the isolation guard in
+`go/internal/config/config.go`. With `HIDEVIDEO_ENVIRONMENT=local` it refuses to
+start unless the database URL, the bucket endpoints and `PUBLIC_BASE_URL` all
+name a local host, `R2_BUCKET` is exactly `hidevideo-local`,
+`AUTH_COOKIE_SECURE` is `0`, and each of the three feature flags is present and
+set to `0` — unset is a refusal, not a default. `TOTP_ENCRYPTION_KEY` is the one
+that may legitimately be empty: without it an account that has enrolled 2FA
+cannot sign in, and the server warns about that at boot. No Beam variables are
+set, so nothing is dispatched and an admitted job stays `pending`. Nothing here
+migrates anything either — Alembic is still Python's, and `/health/ready`
+reports not-ready when the schema is not on the revision this build expects.
+
+Then the edge itself:
 
 ```sh
 docker run -d --name hv-edge --restart unless-stopped \
@@ -61,8 +118,10 @@ Two ports, on purpose:
 - **<http://127.0.0.1:8080>** — the old `frontend/`, against the same API, so
   the two can be used side by side while the rewrite proceeds.
 
-The two upstreams stay reachable on their own ports (8000 FastAPI, 8090 Go) for
-comparing the same request against both.
+The two upstreams stay reachable on their own ports for comparing the same
+request against both: 8000 is published by `compose.local.yml`, and 8090 is the
+host port the `hv-go-api` run above maps onto that container's 8080 — inside the
+network the edge still reaches it as `hv-go-api:8080`.
 
 `docker rm -f hv-edge hv-bucket` to stop them. Nothing else depends on either.
 
@@ -72,6 +131,25 @@ Rebuilding the SPA needs no restart, but a *changed policy* does:
 `webapp` directory rather than `webapp/out` on purpose — `next build` deletes
 and recreates `out`, and a bind mount of it would keep pointing at the
 directory that was deleted.
+
+One route is split by query string rather than by path, and only on 8080:
+`nginx.conf` maps `$arg_resolution` to an upstream, sending an empty value or
+`original` to Go and everything else to Python. That is the `?resolution=WxH`
+carve-out — the sizes `_VALID_RESOLUTIONS` in `backend/api/routes_export.py`
+accepts, `1080x1920` among them — and it is still Python's because the rescale
+is an inline ffmpeg re-encode (`_rescale_video`) that cannot finish inside the
+plain navigation the download button performs. Go's `/api/export/{job_id}`
+answers 501 and logs a warning if one reaches it anyway, so an edge that has
+drifted from the build shows up as a failed download rather than as a file at
+the wrong size. Port 8081 has no such map, because the SPA never sends
+`resolution` — only `frontend/js/app.js` does — so every export from the SPA
+origin goes to Go.
+
+Expect that route to differ in shape between the two stacks even without the
+parameter: Go answers 302 to a signed bucket URL and never reads the media,
+while Python answers with the bytes, fetching the object to local disk first if
+the result is not already there. `curl -i` against `:8090` and `:8000` shows one
+of each.
 
 ## Exercising the direct upload path
 
