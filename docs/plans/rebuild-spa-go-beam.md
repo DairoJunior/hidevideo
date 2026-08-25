@@ -1100,6 +1100,52 @@ this log.
   manifest entries carry a `url`, it verifies the SHA-256, and it stages the layout
   `seed_local_models.py --source` expects. The gap was in `scripts/`, not in the repository.
 
+- **Merged with `main`, and Phase 4's pairing flow is on Go.**
+
+  `main` had moved 25 commits: a seventh module (HV5, a defensive streaming pipeline with
+  content screening) and a second Next.js app. Both sides had also added a migration numbered
+  **0009**, which would have left Alembic with two heads and `upgrade head` failing outright.
+  main's landed first, so this branch's dispatch migration is renumbered **0010** with
+  `down_revision 0009`; its check constraint is rewritten wholesale, so it now carries both
+  `queued` and `blocked` — listing only its own state would have silently dropped the other and
+  failed the first blocked job written afterwards.
+
+  **The Go stack would have rejected HV5 outright.** The request pattern admitted only
+  `hide_video_[1-4]`, so `/api/process` would have answered 422, and `execpolicy` had no profile
+  for it, which is a 500. Both fixed, along with the twelve `hv5_*` parameters, the cuda pool
+  assignment, the grant list, the config schema and the SPA. Verified differentially: 363 tests,
+  and the failures are the same eight that already fail on `origin/main` in the same container.
+
+  Where the two sides disagreed on masking, main's is stricter and won. `error_for_user` gives a
+  non-admin a whitelisted sentence rather than raw text with the model names masked out, because
+  the shape of `model_artifact_missing:` is informative on its own. Go mirrored the weaker rule
+  after the merge, so the same failed job told a user more when the edge routed to Go than to
+  Python; that is closed, and the public message table is now pinned across the two languages by
+  a test that reads the keys out of `labels.py` rather than copying them.
+
+  **Desktop pairing now serves from Go** — the repository and the seven routes, on the crypto
+  pinned to Python's golden vectors two slices ago. Two deliberate departures. Authorize answers
+  JSON rather than a 303 to the loopback, because the SPA is served under `form-action 'self'`
+  and browsers apply that to redirect targets; the client cannot tell, since it is blocked on its
+  listener and only ever sees the eventual `?code=&state=` GET. And `RevokeRefreshFamily` is
+  scoped to `state='active'`, where Python's is not — theirs can move an already-expired row to
+  `revoked` and lose the record that it simply ran out.
+
+  **Verified against the live database using the desktop client's own crypto**, so a mismatch
+  would surface here rather than in the field: the handshake completes, each of the four proofs
+  fails on its own *without consuming the code*, a replayed code is refused, the issued token
+  authenticates on `/api/auth/me`, refresh rotates, and a replayed refresh token revokes the
+  family with reason `refresh_reuse`. Each distinct reason is logged while the client sees one
+  message.
+
+  Two defects found on the way. Two context keys declared as vars of one empty-struct type
+  compare equal, so adding the claims key silently shadowed the user key and every authenticated
+  handler panicked — caught by the suite, invisible to a build. And `/health/ready` had been
+  reporting `desktop_pairing: false` as a hardcoded literal.
+
+  **Still not done on pairing:** the SPA's authorize screen, and the edge routing `/desktop/*`
+  and `/api/desktop/*` to Go. Python still owns both until then.
+
 - **What is left.** Kept current deliberately: the bullet that used to sit here still said "not
   started: the Next.js SPA", which had been wrong for three slices.
 
