@@ -421,3 +421,39 @@ button.module:focus-visible {
 }
 
 .button-link:hover { text-decoration: none; }
+
+/* --- the operator panel -------------------------------------------------- */
+
+table.grid {
+  width: 100%;
+  margin: 12px 0;
+  border-collapse: collapse;
+  font-size: 13px;
+  /* Wide tables scroll inside their own box rather than the page. */
+  display: block;
+  overflow-x: auto;
+}
+
+table.grid th,
+table.grid td {
+  padding: 6px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+  vertical-align: top;
+}
+
+table.grid th { color: var(--text-dim); font-weight: 500; }
+table.grid tr:last-child td { border-bottom: 0; }
+
+.tag {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 11px;
+}
+
+/* The module checkboxes in a table cell need to wrap rather than stretch it. */
+table.grid .choices { white-space: normal; max-width: 380px; }

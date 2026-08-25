@@ -284,6 +284,85 @@ export interface ProcessResult {
   execution_reasons: string[];
 }
 
+// --- the operator surface -------------------------------------------------
+
+/**
+ * Everything below is admin-only, and the API enforces that on every route.
+ * The client hides it too, which is a courtesy rather than a control: a
+ * regular user who calls these directly is refused with 403 regardless of what
+ * this app chooses to render.
+ */
+
+export interface PoolDepth {
+  pool: string;
+  pending: number;
+  queued: number;
+  processing: number;
+}
+
+export interface ActiveJob {
+  job_id: string;
+  module_id: string;
+  pool: string;
+  worker_id: string;
+  percent: number;
+  attempt: number;
+  started_at: string | null;
+}
+
+export interface QueueStatus {
+  pending_jobs: number;
+  queued_jobs: number;
+  processing_jobs: number;
+  /** Admitted but never handed to a platform — what the reconciler sweeps. */
+  undispatched_jobs: number;
+  pools: PoolDepth[];
+  active: ActiveJob[];
+  oldest_pending_at: string | null;
+  workers: { worker_id: string; active_jobs: number; lease_expires_at: string | null }[];
+}
+
+export interface ModelRelease {
+  id: string;
+  release: string;
+  status: string;
+  active: boolean;
+  artifact_count: number;
+  total_size_bytes: number;
+  created_at: string | null;
+  promoted_at: string | null;
+}
+
+export interface WorkerModel {
+  worker_id: string;
+  model_key: string;
+  version: string;
+  state: string;
+  message: string;
+  verified_at: string | null;
+  last_heartbeat: string | null;
+}
+
+export interface ReleaseEvent {
+  id: number;
+  release_id: string | null;
+  event_type: string;
+  worker_id: string | null;
+  created_at: string | null;
+}
+
+export interface ModelStatus {
+  releases: ModelRelease[];
+  workers: WorkerModel[];
+  events: ReleaseEvent[];
+}
+
+/** The words the API requires, per action. Not a yes/no dialog on purpose. */
+export const RELEASE_CONFIRMATION = {
+  promote: "PROMOVER",
+  rollback: "REVERTER",
+} as const;
+
 export const api = {
   login(username: string, password: string, totpCode?: string): Promise<LoginResult> {
     return request<LoginResult>("/api/auth/login", {
@@ -324,6 +403,67 @@ export const api = {
       method: "POST",
       body: config,
       ...(signal ? { signal } : {}),
+    });
+  },
+
+  // --- admin ---------------------------------------------------------------
+
+  /** Every account. Admin-only, and the API says so on every call. */
+  listUsers(signal?: AbortSignal): Promise<{ users: User[] }> {
+    return request<{ users: User[] }>("/api/auth/users", signal ? { signal } : {});
+  },
+
+  createUser(input: {
+    username: string;
+    password: string;
+    role: "admin" | "user";
+    allowed_modules: ModuleId[];
+  }): Promise<{ user: User }> {
+    return request<{ user: User }>("/api/auth/users", { method: "POST", body: input });
+  },
+
+  /**
+   * Change which modules an account may run.
+   *
+   * An admin's grants are always complete whatever is stored, so this is only
+   * meaningful for a regular user — the screen says as much rather than
+   * offering a control that does nothing.
+   */
+  setUserModules(userId: string, modules: ModuleId[]): Promise<{ user: User }> {
+    return request<{ user: User }>(
+      `/api/auth/users/${encodeURIComponent(userId)}/modules`,
+      { method: "PATCH", body: { allowed_modules: modules } },
+    );
+  },
+
+  deleteUser(userId: string): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>(`/api/auth/users/${encodeURIComponent(userId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  adminQueue(signal?: AbortSignal): Promise<QueueStatus> {
+    return request<QueueStatus>("/api/admin/workers", signal ? { signal } : {});
+  },
+
+  adminModels(signal?: AbortSignal): Promise<ModelStatus> {
+    return request<ModelStatus>("/api/admin/models", signal ? { signal } : {});
+  },
+
+  /**
+   * Change which release the workers run.
+   *
+   * The API additionally requires the acting admin to have a second factor
+   * enrolled and the request to be same-origin; neither is something this
+   * client can satisfy on its own, which is the point.
+   */
+  changeRelease(
+    action: "promote" | "rollback",
+    releaseId: string,
+  ): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>(`/api/admin/models/${action}`, {
+      method: "POST",
+      body: { release_id: releaseId, confirmation: RELEASE_CONFIRMATION[action] },
     });
   },
 

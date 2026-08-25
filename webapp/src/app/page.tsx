@@ -52,6 +52,16 @@ export default function HomePage() {
         <button className="link" type="button" onClick={() => router.push("/process/")}>
           Processar
         </button>
+        {/*
+          Offered only to an admin. Not the access control — the API refuses
+          every route behind it with a 403 — but there is no reason to show a
+          regular user a door that does not open.
+        */}
+        {user.role === "admin" && (
+          <button className="link" type="button" onClick={() => router.push("/admin/")}>
+            Administração
+          </button>
+        )}
         <button
           className="link"
           type="button"
