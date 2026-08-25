@@ -8,8 +8,8 @@ complete**: health, auth, worker callbacks, maintenance mode, and progress/statu
 serve from `go/`. **Phase 2 is effectively closed** — uploads, dispatch, reconciliation,
 downloads and routing all serve from Go; what remains under it (reference-face, compress and
 export rescale as cpu-pool jobs) needs a client that can wait for a job. **Phase 3 is under
-way** — the SPA has its foundation, its upload path and the schema-driven config form;
-progress and comparison/export are next.
+way** — the SPA now carries the whole user-facing loop: sign-in, upload, the schema-driven
+config form, live progress and comparison/export. Admin and desktop-authorize are what is left.
 
 For the dispatch/progress mechanism drawn out — where the queue lives, who may write job state,
 and how the three pools differ — see `docs/architecture/phase0-queue-and-dispatch.html`
@@ -887,6 +887,66 @@ and how the three pools differ — see `docs/architecture/phase0-queue-and-dispa
   **Next in Phase 3:** `useJobProgress` (SSE → WS → poll) and comparison/export, which is what
   turns the queued job this screen produces into something a user can see and download. Then
   admin and desktop-authorize.
+
+- **Phase 3 — watching a job, and getting the file back.** `webapp/src/lib/progress.ts`,
+  `useJobProgress`, and a `/job/` screen that shows progress, then the comparison and the
+  download. This closes the loop the plan set out: login → upload → configure → process → live
+  progress → download, all of it from the SPA.
+
+  **The ladder is SSE → WebSocket → poll**, and the ordering is not arbitrary. SSE is plain
+  HTTP, so it survives an intermediary that will not carry an Upgrade, and `EventSource`
+  reconnects on its own using the `retry:` the server already sends. The WebSocket stays because
+  the API serves it bit-compatibly for the legacy client and because some proxies buffer event
+  streams regardless of `X-Accel-Buffering`. Polling always works and costs a request a second.
+
+  **The demotion rule is the subtle part, and getting it wrong is invisible.** A transport is
+  abandoned only if it *never delivered a frame*. `EventSource` reports the server closing a
+  finished stream as an `error` — which is exactly what happens every time a job completes — so
+  demoting on any error would quietly move every successful job down to polling and nobody would
+  notice, because polling works.
+
+  The screen shows which rung is carrying it, because the three are not equivalent: a bar that
+  looks slow under "consulta periódica" may not be slow at all.
+
+  **Comparison and export are redirects, not streams.** `/api/export/{id}`, `/api/stream/{id}`
+  and `/api/video/original/{id}` each answer 302 to a signed bucket URL, so they belong in an
+  `href` or a `src` and the media never passes through the API. The download is an anchor rather
+  than a fetch for the same reason, and the filename rides inside the signed URL because a
+  redirect cannot set a header. The preview starts as a `<video>` and falls back to an `<img>`:
+  the URL is a redirect, so its content type is not knowable until it has been followed, and the
+  job record does not say which it produced.
+
+  One limitation, stated rather than worked around: the job screen takes the upload id from the
+  URL alongside the job id, because `/api/status` does not report which upload a job ran on and
+  adding it would change a payload the legacy client also reads while both stacks are live.
+  Without it the result is still shown and still downloadable — only the left half of the
+  comparison is missing.
+
+  **The local stack could not show any of this until now, and the fix was already built.** Every
+  export redirect pointed at `local-object-store:9000`, which no browser resolves — the same
+  defect `R2_PUBLIC_ENDPOINT_URL` was added for two slices ago. `deploy/local-edge/bucket.conf`
+  now publishes the object store on loopback with the Host header passed through unchanged (SigV4
+  signs it), the control plane signs against that address, and `HIDEVIDEO_BUCKET_ORIGIN` puts it
+  in `img-src`/`media-src` so the strict CSP does not block the very previews the screen exists
+  to show. All three are in the local-edge README as part of the standard setup.
+
+  **Verified live by running `progress.ts` itself against the stack, once per rung.** A job was
+  queued through the SPA's own upload and process path, then driven by the callbacks a Beam
+  container would post. Each rung delivered `pending 0% → processing 10/45/90% → completed 100%`
+  and stopped on its own; polling coalesced the 45% frame, which is what a one-second interval
+  against 500 ms updates does and is worth knowing before someone reports it as a bug. Node ships
+  no `EventSource`, so the SSE rung ran against a small `fetch`-based shim that exercises the real
+  parsing path — `data:` lines, blank-line framing, comment heartbeats. The WebSocket rung
+  demoted to polling on the first attempt, correctly: node does not send the session cookie on a
+  handshake, the server refused it, and the ladder did exactly what it is for. With the cookie
+  supplied the way a browser supplies it, the socket carried the whole job.
+
+  **And the download works end to end from outside the compose network**: 302 → 200,
+  `Content-Type: image/png`, `Content-Disposition: attachment; filename="approved_spa-sample.png"`
+  with the `filename*=UTF-8''` form beside it, and bytes whose sha256 matched the object exactly.
+
+  **Next:** admin (`/api/admin/{workers,models}`) and desktop-authorize, which is what Phase 4
+  opens with. The Playwright parity suite the plan asks for now has enough screens to compare.
 
 - **Not started:** the Next.js SPA, Fly.io/Beam/Cloudflare Pages deploy config and actual
   account setup, and Phases 3–4 of the strangler cutover. Also still open: the
