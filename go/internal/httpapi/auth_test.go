@@ -102,9 +102,13 @@ type fakeLogins struct {
 	lockErr   error
 	failures  int
 	successes int
+	// keys records the client address the limiter was asked about, so a test
+	// can assert which address a lockout would actually be counted against.
+	keys []string
 }
 
-func (f *fakeLogins) IsLocked(context.Context, string, string) (time.Duration, error) {
+func (f *fakeLogins) IsLocked(_ context.Context, _, ip string) (time.Duration, error) {
+	f.keys = append(f.keys, ip)
 	return f.locked, f.lockErr
 }
 func (f *fakeLogins) RecordFailure(context.Context, string, string) error {

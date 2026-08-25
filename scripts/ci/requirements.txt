@@ -1,0 +1,7 @@
+# Dependencies for the CI review tooling only.
+#
+# Kept out of the application's requirements.txt on purpose: the container that
+# serves traffic has no reason to carry an LLM SDK, and tests/test_dependency_contract.py
+# treats that file as the application's contract. Nothing in backend/, engine/ or
+# go/ imports anything from here.
+anthropic==1.4.0

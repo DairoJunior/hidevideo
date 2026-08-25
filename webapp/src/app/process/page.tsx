@@ -3,7 +3,20 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ConfigForm, ModulePicker } from "@/components/ConfigForm";
-import { ApiError, api, type ProcessResult } from "@/lib/api";
+import {
+  describeRoute,
+  ExecutionRoute,
+  RouteRefusal,
+} from "@/components/ExecutionRoute";
+import { useRouteRecommendation } from "@/hooks/useRouteRecommendation";
+import {
+  ApiError,
+  api,
+  asRouteConflict,
+  type ProcessResult,
+  type RequestedRoute,
+  type RouteConflict,
+} from "@/lib/api";
 import {
   fetchSchema,
   initialValues,
@@ -22,6 +35,12 @@ import { useSession } from "@/lib/session";
  * which modules this account may configure and what each control is called,
  * which is what keeps the real model names out of this bundle entirely. This
  * screen only holds the answers and posts them.
+ *
+ * Where the job runs is not one of those answers — it is not a module
+ * parameter — so the route lives here beside the upload id, and the policy is
+ * asked about it before anything is submitted. A job that cannot run where it
+ * was asked to is refused on this screen, with the policy's own reasons, rather
+ * than after a container has been paid for.
  */
 export default function ProcessPage() {
   const router = useRouter();
@@ -34,6 +53,8 @@ export default function ProcessPage() {
   const [uploadId, setUploadId] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [routeConflict, setRouteConflict] = useState<RouteConflict | null>(null);
+  const [requestedRoute, setRequestedRoute] = useState<RequestedRoute>("auto");
   const [queued, setQueued] = useState<ProcessResult | null>(null);
 
   // The upload to run on travels in the URL, so the page is reloadable and the
@@ -79,6 +100,8 @@ export default function ProcessPage() {
     return schema.modules.find((item) => item.id === selected) ?? null;
   }, [schema, selected]);
 
+  const recommendation = useRouteRecommendation(module?.id ?? null, requestedRoute, values);
+
   const selectModule = useCallback(
     (id: string) => {
       if (schema === null) return;
@@ -90,10 +113,22 @@ export default function ProcessPage() {
       // one from the old one's screen.
       setValues(initialValues(next));
       setSubmitError(null);
+      // A refusal names a module, so it stops meaning anything the moment
+      // another one is picked.
+      setRouteConflict(null);
       setQueued(null);
     },
     [schema],
   );
+
+  // The chosen route survives a change of module on purpose: it is a statement
+  // about this computer, not about the module, and re-answering it for every
+  // module would be asking the same question again.
+  const selectRoute = useCallback((route: RequestedRoute) => {
+    setRequestedRoute(route);
+    setSubmitError(null);
+    setRouteConflict(null);
+  }, []);
 
   const change = useCallback((name: string, value: unknown) => {
     setValues((current) => ({ ...current, [name]: value }));
@@ -103,14 +138,26 @@ export default function ProcessPage() {
     if (module === null) return;
     setSubmitting(true);
     setSubmitError(null);
+    setRouteConflict(null);
     try {
       const result = await api.process({
         ...submittableValues(module, values),
         video_id: uploadId,
         hide_mode: module.id,
+        execution_route: requestedRoute,
       });
       setQueued(result);
     } catch (cause) {
+      // The server evaluates the same policy on the way in, so a route this
+      // screen believed was fine can still be refused here — a slow
+      // recommendation, or a policy that moved between the two calls. Rendered
+      // as the refusal it is, with its reasons, instead of as one line of text
+      // that leaves nothing to act on.
+      const refused = asRouteConflict(cause);
+      if (refused !== null) {
+        setRouteConflict(refused);
+        return;
+      }
       setSubmitError(
         cause instanceof ApiError ? cause.message : "Não foi possível iniciar o processamento.",
       );
@@ -188,6 +235,17 @@ export default function ProcessPage() {
               />
             )}
 
+            {module !== null && (
+              <ExecutionRoute
+                requested={requestedRoute}
+                recommendation={recommendation}
+                disabled={submitting}
+                onSelect={selectRoute}
+              />
+            )}
+
+            {routeConflict !== null && <RouteRefusal conflict={routeConflict} />}
+
             {submitError !== null && (
               <p className="error" role="alert">
                 {submitError}
@@ -205,7 +263,7 @@ export default function ProcessPage() {
                   <dt>Estado</dt>
                   <dd>{queued.status === "queued" ? "Na fila" : "Aguardando distribuição"}</dd>
                   <dt>Execução</dt>
-                  <dd>{queued.execution_route}</dd>
+                  <dd>{describeRoute(queued.execution_route)}</dd>
                 </dl>
                 {queued.execution_reasons.length > 0 && (
                   <ul className="reasons">
@@ -237,10 +295,23 @@ export default function ProcessPage() {
             )}
 
             <div className="actions">
+              {/*
+                Disabled for a refusal, because the same policy answers
+                /api/process and the request would be refused again — but not
+                while a recommendation is in flight: the debounce means that is
+                true for a moment after every keystroke, and a submit button
+                that flickers is worse than one that submits into an answer the
+                server derives for itself anyway.
+              */}
               <button
                 className="primary"
                 type="button"
-                disabled={submitting || uploadId === "" || module === null}
+                disabled={
+                  submitting ||
+                  uploadId === "" ||
+                  module === null ||
+                  recommendation.refusal !== null
+                }
                 onClick={() => void submit()}
               >
                 {submitting ? "Enviando…" : "Processar"}

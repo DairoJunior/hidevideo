@@ -2,27 +2,41 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import {
+  limitSelection,
+  MAX_BATCH_SIZE,
+  useBatchUpload,
+  type BatchController,
+  type BatchItem,
+} from "@/hooks/useBatchUpload";
 import { useUpload } from "@/hooks/useUpload";
 import { api, waitForMediaTask } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { describeFile, formatBytes, UnsupportedFile } from "@/lib/upload";
 
 /**
- * Send a file.
+ * Send a file, or up to twenty of them.
  *
- * The screen has one job and one piece of state, because the interesting part
- * is not the form — it is that the last stretch of the wait has nothing to do
- * with the network. Once the bytes are sent a worker still has to open the
- * file, and a bar sitting at 100% with no explanation is how someone decides
- * the app is broken and reloads.
+ * The interesting part is not the form — it is that the last stretch of the
+ * wait has nothing to do with the network. Once the bytes are sent a worker
+ * still has to open the file, and a bar sitting at 100% with no explanation is
+ * how someone decides the app is broken and reloads.
+ *
+ * One file and many are the same drop zone, and nobody picks a mode first: the
+ * count of what was chosen decides which of the two shapes below is shown. A
+ * single file keeps the panel it always had, facts and compression and a
+ * button into the configure screen, because that panel is about *this* file
+ * and none of it survives being multiplied by twenty.
  */
 export default function UploadPage() {
   const router = useRouter();
   const { user } = useSession();
   const upload = useUpload();
+  const batch = useBatchUpload();
 
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [pickError, setPickError] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
@@ -30,29 +44,43 @@ export default function UploadPage() {
     if (user === null) router.replace("/login/");
   }, [user, router]);
 
-  const choose = useCallback((chosen: File | null) => {
+  const choose = useCallback((chosen: File[]) => {
     setPickError(null);
-    if (chosen === null) {
-      setFile(null);
+    setRefusal(null);
+
+    const only = chosen.length === 1 ? chosen[0] : undefined;
+    if (only !== undefined) {
+      try {
+        // Refuse a file the pipeline cannot read before uploading it, rather
+        // than after. The server checks the same extension and has the last word.
+        describeFile(only);
+        setFiles([only]);
+      } catch (error) {
+        setFiles([]);
+        setPickError(
+          error instanceof UnsupportedFile ? error.message : "Arquivo inválido.",
+        );
+      }
       return;
     }
-    try {
-      // Refuse a file the pipeline cannot read before uploading it, rather
-      // than after. The server checks the same extension and has the last word.
-      describeFile(chosen);
-      setFile(chosen);
-    } catch (error) {
-      setFile(null);
-      setPickError(
-        error instanceof UnsupportedFile ? error.message : "Arquivo inválido.",
-      );
-    }
+
+    // A selection of many is not validated here on purpose. One bad extension
+    // must not empty the picker, and the file it belongs to has a card of its
+    // own to be refused on — see runOne in useBatchUpload.
+    const limited = limitSelection(chosen);
+    setRefusal(limited.refusal);
+    setFiles(limited.files);
   }, []);
+
+  const clear = useCallback(() => {
+    choose([]);
+    if (input.current !== null) input.current.value = "";
+  }, [choose]);
 
   function onDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     setDragging(false);
-    choose(event.dataTransfer.files.item(0));
+    choose([...event.dataTransfer.files]);
   }
 
   if (user === undefined) {
@@ -80,10 +108,24 @@ export default function UploadPage() {
       <main className="page">
         <h2>Enviar arquivo</h2>
         <p className="notice">
-          Vídeos em {".mp4, .avi, .mov, .mkv"} ou imagens em {".jpg, .png"}.
+          Vídeos em {".mp4, .avi, .mov, .mkv"} ou imagens em {".jpg, .png"}. Até{" "}
+          {MAX_BATCH_SIZE} arquivos por vez.
         </p>
 
-        {status === "done" && result !== null ? (
+        {/*
+          Outside the branch below, because the batch panel replaces the picker
+          and this sentence has to outlive it: the five files that were dropped
+          on the floor are still missing from the list the user is now reading.
+        */}
+        {refusal !== null && (
+          <p className="error" role="alert">
+            {refusal}
+          </p>
+        )}
+
+        {batch.status !== "idle" ? (
+          <BatchPanel batch={batch} onFinish={clear} />
+        ) : status === "done" && result !== null ? (
           <section className="panel" aria-live="polite">
             <h3>Arquivo pronto</h3>
             <dl className="facts">
@@ -131,9 +173,8 @@ export default function UploadPage() {
                 className="link"
                 type="button"
                 onClick={() => {
-                  choose(null);
+                  clear();
                   upload.reset();
-                  if (input.current !== null) input.current.value = "";
                 }}
               >
                 Enviar outro
@@ -157,18 +198,24 @@ export default function UploadPage() {
               onDrop={onDrop}
             >
               <label className="dropzone-label" htmlFor="file">
-                {file === null
-                  ? "Escolha um arquivo ou arraste-o para cá"
-                  : `${file.name} · ${formatBytes(file.size)}`}
+                {describeSelection(files)}
               </label>
+              {/*
+                `multiple` on the same input as before, rather than a second
+                one behind a toggle: the browser's picker already lets someone
+                choose one file out of a multiple field, so a mode switch would
+                only be a control that has to be got right before the real one
+                works.
+              */}
               <input
                 id="file"
                 ref={input}
                 className="file-input"
                 type="file"
+                multiple
                 accept=".mp4,.avi,.mov,.mkv,.jpg,.jpeg,.png"
                 disabled={busy}
-                onChange={(event) => choose(event.target.files?.item(0) ?? null)}
+                onChange={(event) => choose([...(event.target.files ?? [])])}
               />
             </div>
 
@@ -218,9 +265,11 @@ export default function UploadPage() {
               <button
                 className="primary"
                 type="button"
-                disabled={file === null || busy}
+                disabled={files.length === 0 || busy}
                 onClick={() => {
-                  if (file !== null) upload.start(file);
+                  const only = files.length === 1 ? files[0] : undefined;
+                  if (only !== undefined) upload.start(only);
+                  else if (files.length > 1) batch.start(files);
                 }}
               >
                 {busy ? "Enviando…" : "Enviar"}
@@ -236,6 +285,183 @@ export default function UploadPage() {
       </main>
     </>
   );
+}
+
+/**
+ * A batch, one card per file.
+ *
+ * Two things this panel deliberately does not have, both decided by the API
+ * rather than by taste.
+ *
+ * There is no batch-wide **Processar**. `POST /api/process` takes `video_id` —
+ * one upload, one module, one set of parameters — so a batch button could only
+ * fan out into twenty separate requests. The version that did that was thrown
+ * away: it queued twenty billable jobs from a click on a screen that had never
+ * shown the config form, and when the eleventh was refused the first ten were
+ * already running with no way to say so. Each finished file carries its own
+ * link into the configure screen instead — the same shape as the legacy batch,
+ * which put its action on each finished card rather than on the batch. A
+ * batch-wide run belongs behind an endpoint that can accept a batch.
+ *
+ * And there is no per-file **Compactar**. Compression is one more worker task
+ * per upload, and its value is the sentence it comes back with: "there was
+ * nothing to save" is an answer somebody reads, file by file. Twenty of them
+ * would queue twenty ffmpeg tasks into the same cpu pool the exports and the
+ * reference faces share, and would double the number of states a card can be
+ * in at exactly the moment this screen's only job is to say plainly which
+ * files landed. A file worth shrinking is worth sending on its own, where the
+ * single-file flow still offers it.
+ */
+function BatchPanel({
+  batch,
+  onFinish,
+}: {
+  batch: BatchController;
+  onFinish: () => void;
+}) {
+  const router = useRouter();
+
+  const done = batch.items.filter((item) => item.status === "done").length;
+  const failed = batch.items.filter(
+    (item) => item.status === "error" || item.status === "cancelled",
+  ).length;
+  const working = batch.status === "working";
+
+  return (
+    <section className="panel">
+      <h3>{batch.items.length} arquivos</h3>
+      {/*
+        One live region for the whole batch, and the per-file reasons below are
+        plain text. Twenty simultaneous role="alert" announcements are not
+        information — this sentence is the one a screen reader needs, and it
+        carries the count that says whether anything went wrong.
+      */}
+      <p className="notice small" role="status">
+        {done} de {batch.items.length} enviados
+        {failed > 0 && ` · ${failed} não ${failed === 1 ? "enviado" : "enviados"}`}
+        {working && " · enviando…"}
+      </p>
+
+      <ul className="batch">
+        {batch.items.map((item) => (
+          <BatchCard
+            key={item.id}
+            item={item}
+            onProcess={(uploadId) =>
+              router.push(`/process/?upload=${encodeURIComponent(uploadId)}`)
+            }
+          />
+        ))}
+      </ul>
+
+      <div className="actions">
+        {working ? (
+          <button className="secondary" type="button" onClick={batch.cancel}>
+            Cancelar
+          </button>
+        ) : (
+          <>
+            {failed > 0 && (
+              <button className="secondary" type="button" onClick={batch.retryFailed}>
+                Tentar de novo ({failed})
+              </button>
+            )}
+            <button
+              className="link"
+              type="button"
+              onClick={() => {
+                batch.reset();
+                onFinish();
+              }}
+            >
+              Enviar outros
+            </button>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * One file's card.
+ *
+ * The id is shown for a finished file for the same reason the single-file
+ * panel shows it: it is the only handle on that upload, and a batch is exactly
+ * the situation where someone needs to paste one into the configure screen by
+ * hand.
+ */
+function BatchCard({
+  item,
+  onProcess,
+}: {
+  item: BatchItem;
+  onProcess: (uploadId: string) => void;
+}) {
+  // Read out to a local, because a narrowing on `item.result` would not hold
+  // inside the click handler — TypeScript has to assume the property changed
+  // between the render and the click.
+  const uploadId = item.result?.uploadId ?? null;
+
+  return (
+    <li className="batch-item">
+      <p className="batch-name">
+        <span>{item.file.name}</span>
+        <span className="notice small">{formatBytes(item.file.size)}</span>
+      </p>
+
+      {item.status === "working" && item.progress !== null && (
+        <>
+          {item.progress.phase === "validating" ? (
+            <progress className="bar" />
+          ) : (
+            <progress
+              className="bar"
+              value={item.progress.uploadedBytes}
+              max={item.progress.totalBytes}
+            />
+          )}
+          <p className="notice small">
+            {describePhase(item.progress.phase)}
+            {item.progress.phase !== "validating" &&
+              ` ${Math.round(item.progress.percent)}%`}
+          </p>
+        </>
+      )}
+
+      {item.status === "queued" && <p className="notice small">Na fila…</p>}
+      {item.status === "working" && item.progress === null && (
+        <p className="notice small">{describePhase("preparing")}</p>
+      )}
+      {item.status === "cancelled" && <p className="notice small">Cancelado.</p>}
+
+      {item.status === "error" && item.error !== null && (
+        <p className="error">{item.error}</p>
+      )}
+
+      {item.status === "done" && uploadId !== null && (
+        <>
+          <p className="notice small">
+            Enviado · <code>{uploadId}</code>
+          </p>
+          <div className="actions">
+            <button className="secondary" type="button" onClick={() => onProcess(uploadId)}>
+              Processar
+            </button>
+          </div>
+        </>
+      )}
+    </li>
+  );
+}
+
+/** What the drop zone's label says about what is currently chosen. */
+function describeSelection(files: File[]): string {
+  const only = files.length === 1 ? files[0] : undefined;
+  if (only !== undefined) return `${only.name} · ${formatBytes(only.size)}`;
+  if (files.length === 0) return "Escolha um arquivo ou arraste-o para cá";
+  const total = files.reduce((sum, file) => sum + file.size, 0);
+  return `${files.length} arquivos · ${formatBytes(total)}`;
 }
 
 /**

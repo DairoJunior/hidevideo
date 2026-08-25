@@ -1321,10 +1321,24 @@
             window.location.href = '/login';
         });
 
-        if ('serviceWorker' in navigator && (window.isSecureContext || location.hostname === '127.0.0.1' || location.hostname === 'localhost')) {
-            navigator.serviceWorker.register('/service-worker.js', { scope: '/' }).catch(error => {
-                console.warn('Cache seguro indisponível:', error);
-            });
+        // The caching service worker is gone, and this page must not bring it
+        // back. Two reasons. The registration outlives this page, so a browser
+        // that loads the old UI once keeps being served the old shell after the
+        // cutover — the failure webapp/public/service-worker.js exists to undo.
+        // And that file now answers at this same URL: registering it from here
+        // would install a worker whose entire job is to unregister itself and
+        // reload the page, i.e. a reload loop instead of a cache.
+        //
+        // So this only undoes what an earlier visit installed. Unregister
+        // first, then purge: the old worker keeps controlling this document
+        // until it unloads, and a fetch it intercepts in the meantime would
+        // write the cache straight back.
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.getRegistrations()
+                .then(registrations => Promise.all(registrations.map(registration => registration.unregister())))
+                .then(() => 'caches' in window ? caches.keys() : [])
+                .then(keys => Promise.all(keys.map(key => caches.delete(key))))
+                .catch(() => { /* nothing installed, nothing to undo */ });
         }
     </script>
     <script src="/js/hv4.js?v=05459e258e74"></script>

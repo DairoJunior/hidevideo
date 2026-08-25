@@ -149,6 +149,7 @@ function AdminPanel() {
           onDelete={(id) => act(() => api.deleteUser(id))}
           onCreate={(input) => act(() => api.createUser(input))}
         />
+        <LegacySection />
       </main>
     </>
   );
@@ -504,6 +505,55 @@ function AccountsSection({
         >
           Criar
         </button>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The door to the old UI, which is kept at `/legacy/` for comparison.
+ *
+ * The flag that decides whether that address answers is not, and cannot be,
+ * in this app. The legacy pages are HTML that FastAPI serves; the check has to
+ * happen where they are served, or the pages are readable by anyone who types
+ * the path whatever this bundle renders. There is also nothing to read it
+ * from: the API has no endpoint that reports feature flags, and adding one so
+ * the client could hide a link would be publishing the flag to everybody in
+ * order to keep it quiet.
+ *
+ * So this offers the door only to an admin — the one signal the session
+ * carries — and says plainly that it may not open. An admin who sees a 404
+ * has learned the true thing: the flag is off in this environment.
+ */
+function LegacySection() {
+  return (
+    <section className="panel">
+      <h3>Interface antiga</h3>
+      <p className="notice">
+        A interface anterior continua publicada em <code>/legacy/</code> para comparação e como
+        alternativa enquanto a migração termina. Quem serve aquelas páginas é quem decide se elas
+        existem: com a flag desligada neste ambiente, o endereço responde 404 — inclusive para um
+        administrador.
+      </p>
+      <div className="actions">
+        {/*
+          An anchor, not `router.push`: /legacy/ is another application and is
+          not part of this export, so the client router would resolve it inside
+          the bundle and land on the 404 page instead of leaving.
+
+          A new tab because the point of keeping it is comparing the two, and a
+          comparison you cannot put side by side is not one. `rel="noopener"`
+          because the old app shares this origin, which is precisely what would
+          let it reach back through `window.opener` and drive this window.
+        */}
+        <a
+          className="secondary button-link"
+          href="/legacy/"
+          target="_blank"
+          rel="noopener"
+        >
+          Abrir a interface antiga
+        </a>
       </div>
     </section>
   );

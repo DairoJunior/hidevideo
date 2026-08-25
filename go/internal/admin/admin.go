@@ -17,6 +17,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/DairoJunior/hidevideo/go/internal/ids"
 )
 
 // ErrNotFound means the release does not exist. Distinguished so a route can
@@ -300,6 +302,141 @@ func (s *Store) ModelStatus(ctx context.Context) (ModelStatus, error) {
 	}
 
 	return status, nil
+}
+
+// --- worker readiness reports ---------------------------------------------
+
+// WorkerStates are the states worker_model_inventory admits.
+//
+// Mirrors WORKER_STATES in backend/models/artifact_repository.py and the
+// ck_worker_model_inventory_state check migration 0008 wrote. Exported because
+// the route that takes a worker's report is the thing that has to refuse an
+// unknown state before Postgres does: a check-constraint violation arrives as
+// an opaque write failure, which tells a worker author nothing.
+var WorkerStates = []string{
+	"starting", "syncing", "verifying", "warming", "ready", "degraded", "blocked",
+}
+
+// IsWorkerState reports whether a state is one of them, the way Python's
+// validate_worker_state does before it builds its insert.
+func IsWorkerState(state string) bool {
+	for _, known := range WorkerStates {
+		if state == known {
+			return true
+		}
+	}
+	return false
+}
+
+// WorkerModelReport is one artifact's readiness as one worker sees it.
+//
+// Verified is separate from State rather than folded into it because the
+// timestamp is stamped on this side: a container's clock is not something an
+// operator should be sorting a rollout by, and the worker knows only whether
+// it got as far as verifying the bytes.
+type WorkerModelReport struct {
+	ModelKey       string
+	Version        string
+	State          string
+	Message        string
+	ObservedSHA256 string
+	Verified       bool
+}
+
+// WorkerModelOutcome is what the reporting worker is told back.
+//
+// ReleaseActive is the part it acts on. A container reporting against a
+// release this control plane has retired has synced weights nobody asked for,
+// and it is the only party that can decline to claim tasks over them — so it
+// is told, rather than having its report refused. The rows are written either
+// way: an inventory that hides the container running the wrong release is
+// exactly the blindness the table exists to remove.
+type WorkerModelOutcome struct {
+	Recorded      int
+	ReleaseActive bool
+}
+
+// RecordWorkerModels writes one worker's readiness report.
+//
+// These are the same rows PostgresModelRepository.record_worker_state writes,
+// down to the clamps the route applies before calling this — the operator
+// panel reads worker_model_inventory without knowing which stack produced a
+// row, so "worker X is warming open-nsfw-weights" has to mean the same thing
+// whether it came from a Postgres-lease worker or from a Beam container that
+// holds no database credentials at all.
+//
+// The whole report is one statement, not a loop: a container's warming pass
+// covers every artifact its pool needs, and a half-written pass would show as
+// a worker that is warming some weights and has never heard of the rest.
+//
+// The conflict target is (worker_id, model_key), which is what
+// uq_worker_model_inventory constrains: a container that restarts and reports
+// again, or a Beam task whose on_start ran twice, must move the row it already
+// owns rather than add a second one — the row is per worker per artifact, and
+// two rows for one pair would make the panel's counts meaningless. `id` is
+// deliberately left out of the update, as Python leaves it out of its `set_`:
+// a re-report is the same row saying something new.
+func (s *Store) RecordWorkerModels(ctx context.Context, workerID, release string, reports []WorkerModelReport) (WorkerModelOutcome, error) {
+	// Resolved by name rather than taken as an id, because a worker holds no
+	// database credentials and has never seen a release's uuid — it knows the
+	// release string its manifest was built for, and nothing else.
+	var releaseID string
+	var active bool
+	err := s.pool.QueryRow(ctx,
+		`select id::text, active from hidevideo.model_releases where release = $1`,
+		release).Scan(&releaseID, &active)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return WorkerModelOutcome{}, ErrNotFound
+	}
+	if err != nil {
+		return WorkerModelOutcome{}, fmt.Errorf("admin: release lookup: %w", err)
+	}
+
+	rowIDs := make([]string, len(reports))
+	keys := make([]string, len(reports))
+	versions := make([]string, len(reports))
+	checksums := make([]string, len(reports))
+	states := make([]string, len(reports))
+	messages := make([]string, len(reports))
+	verified := make([]bool, len(reports))
+	for i, report := range reports {
+		id, err := ids.New()
+		if err != nil {
+			return WorkerModelOutcome{}, fmt.Errorf("admin: worker report id: %w", err)
+		}
+		rowIDs[i] = id
+		keys[i] = report.ModelKey
+		versions[i] = report.Version
+		checksums[i] = report.ObservedSHA256
+		states[i] = report.State
+		messages[i] = report.Message
+		verified[i] = report.Verified
+	}
+
+	tag, err := s.pool.Exec(ctx, `
+		insert into hidevideo.worker_model_inventory
+			(id, worker_id, release_id, model_key, version, observed_sha256,
+			 state, message, verified_at, last_heartbeat)
+		select report.id::uuid, $1, $2::uuid, report.model_key, report.version,
+		       nullif(report.observed_sha256, ''), report.state, report.message,
+		       case when report.verified then now() end, now()
+		  from unnest($3::text[], $4::text[], $5::text[], $6::text[], $7::text[],
+		              $8::text[], $9::bool[])
+		    as report(id, model_key, version, observed_sha256, state, message, verified)
+		on conflict (worker_id, model_key) do update
+		   set release_id      = excluded.release_id,
+		       version         = excluded.version,
+		       observed_sha256 = excluded.observed_sha256,
+		       state           = excluded.state,
+		       message         = excluded.message,
+		       verified_at     = excluded.verified_at,
+		       last_heartbeat  = excluded.last_heartbeat`,
+		workerID, releaseID, rowIDs, keys, versions, checksums, states, messages, verified)
+	if err != nil {
+		return WorkerModelOutcome{}, fmt.Errorf("admin: worker inventory: %w", err)
+	}
+
+	return WorkerModelOutcome{Recorded: int(tag.RowsAffected()), ReleaseActive: active}, nil
 }
 
 // Promote makes one release the active one.

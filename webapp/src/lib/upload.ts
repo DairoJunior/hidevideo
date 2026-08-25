@@ -760,6 +760,32 @@ export async function abortUpload(
   }
 }
 
+/**
+ * Forget that a file could be resumed.
+ *
+ * Releasing an upload leaves its row behind in `deleted` with its idempotency
+ * key still on it, so a client that kept the key would hand it back to
+ * `start`, be given the dead upload, and fail on the first part it tried to
+ * sign. Whoever releases an upload has to forget the key in the same breath —
+ * otherwise choosing the same file again in the same tab is broken until the
+ * tab is closed.
+ */
+export function forgetResume(file: File): void {
+  clearResume(file);
+}
+
+/**
+ * Every failure this module produces already carries a sentence meant for a
+ * person — the API's `detail`, the worker's rejection reason, the
+ * unsupported-format message. Only a genuinely unknown throw needs one
+ * invented.
+ */
+export function describeUploadFailure(cause: unknown): string {
+  if (cause instanceof ApiError) return cause.message;
+  if (cause instanceof Error && cause.message !== "") return cause.message;
+  return "Não foi possível enviar o arquivo.";
+}
+
 /** Bytes as something readable, for the one place that shows a file size. */
 export function formatBytes(bytes: number): string {
   const units = ["B", "KB", "MB", "GB"];

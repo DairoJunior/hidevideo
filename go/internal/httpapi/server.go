@@ -55,6 +55,17 @@ type Deps struct {
 	// the routes are not registered at all, which is a stronger default than
 	// registering them and having them fail.
 	Admin AdminStore
+	// WorkerModels is where a model-backed worker reports its readiness. Same
+	// store as Admin in production, and a separate field because it is the
+	// opposite kind of access: a shared-secret write from a container, not a
+	// session-gated read from an operator.
+	WorkerModels WorkerModelInventory
+	// Billing is the Hubla webhook's store. Optional, and gated twice: the
+	// route is registered only when config.HublaConfig is complete, and what it
+	// then does is decided by HIDEVIDEO_BILLING_SHADOW — which defaults to
+	// deriving rather than writing, because billing is the last surface of the
+	// cutover and the one whose mistakes cannot be re-run.
+	Billing BillingWebhook
 	// DesktopRepo is the pairing persistence. The service itself is built
 	// here rather than passed in, because it needs a token minter and the
 	// server is the only thing that can mint one — a caller constructing it
@@ -90,6 +101,8 @@ type Server struct {
 	dispatcher   dispatch.Dispatcher
 	jobsDispatch JobDispatcher
 	admin        AdminStore
+	workerModels WorkerModelInventory
+	billing      BillingWebhook
 	desktop      DesktopPairing
 	users        UserStore
 	logins       LoginGuard
@@ -127,6 +140,8 @@ func New(cfg config.Config, deps Deps) *Server {
 		jobsDispatch: deps.JobsDispatch,
 		users:        deps.Users,
 		admin:        deps.Admin,
+		workerModels: deps.WorkerModels,
+		billing:      deps.Billing,
 		logins:       deps.Logins,
 		sessions:     deps.Sessions,
 		log:          deps.Log,
@@ -167,11 +182,13 @@ func (s *Server) Handler() http.Handler {
 	s.registerRuntimeRoutes(mux)
 	s.registerConfigSchemaRoutes(mux)
 	s.registerAdminRoutes(mux)
+	s.registerBillingRoutes(mux)
 	s.registerDesktopRoutes(mux)
 	s.registerProgressRoutes(mux)
 	s.registerInternalRoutes(mux)
 	s.registerInternalUploadRoutes(mux)
 	s.registerInternalMediaTaskRoutes(mux)
+	s.registerInternalWorkerRoutes(mux)
 
 	// Order matters: the maintenance gate runs before any handler so no route
 	// touches the database while it is unusable, and the security headers wrap

@@ -99,7 +99,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	ip := clientIP(r)
+	ip := s.clientIP(r)
 	username := strings.TrimSpace(body.Username)
 
 	remaining, err := s.logins.IsLocked(ctx, username, ip)

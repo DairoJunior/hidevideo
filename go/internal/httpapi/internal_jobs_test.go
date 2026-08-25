@@ -49,12 +49,23 @@ func (f *fakeJobWriter) Fail(_ context.Context, jobID, workerID, reason string) 
 
 const testToken = "internal-token-for-tests"
 
-func internalServer(t *testing.T, writer JobWriter, token string) http.Handler {
+// internalServer mounts the callback surface with whichever store the caller
+// under test needs behind it. One constructor for the whole /internal family:
+// each of those routes is registered only when its own store is present, so a
+// test that built its own server would be asserting against a router assembled
+// differently from the one the others exercise — which is how "the route is not
+// mounted" and "the route is mounted and refuses" stop being told apart.
+//
+// Readiness and the logger are filled in here because every one of these tests
+// wants the same thing from them: a database that is up, on the revision this
+// build expects, and no output.
+func internalServer(t *testing.T, token string, deps Deps) http.Handler {
 	t.Helper()
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	cfg := config.Config{InternalToken: token, ObjectStorageBackend: "s3-local"}
-	ready := fakeReadiness{db.Readiness{Ready: true, Reason: db.ReasonReady, Revision: "0008"}}
-	return New(cfg, Deps{Readiness: ready, Jobs: writer, Log: log}).Handler()
+	deps.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	deps.Readiness = fakeReadiness{db.Readiness{
+		Ready: true, Reason: db.ReasonReady, Revision: config.ExpectedRevision,
+	}}
+	return New(config.Config{InternalToken: token, ObjectStorageBackend: "s3-local"}, deps).Handler()
 }
 
 func post(t *testing.T, handler http.Handler, path, token, body string) *httptest.ResponseRecorder {
@@ -72,7 +83,7 @@ func post(t *testing.T, handler http.Handler, path, token, body string) *httptes
 // worker silently loses its ability to report anything.
 func TestCallbacksAcceptTheBeamWorkerPayloads(t *testing.T) {
 	writer := &fakeJobWriter{outcome: jobs.Outcome{Applied: true, State: "processing", Progress: 42}}
-	handler := internalServer(t, writer, testToken)
+	handler := internalServer(t, testToken, Deps{Jobs: writer})
 
 	rec := post(t, handler, "/internal/jobs/job-1/progress", testToken,
 		`{"worker_id":"beam-cuda-1","percent":42.5,"stage":"Perturbing frames"}`)
@@ -122,7 +133,7 @@ func TestCallbacksAcceptTheBeamWorkerPayloads(t *testing.T) {
 // must get nowhere.
 func TestCallbacksRequireTheSharedSecret(t *testing.T) {
 	writer := &fakeJobWriter{outcome: jobs.Outcome{Applied: true}}
-	handler := internalServer(t, writer, testToken)
+	handler := internalServer(t, testToken, Deps{Jobs: writer})
 
 	for _, tc := range []struct{ name, token string }{
 		{"no token", ""},
@@ -145,7 +156,7 @@ func TestCallbacksRequireTheSharedSecret(t *testing.T) {
 // A deployment that forgot the secret must not expose an open write path.
 func TestCallbacksFailClosedWithoutAConfiguredToken(t *testing.T) {
 	writer := &fakeJobWriter{outcome: jobs.Outcome{Applied: true}}
-	handler := internalServer(t, writer, "")
+	handler := internalServer(t, "", Deps{Jobs: writer})
 
 	rec := post(t, handler, "/internal/jobs/job-1/progress", "anything",
 		`{"worker_id":"w","percent":10,"stage":"s"}`)
@@ -162,7 +173,7 @@ func TestCallbacksFailClosedWithoutAConfiguredToken(t *testing.T) {
 // would keep retrying.
 func TestLateCallbackForFinishedJobIsNotAnError(t *testing.T) {
 	writer := &fakeJobWriter{outcome: jobs.Outcome{Applied: false, State: "completed", Progress: 100}}
-	handler := internalServer(t, writer, testToken)
+	handler := internalServer(t, testToken, Deps{Jobs: writer})
 
 	rec := post(t, handler, "/internal/jobs/job-1/progress", testToken,
 		`{"worker_id":"w","percent":50,"stage":"late"}`)
@@ -183,7 +194,7 @@ func TestLateCallbackForFinishedJobIsNotAnError(t *testing.T) {
 
 func TestUnknownJobIs404(t *testing.T) {
 	writer := &fakeJobWriter{err: jobs.ErrNotFound}
-	handler := internalServer(t, writer, testToken)
+	handler := internalServer(t, testToken, Deps{Jobs: writer})
 
 	rec := post(t, handler, "/internal/jobs/does-not-exist/progress", testToken,
 		`{"worker_id":"w","percent":1,"stage":"s"}`)
@@ -194,7 +205,7 @@ func TestUnknownJobIs404(t *testing.T) {
 
 func TestMalformedAndOversizedBodiesAreRejected(t *testing.T) {
 	writer := &fakeJobWriter{outcome: jobs.Outcome{Applied: true}}
-	handler := internalServer(t, writer, testToken)
+	handler := internalServer(t, testToken, Deps{Jobs: writer})
 
 	for _, tc := range []struct{ name, body string }{
 		{"not json", `not json at all`},
@@ -218,7 +229,7 @@ func TestMalformedAndOversizedBodiesAreRejected(t *testing.T) {
 
 // GET on a POST-only callback must not be routed.
 func TestCallbacksArePostOnly(t *testing.T) {
-	handler := internalServer(t, &fakeJobWriter{}, testToken)
+	handler := internalServer(t, testToken, Deps{Jobs: &fakeJobWriter{}})
 	req := httptest.NewRequest(http.MethodGet, "/internal/jobs/job-1/progress", nil)
 	req.Header.Set("Authorization", "Bearer "+testToken)
 	rec := httptest.NewRecorder()

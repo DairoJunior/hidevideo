@@ -102,8 +102,13 @@ button.primary:disabled { opacity: 0.55; cursor: default; }
  * The second-rank action: an outline rather than a fill, because these start
  * work that is optional — compacting a file, preparing another resolution —
  * and neither should compete with the button that moves the flow forward.
+ *
+ * The anchor form is here rather than beside `.button-link` so the two ranks
+ * stay defined in one place; two class names outrank `.button-link` on their
+ * own, so the fill it sets is replaced rather than layered over.
  */
-button.secondary {
+button.secondary,
+.button-link.secondary {
   width: auto;
   padding: 9px 18px;
   background: none;
@@ -290,6 +295,36 @@ progress.bar::-moz-progress-bar { background: var(--accent); border-radius: 4px;
 /* Sits under a block that already has bottom margin of its own. */
 .notice.footnote { margin: 14px 0 0; }
 
+/* --- a batch of uploads ---------------------------------------------------
+ *
+ * A list, because that is what it is: the cards are one file each and their
+ * order is the order they were chosen in. Rules rather than boxes, so twenty
+ * of them still read as one panel.
+ */
+
+.batch { list-style: none; margin: 0; padding: 0; }
+
+.batch-item { padding: 10px 0; border-top: 1px solid var(--border); }
+
+.batch-item:first-child { border-top: 0; padding-top: 0; }
+
+.batch-name {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  margin: 0 0 4px;
+  font-size: 13px;
+  /* A long file name wraps instead of widening the panel. */
+  overflow-wrap: anywhere;
+}
+
+.batch-item code { font-size: 12px; overflow-wrap: anywhere; }
+
+/* Tighter than a standalone one: it sits inside a row, not between sections. */
+.batch-item .error { margin: 4px 0 0; }
+.batch-item .actions { margin-top: 8px; }
+
 /* --- the schema-driven config form --------------------------------------- */
 
 .config-group {
@@ -391,6 +426,30 @@ button.module:focus-visible {
   color: var(--text-dim);
   font-size: 13px;
 }
+
+/* --- where the job will run -----------------------------------------------
+ *
+ * A route is a sentence and its working, so it needs a line and a list; the
+ * boxes both of them sit in already exist.
+ */
+
+.route { margin: 0 0 6px; }
+
+/* Inside a refusal the reasons are the refusal, not an aside next to it. */
+.error .reasons { margin-top: 6px; color: inherit; }
+
+/* The client's own declaration, quieter than a group title: the reasons above
+ * it are the part anyone acts on. */
+details.capabilities { margin-top: 12px; }
+details.capabilities > summary { color: var(--text-dim); font-size: 13px; cursor: pointer; }
+details.capabilities[open] > summary { margin-bottom: 8px; }
+
+details.capabilities > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+details.capabilities .facts { margin: 0; }
 
 /* --- watching a job ------------------------------------------------------ */
 

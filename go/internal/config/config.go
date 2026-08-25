@@ -15,11 +15,13 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Hosts the local-isolation guard accepts. Mirrors _LOCAL_HOSTS and
@@ -59,6 +61,13 @@ type Config struct {
 	// what the other considers a session.
 	TokenTTL time.Duration
 
+	// TrustedProxies are the ranges whose forwarded client address may be
+	// believed. Empty — the default — means no forwarded header is read at all
+	// and the login limiter keys on the direct peer, which is what every
+	// deployment did before this setting existed; see httpapi.clientIP for why
+	// the two simpler answers are both wrong in production.
+	TrustedProxies []netip.Prefix
+
 	// Fernet key protecting users.totp_secret_encrypted. Optional: a
 	// deployment with no 2FA enrolled has no secrets to open. When a row does
 	// carry one and this is unset, the read fails closed rather than logging
@@ -78,6 +87,11 @@ type Config struct {
 	// DesktopPairing gates /api/desktop/*, mirroring
 	// backend/config.py. Off means the routes are not registered.
 	DesktopPairing bool
+
+	// Hubla is the billing webhook's environment. Unset means the route is not
+	// registered at all and billing stays whole on Python, which is where the
+	// cutover plan leaves it until a human moves the URL.
+	Hubla HublaConfig
 
 	// Bucket credentials, read from the same R2_* variables the Python app
 	// reads so both stacks address the same objects.
@@ -156,6 +170,60 @@ func (b BeamConfig) Configured() bool {
 	return b.Token != "" && len(b.PoolURLs) > 0
 }
 
+// HublaConfig is the billing webhook's environment, mirroring
+// backend/billing/hubla.py::HublaSettings.from_env.
+type HublaConfig struct {
+	WebhookToken string
+	// ProductPlans maps a Hubla product id to a plan slug. The product ids are
+	// per-deployment and belong in the environment; the slugs are code, and
+	// they are backend/billing/catalog.py's PLANS keys.
+	ProductPlans map[string]string
+
+	// Shadow decides what the webhook does rather than whether it is served,
+	// and it is the one flag in this file that is on unless it is switched off.
+	// Every other flag here defaults to the state that serves less; this one
+	// defaults to the state that *writes* less, because the two mistakes are
+	// not comparable. A deployment that meant to shadow and applied for real
+	// has written subscriptions from a port nobody has diffed yet, and there is
+	// no re-run that repairs a wrong entitlement or an unattributed payment. A
+	// deployment that meant to apply and shadowed has a row saying so.
+	Shadow bool
+}
+
+// hublaTokenMinRunes is the floor HublaSettings.from_env applies. The webhook
+// is a public, unauthenticated-until-this-token endpoint, so a short secret is
+// the only thing between a stranger and a subscription write. Counted in runes
+// because Python counts characters: sixteen emoji are thirty-two bytes and a
+// token Python refuses must not be a token this accepts.
+const hublaTokenMinRunes = 32
+
+// hublaProducts is the environment-to-slug mapping. All three must be present
+// and distinct: a missing one silently sends that plan's payments into
+// unknown_product, and two sharing an id would file one plan's payments under
+// another's.
+var hublaProducts = map[string]string{
+	"HUBLA_PRODUCT_ESSENTIAL":    "essential",
+	"HUBLA_PRODUCT_PROFESSIONAL": "professional",
+	"HUBLA_PRODUCT_SCALE":        "scale",
+}
+
+// Present reports whether anything about billing was configured here. It is
+// what tells "billing is not this deployment's job" apart from "billing was
+// configured and got it wrong", which deserve different log lines.
+func (h HublaConfig) Present() bool {
+	return h.WebhookToken != "" || len(h.ProductPlans) > 0
+}
+
+// Configured is the fail-closed predicate: the route is registered only when
+// every refusal from_env raises is satisfied. Reported rather than fatal,
+// because billing is one surface out of a dozen — refusing to boot over a
+// half-typed HUBLA_* would take auth, uploads and jobs down with it, and the
+// edge is still sending the webhook to Python anyway.
+func (h HublaConfig) Configured() bool {
+	return utf8.RuneCountInString(h.WebhookToken) >= hublaTokenMinRunes &&
+		len(h.ProductPlans) == len(hublaProducts)
+}
+
 // JobConfig bounds how much work one account, and the whole install, may have
 // in flight at once.
 type JobConfig struct {
@@ -195,6 +263,7 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 		InternalToken:     get("HIDEVIDEO_INTERNAL_API_TOKEN"),
 		DirectR2Upload:    get("HIDEVIDEO_DIRECT_R2_UPLOAD") == "1",
 		DesktopPairing:    get("HIDEVIDEO_DESKTOP_PAIRING") == "1",
+		Hubla:             hublaConfig(get),
 		Bucket: BucketConfig{
 			Endpoint:        get("R2_ENDPOINT_URL"),
 			Bucket:          get("R2_BUCKET"),
@@ -211,6 +280,12 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, err
 	}
 	cfg.TokenTTL = ttl
+
+	trusted, err := trustedProxies(get("HIDEVIDEO_TRUSTED_PROXIES"))
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.TrustedProxies = trusted
 
 	uploadCfg, err := uploadConfig(get)
 	if err != nil {
@@ -304,6 +379,50 @@ func tokenTTL(raw string) (time.Duration, error) {
 		return 0, errors.New("config: AUTH_TOKEN_TTL must be a positive number of seconds")
 	}
 	return time.Duration(seconds) * time.Second, nil
+}
+
+// trustedProxies parses HIDEVIDEO_TRUSTED_PROXIES, the ranges whose forwarded
+// client address httpapi.clientIP is allowed to believe.
+//
+// A malformed entry is fatal rather than skipped, because nothing downstream
+// would ever report it: the app would keep serving, every request arriving
+// through that proxy would key on the proxy's own address, and the per-IP half
+// of the login lockout would quietly collapse onto a single bucket shared by
+// the whole internet. That is the exact failure this setting exists to prevent,
+// so a typo has to stop the deploy rather than switch the protection off.
+func trustedProxies(raw string) ([]netip.Prefix, error) {
+	var trusted []netip.Prefix
+	for _, entry := range splitList(raw) {
+		prefix, err := parseTrustedRange(entry)
+		if err != nil {
+			return nil, fmt.Errorf(
+				"config: HIDEVIDEO_TRUSTED_PROXIES entry %q is not a CIDR range or an address", entry)
+		}
+		trusted = append(trusted, prefix)
+	}
+	return trusted, nil
+}
+
+// parseTrustedRange accepts a CIDR range or a bare address.
+//
+// A bare address becomes a single-host range because "10.0.0.7" is what an
+// operator writes for one proxy, and refusing it would push them into
+// appending the "/32" or "/128" that matches the family they happen to be on —
+// a step that is easy to get wrong in a direction nothing here could detect.
+// Masked so a range written with host bits set ("10.0.0.7/8") means the network
+// the operator described rather than a prefix that compares oddly.
+func parseTrustedRange(entry string) (netip.Prefix, error) {
+	if addr, err := netip.ParseAddr(entry); err == nil {
+		// Unmapped first: an operator writing ::ffff:10.0.0.7 means the IPv4
+		// host, and that is the form clientIP reduces a peer to before matching.
+		addr = addr.Unmap()
+		return netip.PrefixFrom(addr, addr.BitLen()), nil
+	}
+	prefix, err := netip.ParsePrefix(entry)
+	if err != nil {
+		return netip.Prefix{}, err
+	}
+	return prefix.Masked(), nil
 }
 
 // Defaults from backend/config.py. Kept in step so a deployment that sets none
@@ -401,6 +520,32 @@ func reconcilerConfig(get func(string) string) (ReconcilerConfig, error) {
 		ValidationTimeout: time.Duration(seconds["HIDEVIDEO_RECONCILE_VALIDATION_SEC"]) * time.Second,
 		Batch:             int(seconds["HIDEVIDEO_RECONCILE_BATCH"]),
 	}, nil
+}
+
+// hublaConfig reads the billing environment.
+//
+// Nothing here is fatal. Python builds these settings per request and answers
+// 503 when they are wrong, which means a half-configured deployment looks
+// healthy and drops payments until somebody reads a log; this reports the
+// state instead and lets the caller refuse to serve the route, the same way an
+// incomplete R2_* configuration refuses to serve direct upload.
+func hublaConfig(get func(string) string) HublaConfig {
+	cfg := HublaConfig{
+		WebhookToken: get("HUBLA_WEBHOOK_TOKEN"),
+		ProductPlans: map[string]string{},
+		// Absent means shadow, and so does every value but an explicit "0" —
+		// see HublaConfig.Shadow. A typo in this variable has to fail safe.
+		Shadow: get("HIDEVIDEO_BILLING_SHADOW") != "0",
+	}
+	// Keyed by product id, as Python's dict is, so two variables carrying the
+	// same id collapse into one entry and Configured() sees a mapping that is
+	// short of the three it needs.
+	for variable, slug := range hublaProducts {
+		if productID := get(variable); productID != "" {
+			cfg.ProductPlans[productID] = slug
+		}
+	}
+	return cfg
 }
 
 func positiveInt(raw string, fallback int64, name string) (int64, error) {

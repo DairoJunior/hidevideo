@@ -285,6 +285,106 @@ export interface ProcessResult {
   execution_reasons: string[];
 }
 
+// --- where a job runs -----------------------------------------------------
+
+/**
+ * The route a person asked for. `auto` is what the API applies to an omitted
+ * key, and what this client sends unless someone chose otherwise.
+ */
+export type RequestedRoute = "auto" | "local" | "cloud";
+
+/**
+ * The route the policy chose. `unavailable` is not a place: it is the refusal
+ * that comes back when local execution was insisted on by a client that cannot
+ * do it, and it arrives with 409 rather than 200.
+ */
+export type SelectedRoute = "local" | "cloud" | "unavailable";
+
+/**
+ * A routing decision, and the policy explaining itself.
+ *
+ * `reasons` is the part worth rendering. Each sentence is one requirement the
+ * local profile failed, written server side in Portuguese, and it names
+ * thresholds this client has no way to know — a browser cannot see how much
+ * VRAM the machine has, which is exactly why the policy is asked instead of
+ * guessed at. They are shown as handed over and never paraphrased here.
+ *
+ * `policy_version` is copied onto the job's config, so a decision can still be
+ * explained after the policy has moved on.
+ */
+export interface RouteDecision {
+  policy_version: number;
+  requested_route: RequestedRoute;
+  selected_route: SelectedRoute;
+  local_supported: boolean;
+  reasons: string[];
+}
+
+/**
+ * A refusal with its reasoning attached: the 409 body that both
+ * `/api/runtime/recommend` and `/api/process` answer with when a module cannot
+ * run where it was asked to.
+ *
+ * It rides inside FastAPI's `detail`, which Go reproduces, so `ApiError`
+ * already carries `message`. This type exists for the half a message cannot
+ * carry — the decision, and with it the reasons that make the refusal
+ * actionable rather than mysterious.
+ */
+export interface RouteConflict {
+  message: string;
+  decision: RouteDecision;
+}
+
+/**
+ * Read a route refusal out of a failed request, or null when that is not what
+ * went wrong.
+ *
+ * Shape-checked rather than trusted on the status alone: 409 is also how a
+ * full queue, an unverified upload and a reference face that has not been
+ * embedded yet answer, and rendering one of those as a routing decision would
+ * put an empty reasons list where an actionable sentence belongs.
+ */
+export function asRouteConflict(cause: unknown): RouteConflict | null {
+  if (!(cause instanceof ApiError) || cause.status !== 409) return null;
+
+  const detail = (cause.body as { detail?: unknown } | null)?.detail;
+  if (typeof detail !== "object" || detail === null) return null;
+
+  const { message, decision } = detail as { message?: unknown; decision?: unknown };
+  if (typeof message !== "string" || message === "") return null;
+  if (typeof decision !== "object" || decision === null) return null;
+  if (!Array.isArray((decision as { reasons?: unknown }).reasons)) return null;
+
+  return { message, decision: decision as RouteDecision };
+}
+
+/**
+ * What a client declares about itself, in the classes the policy compares
+ * against.
+ *
+ * From a browser every number is zero and every list empty. That is the honest
+ * report rather than a gap in the probe: a page cannot measure the machine it
+ * runs on, and the server refuses to describe its own hardware as if it were
+ * the client's. A desktop build measures its own and sends that instead, which
+ * is why this is asked for rather than assumed.
+ */
+export interface CapabilityReport {
+  schema_version: number;
+  /** `web` here; a desktop client reports itself differently. */
+  client_type: string;
+  cpu_class: number;
+  memory_class_gib: number;
+  disk_class_gib: number;
+  /** `unknown` when nothing was detected, which is the web report's only value. */
+  accelerator: string;
+  vram_class_gib: number;
+  ffmpeg: boolean;
+  encoders: string[];
+  /** Which model artifacts are present locally. These are names, so nothing
+   * renders them. */
+  models: string[];
+}
+
 // --- the operator surface -------------------------------------------------
 
 /**
@@ -459,6 +559,46 @@ export const api = {
     return request<ProcessResult>("/api/process", {
       method: "POST",
       body: config,
+      ...(signal ? { signal } : {}),
+    });
+  },
+
+  // --- where a job runs ----------------------------------------------------
+
+  /**
+   * What this client can do, as the policy will read it.
+   *
+   * Worth asking rather than hardcoding "a browser can do nothing": the same
+   * screens run inside the desktop client, which answers this from a real
+   * probe of a real machine.
+   */
+  capabilities(signal?: AbortSignal): Promise<CapabilityReport> {
+    return request<CapabilityReport>(
+      "/api/runtime/capabilities",
+      signal ? { signal } : {},
+    );
+  },
+
+  /**
+   * Ask where a job would run, before anyone pays for a container.
+   *
+   * The module and the requested route are the whole body — no part of the
+   * configuration reaches the policy — so this is cheap, and the answer is
+   * advisory: `/api/process` evaluates the same policy again on the way in, so
+   * nothing can be smuggled past a panel showing something else.
+   *
+   * Answers 409 for a local request this client cannot honour. That is a
+   * refusal to render, not an error to swallow: `asRouteConflict` pulls the
+   * decision out of it.
+   */
+  recommendRoute(
+    moduleId: ModuleId,
+    requestedRoute: RequestedRoute,
+    signal?: AbortSignal,
+  ): Promise<RouteDecision> {
+    return request<RouteDecision>("/api/runtime/recommend", {
+      method: "POST",
+      body: { module_id: moduleId, requested_route: requestedRoute },
       ...(signal ? { signal } : {}),
     });
   },

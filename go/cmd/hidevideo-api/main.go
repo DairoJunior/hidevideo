@@ -19,6 +19,7 @@ import (
 	"github.com/DairoJunior/hidevideo/go/internal/admin"
 	"github.com/DairoJunior/hidevideo/go/internal/authcrypto"
 	"github.com/DairoJunior/hidevideo/go/internal/authstore"
+	"github.com/DairoJunior/hidevideo/go/internal/billing"
 	"github.com/DairoJunior/hidevideo/go/internal/config"
 	"github.com/DairoJunior/hidevideo/go/internal/db"
 	"github.com/DairoJunior/hidevideo/go/internal/desktopauth"
@@ -238,6 +239,36 @@ func run(log *slog.Logger) error {
 			"reference-face stay with the Python app")
 	}
 
+	// Billing, which the plan puts last and behind a second gate. The route is
+	// only mounted when the HUBLA_* environment is complete, and what it then
+	// does is HIDEVIDEO_BILLING_SHADOW's decision — shadow unless explicitly
+	// turned off, so no deployment starts writing subscriptions by accident.
+	var billingStore httpapi.BillingWebhook
+	switch {
+	case !cfg.Hubla.Present():
+		log.Info("no Hubla configuration; the billing webhook stays with the Python app")
+	case !cfg.Hubla.Configured():
+		// Loud, because the variables say an operator meant to enable it: a
+		// short token or an incomplete product mapping would send some plans'
+		// payments into unknown_product and leave the rest unauthenticated.
+		log.Error("HUBLA_* is incompletely configured (a token of at least 32 " +
+			"characters and three distinct product ids are required); the billing " +
+			"webhook will not be served")
+	default:
+		billingStore = billing.NewStore(pool.Pool())
+		if cfg.Hubla.Shadow {
+			log.Info("billing webhook mounted in shadow mode: it records what it " +
+				"would have done and writes no subscription, period or ledger row")
+		} else {
+			// A Warn on the happy path, on purpose. This line is the record of
+			// the moment a human decided the port had been diffed enough.
+			log.Warn("billing webhook is APPLYING: HIDEVIDEO_BILLING_SHADOW is off " +
+				"and this process now writes subscriptions")
+		}
+	}
+
+	adminStore := admin.New(pool.Pool())
+
 	server := &http.Server{
 		Addr: cfg.Addr,
 		Handler: httpapi.New(cfg, httpapi.Deps{
@@ -259,7 +290,12 @@ func run(log *slog.Logger) error {
 			Objects:      objectDeleter(bucket),
 			Dispatcher:   dispatcher,
 			JobsDispatch: jobStore,
-			Admin:        admin.New(pool.Pool()),
+			Admin:        adminStore,
+			// The same store, reached through a different, narrower interface:
+			// one is the operator panel reading, the other is a Beam container
+			// writing its model readiness under the shared secret.
+			WorkerModels: adminStore,
+			Billing:      billingStore,
 			DesktopRepo:  desktopRepo,
 			Users:        users.NewStore(pool.Pool(), totpCipher),
 			Logins:       authstore.NewAttempts(pool.Pool()),

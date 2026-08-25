@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -191,17 +192,146 @@ func (s *Server) requireAdmin(next http.Handler) http.Handler {
 	}))
 }
 
-// clientIP is the address the rate limiter keys on.
+// clientIP is the address the login limiter keys on.
 //
-// Deliberately the direct peer, not a forwarded header: this app terminates
-// behind Cloudflare and Fly, and trusting a client-settable X-Forwarded-For
-// would let an attacker rotate their own lockout key on every attempt. Python
-// uses request.client.host, which is the same thing. When a trusted forwarded
-// header is introduced it belongs here, validated against the proxy's ranges.
-func clientIP(r *http.Request) string {
+// Three-way, because both of the simple answers fail in production. Reading
+// RemoteAddr unconditionally is right only while nothing trustworthy sits in
+// front: behind Cloudflare and Fly every caller shares the edge's address, so
+// the per-IP half of the lockout key collapses onto one bucket and a single
+// attacker either locks out the whole internet or nobody. Trusting a forwarded
+// header unconditionally is worse, because the header is client-settable and an
+// attacker would rotate their own lockout key on every attempt. So a forwarded
+// header counts only when the direct peer is inside config.TrustedProxies, and
+// is ignored entirely otherwise.
+//
+// With no ranges configured this is exactly the previous behaviour — the direct
+// peer, the same thing Python's request.client.host gives — so shipping the
+// setting does not move an existing deployment's lockout keys under it.
+//
+// X-Real-IP is deliberately not read even from a trusted peer. It names only
+// the hop that proxy accepted the connection from, which is what
+// X-Forwarded-For's rightmost entry already says, and a third spelling of the
+// same fact is a third thing that has to keep agreeing with the other two.
+func (s *Server) clientIP(r *http.Request) string {
+	peer := peerAddress(r)
+	if len(s.cfg.TrustedProxies) == 0 {
+		return peer
+	}
+	parsed, err := netip.ParseAddr(peer)
+	if err != nil || !isTrustedProxy(s.cfg.TrustedProxies, parsed) {
+		return peer
+	}
+	if forwarded, ok := forwardedClient(r, s.cfg.TrustedProxies); ok {
+		return forwarded
+	}
+	// A trusted peer that forwarded nothing readable is still a caller, and
+	// keying on its own address is the behaviour this deployment had before the
+	// header was consulted at all — never the empty string, which every caller
+	// on earth would share.
+	return peer
+}
+
+// peerAddress is the direct peer: the answer whenever no header may be believed.
+//
+// RemoteAddr is returned verbatim when it does not split into host and port,
+// because an address this cannot parse is still a better key than the empty
+// string. It is also passed through uncanonicalised, unlike a forwarded entry:
+// Python derives the same key from the same socket for as long as both stacks
+// answer logins, and normalising only one side would give one user two lockout
+// rows.
+func peerAddress(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
 	}
 	return host
+}
+
+// forwardedClient picks the caller out of a trusted proxy's headers, reporting
+// false when nothing there can be believed.
+func forwardedClient(r *http.Request, trusted []netip.Prefix) (string, bool) {
+	// Cloudflare's own header wins when both are present. Cloudflare *sets*
+	// CF-Connecting-IP to the address it accepted the connection from, while it
+	// only *appends* to X-Forwarded-For — so that one arrives still carrying
+	// whatever chain the client invented, and reading it means reasoning about a
+	// list an attacker wrote the front of. When the header the edge owns is
+	// there, there is no list and nothing to reason about.
+	if header := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); header != "" {
+		// Present but unreadable ends the decision here rather than falling
+		// through to the header a client can write: whatever produced garbage in
+		// the edge's own header is not evidence about the caller.
+		addr, ok := parseForwardedAddr(header)
+		if !ok {
+			return "", false
+		}
+		return addr.String(), true
+	}
+
+	// Rightmost, not leftmost. Each hop appends the address it accepted the
+	// connection from, so the last entry was written by our own trusted peer and
+	// the first was written by the client. Walking in from the right and
+	// stepping over the proxies we already know lands on the address the
+	// innermost trusted hop actually saw; everything further left is the
+	// client's to invent, and taking the leftmost is how "X-Forwarded-For:
+	// 1.2.3.4" becomes a fresh lockout key on every attempt.
+	entries := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	for i := len(entries) - 1; i >= 0; i-- {
+		entry := strings.TrimSpace(entries[i])
+		if entry == "" {
+			continue
+		}
+		addr, ok := parseForwardedAddr(entry)
+		if !ok {
+			// The chain ends at the first hop that cannot be read: everything to
+			// its left was written by whoever wrote the unreadable part, so stop
+			// rather than keep walking into entries a client controls.
+			return "", false
+		}
+		if isTrustedProxy(trusted, addr) {
+			continue
+		}
+		return addr.String(), true
+	}
+	// A chain naming nothing but trusted proxies says only that the request came
+	// through our own edge, which the peer already said.
+	return "", false
+}
+
+// parseForwardedAddr reads one hop out of a forwarded header.
+//
+// The value goes through netip rather than being passed along as written:
+// "2001:db8::1" and "2001:0db8:0000:0000:0000:0000:0000:0001" are one host, and
+// a key that kept the spelling would hand an attacker as many lockout buckets as
+// they can spell their address ways. A port is tolerated because some proxies
+// append the source port, and dropping the entry over it would collapse every
+// caller behind that proxy onto the edge's address — the outage the whole
+// setting exists to avoid.
+func parseForwardedAddr(entry string) (netip.Addr, bool) {
+	addr, err := netip.ParseAddr(entry)
+	if err != nil {
+		host, _, splitErr := net.SplitHostPort(entry)
+		if splitErr != nil {
+			return netip.Addr{}, false
+		}
+		if addr, err = netip.ParseAddr(host); err != nil {
+			return netip.Addr{}, false
+		}
+	}
+	// The zone of a link-local address is meaningless in anyone else's
+	// namespace, and keeping it would file one host under several keys.
+	return addr.Unmap().WithZone(""), true
+}
+
+// isTrustedProxy reports whether an address is one of the proxies in front of
+// us. The address is unmapped first because a dual-stack listener reports an
+// IPv4 peer as ::ffff:10.0.0.5, which no IPv4 range would ever contain — and a
+// trusted proxy that failed this test would silently stop being trusted.
+func isTrustedProxy(trusted []netip.Prefix, addr netip.Addr) bool {
+	addr = addr.Unmap()
+	for _, prefix := range trusted {
+		if prefix.Contains(addr) {
+			return true
+		}
+	}
+	return false
 }

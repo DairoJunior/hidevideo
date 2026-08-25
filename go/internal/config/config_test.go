@@ -365,3 +365,136 @@ func TestPublicEndpointIsOptional(t *testing.T) {
 		t.Fatalf("a loopback public endpoint was rejected: %v", err)
 	}
 }
+
+// The shadow flag is the one switch in this file that has to be wrong in the
+// safe direction. A deployment that meant to shadow and applied has written
+// subscriptions nobody has diffed; there is no re-run that repairs that.
+func TestBillingShadowIsOnUnlessItIsExplicitlyTurnedOff(t *testing.T) {
+	for _, value := range []string{"", "1", "true", "shadow", "off", "false"} {
+		env := map[string]string{"HIDEVIDEO_BILLING_SHADOW": value}
+		if !hublaConfig(getter(env)).Shadow {
+			t.Errorf("HIDEVIDEO_BILLING_SHADOW=%q left shadow mode off", value)
+		}
+	}
+	// Only an exact "0" turns it off — the same spelling every other flag in
+	// this file is enabled with, read the same trimmed way.
+	for _, value := range []string{"0", " 0 "} {
+		env := map[string]string{"HIDEVIDEO_BILLING_SHADOW": value}
+		if hublaConfig(getter(env)).Shadow {
+			t.Errorf("HIDEVIDEO_BILLING_SHADOW=%q did not turn shadow mode off", value)
+		}
+	}
+}
+
+// Configured is what registers the route, so it has to refuse everything
+// HublaSettings.from_env refuses: a guessable token, a missing plan, and two
+// products sharing an id — which would file one plan's payments under another.
+func TestBillingIsOnlyConfiguredWhenTheWholeMappingIs(t *testing.T) {
+	complete := map[string]string{
+		"HUBLA_WEBHOOK_TOKEN":        strings.Repeat("t", 32),
+		"HUBLA_PRODUCT_ESSENTIAL":    "hubla-essential",
+		"HUBLA_PRODUCT_PROFESSIONAL": "hubla-professional",
+		"HUBLA_PRODUCT_SCALE":        "hubla-scale",
+	}
+	cfg := hublaConfig(getter(complete))
+	if !cfg.Configured() || !cfg.Present() {
+		t.Fatalf("a complete environment was rejected: %+v", cfg)
+	}
+	if cfg.ProductPlans["hubla-scale"] != "scale" {
+		t.Errorf("product mapping: %v", cfg.ProductPlans)
+	}
+
+	for name, mutate := range map[string]func(map[string]string){
+		"no token":        func(env map[string]string) { delete(env, "HUBLA_WEBHOOK_TOKEN") },
+		"short token":     func(env map[string]string) { env["HUBLA_WEBHOOK_TOKEN"] = strings.Repeat("t", 31) },
+		"missing product": func(env map[string]string) { delete(env, "HUBLA_PRODUCT_SCALE") },
+		"duplicate product": func(env map[string]string) {
+			env["HUBLA_PRODUCT_SCALE"] = env["HUBLA_PRODUCT_ESSENTIAL"]
+		},
+	} {
+		env := map[string]string{}
+		for key, value := range complete {
+			env[key] = value
+		}
+		mutate(env)
+		if hublaConfig(getter(env)).Configured() {
+			t.Errorf("%s: reported as configured", name)
+		}
+	}
+
+	// Nothing set at all is not a misconfiguration: it is a deployment where
+	// billing is Python's job, and it must not be reported as one to fix.
+	if hublaConfig(getter(map[string]string{})).Present() {
+		t.Error("an empty environment reported billing as present")
+	}
+}
+
+// Empty must mean "trust nothing", because that is what every deployment ran
+// before this setting existed. A default that read a header would hand any
+// caller a fresh login-lockout key on the first boot after an upgrade.
+func TestTrustedProxiesAreEmptyByDefault(t *testing.T) {
+	cfg, err := load(lookup(localEnv()))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if len(cfg.TrustedProxies) != 0 {
+		t.Errorf("trusted proxies: got %v, want none", cfg.TrustedProxies)
+	}
+}
+
+// A typo here is the worst kind: the app boots, keeps serving, and quietly
+// keys every caller behind the proxy on the proxy's own address — one lockout
+// bucket for the whole internet, discovered only when somebody is locked out
+// of an account they never touched. So it has to stop the deploy instead.
+func TestAMalformedTrustedProxyRangeRefusesToBoot(t *testing.T) {
+	for _, raw := range []string{
+		"not-an-address",
+		"10.0.0.0/33",
+		"10.0.0.0/",
+		"300.1.1.1",
+		"2001:db8::/129",
+		// Comma-separated, not space-separated: a list that looks right and
+		// parses as one nonsense entry must not be read as its first range.
+		"10.0.0.0/8 192.0.2.0/24",
+		// One good entry does not excuse the other.
+		"10.0.0.0/8,nonsense",
+	} {
+		env := localEnv()
+		env["HIDEVIDEO_TRUSTED_PROXIES"] = raw
+		if _, err := load(lookup(env)); err == nil {
+			t.Errorf("HIDEVIDEO_TRUSTED_PROXIES=%q was accepted", raw)
+		}
+	}
+}
+
+// The forms an operator actually writes. A bare address is one proxy, and a
+// range written with host bits set is the network they described — refusing
+// either would push them into hand-deriving a prefix, which is a step that can
+// go wrong in a direction nothing here could detect.
+func TestTrustedProxyRangesAcceptAnAddressAndNormaliseHostBits(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want string
+	}{
+		{raw: "10.0.0.7", want: "10.0.0.7/32"},
+		{raw: "2001:db8::1", want: "2001:db8::1/128"},
+		{raw: "10.1.2.3/8", want: "10.0.0.0/8"},
+		{raw: "2400:cb00::/32", want: "2400:cb00::/32"},
+		// An IPv4 proxy written in its mapped spelling is the IPv4 host, which
+		// is the form clientIP reduces a peer to before matching.
+		{raw: "::ffff:10.0.0.7", want: "10.0.0.7/32"},
+	}
+	for _, tc := range cases {
+		env := localEnv()
+		env["HIDEVIDEO_TRUSTED_PROXIES"] = tc.raw
+		cfg, err := load(lookup(env))
+		if err != nil {
+			t.Errorf("HIDEVIDEO_TRUSTED_PROXIES=%q: %v", tc.raw, err)
+			continue
+		}
+		if len(cfg.TrustedProxies) != 1 || cfg.TrustedProxies[0].String() != tc.want {
+			t.Errorf("HIDEVIDEO_TRUSTED_PROXIES=%q: got %v, want [%s]",
+				tc.raw, cfg.TrustedProxies, tc.want)
+		}
+	}
+}

@@ -1,0 +1,45 @@
+{
+  "name": "hidevideo-local",
+  "services": {
+    "local-worker": {
+      "build": ".",
+      "restart": "unless-stopped",
+      "depends_on": {
+        "local-db": {"condition": "service_healthy"},
+        "local-object-init": {"condition": "service_completed_successfully"}
+      },
+      "command": ["python", "scripts/local_worker.py"],
+      "environment": {
+        "HIDEVIDEO_ENVIRONMENT": "local",
+        "DATABASE_URL": "postgresql+psycopg://hidevideo_local:${POSTGRES_PASSWORD}@local-db:5432/hidevideo_local",
+        "MIGRATION_DATABASE_URL": "postgresql+psycopg://hidevideo_local:${POSTGRES_PASSWORD}@local-db:5432/hidevideo_local",
+        "HIDEVIDEO_API_BASE_URL": "${HIDEVIDEO_API_BASE_URL:-http://hv-go-api:8080}",
+        "HIDEVIDEO_INTERNAL_API_TOKEN": "${HIDEVIDEO_INTERNAL_API_TOKEN:?missing HIDEVIDEO_INTERNAL_API_TOKEN}",
+        "AUTH_COOKIE_SECURE": "0",
+        "PUBLIC_BASE_URL": "http://127.0.0.1:8000",
+        "ADVERSARIAL_VIDEO_ALLOWED_HOSTS": "127.0.0.1,localhost,local-web,hidevideo-hv5-local",
+        "ADVERSARIAL_VIDEO_ALLOWED_ORIGINS": "http://127.0.0.1:8000,http://localhost:8000",
+        "HIDEVIDEO_DISTRIBUTED_WORKERS": "0",
+        "HIDEVIDEO_DIRECT_R2_UPLOAD": "0",
+        "HIDEVIDEO_DESKTOP_PAIRING": "0",
+        "OBJECT_STORAGE_BACKEND": "s3-local",
+        "R2_ENDPOINT_URL": "http://local-object-store:9000",
+        "R2_BUCKET": "hidevideo-local",
+        "R2_ACCESS_KEY_ID": "${LOCAL_S3_ACCESS_KEY:?missing LOCAL_S3_ACCESS_KEY}",
+        "R2_SECRET_ACCESS_KEY": "${LOCAL_S3_SECRET_KEY:?missing LOCAL_S3_SECRET_KEY}",
+        "R2_REGION": "us-east-1",
+        "MODEL_OFFLINE_REQUIRED": "1",
+        "MODEL_MANIFEST_PATH": "/app/packaging/model_manifest.json",
+        "ADVERSARIAL_VIDEO_MODEL_DIR": "/data/model_weights"
+      },
+      "volumes": [
+        "./scripts:/app/scripts:ro",
+        "./packaging:/app/packaging:ro",
+        "./.local-data/model_weights:/data/model_weights",
+        "hidevideo_local_torch:/data/torch",
+        "hidevideo_local_huggingface:/data/huggingface",
+        "hidevideo_local_cache:/data/cache"
+      ]
+    }
+  }
+}

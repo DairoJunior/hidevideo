@@ -26,23 +26,18 @@ level (the queue-routing/pool-claim level is the Go control plane's job):
              plus media_task_cuda: the reference-face embedding
     whisper  hide_video_4                                          — RTX 4090, Whisper weights only (~215MB)
 
-KNOWN GAP (tracked, not accidental): `_StaticModelRepository` below is a
-placeholder for `prepare_worker_models()`'s `model_repository` parameter,
-which in the legacy Postgres-lease worker (`backend/workers/runner.py`) is a
-`PostgresModelRepository` — a direct DB write, which a DB-less Beam worker
-must never do. Until the Go control plane exposes an HTTP endpoint for
-worker/model-readiness reporting, this container trusts its own locally
-configured manifest as "the active release" and drops
-`record_worker_state()` calls. Wire that endpoint in once it exists (see
-`backend/models/artifact_repository.py::record_worker_state` for the shape
-the Go side needs to persist).
+Model readiness travels the same way as job state: the gated pools sync and
+warm their weights in `on_start` and report each artifact to the control plane
+over HTTP (see `engine/models/readiness_reporter.py`), because the table that
+records it — `worker_model_inventory` — is one no worker here may write to.
 
-The `face_mode="impersonate"` reference-face lookup used to have the same
-kind of gap. It does not any more: the control plane puts the reference's
-object keys in the job config, `_stage_face_reference` below brings them down
-next to the video, and `engine/attacks/face_reference.py` resolves from those
-paths — the `file_store` import survives there only for the desktop build,
-which has a local store and no control plane.
+The `face_mode="impersonate"` reference-face lookup used to reach for the
+database in the same way, a DB-less worker asking where an upload lives. It
+does not any more: the control plane puts the reference's object keys in the
+job config, `_stage_face_reference` below brings them down next to the video,
+and `engine/attacks/face_reference.py` resolves from those paths — the
+`file_store` import survives there only for the desktop build, which has a
+local store and no control plane.
 """
 
 from __future__ import annotations
@@ -63,6 +58,13 @@ from beam import Image, QueueDepthAutoscaler, Volume
 from engine.jobs import Job
 from engine.core.media_inspection import inspect_object
 from engine.media_tasks import run_media_task
+# The readiness reporter lives in engine/models/ rather than beside the other
+# callbacks here because this module cannot be imported without beam-client, a
+# deploy-only dependency (engine/requirements-beam.txt) that is absent from the
+# runtime image and from CI — so a class defined here is a class the test suite
+# skips over. The other callbacks are only ever exercised through tests that
+# already accept that skip; a fail-closed readiness gate should not be.
+from engine.models.readiness_reporter import HttpModelRepository
 from engine.models.worker_readiness import prepare_worker_models
 from engine.pipeline.orchestrator import ProgressSink, run_pipeline
 from engine.storage.object_store import ObjectStore
@@ -77,23 +79,6 @@ POOL_MODULES = {
     "cuda": ("hide_video_1", "hide_video_3", "hide_video_5"),
     "whisper": ("hide_video_4",),
 }
-
-
-class _StaticModelRepository:
-    """Placeholder for `prepare_worker_models()`'s `model_repository` param.
-
-    See the KNOWN GAP note in this module's docstring: a real implementation
-    posts to the Go control plane over HTTP instead of writing to Postgres.
-    """
-
-    def __init__(self, release: str):
-        self._release = release
-
-    def active_release(self) -> dict:
-        return {"id": self._release, "release": self._release}
-
-    def record_worker_state(self, **_kwargs) -> None:
-        pass
 
 
 class HttpCallbackProgressSink(ProgressSink):
@@ -368,17 +353,31 @@ def _run_job(*, job_id: str, owner_id: str, video_id: str, input_key: str, confi
 def _on_start(pool: str):
     """Runs once per container, before it can claim tasks — the fail-closed
     model-readiness gate. Syncs and warms only the artifacts `pool`'s modules
-    need (see `POOL_MODULES` and `ModelManifest.for_modules`).
+    need (see `POOL_MODULES` and `ModelManifest.for_modules`), and reports what
+    it found to the control plane, which is the only record an operator has of
+    what a container is actually running.
+
+    A pool whose modules need no weights (cpu) has nothing to sync and so
+    nothing to report; its absence from the operator panel's inventory is
+    correct rather than a lost callback.
     """
 
     def _start():
         worker_id = os.environ.get("HIDEVIDEO_WORKER_ID", f"beam-{pool}-{uuid.uuid4().hex[:8]}")
         release = os.environ.get("HIDEVIDEO_MODEL_RELEASE", "")
         store = ObjectStore.from_environment()
+        # Indexed, not `.get()`: a container that cannot say whether it is ready
+        # must not start, and a missing callback URL or secret is a deploy
+        # mistake that should surface here rather than as a fleet that silently
+        # reports nothing.
         readiness = prepare_worker_models(
             worker_id=worker_id,
             object_store=store,
-            model_repository=_StaticModelRepository(release),
+            model_repository=HttpModelRepository(
+                base_url=os.environ["HIDEVIDEO_API_BASE_URL"],
+                token=os.environ["HIDEVIDEO_INTERNAL_API_TOKEN"],
+                release=release,
+            ),
             modules=POOL_MODULES[pool],
         )
         if not readiness.ready:

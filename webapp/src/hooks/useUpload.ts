@@ -10,9 +10,10 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError } from "@/lib/api";
 import {
   abortUpload,
+  describeUploadFailure,
+  forgetResume,
   uploadFile,
   type UploadProgress,
   type UploadResult,
@@ -43,7 +44,9 @@ export function useUpload(): UploadController {
   const controller = useRef<AbortController | null>(null);
   // Kept so a cancel can release the upload on the server, not just stop the
   // browser: the two are different things, and only one of them frees quota.
-  const opened = useRef<{ id: string; transport: UploadTransport } | null>(null);
+  // The file travels with it because releasing an upload also has to forget
+  // that it could be resumed.
+  const opened = useRef<{ id: string; transport: UploadTransport; file: File } | null>(null);
   const live = useRef(true);
 
   useEffect(() => {
@@ -71,7 +74,7 @@ export function useUpload(): UploadController {
     void uploadFile(file, {
       signal: attempt.signal,
       onStarted: (id, transport) => {
-        opened.current = { id, transport };
+        opened.current = { id, transport, file };
       },
       onProgress: (update) => {
         if (live.current && !attempt.signal.aborted) setProgress(update);
@@ -88,7 +91,7 @@ export function useUpload(): UploadController {
         // A cancel is not a failure, and the screen has already been put back
         // to idle by whoever asked for it.
         if (cause instanceof DOMException && cause.name === "AbortError") return;
-        setError(messageFor(cause));
+        setError(describeUploadFailure(cause));
         setStatus("error");
       },
     );
@@ -100,7 +103,10 @@ export function useUpload(): UploadController {
 
     const open = opened.current;
     opened.current = null;
-    if (open !== null) void abortUpload(open.id, open.transport);
+    if (open !== null) {
+      void abortUpload(open.id, open.transport);
+      forgetResume(open.file);
+    }
 
     setStatus("idle");
     setProgress(null);
@@ -115,15 +121,4 @@ export function useUpload(): UploadController {
   }, []);
 
   return { status, progress, result, error, start, cancel, reset };
-}
-
-/**
- * Every error this can produce already carries a sentence meant for a person —
- * the API's `detail`, the worker's rejection reason, the unsupported-format
- * message. Only a genuinely unknown throw needs one invented.
- */
-function messageFor(cause: unknown): string {
-  if (cause instanceof ApiError) return cause.message;
-  if (cause instanceof Error && cause.message !== "") return cause.message;
-  return "Não foi possível enviar o arquivo.";
 }

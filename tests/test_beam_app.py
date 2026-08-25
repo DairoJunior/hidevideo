@@ -141,7 +141,18 @@ class PoolModulesTests(unittest.TestCase):
         self.assertNotIn("hide_video_4", beam_app.POOL_MODULES["cpu"])
 
 
+# on_start now reports readiness over HTTP, so it reads the same callback
+# environment the progress and validation callbacks read — and indexes it, so a
+# deploy missing either one fails the gate rather than starting a container that
+# can never say what it is running.
+_CALLBACK_ENV = {
+    "HIDEVIDEO_API_BASE_URL": "http://127.0.0.1:9",
+    "HIDEVIDEO_INTERNAL_API_TOKEN": "secret-abc",
+}
+
+
 class OnStartTests(unittest.TestCase):
+    @patch.dict(os.environ, _CALLBACK_ENV)
     def test_readiness_gate_passes_the_pools_module_subset(self):
         fake_store = MagicMock()
         fake_readiness = MagicMock(ready=True, errors=())
@@ -153,14 +164,26 @@ class OnStartTests(unittest.TestCase):
         _args, kwargs = prep.call_args
         self.assertEqual(kwargs["modules"], beam_app.POOL_MODULES["whisper"])
         self.assertIs(kwargs["object_store"], fake_store)
-        self.assertIsInstance(kwargs["model_repository"], beam_app._StaticModelRepository)
+        # The gate reports to the control plane rather than writing Postgres or
+        # dropping the reports: see engine/models/readiness_reporter.py.
+        self.assertIsInstance(kwargs["model_repository"], beam_app.HttpModelRepository)
         self.assertEqual(result["pool"], "whisper")
 
+    @patch.dict(os.environ, _CALLBACK_ENV)
     def test_blocked_readiness_raises_instead_of_letting_the_container_claim_tasks(self):
         with patch.object(beam_app.ObjectStore, "from_environment", return_value=MagicMock()), \
              patch.object(beam_app, "prepare_worker_models", return_value=MagicMock(ready=False, errors=("boom",))):
             with self.assertRaises(RuntimeError):
                 beam_app._on_start("cpu")()
+
+    def test_a_missing_callback_environment_stops_the_container_starting(self):
+        # A container that cannot reach the control plane's readiness route is
+        # one whose weights nobody can audit; the gate fails on the missing
+        # variable rather than falling back to reporting nothing.
+        with patch.dict(os.environ, {}, clear=True), \
+             patch.object(beam_app.ObjectStore, "from_environment", return_value=MagicMock()):
+            with self.assertRaises(KeyError):
+                beam_app._on_start("cuda")()
 
 
 class TaskQueueDefinitionTests(unittest.TestCase):

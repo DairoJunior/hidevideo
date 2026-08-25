@@ -94,6 +94,25 @@ aparecer, não devolver a resolução errada em silêncio. A SPA nunca manda
 
 ## Rodando localmente
 
+Para subir a arquitetura inteira de uma vez — Postgres, MinIO, Alembic, o
+monólito, o plano de controle, o worker local e a borda — existe um comando:
+
+```bash
+make dev
+```
+
+Ele gera `.env.local` quando falta, acrescenta o `HIDEVIDEO_INTERNAL_API_TOKEN`
+que antes era exportado à mão, constrói a SPA com `HIDEVIDEO_BUCKET_ORIGIN`
+definido, sobe `compose.dev.yml` na ordem que funciona e espera até cada camada
+responder de verdade — não apenas até os contêineres existirem, que é onde as
+duas coisas costumam ser confundidas. No fim ele imprime as URLs e a senha do
+administrador. `docs/local-development.md` explica cada serviço, o que não
+funciona localmente e por quê.
+
+As duas seções abaixo continuam valendo e descrevem pilhas menores: o monólito
+isolado, que é o que prova o isolamento do ambiente, e a sequência manual que
+`deploy/local-edge/README.md` documenta passo a passo.
+
 ### A metade Python
 
 O ambiente local não usa banco, armazenamento, usuários, fila ou sessões de
