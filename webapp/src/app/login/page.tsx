@@ -123,7 +123,7 @@ export default function LoginPage() {
         </button>
 
         {needsCode && (
-          <p className="notice" style={{ marginTop: 14, marginBottom: 0 }}>
+          <p className="notice footnote">
             <button
               className="link"
               type="button"

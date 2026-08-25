@@ -158,3 +158,115 @@ main.page { padding: 24px; max-width: 900px; margin: 0 auto; }
 
 .module h3 { margin: 0 0 4px; font-size: 15px; }
 .module p { margin: 0; color: var(--text-dim); font-size: 13px; }
+
+/* --- upload --------------------------------------------------------------
+ *
+ * No inline styles anywhere: `style-src 'self'` blocks a style attribute just
+ * as it blocks a <style> block, so anything that varies at runtime — a
+ * progress bar's width — has to be an element the browser sizes itself.
+ */
+
+.dropzone {
+  margin-top: 16px;
+  padding: 28px 20px;
+  background: var(--surface);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  text-align: center;
+}
+
+.dropzone.dragging {
+  border-color: var(--accent);
+  background: var(--surface-raised);
+}
+
+.dropzone-label {
+  display: block;
+  color: var(--text-dim);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.dropzone:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/*
+ * The input is the control; it is hidden visually and still focusable, so the
+ * drop zone works from the keyboard. `display: none` would take it out of the
+ * tab order and make the label unusable without a mouse.
+ */
+.file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.panel {
+  margin-top: 16px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.panel h3 { margin: 0 0 12px; font-size: 15px; }
+
+/*
+ * A native <progress>, which needs the appearance reset in every engine before
+ * it can be coloured — hence the two pseudo-elements. An indeterminate bar
+ * (no `value`) keeps the accent fill, which is what the validation wait uses.
+ */
+progress.bar {
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin: 4px 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--surface-raised);
+  color: var(--accent);
+}
+
+progress.bar::-webkit-progress-bar {
+  background: var(--surface-raised);
+  border-radius: 4px;
+}
+
+progress.bar::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 4px;
+}
+
+progress.bar::-moz-progress-bar { background: var(--accent); border-radius: 4px; }
+
+.notice.small { font-size: 12px; margin: 0; }
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.actions button.primary { width: auto; padding: 10px 20px; }
+
+.facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  margin: 0 0 16px;
+  font-size: 13px;
+}
+
+.facts dt { color: var(--text-dim); }
+.facts dd { margin: 0; }
+.facts code { font-size: 12px; word-break: break-all; }
+
+/* Sits under a block that already has bottom margin of its own. */
+.notice.footnote { margin: 14px 0 0; }

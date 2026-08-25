@@ -67,9 +67,14 @@ function messageFrom(body: unknown, status: number): string {
 }
 
 interface RequestOptions {
-  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   /** Sent as JSON. Omit for a request with no body. */
   body?: unknown;
+  /**
+   * Sent as-is, for the one endpoint that takes bytes rather than JSON: the
+   * legacy chunk append. Mutually exclusive with `body`.
+   */
+  bytes?: BodyInit;
   signal?: AbortSignal;
 }
 
@@ -81,7 +86,14 @@ interface RequestOptions {
  * rather than returning a result the caller has to remember to check.
  */
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = "GET", body, signal } = options;
+  const { method = "GET", body, bytes, signal } = options;
+
+  const payload: Pick<RequestInit, "headers" | "body"> =
+    bytes !== undefined
+      ? { headers: { "Content-Type": "application/octet-stream" }, body: bytes }
+      : body === undefined
+        ? {}
+        : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
 
   const init: RequestInit = {
     method,
@@ -90,9 +102,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     // Spread rather than assigned undefined: exactOptionalPropertyTypes draws
     // a distinction between "absent" and "present but undefined", and a
     // Content-Type on a bodyless request is not the same as no header.
-    ...(body === undefined
-      ? {}
-      : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+    ...payload,
     ...(signal ? { signal } : {}),
   };
 
@@ -162,6 +172,105 @@ export function needsSecondFactor(result: LoginResult): result is { twofa_requir
   return "twofa_required" in result;
 }
 
+// --- uploads ---------------------------------------------------------------
+
+/**
+ * Where an upload is. Both transports report the same names, because both
+ * write the same `uploads` row.
+ *
+ * `uploaded_unverified` is the state that shapes the client: completing an
+ * upload assembles the object but does not inspect it. A worker does that, out
+ * of band, and until its verdict lands the file cannot be processed.
+ */
+export type UploadState =
+  | "multipart_uploading"
+  | "multipart_completing"
+  | "uploaded_unverified"
+  | "available"
+  | "rejected"
+  | "deleted";
+
+/**
+ * What a worker measured about the media once it had opened it: dimensions,
+ * duration, frame rate. Left loosely typed because the probe owns the shape
+ * and the screens that show it read named fields defensively.
+ */
+export type MediaInfo = Record<string, unknown>;
+
+/** A part the bucket has already accepted. */
+export interface UploadedPart {
+  part_number: number;
+  etag: string;
+  size?: number;
+}
+
+/** What `start` and the status poll both return. */
+export interface MultipartView {
+  upload_id: string;
+  part_size: number;
+  expected_parts: number;
+  completed_parts: UploadedPart[];
+  state: UploadState;
+  /** Present once the verdict is in and the file was accepted. */
+  media_info?: MediaInfo;
+  /** Present once the verdict is in and the file was refused. */
+  validation_error?: string;
+}
+
+/** One part the browser may PUT straight to the bucket. */
+export interface SignedPart {
+  part_number: number;
+  url: string;
+  expires_in: number;
+}
+
+/**
+ * The answer to completing a multipart upload. `media_info` is deliberately
+ * empty here — the probe has not run yet — so the client polls the status
+ * endpoint until the state settles.
+ */
+export interface MultipartCompletion {
+  upload_id: string;
+  state: UploadState;
+  size: number;
+  media_info: MediaInfo;
+}
+
+/** The legacy chunked upload, which is still what a local stack uses. */
+export interface ResumableStart {
+  upload_id: string;
+  chunk_size: number;
+  committed_offset: number;
+}
+
+export interface ResumableStatus {
+  upload_id: string;
+  filename: string;
+  kind: "video" | "image";
+  size: number;
+  committed_offset: number;
+  expected_size: number;
+  state: UploadState;
+  media_info: MediaInfo;
+}
+
+/**
+ * What the server can do, asked rather than assumed.
+ *
+ * `direct_r2_upload` decides which upload transport this client uses, and it
+ * is genuinely not knowable from here: the flag is off in a local environment
+ * by policy — `engine/environment_policy.py` refuses to start otherwise — and
+ * on in production. Guessing from a status code would mean discovering it by
+ * failing a request first.
+ */
+export interface Readiness {
+  ready: boolean;
+  reason: string;
+  revision: string | null;
+  direct_r2_upload: boolean;
+  desktop_pairing: boolean;
+}
+
 export const api = {
   login(username: string, password: string, totpCode?: string): Promise<LoginResult> {
     return request<LoginResult>("/api/auth/login", {
@@ -180,5 +289,124 @@ export const api = {
 
   me(signal?: AbortSignal): Promise<{ user: User }> {
     return request<{ user: User }>("/api/auth/me", signal ? { signal } : {});
+  },
+
+  /**
+   * Readiness doubles as the capability document. Unauthenticated on purpose —
+   * it is a probe endpoint — so it can be asked before anything else.
+   */
+  readiness(signal?: AbortSignal): Promise<Readiness> {
+    return request<Readiness>("/health/ready", signal ? { signal } : {});
+  },
+
+  // --- direct-to-bucket upload ---------------------------------------------
+
+  multipartStart(
+    input: {
+      filename: string;
+      size: number;
+      media_type: string;
+      kind: "video" | "image";
+      idempotency_key: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<MultipartView> {
+    return request<MultipartView>("/api/multipart/start", {
+      method: "POST",
+      body: input,
+      ...(signal ? { signal } : {}),
+    });
+  },
+
+  multipartStatus(uploadId: string, signal?: AbortSignal): Promise<MultipartView> {
+    return request<MultipartView>(
+      `/api/multipart/${encodeURIComponent(uploadId)}`,
+      signal ? { signal } : {},
+    );
+  },
+
+  multipartSign(
+    uploadId: string,
+    partNumbers: number[],
+    signal?: AbortSignal,
+  ): Promise<{ parts: SignedPart[] }> {
+    return request<{ parts: SignedPart[] }>(
+      `/api/multipart/${encodeURIComponent(uploadId)}/parts/sign`,
+      { method: "POST", body: { part_numbers: partNumbers }, ...(signal ? { signal } : {}) },
+    );
+  },
+
+  multipartComplete(
+    uploadId: string,
+    parts: { part_number: number; etag: string }[],
+    signal?: AbortSignal,
+  ): Promise<MultipartCompletion> {
+    return request<MultipartCompletion>(
+      `/api/multipart/${encodeURIComponent(uploadId)}/complete`,
+      { method: "POST", body: { parts }, ...(signal ? { signal } : {}) },
+    );
+  },
+
+  multipartAbort(uploadId: string): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>(`/api/multipart/${encodeURIComponent(uploadId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  // --- legacy chunked upload -----------------------------------------------
+
+  resumableStart(
+    input: { filename: string; size: number; media_type: string },
+    signal?: AbortSignal,
+  ): Promise<ResumableStart> {
+    return request<ResumableStart>("/api/uploads/start", {
+      method: "POST",
+      body: input,
+      ...(signal ? { signal } : {}),
+    });
+  },
+
+  /**
+   * Append at an offset. A 409 carries the offset the server actually has, so
+   * a client that lost track can resume rather than start again.
+   */
+  resumableChunk(
+    uploadId: string,
+    offset: number,
+    chunk: Blob,
+    signal?: AbortSignal,
+  ): Promise<{ upload_id: string; committed_offset: number }> {
+    return request<{ upload_id: string; committed_offset: number }>(
+      `/api/uploads/${encodeURIComponent(uploadId)}/chunk?offset=${offset}`,
+      { method: "PUT", bytes: chunk, ...(signal ? { signal } : {}) },
+    );
+  },
+
+  resumableStatus(uploadId: string, signal?: AbortSignal): Promise<ResumableStatus> {
+    return request<ResumableStatus>(
+      `/api/uploads/${encodeURIComponent(uploadId)}`,
+      signal ? { signal } : {},
+    );
+  },
+
+  /**
+   * Assemble and inspect. Unlike the direct path this probes the file inline,
+   * so it either returns a usable upload or fails — there is nothing to wait
+   * for afterwards.
+   */
+  resumableComplete(
+    uploadId: string,
+    signal?: AbortSignal,
+  ): Promise<Record<string, unknown>> {
+    return request<Record<string, unknown>>(
+      `/api/uploads/${encodeURIComponent(uploadId)}/complete`,
+      { method: "POST", ...(signal ? { signal } : {}) },
+    );
+  },
+
+  resumableAbort(uploadId: string): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>(`/api/uploads/${encodeURIComponent(uploadId)}`, {
+      method: "DELETE",
+    });
   },
 };

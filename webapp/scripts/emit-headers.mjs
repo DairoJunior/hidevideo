@@ -53,6 +53,37 @@ async function inlineScriptHashes(files) {
   return [...hashes].sort();
 }
 
+/**
+ * Where the browser is allowed to reach the bucket.
+ *
+ * The direct upload path PUTs each part to a presigned URL on the bucket's own
+ * origin, and a preview reads a result from it — both of which
+ * `connect-src 'self'` blocks. The origin is not knowable from the code: it is
+ * the R2 account's S3 endpoint in production and a MinIO address locally, so
+ * it comes from the build environment.
+ *
+ * Unset means same-origin only, which is correct for a build whose uploads go
+ * through the API — a local one, where direct upload is off by policy. Getting
+ * this wrong fails loudly in the browser console rather than silently allowing
+ * too much, which is the trade this whole file is built around.
+ */
+function bucketOrigin() {
+  const raw = (process.env.HIDEVIDEO_BUCKET_ORIGIN ?? "").trim();
+  if (raw === "") return null;
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    console.error(`emit-headers: HIDEVIDEO_BUCKET_ORIGIN is not a URL: ${raw}`);
+    process.exit(1);
+  }
+  // An origin, not a URL: a path or a query in a CSP source is either ignored
+  // or silently narrows the policy, depending on the directive.
+  return parsed.origin;
+}
+
+const bucket = bucketOrigin();
+
 const files = await htmlFiles(OUT);
 if (files.length === 0) {
   console.error("emit-headers: no HTML in out/ — did the build run?");
@@ -69,14 +100,16 @@ const policy = [
   // are the other half of most injection payloads.
   "style-src 'self'",
   // Result media and previews are fetched from the bucket after a redirect, so
-  // the final URL is the bucket's, not ours.
-  "img-src 'self' data: blob: https:",
+  // the final URL is the bucket's, not ours. `https:` covers that in
+  // production; a local bucket is plain http and has to be named.
+  `img-src 'self' data: blob: https: ${bucket ?? ""}`.trim(),
   "font-src 'self'",
-  // The API and the progress stream are same-origin; the presigned bucket URLs
-  // are navigations (a redirect the browser follows), not fetches, so they do
-  // not need to be listed here.
-  "connect-src 'self'",
-  "media-src 'self' blob: https:",
+  // The API and the progress stream are same-origin. The direct upload is not:
+  // it PUTs each part to the bucket from script, which is a fetch and not the
+  // navigation an export redirect performs — so the bucket origin has to be
+  // listed for uploads to work at all.
+  `connect-src 'self' ${bucket ?? ""}`.trim(),
+  `media-src 'self' blob: https: ${bucket ?? ""}`.trim(),
   "form-action 'self'",
   "base-uri 'none'",
   "frame-ancestors 'none'",
@@ -132,4 +165,7 @@ const nginx = [
 
 await writeFile("../deploy/local-edge/spa-headers.inc", nginx, "utf8");
 
-console.log(`emit-headers: ${files.length} pages, ${hashes.length} inline script hashes`);
+console.log(
+  `emit-headers: ${files.length} pages, ${hashes.length} inline script hashes, ` +
+    `bucket ${bucket ?? "same-origin only"}`,
+);

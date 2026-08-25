@@ -46,6 +46,9 @@ export default function HomePage() {
           {user.username}
           {user.role === "admin" ? " · admin" : ""}
         </span>
+        <button className="link" type="button" onClick={() => router.push("/upload/")}>
+          Enviar arquivo
+        </button>
         <button
           className="link"
           type="button"
