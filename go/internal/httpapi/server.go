@@ -115,6 +115,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerProcessRoutes(mux)
 	s.registerExportRoutes(mux)
 	s.registerRuntimeRoutes(mux)
+	s.registerConfigSchemaRoutes(mux)
 	s.registerProgressRoutes(mux)
 	s.registerInternalRoutes(mux)
 	s.registerInternalUploadRoutes(mux)

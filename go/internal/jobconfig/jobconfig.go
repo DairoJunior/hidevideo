@@ -263,3 +263,24 @@ func FieldNames() []string {
 	sort.Strings(names)
 	return names
 }
+
+// Bounds is what a client needs to render a control for a parameter: the value
+// the server will apply if none is sent, and the range it will accept.
+type Bounds struct {
+	Default  any
+	Min, Max *float64
+}
+
+// Describe reports the contract for one parameter.
+//
+// Exported so the config schema is built from this table rather than a second
+// copy of it. A default shown to a user and a default applied to a job that
+// disagree is the kind of thing nobody notices until a result is wrong.
+func Describe(name string) (Bounds, bool) {
+	for _, f := range fields {
+		if f.name == name {
+			return Bounds{Default: f.def, Min: f.min, Max: f.max}, true
+		}
+	}
+	return Bounds{}, false
+}
