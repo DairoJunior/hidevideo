@@ -8,7 +8,8 @@
     "build": "next build && node scripts/emit-headers.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "next lint",
-    "verify": "npm run typecheck && npm run build && node scripts/check-bundle.mjs"
+    "verify": "npm run typecheck && npm run build && node scripts/check-bundle.mjs",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "next": "16.3.2",

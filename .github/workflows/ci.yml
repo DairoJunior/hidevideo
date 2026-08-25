@@ -53,6 +53,13 @@ jobs:
   # `npm run verify` is typecheck + build + the bundle secret-string scan. That
   # last one is a security control — it refuses a bundle containing a real model
   # or technique name — and a control nothing runs is not a control.
+  #
+  # The browser suite runs in this job rather than its own, on purpose: it is
+  # served out of `out/`, so a separate job would have to build the export a
+  # second time, and it would be a *different* export. Here the browser opens
+  # the exact bytes the bundle scan just cleared, with the exact `out/_headers`
+  # they deploy behind — which is the point of the suite. The job keeps its name
+  # because renaming a required check is how a gate silently stops gating.
   webapp-verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -71,6 +78,21 @@ jobs:
       - name: Typecheck, build, and scan the bundle
         working-directory: webapp
         run: npm run verify
+      # One engine, and its system libraries. `--with-deps` is what makes
+      # chromium start at all on a bare runner; without it the browser downloads
+      # and then fails to launch, which reads as a broken suite rather than a
+      # missing package.
+      - name: Install the browser
+        working-directory: webapp
+        run: npx playwright install --with-deps chromium
+      # The one check here that opens a real browser. Everything else in this
+      # workflow can pass while the app renders nothing: a missing `mime.types`
+      # at the edge once served the bundle as octet-stream, the browser refused
+      # to execute it, no screen rendered, and every status-code check stayed
+      # green.
+      - name: Browser tests
+        working-directory: webapp
+        run: npm run test:e2e
 
   dependency-audit:
     runs-on: ubuntu-latest

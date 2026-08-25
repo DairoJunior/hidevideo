@@ -1404,6 +1404,37 @@ log as of `5b1eb18`: seven figures, the last of which is the readiness gate and 
   same pair against the live hostname after Fly: `/api/config-schema` answers 401 (Go answered)
   and `/internal/workers/...` answers 404 (the asset layer did).
 
+- **`1950a80` and the CI step after it — the browser suite is green, and something runs it.**
+  Two of the fifty specs failed, for two unrelated reasons, and neither was the app.
+
+  **The fixture contradicted the client.** `/api/auth/users` answered a constant list, and the
+  operator panel re-reads that list after every write — `act()` awaits the request and then calls
+  `load()`, and every control in the table renders from the answer. So a grant handed out was
+  un-handed the moment the reload landed, and `check()`, which verifies the new state the instant
+  it has clicked, reported that clicking changed nothing. A fixture that answers nothing is a named
+  failure; a fixture that answers the state *before* the write is a passing test asserting on
+  something the screen is about to discard, which is worse. The four account routes now share a
+  mutable list, reproducing what the screen can observe of the Go handlers: the effective grant an
+  admin reports whatever is stored, the username order `List` returns rows in, the 201 a create
+  answers with, and a delete that removes the row rather than returning it inactive. Refusals are
+  deliberately not reproduced — those are the API's to enforce, Go tests them, and a spec that
+  wants one asks with `api.refuse`.
+
+  **And one spec was wrong about the DOM**, waiting on a second `Usuário` field that has never
+  existed on that screen, so it could not have passed as written — which is also what the committed
+  `.last-run.json` was: a partial run, not a green one.
+
+  The grant spec now clicks and then asserts rather than calling `check()`. The checkbox is
+  controlled by the fetched list, so the click never sets it; the round trip does, and
+  `toBeChecked()` is the same assertion with the retry that wait needs — a real one now, because
+  the fixture remembers the write.
+
+  **It runs in CI**, as two steps in `webapp-verify` rather than a job of its own: a separate job
+  would build the export a second time, and it would be a *different* export. There the browser
+  opens the exact bytes the bundle scan just cleared, behind the exact `out/_headers` they deploy
+  with, which is the whole point of the suite. The job keeps its name, because renaming a required
+  check is how a gate silently stops gating.
+
 - **What is left.** Kept current deliberately: the bullet that used to sit here still said there
   was no `fly.toml` and no Cloudflare project, and still listed batch upload, the routing screen,
   the service-worker kill-switch, `_StaticModelRepository` and the `clientIP` gap as open. All of
@@ -1448,8 +1479,7 @@ log as of `5b1eb18`: seven figures, the last of which is the readiness gate and 
 
   **Verification that has never met anything real.** Docker was down for the sessions that
   produced the last four commits, so nothing in them has met a real ffmpeg, a real bucket, a real
-  Beam container, or a browser pointed at a live API. The Playwright suite passes and is not wired
-  to anything: no `test:e2e` script, no step in `ci.yml`. Every Beam-staging item in this file's
+  Beam container, or a browser pointed at a live API. Every Beam-staging item in this file's
   Verification section is untouched — the 30-user burst test, the per-module acceptance run
   (HV1–HV4, HI1–HI2), cold-start and GPU-seconds-per-module measurement, and confirming the
   reconciler re-dispatches a killed job. And the Go, SPA and local-dev groups' implementations are
