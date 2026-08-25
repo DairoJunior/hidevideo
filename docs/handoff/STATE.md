@@ -61,16 +61,39 @@ verification cut short): `Makefile`, `compose.dev.yml`, `compose.local-worker.ym
 `docs/local-development.md`, `tests/test_dev_compose_contract.py`,
 `tests/test_local_worker.py`.
 
-**Deployment** (`deploy-config` group, barely started): `tests/test_fly_config.py`
-and possibly a partial `fly.toml`. Treat this group as **not done**.
+**Deployment** (`deploy-config` group): this line said "barely started ... treat
+this group as **not done**", and re-checking the tree afterwards it was too
+pessimistic. `fly.toml` (18 KB, with the deploy invocation, the `[env]` block and
+the `[[files]]` certificate stanza), `deploy/fly/README.md` (24 KB runbook),
+`deploy/fly/prod-ca-2021.crt` and `.github/workflows/deploy.yml` all landed and
+are committed, along with `tests/test_fly_config.py`. What is genuinely missing
+is the edge: `deploy/cloudflare/` does not exist. See the note below.
+
+## Since the handoff
+
+- **Nine of the thirteen blockers are fixed** (`2c0da52`) — the eleven in
+  `BLOCKERS.md` plus two more found on the way, both of the same kind: an image
+  that could not import the module it exists to run, and a mounted model volume
+  nothing pointed at. `BLOCKERS.md` now carries a status table and the result
+  inline under each item.
+- Two of the original eleven, 6 and 7, were **already addressed** by `fly.toml`
+  and were stale rather than open: each had been written from a single file, and
+  neither accounted for what that file does.
+- `tests/test_beam_deployment.py` is new and is what keeps the fixed ones fixed.
+  It reads `engine/beam_app.py` with `ast` instead of importing it — importing it
+  needs beam-client, which is what made every one of these invisible to CI — and
+  each check was verified by reintroducing the blocker it covers.
 
 ## Not done
 
-- **The eleven deployment blockers in `BLOCKERS.md`.** Five of them mean the Beam
-  workers could never have started. Read that file first — two of the five are in
-  `engine/beam_app.py` and have to be fixed together.
-- The deployment configuration itself: `fly.toml`, `deploy/fly/`, `deploy/beam/`,
-  `deploy/cloudflare/`, `docs/deployment.md`, `.github/workflows/deploy.yml`.
+- **Blockers 8, 9 and 10.** All three are decisions rather than repairs, and 8
+  and 9 are the same decision: 9 needs the edge's route list settled, 8 is
+  hardening the two Origin checks against an edge shape that does not exist yet,
+  and 10 changes a safety property. `BLOCKERS.md` has the detail, including a
+  correction to how 8 actually fails.
+- The deployment configuration that is still missing: `deploy/cloudflare/`,
+  `deploy/beam/` and `docs/deployment.md`. `fly.toml`, `deploy/fly/` and
+  `.github/workflows/deploy.yml` are done — see the correction above.
 - The Playwright suite. The `spa-completion` group was stopped before writing it.
 - The adversarial review passes for the Go, SPA and local-dev groups — the
   implementations are unreviewed.
@@ -81,6 +104,9 @@ and possibly a partial `fly.toml`. Treat this group as **not done**.
 - The HTML document that was the final deliverable.
 
 ## One decision left to you
+
+Still open, and still the only item on this list that weakens a guarantee rather
+than restoring one.
 
 `config.ExpectedRevision` is compared with exact equality, so a schema move makes
 every running binary of the previous revision report unready and 503 all traffic —
