@@ -11,8 +11,9 @@ final pretendido e o registro de progresso estão em
 ## O que há aqui
 
 - `go/` — o plano de controle (Go 1.25; fora da biblioteca padrão, só pgx,
-  gorilla/websocket e go-qrcode). É o único processo que escreve no Postgres,
-  lê a revisão do Alembic e se recusa a servir tráfego numa revisão com que não
+  gorilla/websocket e go-qrcode). O plano faz dele o único escritor do
+  Postgres; hoje o FastAPI ainda escreve nas superfícies que mantém. Lê a
+  revisão do Alembic e se recusa a servir tráfego numa revisão com que não
   concorda. A imagem de `go/Dockerfile` é distroless e roda `go test ./...`
   durante o build; o destino de deploy é o Fly.io, cuja configuração ainda não
   está no repositório.

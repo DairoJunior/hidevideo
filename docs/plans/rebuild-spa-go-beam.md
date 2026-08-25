@@ -1077,10 +1077,28 @@ this log.
   validation record are marked as history rather than rewritten — they are accurate records of a
   system that existed, and the only problem was that nothing said so.
 
-  An adversarial pass over what was written caught two false claims before they landed: that the
-  cpu pool's modules "do not run a model" (two of the four are model-backed — it is the *image*
-  that carries no Torch) and a list crediting Go with the rescaled export, which the edge still
-  routes to Python.
+  An adversarial pass over what was written caught five false claims and **one real defect**.
+  The claims: that the cpu pool's modules "do not run a model" (two of the four are
+  model-backed — it is the *image* that carries no Torch); a list crediting Go with the rescaled
+  export, which the edge still routes to Python; "the only process that writes to Postgres",
+  which is the target rather than today; an image tag (`hidevideo-go-api:runtime`) the
+  repository's own build command does not produce; and ":8081 proxies /api to Go", which omits
+  the three upload/compress prefixes still on Python.
+
+  **The defect is worth recording in full, because of what it says about how this has been
+  verified.** `deploy/local-edge/nginx.conf` replaces the image's entire `nginx.conf` and never
+  included `mime.types`, so every static asset was served as `text/plain` — and the SPA is served
+  with `X-Content-Type-Options: nosniff`, which means a browser refuses to execute `text/plain`
+  JavaScript or apply `text/plain` CSS. **The SPA has never actually booted in a browser.** Every
+  page returned 200 and every API call worked, because all of this session's verification was
+  curl status codes and node driving the API modules directly — none of it was a browser, and
+  nothing that checks a status code can see this. Fixed and confirmed: `application/javascript`
+  and `text/css` now, `text/html` for the shell.
+
+  Also corrected: the long-standing claim in this log that no in-repo script fetches the model
+  release. `packaging/stage_offline_resources.py --download-missing` does exactly that — all 14
+  manifest entries carry a `url`, it verifies the SHA-256, and it stages the layout
+  `seed_local_models.py --source` expects. The gap was in `scripts/`, not in the repository.
 
 - **Not started:** the Next.js SPA, Fly.io/Beam/Cloudflare Pages deploy config and actual
   account setup, and Phases 3–4 of the strangler cutover. Also still open: the

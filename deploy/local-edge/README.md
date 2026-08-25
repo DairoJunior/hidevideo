@@ -111,8 +111,9 @@ docker run -d --name hv-bucket --restart unless-stopped \
 
 Two ports, on purpose:
 
-- **<http://127.0.0.1:8081>** — the SPA at the root with `/api` and `/ws`
-  proxied to Go. One origin, exactly the shape Cloudflare will serve: the
+- **<http://127.0.0.1:8081>** — the SPA at the root, with `/ws` and most of
+  `/api` proxied to Go. Three prefixes stay on the Python monolith until those
+  routes are cut over: `/api/uploads/`, `/api/upload` and `/api/compress/`. One origin, exactly the shape Cloudflare will serve: the
   export emits root-absolute asset paths, and the session cookie only travels
   because the two halves share an origin.
 - **<http://127.0.0.1:8080>** — the old `frontend/`, against the same API, so
@@ -187,7 +188,7 @@ docker run -d --name hv-go-direct --network hidevideo-local_default \
   # ...plus DATABASE_URL (host `db`), AUTH_SECRET_KEY, TOTP_ENCRYPTION_KEY,
   # R2_BUCKET, R2_REGION, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY,
   # OBJECT_STORAGE_BACKEND and HIDEVIDEO_INTERNAL_API_TOKEN from hv-go-api.
-  hidevideo-go-api:runtime
+  hidevideo-go-api
 ```
 
 No worker platform is configured locally, so nothing opens the object and the
