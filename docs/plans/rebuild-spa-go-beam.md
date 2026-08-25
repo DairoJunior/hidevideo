@@ -8,12 +8,16 @@ complete**: health, auth, worker callbacks, maintenance mode, and progress/statu
 serve from `go/`. **Phase 2 is effectively closed** — uploads, dispatch, reconciliation,
 downloads and routing all serve from Go; what remains under it (reference-face, compress and
 export rescale as cpu-pool jobs) needs a client that can wait for a job. **Phase 3 is under
-way** — the SPA now carries the whole user-facing loop: sign-in, upload, the schema-driven
-config form, live progress and comparison/export. Admin and desktop-authorize are what is left.
+way and the operator panel with it** — the SPA carries the whole user-facing loop (sign-in,
+upload, the schema-driven config form, live progress, comparison/export) plus an admin-only
+panel for the queue, the model releases and the accounts. Desktop-authorize and billing are
+what is left.
 
-For the dispatch/progress mechanism drawn out — where the queue lives, who may write job state,
-and how the three pools differ — see `docs/architecture/phase0-queue-and-dispatch.html`
-(open it in a browser).
+For the mechanisms drawn out — where the queue lives, who may write job state, the four Beam
+deployments across three profiles, what the browser reaches directly, the SSE→WS→poll ladder and
+the reconciler's timeouts, plus the current route split and what is still open — see
+`docs/architecture/phase0-queue-and-dispatch.html` (open it in a browser). It is kept current with
+this log.
 
 - **Done — `8e892e9`:** Fixed the progress split-brain (issue "a" from the risk list) as the
   first concrete Phase-0 step. Note: issue "c" (the hardcoded `worker_id="gpu-primary"`) is
@@ -947,6 +951,70 @@ and how the three pools differ — see `docs/architecture/phase0-queue-and-dispa
 
   **Next:** admin (`/api/admin/{workers,models}`) and desktop-authorize, which is what Phase 4
   opens with. The Playwright parity suite the plan asks for now has enough screens to compare.
+
+- **Phase 4 — the operator panel, and the access control under it.** `GET /api/admin/workers`,
+  `GET /api/admin/models`, `POST /api/admin/models/{promote,rollback}` in `go/internal/admin`,
+  and an `/admin/` screen carrying the queue, the model releases and the accounts.
+
+  **This surface is for operators, not customers, and that is enforced by the API rather than by
+  the client.** Five layers, each stopping something the others do not:
+
+  1. a valid session at all (401 if not — distinct from 403, so a client knows whether logging in
+     would help);
+  2. the admin role, read from the *account* on every request rather than from the session token,
+     so demoting someone takes effect on their next request instead of when their token expires —
+     there is a test that demotes a user mid-session and asserts the next call is refused;
+  3. for anything that changes state, a second factor enrolled on the acting admin. Promoting a
+     release changes what every worker runs, and a stolen session cookie must not be enough. This
+     is Python's rule (`routes_admin_models.py::_validate_action`), kept identical;
+  4. for the same routes, a same-origin request. The session cookie is already `SameSite=Strict`,
+     but this is the control that does not depend on a browser honouring the attribute. A request
+     with **no** `Origin` header is refused rather than allowed — browsers send it on every POST,
+     so its absence means the request did not come from a page on this site;
+  5. a typed confirmation word, per action, so a mis-click is not a promotion and confirming a
+     promotion cannot carry a rollback through.
+
+  On top of that every payload is an allowlist rather than a row (`_safe_release` and friends,
+  ported), and every mutation writes an attributable `model_update_events` row **in the same
+  transaction** as the change — a promotion nobody can attribute is worse than one that did not
+  happen. The one-active-release invariant is held by doing both writes behind a `SELECT … FOR
+  UPDATE` on the target, and by failing closed when the target does not exist: promoting a
+  missing release would otherwise retire the active one and leave nothing active at all.
+
+  `RequireAdmin` in the SPA is deliberately *not* the control, and says so in its own comment —
+  the bundle is public and the routes are guessable. It stops a regular user being shown a page
+  whose every request would fail, and keeps the operator screens from being a discoverable part
+  of the product for people they are not for.
+
+  **The workers view is the one the plan asked for rather than the one Python had.** Python
+  reported `pending_jobs` and a lease-holder list, which described the old Postgres-lease worker.
+  This adds the queue as it actually is now: pending vs queued (admitted vs handed to the
+  platform), the per-pool breakdown across the three Beam apps that cost very different amounts
+  per second, the in-flight jobs with their worker and attempt number, and an `undispatched_jobs`
+  count — admitted but never dispatched, exactly what the reconciler sweeps, so a number that
+  stays above zero means it is behind or not running. Python's two keys are unchanged, which is
+  what lets the edge move the route without the old admin page noticing.
+
+  **The edge caught the exact failure its own footer warns about.** `/api/admin/` was still
+  listed as Python's on the SPA origin, so every guard passed, every response looked right, and
+  the payload was Python's — the cutover appearing to work when it was not. Both server blocks
+  now route it to Go.
+
+  **Verified live against both stacks.** A regular account is refused all four admin routes and
+  `/api/auth/users` with `403 Admin privileges required`; an admin reads the queue and the
+  releases. With no second factor, a same-origin promotion is refused with *"Ative o 2FA antes de
+  alterar modelos"*; from `https://evil.example` and with no `Origin` at all it is *"Origem
+  inválida"*. With 2FA genuinely enrolled through the API, the wrong word gives 400, an unknown
+  release 404, and the right one promotes: the baseline went `approved/active` → `retired`, the
+  candidate the other way, and the audit trail distinguishes `release_promoted` from
+  `release_rollback` afterwards — which is the only thing that does. With two real jobs queued and
+  one driven in-flight, the panel showed `pending 1 / processing 1`, the `cpu` pool breakdown, the
+  in-flight job with `beam-cpu-7f2a` at 35%, and `undispatched_jobs: 1`. Python's payload for the
+  same moment is byte-identical on the keys it owns. Test accounts, releases, jobs and the 2FA
+  enrolment were all cleaned up afterwards.
+
+  **Next:** desktop-authorize, billing in shadow mode, and then the decommission — plus the
+  Playwright parity suite, which now has six screens to compare.
 
 - **Not started:** the Next.js SPA, Fly.io/Beam/Cloudflare Pages deploy config and actual
   account setup, and Phases 3–4 of the strangler cutover. Also still open: the
