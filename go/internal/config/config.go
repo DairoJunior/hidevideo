@@ -75,6 +75,9 @@ type Config struct {
 	// routes are not served at all and the client falls back to the legacy
 	// upload, which is why the flag exists.
 	DirectR2Upload bool
+	// DesktopPairing gates /api/desktop/*, mirroring
+	// backend/config.py. Off means the routes are not registered.
+	DesktopPairing bool
 
 	// Bucket credentials, read from the same R2_* variables the Python app
 	// reads so both stacks address the same objects.
@@ -191,6 +194,7 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 		TOTPEncryptionKey: get("TOTP_ENCRYPTION_KEY"),
 		InternalToken:     get("HIDEVIDEO_INTERNAL_API_TOKEN"),
 		DirectR2Upload:    get("HIDEVIDEO_DIRECT_R2_UPLOAD") == "1",
+		DesktopPairing:    get("HIDEVIDEO_DESKTOP_PAIRING") == "1",
 		Bucket: BucketConfig{
 			Endpoint:        get("R2_ENDPOINT_URL"),
 			Bucket:          get("R2_BUCKET"),

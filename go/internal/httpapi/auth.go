@@ -534,18 +534,32 @@ func cleanModules(requested []string) ([]string, string) {
 // the server so the whole thing stays testable, and the claims are exactly
 // what backend/auth/security.py::create_token emits for a web login.
 func (s *Server) mintSession(user users.User) (string, error) {
+	return s.mintToken(user, "web", "", s.cfg.TokenTTL)
+}
+
+// mintToken is the one place a session token is built.
+//
+// Generalised rather than copied for the desktop flow: the claim field order is
+// what makes EncodeToken byte-identical to Python's, and the token id's
+// formatting is what the revocation key hashes. A second implementation of
+// either would diverge silently.
+//
+// `desktopSessionID` is empty for a browser session, and the claim is
+// omitempty, so a web token is unchanged.
+func (s *Server) mintToken(user users.User, clientType, desktopSessionID string, ttl time.Duration) (string, error) {
 	tokenID, err := s.newID()
 	if err != nil {
 		return "", err
 	}
 	now := s.now()
 	return authcrypto.EncodeToken(authcrypto.Claims{
-		Subject:    user.ID,
-		Username:   user.Username,
-		Role:       user.Role,
-		IssuedAt:   now.Unix(),
-		ExpiresAt:  now.Add(s.cfg.TokenTTL).Unix(),
-		ClientType: "web",
+		Subject:          user.ID,
+		Username:         user.Username,
+		Role:             user.Role,
+		IssuedAt:         now.Unix(),
+		ExpiresAt:        now.Add(ttl).Unix(),
+		ClientType:       clientType,
+		DesktopSessionID: desktopSessionID,
 		// Python uses uuid4().hex — 32 hex characters, no separators. The
 		// revocation key is sha256 of this exact string, so the formatting is
 		// load-bearing across the two stacks.

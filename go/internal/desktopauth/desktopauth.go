@@ -509,6 +509,10 @@ func (s *Service) List(ctx context.Context, userID string) ([]Session, error) {
 
 // --- helpers --------------------------------------------------------------
 
+// CollapsedName is the client name as it is stored: whitespace collapsed, so a
+// log line and the session list agree with each other.
+func CollapsedName(raw string) string { return authcrypto.CollapseWhitespace(raw) }
+
 // IsExactLoopbackCallback is the guard that keeps this from being an open
 // redirect.
 //

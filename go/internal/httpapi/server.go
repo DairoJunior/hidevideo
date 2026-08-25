@@ -10,6 +10,7 @@ import (
 
 	"github.com/DairoJunior/hidevideo/go/internal/config"
 	"github.com/DairoJunior/hidevideo/go/internal/db"
+	"github.com/DairoJunior/hidevideo/go/internal/desktopauth"
 	"github.com/DairoJunior/hidevideo/go/internal/dispatch"
 	"github.com/DairoJunior/hidevideo/go/internal/ids"
 )
@@ -43,11 +44,17 @@ type Deps struct {
 	// Admin is the operator surface. Optional: without a database-backed store
 	// the routes are not registered at all, which is a stronger default than
 	// registering them and having them fail.
-	Admin    AdminStore
-	Users    UserStore
-	Logins   LoginGuard
-	Sessions SessionStore
-	Log      *slog.Logger
+	Admin AdminStore
+	// DesktopRepo is the pairing persistence. The service itself is built
+	// here rather than passed in, because it needs a token minter and the
+	// server is the only thing that can mint one — a caller constructing it
+	// would need a second implementation of the claim shape.
+	// Optional, mirroring the Python feature flag.
+	DesktopRepo desktopauth.Repository
+	Users       UserStore
+	Logins      LoginGuard
+	Sessions    SessionStore
+	Log         *slog.Logger
 }
 
 // Server wires the routes. Kept small and explicit rather than pulling in a
@@ -68,6 +75,7 @@ type Server struct {
 	dispatcher   dispatch.Dispatcher
 	jobsDispatch JobDispatcher
 	admin        AdminStore
+	desktop      DesktopPairing
 	users        UserStore
 	logins       LoginGuard
 	sessions     SessionStore
@@ -82,7 +90,7 @@ type Server struct {
 // New builds the server. Readiness is wrapped in a short-lived cache so the
 // maintenance gate cannot turn a slow database into a per-request pile-up.
 func New(cfg config.Config, deps Deps) *Server {
-	return &Server{
+	server := &Server{
 		cfg:       cfg,
 		readiness: newCachedReadiness(deps.Readiness, 5*time.Second),
 		jobs:      deps.Jobs,
@@ -104,6 +112,20 @@ func New(cfg config.Config, deps Deps) *Server {
 		now:          func() time.Time { return time.Now().UTC() },
 		newID:        ids.New,
 	}
+
+	// The pairing service is built here rather than passed in: it needs a token
+	// minter, and the server is the only thing that can mint one. Handing that
+	// job to a caller would mean a second implementation of the claim shape,
+	// which is exactly the sort of duplication that drifts.
+	if deps.DesktopRepo != nil && deps.Users != nil {
+		server.desktop = desktopauth.New(
+			deps.DesktopRepo,
+			deps.Users.GetByID,
+			server.mintDesktopAccess,
+			cfg.AuthSecret,
+		)
+	}
+	return server
 }
 
 // Handler builds the router.
@@ -123,6 +145,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerRuntimeRoutes(mux)
 	s.registerConfigSchemaRoutes(mux)
 	s.registerAdminRoutes(mux)
+	s.registerDesktopRoutes(mux)
 	s.registerProgressRoutes(mux)
 	s.registerInternalRoutes(mux)
 	s.registerInternalUploadRoutes(mux)
@@ -182,11 +205,10 @@ func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
 		Reason:   readiness.Reason,
 		Revision: revision,
 		// These report this process's own feature state, matching
-		// routes_health.py. Direct upload tracks the flag now that the
-		// multipart routes exist; desktop pairing is still FastAPI's, so this
-		// app reports it off however the variable is set.
+		// routes_health.py: each tracks whether the surface is actually mounted
+		// here, not merely whether the variable is set.
 		DirectR2Upload: s.multipart != nil,
-		DesktopPairing: false,
+		DesktopPairing: s.desktop != nil,
 	})
 }
 

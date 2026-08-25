@@ -21,6 +21,7 @@ import (
 	"github.com/DairoJunior/hidevideo/go/internal/authstore"
 	"github.com/DairoJunior/hidevideo/go/internal/config"
 	"github.com/DairoJunior/hidevideo/go/internal/db"
+	"github.com/DairoJunior/hidevideo/go/internal/desktopauth"
 	"github.com/DairoJunior/hidevideo/go/internal/dispatch"
 	"github.com/DairoJunior/hidevideo/go/internal/httpapi"
 	"github.com/DairoJunior/hidevideo/go/internal/ids"
@@ -210,6 +211,17 @@ func run(log *slog.Logger) error {
 			slog.Int64("part_size", cfg.Uploads.PartSizeBytes))
 	}
 
+	// Desktop pairing, behind the same feature flag Python uses. Off means the
+	// routes are not registered, so a client is refused by the router rather
+	// than by a handler that has nothing to work with.
+	var desktopRepo desktopauth.Repository
+	if cfg.DesktopPairing {
+		desktopRepo = desktopauth.NewPostgres(pool.Pool())
+		log.Info("desktop pairing enabled")
+	} else {
+		log.Info("desktop pairing is disabled; /api/desktop/* stays with the Python app")
+	}
+
 	server := &http.Server{
 		Addr: cfg.Addr,
 		Handler: httpapi.New(cfg, httpapi.Deps{
@@ -225,6 +237,7 @@ func run(log *slog.Logger) error {
 			Dispatcher:   dispatcher,
 			JobsDispatch: jobStore,
 			Admin:        admin.New(pool.Pool()),
+			DesktopRepo:  desktopRepo,
 			Users:        users.NewStore(pool.Pool(), totpCipher),
 			Logins:       authstore.NewAttempts(pool.Pool()),
 			Sessions:     authstore.NewSessions(pool.Pool(), ids.New),

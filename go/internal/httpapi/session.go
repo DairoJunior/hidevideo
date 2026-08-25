@@ -44,11 +44,27 @@ type SessionStore interface {
 // the request context and bypass authentication.
 type contextKey struct{}
 
+// A second key needs a second *type*. Two vars of one empty-struct type compare
+// equal, so the later WithValue silently shadows the earlier one — which showed
+// up as every authenticated handler panicking, not as anything about claims.
+type claimsKey struct{}
+
 var userContextKey contextKey
+
+// claimsContextKey carries the decoded token alongside the account. The desktop
+// logout route needs the session id the token belongs to, and re-decoding it in
+// a handler would be a second place that has to agree about what a token means.
+var claimsContextKey claimsKey
 
 // currentUser returns the authenticated user. Only ever called from a handler
 // mounted behind requireUser, so a missing value is a wiring bug rather than an
 // unauthenticated request; it panics loudly instead of failing open.
+// currentClaims is the decoded token behind the request, or nil.
+func currentClaims(r *http.Request) *authcrypto.Claims {
+	claims, _ := r.Context().Value(claimsContextKey).(*authcrypto.Claims)
+	return claims
+}
+
 func currentUser(r *http.Request) *users.User {
 	user, ok := r.Context().Value(userContextKey).(*users.User)
 	if !ok {
@@ -96,15 +112,15 @@ func (s *Server) extractToken(r *http.Request) string {
 // the signature and expiry (authcrypto), the revocation list (logout has to
 // mean something), the account still existing and being active, and — for a
 // desktop token — its session row still being live.
-func (s *Server) authenticate(r *http.Request) (*users.User, error) {
+func (s *Server) authenticate(r *http.Request) (*users.User, *authcrypto.Claims, error) {
 	token := s.extractToken(r)
 	if token == "" {
-		return nil, errNotAuthenticated
+		return nil, nil, errNotAuthenticated
 	}
 
 	claims, err := authcrypto.DecodeToken(token, s.cfg.AuthSecret, s.now())
 	if err != nil {
-		return nil, errInvalidSession
+		return nil, nil, errInvalidSession
 	}
 
 	revoked, err := s.sessions.IsRevoked(r.Context(), claims.TokenID)
@@ -113,22 +129,22 @@ func (s *Server) authenticate(r *http.Request) (*users.User, error) {
 		// whether this session was logged out, and guessing "no" is how a
 		// stolen cookie survives a logout.
 		s.log.Error("revocation lookup failed", slog.String("error", err.Error()))
-		return nil, errInvalidSession
+		return nil, nil, errInvalidSession
 	}
 	if revoked {
-		return nil, errInvalidSession
+		return nil, nil, errInvalidSession
 	}
 
 	user, err := s.users.GetByID(r.Context(), claims.Subject)
 	if errors.Is(err, users.ErrNotFound) {
-		return nil, errAccountGone
+		return nil, nil, errAccountGone
 	}
 	if err != nil {
 		s.log.Error("user lookup failed", slog.String("error", err.Error()))
-		return nil, errAccountGone
+		return nil, nil, errAccountGone
 	}
 	if !user.Active {
-		return nil, errAccountGone
+		return nil, nil, errAccountGone
 	}
 
 	if claims.ClientType == "desktop" {
@@ -136,19 +152,19 @@ func (s *Server) authenticate(r *http.Request) (*users.User, error) {
 			claims.DesktopSessionID, user.ID, s.now())
 		if err != nil {
 			s.log.Error("desktop session lookup failed", slog.String("error", err.Error()))
-			return nil, errDesktopSessionOff
+			return nil, nil, errDesktopSessionOff
 		}
 		if !active {
-			return nil, errDesktopSessionOff
+			return nil, nil, errDesktopSessionOff
 		}
 	}
-	return user, nil
+	return user, &claims, nil
 }
 
 // requireUser rejects unauthenticated requests and puts the caller in context.
 func (s *Server) requireUser(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		user, err := s.authenticate(r)
+		user, claims, err := s.authenticate(r)
 		if err != nil {
 			var authErr *authError
 			if errors.As(err, &authErr) {
@@ -158,7 +174,9 @@ func (s *Server) requireUser(next http.Handler) http.Handler {
 			writeDetail(w, http.StatusUnauthorized, errNotAuthenticated.message)
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userContextKey, user)))
+		ctx := context.WithValue(r.Context(), userContextKey, user)
+		ctx = context.WithValue(ctx, claimsContextKey, &claims)
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
