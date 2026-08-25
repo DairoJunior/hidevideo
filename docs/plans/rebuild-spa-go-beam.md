@@ -5,8 +5,11 @@
 Phase 0 (engine extraction + serverless-GPU workers) is landed as commits `1cfe4cf`, `8e892e9`,
 `d42e61d`, `9482ae5`, `6ef61ca` on `feat/deploy-tools`. **Phase 1 (the Go control plane) is
 complete**: health, auth, worker callbacks, maintenance mode, and progress/status/results all
-serve from `go/`. **Phase 2 is under way** — migration 0009 and the `queued` state have landed
-on both stacks; uploads and job submission are next.
+serve from `go/`. **Phase 2 is effectively closed** — uploads, dispatch, reconciliation,
+downloads and routing all serve from Go; what remains under it (reference-face, compress and
+export rescale as cpu-pool jobs) needs a client that can wait for a job. **Phase 3 is under
+way** — the SPA has its foundation and its upload path; the config form, progress and
+comparison/export are next.
 
 For the dispatch/progress mechanism drawn out — where the queue lives, who may write job state,
 and how the three pools differ — see `docs/architecture/phase0-queue-and-dispatch.html`
@@ -739,6 +742,88 @@ and how the three pools differ — see `docs/architecture/phase0-queue-and-dispa
   the schema-driven config form for all six modules, `useJobProgress` (SSE → WS → poll), and
   comparison/export. Then admin and desktop-authorize. No Playwright yet — the parity suite the
   plan asks for needs enough screens to compare.
+
+- **Phase 3 — uploads in the SPA.** `webapp/src/lib/upload.ts`, the `useUpload` hook and a
+  screen at `/upload/`. Both transports, and the client **asks which one it may use** rather
+  than inferring it from a failure: `/health/ready` already reports `direct_r2_upload`, and the
+  answer is genuinely not derivable here — the flag is off in a local environment by policy and
+  on in production, so guessing from a status code means discovering it by failing a request
+  first.
+
+  Direct is presigned parts PUT straight to the bucket, adaptively concurrent, signed in
+  batches of 64 so a URL is not already expired by the time its part is reached. Chunked is the
+  legacy `/api/uploads/*` append, sequential because the server tracks one committed offset per
+  upload, and it is what the direct path falls back *to* on a 503 — the status the API answers
+  when the bucket is unreachable, and the only one worth falling back on. Resume keeps just the
+  idempotency key in `sessionStorage`: handing the same key to `start` returns the same upload,
+  and the server then reports which parts the bucket already holds, so a local part list would
+  only be a second, staler copy of something authoritative.
+
+  **The interesting part of the screen is the wait that is not the network.** Completing a
+  direct upload assembles the object; a worker opens it afterwards, and until that verdict
+  lands `POST /api/process` refuses the upload. So the client polls for it, and `validating` is
+  its own phase with an *indeterminate* bar — a full bar that is not finished is how someone
+  decides the app is broken and reloads.
+
+  Two things this exposed, both of which would have failed only in a browser:
+
+  **The CSP blocked the upload it was written for.** `connect-src 'self'` covers the API, and
+  the direct PUT is a fetch to the *bucket's* origin — not the navigation an export redirect
+  performs, which is why the original comment reasoned its way to the wrong conclusion. That
+  origin is not knowable from the code, so `emit-headers.mjs` now takes
+  `HIDEVIDEO_BUCKET_ORIGIN`, validates it, reduces it to an origin (a path in a CSP source is
+  either ignored or silently narrowing) and names it in `connect-src`, `img-src` and
+  `media-src`. Unset means same-origin only, which is right for a build whose uploads go
+  through the API. Also removed the one inline `style` attribute that had been sitting in the
+  login page since the scaffold — `style-src 'self'` blocks a style attribute exactly as it
+  blocks a `<style>` block, so the progress bar is a native `<progress>` rather than a div
+  whose width would have to be inline.
+
+  **Presigned URLs were signed with an address no browser can reach.** `objectstore.Client`
+  built every URL from `R2_ENDPOINT_URL`, which locally is `local-object-store:9000` — a name
+  that exists only on the compose network. Every presigned URL is handed to a browser, so the
+  direct upload and the export redirect were both unexercisable from the real UI. Added
+  `R2_PUBLIC_ENDPOINT_URL`: server-side calls keep using the endpoint, presigning uses the
+  public one, and it defaults to the endpoint so production (where R2 has one address) is
+  unchanged. It is covered by the local isolation guard, because it is the address that ends up
+  *inside* a signed URL. Worth stating plainly: SigV4 signs the Host header, so this changes
+  what is signed and not merely where the request goes — whatever serves that address must pass
+  the Host through unchanged.
+
+  **Deliberately not done: enabling direct upload locally.** `HIDEVIDEO_DIRECT_R2_UPLOAD` must
+  be `0` when `HIDEVIDEO_ENVIRONMENT=local`; both `engine/environment_policy.py` and the Go port
+  refuse to start otherwise. Relaxing a fail-closed guard to make a test easier defeats the
+  thing it exists for, so the local stack exercises the chunked path — which is exactly what the
+  plan keeps it for — and the direct path is exercised against a second, non-local control plane
+  run against the same database and bucket. That rig is written down in
+  `deploy/local-edge/README.md` rather than left in shell history.
+
+  **Verified live, by running `upload.ts` itself** under node against the running stack — the
+  real module, the real routes, through the edge; only a cookie jar and a `sessionStorage` were
+  supplied. Chunked through `:8081`: readiness reported `direct_r2_upload: false`, the client
+  chose chunked unprompted, the file landed with `{width: 640, height: 480}` and `/api/process`
+  queued a job on it. Direct against the second control plane: `start` → `sign` → **PUT to
+  `127.0.0.1:9000` answered 200**, which is the public-endpoint signing proven — MinIO
+  recomputed the signature over the host it received. A 40 MB file went as three parts that hit
+  the bucket **out of order (3, 1, 2)**, so the concurrency is real, and completion reassembled
+  them in order. A simulated worker verdict ended the wait (`applied: true`) and the upload
+  became processable; the rejection callback surfaced the worker's reason verbatim through
+  `UploadRejected`. A 40 MB `.png` was refused with *"File exceeds the 20 MiB limit"* — the
+  per-kind rule, reported as the message it is. And with the bucket pointed at a dead port, the
+  client was told direct was available, got a 503 from `start`, and finished the upload on the
+  chunked transport without the caller knowing.
+
+  One incidental fix, found the hard way: `deploy/local-edge` bind-mounted `webapp/out`, and
+  `next build` deletes and recreates that directory — so the mount pointed at a deleted inode
+  and every page 404'd after a rebuild, with nothing in the logs to say why. It mounts `webapp`
+  with the root at `out` now.
+
+  **Not exercised live:** resume after a reload (the mechanism is server-side and covered by the
+  Go tests, but the client half has not been driven through a real interruption) and the
+  five-minute validation timeout.
+
+  **Next in Phase 3:** the schema-driven config form for all six modules, `useJobProgress`
+  (SSE → WS → poll), and comparison/export. Then admin and desktop-authorize.
 
 - **Not started:** the Next.js SPA, Fly.io/Beam/Cloudflare Pages deploy config and actual
   account setup, and Phases 3–4 of the strangler cutover. Also still open: the
