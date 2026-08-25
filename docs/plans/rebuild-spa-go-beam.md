@@ -1016,6 +1016,72 @@ this log.
   **Next:** desktop-authorize, billing in shadow mode, and then the decommission — plus the
   Playwright parity suite, which now has six screens to compare.
 
+- **Phase 4 — desktop pairing, the crypto half; plus the documentation and a CI hole.**
+
+  **The gate that was not one.** `go/Dockerfile` ran `go test ./... 2>&1 | tail -20`. A pipeline
+  exits with its *last* command's status, so `tail` returning 0 masked a failing test and the
+  build produced an image anyway — the README's "a failing commit cannot produce a deployable
+  artifact" had been inoperative since it was written. Proved by adding a deliberately failing
+  test and watching the build now stop. That was also the *only* Go gate: CI ran pytest,
+  pip-audit and the Python container build and nothing else, so neither the Go suite nor
+  `npm run verify` — which carries the bundle secret-string scan, a security control — had ever
+  run in CI. Both are jobs now.
+
+  **Desktop pairing is the one surface with software in the field that cannot be upgraded
+  first**, so the port started from the crypto rather than the routes. An installed client holds
+  an Ed25519 key and a refresh token Python issued and will present them to whichever stack
+  answers; every value it signs over is now pinned against golden vectors emitted from the real
+  Python implementation (`testdata/generate_desktop.py`, committed and deterministic, so a diff
+  means Python changed).
+
+  Three of those would have been plausibly wrong. The nonce is an HMAC over the authorization id
+  *rendered as Python renders it* — any other UUID spelling silently changes every signature
+  taken over it. The PKCE challenge hashes the verifier **string**, not the 32 bytes it decodes
+  to, which produces a believable value that never matches. And `Hash` deliberately does not
+  reuse `RevocationKey`, whose `""` guard would make a state comparison disagree with Python's
+  `_hash("")`; a test asserts the two disagree. The base64url decoder is strict where the JWT one
+  is tolerant, because two accepted spellings of a key mean a comparison against a stored
+  spelling can be sidestepped.
+
+  The loopback guard is what keeps the flow from being an open redirect — the code travels in
+  that URL's query string — and it refuses `localhost` even though it usually resolves to
+  127.0.0.1, because it is a name and a name can be made to resolve elsewhere. Sixteen refused
+  forms are pinned, including `http://127.0.0.1:1@evil.example/callback`.
+
+  Refresh rotation revokes the whole family on replay. That logs the honest client out too, and
+  is the right trade: a replayed token cannot be distinguished from a cloned client, and the
+  alternative leaves an attacker with a working session.
+
+  **Not done, and it is the larger half:** the Postgres repository, the eight HTTP routes, the
+  SPA authorize screen, and live verification against a real client. The service is driven by an
+  interface and covered against a fake, so the shape is settled.
+
+  Two findings worth carrying into that work. **The authorize page can move to the SPA freely** —
+  the installed client only ever observes the loopback `?code=&state=` GET and never inspects the
+  page. But **the obvious port would break under our own CSP**: Python's page is a form POST whose
+  response is a 303 to the loopback, and `form-action 'self'` applies to redirect targets in
+  Chrome. It has to be a JSON API with the page navigating itself. Also flagged, in Python and
+  not yet fixed: `refresh_history` is an unbounded unindexed JSONB array scanned on every refresh,
+  and `revoke_refresh_family` guards only on `family_id`, so it can move an already-expired row to
+  `revoked`.
+
+  **The documentation was audited against the code and rewritten.** `README.md` never named `go/`,
+  `webapp/`, `engine/` or Beam and taught a four-command flow that exercises none of them; it is
+  now a map of the repository plus which stack answers which path, with the local stack in two
+  labelled halves. `go/README.md` claimed "stdlib only" against three direct dependencies, called
+  itself Phase 1, and described revision 0008 and a world with no `queued` state.
+  `deploy/local-edge/README.md` was the most accurate document here and still could not be
+  followed — it referenced a Go container on :8090 without ever giving the command, though its
+  nginx `upstream` requires the name `hv-go-api` exactly. `runtime-compatibility.md` gated on a
+  self-managed NVIDIA host that Phase 0 retired. The v1.0 architecture and the hybrid-phase
+  validation record are marked as history rather than rewritten — they are accurate records of a
+  system that existed, and the only problem was that nothing said so.
+
+  An adversarial pass over what was written caught two false claims before they landed: that the
+  cpu pool's modules "do not run a model" (two of the four are model-backed — it is the *image*
+  that carries no Torch) and a list crediting Go with the rescaled export, which the edge still
+  routes to Python.
+
 - **Not started:** the Next.js SPA, Fly.io/Beam/Cloudflare Pages deploy config and actual
   account setup, and Phases 3–4 of the strangler cutover. Also still open: the
   face-"impersonate" `file_store` boundary violation flagged in `engine/attacks/*`, and wiring
