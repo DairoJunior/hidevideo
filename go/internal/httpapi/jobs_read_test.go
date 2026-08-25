@@ -347,9 +347,17 @@ func TestFailureReasonIsMaskedForRegularUsers(t *testing.T) {
 					t.Errorf("the failure reason leaked %q: %s", secret, body)
 				}
 			}
-			// Masked, not blanked: the user still needs to know what went wrong.
-			if !strings.Contains(body, "model_artifact_missing") {
-				t.Errorf("the reason should survive masking, got %s", body)
+			// Withheld, not merely masked. Masking would leave
+			// "model_artifact_missing: Modelo A", and the shape of a reason is
+			// informative on its own — the set of failures a system emits is a
+			// map of how it works. Python's error_for_user made this call; the
+			// two stacks answer the same routes during the cutover, so a user
+			// must not learn more from one than from the other.
+			if strings.Contains(body, "model_artifact_missing") {
+				t.Errorf("the reason itself reached a regular user: %s", body)
+			}
+			if !strings.Contains(body, "Não foi possível concluir o processamento.") {
+				t.Errorf("no generic failure message was sent, got %s", body)
 			}
 		})
 	}

@@ -2,9 +2,11 @@ package labels
 
 import (
 	"encoding/json"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -222,5 +224,68 @@ func TestSanitizeLeavesJSONNumbersIntact(t *testing.T) {
 	want := `{"Modelo A":{"bytes":9007199254740993,"confidence":0.0,"frames":10,"note":"Método 1"}}`
 	if string(encoded) != want {
 		t.Errorf("got  %s\nwant %s", encoded, want)
+	}
+}
+
+// The public error table is a security control split across two languages, and
+// the two stacks answer the same routes during the cutover — a reason that is a
+// fixed sentence on one and a diagnostic on the other means a user learns more
+// by being served by one of them.
+//
+// Read out of labels.py rather than copied, for the same reason
+// webapp/scripts/check-bundle.mjs reads the denylist from there: a key added on
+// one side and not the other is exactly the drift this exists to catch.
+func TestPublicErrorMessagesMatchPython(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("..", "..", "..", "backend", "auth", "labels.py"))
+	if err != nil {
+		t.Skipf("labels.py not readable: %v", err)
+	}
+
+	block := regexp.MustCompile(`(?s)PUBLIC_ERROR_MESSAGES = \{(.*?)\n\}`).FindSubmatch(source)
+	if block == nil {
+		t.Fatal("PUBLIC_ERROR_MESSAGES not found in labels.py")
+	}
+	// Keys only: the wording is Portuguese prose with line continuations, and
+	// pinning it here would make every copy edit a Go test failure. The key set
+	// is what decides whether a reason gets a specific message at all.
+	keys := regexp.MustCompile(`"([a-z_]+)":`).FindAllSubmatch(block[1], -1)
+	if len(keys) == 0 {
+		t.Fatal("no keys parsed out of PUBLIC_ERROR_MESSAGES")
+	}
+
+	python := map[string]bool{}
+	for _, match := range keys {
+		python[string(match[1])] = true
+	}
+
+	for key := range python {
+		if _, ok := PublicErrorMessages[key]; !ok {
+			t.Errorf("%q has a specific message in Python and a generic one here", key)
+		}
+	}
+	for key := range PublicErrorMessages {
+		if !python[key] {
+			t.Errorf("%q is public here but not in Python", key)
+		}
+	}
+}
+
+// An admin is the exception the whole table exists around.
+func TestErrorForUser(t *testing.T) {
+	const diagnostic = "model_artifact_missing:yolov8n.pt"
+
+	if got := ErrorForUser(diagnostic, true); got != diagnostic {
+		t.Errorf("an admin got %q", got)
+	}
+	if got := ErrorForUser(diagnostic, false); got != genericFailure {
+		t.Errorf("a regular user got %q, want the generic message", got)
+	}
+	if got := ErrorForUser("content_policy_blocked", false); got != PublicErrorMessages["content_policy_blocked"] {
+		t.Errorf("a whitelisted reason gave %q", got)
+	}
+	// Masking is not enough on its own, which is the point of the change: the
+	// masked form still names the failure mode.
+	if strings.Contains(ErrorForUser(diagnostic, false), "model_artifact_missing") {
+		t.Error("the reason survived into a regular user's message")
 	}
 }

@@ -80,20 +80,28 @@ func notFoundMessage(jobID string) string {
 	return fmt.Sprintf("Job %s not found", jobID)
 }
 
-// maskError hides real names inside a failure reason.
+// maskError decides what a caller is told about a failure.
 //
-// This is a deliberate divergence from the Python app, which passes job.error
-// through untouched on /api/status, /api/results and the WebSocket. That is a
-// leak, not a design choice: a real failure from this pipeline reads
-// "model_artifact_missing:yolov8n.pt", so a non-admin whose job fails is handed
-// the exact model name every other surface goes to lengths to hide. The
-// masking table is the same one, so an admin still sees the real text.
+// This used to mask the model names inside the reason and pass the rest
+// through, which was already stricter than the Python app of the time. Python
+// has since gone further — `error_for_user` hands a regular user a whitelisted
+// sentence or a generic one and never the diagnostic — and this follows it,
+// because the two stacks answer the same routes during the cutover and a user
+// must not learn more by being served by one than by the other.
+//
+// The reasoning behind the stricter rule is worth keeping: masking a reason
+// like "model_artifact_missing:yolov8n.pt" leaves "model_artifact_missing:
+// Modelo A", and the shape of that is informative on its own. The set of
+// failure reasons a system emits is a map of how it works.
+//
+// Nil in, nil out: Python's routes do `error_for_user(...) if job.error else
+// None`, so a job that has not failed still serialises `"error": null`.
 func maskError(reason *string, isAdmin bool) *string {
-	if reason == nil || isAdmin {
+	if reason == nil || *reason == "" {
 		return reason
 	}
-	masked := labels.MaskString(*reason)
-	return &masked
+	shown := labels.ErrorForUser(*reason, isAdmin)
+	return &shown
 }
 
 // --- /api/status ----------------------------------------------------------

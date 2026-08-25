@@ -182,3 +182,37 @@ func Progress(percent int, stage, message string, isAdmin bool) (string, string)
 	// Unreachable: the table ends at zero and bounded is never negative.
 	return genericStages[len(genericStages)-1].label, genericStages[len(genericStages)-1].label
 }
+
+// PublicErrorMessages mirrors PUBLIC_ERROR_MESSAGES in backend/auth/labels.py.
+//
+// A failure reason is written by the pipeline for an operator, and a real one
+// reads `model_artifact_missing:yolov8n.pt`. Masking the names inside it is not
+// enough: the *shape* of the reason is itself informative, and the set of
+// reasons a system emits is a map of how it works. So a regular user is given a
+// message from this table, or a generic one — never the text.
+//
+// Keep in step with the Python map. A reason missing here is not a leak, it is
+// a user told "could not complete" where a specific sentence existed.
+var PublicErrorMessages = map[string]string{
+	"content_policy_blocked":        "Processamento bloqueado por conteúdo sensível.",
+	"content_screening_unavailable": "A verificação de segurança está temporariamente indisponível.",
+	"output_validation_failed":      "Não foi possível validar o vídeo processado.",
+	"insufficient_local_capability": "Este computador não atende aos requisitos deste processamento.",
+}
+
+// genericFailure is what a regular user sees for any reason not in the table.
+const genericFailure = "Não foi possível concluir o processamento."
+
+// ErrorForUser ports backend/auth/labels.py::error_for_user.
+//
+// An admin gets the diagnostic verbatim, because that is the whole point of
+// being an admin here. Everyone else gets a fixed sentence.
+func ErrorForUser(reason string, isAdmin bool) string {
+	if isAdmin {
+		return reason
+	}
+	if public, ok := PublicErrorMessages[reason]; ok {
+		return public
+	}
+	return genericFailure
+}

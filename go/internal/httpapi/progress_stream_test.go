@@ -194,7 +194,7 @@ func TestStreamOmitsErrorWhileRunning(t *testing.T) {
 }
 
 // The same leak on the streaming path.
-func TestSSEMasksTheFailureReason(t *testing.T) {
+func TestSSEWithholdsTheFailureReason(t *testing.T) {
 	regular := testUser(t, regularID, "regular", users.RoleUser)
 	h := newAuthHarness(t, regular)
 	h.jobs.set(func(s *jobs.Snapshot) {
@@ -207,8 +207,31 @@ func TestSSEMasksTheFailureReason(t *testing.T) {
 	_, reader := openSSE(t, server, h.token(t, regular, nil), testJobID)
 
 	frame := readFrame(t, reader)
-	if frame["error"] != "model_artifact_missing:Modelo A.pt" {
+	// The stream is subject to the same rule as the read routes: a regular user
+	// gets a whitelisted sentence or a generic one, never the diagnostic.
+	if frame["error"] != "Não foi possível concluir o processamento." {
 		t.Errorf("error: got %v", frame["error"])
+	}
+}
+
+// The counterpart, so the strict rule cannot quietly become "nobody sees
+// anything": an admin still gets the diagnostic verbatim, which is the whole
+// point of being one here.
+func TestSSEGivesAnAdminTheRealFailureReason(t *testing.T) {
+	const reason = "model_artifact_missing:yolov8n.pt"
+	admin := testUser(t, adminID, "admin", users.RoleAdmin)
+	h := newAuthHarness(t, admin)
+	h.jobs.set(func(s *jobs.Snapshot) {
+		*s = runningJob(adminID)
+		s.State = "failed"
+		s.Error = strptr(reason)
+	})
+	server := h.listen(t)
+
+	_, reader := openSSE(t, server, h.token(t, admin, nil), testJobID)
+
+	if frame := readFrame(t, reader); frame["error"] != reason {
+		t.Errorf("an admin got %v, want the real reason", frame["error"])
 	}
 }
 
