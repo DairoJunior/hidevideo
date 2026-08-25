@@ -25,9 +25,8 @@ log calls verified was verified against the local compose stack. See "What is le
 For the mechanisms drawn out — where the queue lives, who may write job state, the Beam
 deployments across the three profiles, what the browser reaches directly, the SSE→WS→poll ladder and
 the reconciler's timeouts, plus the current route split and what is still open — see
-`docs/architecture/phase0-queue-and-dispatch.html` (open it in a browser). It was last updated at
-`1751e97` and is behind this log by five commits: it does not show media tasks, the readiness
-callbacks, the Fly deployment or the edge.
+`docs/architecture/phase0-queue-and-dispatch.html` (open it in a browser). It is current with this
+log as of `5b1eb18`: seven figures, the last of which is the readiness gate and the deploy.
 
 - **Done — `8e892e9`:** Fixed the progress split-brain (issue "a" from the risk list) as the
   first concrete Phase-0 step. Note: issue "c" (the hardcoded `worker_id="gpu-primary"`) is
@@ -1459,10 +1458,7 @@ callbacks, the Fly deployment or the edge.
   **Documents.** `queue-contract.md` is frozen, which leaves the two this file asks for and does
   not have: an architecture-of-record in Markdown (the v1.0 document describes the pre-rebuild
   system and is marked as such) and a validation record for the rebuilt stack
-  (`docs/validation-2026-08-14.md` predates it entirely). Smaller: the root `README.md` still says
-  the Alembic head is `0009`, and it is `0011`; and
-  `docs/architecture/phase0-queue-and-dispatch.html` was last updated at `1751e97`, so it does not
-  yet show media tasks, the readiness callbacks, the Fly deployment or the edge.
+  (`docs/validation-2026-08-14.md` predates it entirely).
 
   **Known gaps carried forward.** One, and it is small:
   `backend/storage/job_repository.py:154` still stamps `worker_id = "gpu-primary"` on the
