@@ -5,11 +5,18 @@
 // the single writer and stops a scale-to-zero pool from stampeding the
 // connection pool.
 //
-// Everything here targets Alembic revision 0008, the schema in production
-// today. In particular there is no `queued` job state and no lease for a Beam
-// worker to hold, so transitions are guarded on the current state rather than
-// on lease ownership: a job moves pending -> processing -> completed|failed and
-// nothing may move it out of a terminal state.
+// Everything here targets Alembic revision 0009, which added the `queued` state
+// and the dispatch bookkeeping (`external_task_id`, `dispatched_at`, `pool`).
+// A job moves pending -> queued -> processing -> completed|failed: `pending`
+// means admitted but not yet handed to the worker platform, `queued` means the
+// task queue has it, and the first progress callback promotes it to
+// `processing`. Transitions are guarded on the current state rather than on a
+// lease — a Beam worker holds none — and nothing may move a job out of a
+// terminal state.
+//
+// The gap between pending and queued is what the reconciler sweeps: a job the
+// platform never accepted has no `dispatched_at`, and is re-dispatched rather
+// than left as invisible work.
 package jobs
 
 import (

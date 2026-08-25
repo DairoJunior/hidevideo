@@ -22,7 +22,13 @@ RUN go build -trimpath -ldflags="-s -w" -o /out/hidevideo-api ./cmd/hidevideo-ap
 
 # Run tests in the image build so a broken commit cannot produce a deployable
 # artifact. Excludes the cross-language check, which needs the Python backend.
-RUN go test ./... 2>&1 | tail -20
+#
+# Not piped into `tail`, as it was: a shell pipeline exits with the status of
+# its *last* command, so `tail` returning 0 masked a failing `go test` and the
+# build carried on to produce an image. The whole guarantee this line exists
+# for was inoperative, and silently so — a suite that cannot fail the build is
+# a suite nothing depends on.
+RUN go test ./...
 
 FROM gcr.io/distroless/static-debian12:nonroot
 
