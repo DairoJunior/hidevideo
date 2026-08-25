@@ -72,3 +72,9 @@ webapp/out/
 webapp/.next/
 webapp/next-env.d.ts
 webapp/tsconfig.tsbuildinfo
+
+# Playwright run artifacts. The suite writes these on every run; they are
+# per-run output, not something a reader of this repository needs.
+webapp/test-results/
+webapp/playwright-report/
+webapp/blob-report/
