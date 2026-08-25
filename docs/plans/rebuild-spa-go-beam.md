@@ -1143,8 +1143,40 @@ this log.
   handler panicked — caught by the suite, invisible to a build. And `/health/ready` had been
   reporting `desktop_pairing: false` as a hardcoded literal.
 
-  **Still not done on pairing:** the SPA's authorize screen, and the edge routing `/desktop/*`
-  and `/api/desktop/*` to Go. Python still owns both until then.
+  **The authorize screen and the edge routing are done too.** The screen is the one a native
+  client depends on: the installed app opens it in the system browser and blocks on its loopback
+  listener. Confirming is a button rather than an effect, because this is the moment a person
+  grants a program access to their account and a page that acted on load would grant it to
+  whatever opened the page. The callback address is shown, since it is the one piece a person can
+  check — the API refuses anything that is not `http://127.0.0.1:<port>/callback`, and showing it
+  makes that refusal legible. Handing the code over is a navigation, not a fetch: a fetch would
+  deliver it to the page rather than to the process waiting on that port.
+
+  The login screen gained a `next` parameter, because sending someone to a bare login loses the
+  request a still-blocked client was making. Validated to a path on this site and never one
+  beginning `//` — a protocol-relative URL is an origin wearing a path's clothes, and getting it
+  wrong turns the login page into an open redirect.
+
+  **Two edge corrections.** `/api/desktop/` was unlisted on the SPA origin, so it fell into the
+  catch-all and reached a Go instance with pairing switched off: a 404 where the installed client
+  expects an answer. It routes to Python until the flag flips. And on the legacy origin the whole
+  surface stays Python's, because its `/desktop/authorize` is a server-rendered form that posts
+  back to itself — splitting it would leave a half-rendered page nothing could submit.
+
+  Verified against a real loopback listener: the page's confirm reaches the API and the navigation
+  delivers a 43-character code and a 64-character state, both passing the checks
+  `desktop/loopback_callback.py` actually performs.
+
+  **What pairing still needs before it carries traffic:** `HIDEVIDEO_DESKTOP_PAIRING=1` in a
+  deployed environment and the two edge lines flipped to Go. It cannot be exercised on the local
+  stack at all, because the isolation policy requires that flag off — the same shape as direct
+  upload, and verified the same way, against a second non-local control plane.
+
+  One operational note worth recording: renumbering the migration left the *local* database
+  holding dispatch columns under what is now HV5's revision number, so it needed a one-off repair
+  (add `blocked`, stamp 0010) rather than a schema change. A fresh database walks
+  0008 → 0009 → 0010 and needs none of it. Both running containers also had to be recreated, since
+  each fails closed on a revision it does not agree with — which is the gate working.
 
 - **What is left.** Kept current deliberately: the bullet that used to sit here still said "not
   started: the Next.js SPA", which had been wrong for three slices.
