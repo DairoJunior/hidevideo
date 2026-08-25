@@ -34,7 +34,13 @@ presigned URL on the bucket's own origin, which is a `fetch` and so falls under
 `connect-src` — `'self'` alone blocks it. That origin is not knowable from the
 code (an R2 account endpoint in production, a MinIO address locally), so it
 comes from `HIDEVIDEO_BUCKET_ORIGIN` at build time. Unset means same-origin
-only, which is correct for a build whose uploads go through the API.
+only, which is correct for a build whose uploads go through the API and which
+shows no result media.
+
+It also covers `img-src` and `media-src`, because the comparison on the job
+screen loads the original and the result straight from the bucket after a
+redirect. A local build therefore wants
+`HIDEVIDEO_BUCKET_ORIGIN=http://127.0.0.1:9000` — see `deploy/local-edge`.
 
 `scripts/check-bundle.mjs` refuses to ship a bundle containing a real model or
 technique name. The product's confidentiality rests on the API masking those
@@ -67,6 +73,20 @@ only assembles the object — a worker opens it afterwards — so the upload sit
 `uploaded_unverified` and `POST /api/process` refuses it. The client waits for
 that verdict, and the screen says so: the wait is its own phase with an
 indeterminate bar, because a full bar that is not finished reads as broken.
+
+## Watching a job
+
+`src/lib/progress.ts` tries three transports in order — server-sent events, a
+WebSocket, then polling `/api/status` — because which one works depends on what
+sits between the browser and the API. SSE is first for being plain HTTP: it
+survives a proxy that will not carry an Upgrade, and `EventSource` reconnects on
+its own using the `retry:` the server sends.
+
+The demotion rule is the part worth knowing. A transport is abandoned only if it
+*never delivered a frame*. Once one has worked, a later drop is a network event
+rather than evidence the transport is unavailable — and `EventSource` reports
+the server closing a finished stream as an error, so demoting on any error would
+move every completed job down the ladder for no reason.
 
 ## Running it locally
 

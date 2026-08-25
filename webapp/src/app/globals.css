@@ -372,3 +372,52 @@ button.module:focus-visible {
   color: var(--text-dim);
   font-size: 13px;
 }
+
+/* --- watching a job ------------------------------------------------------ */
+
+.comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+}
+
+.comparison figure { margin: 0; }
+
+.comparison figcaption {
+  margin-bottom: 6px;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+/*
+ * A checkerboard behind the media, because the point of the comparison is a
+ * difference measured in a few values per channel — against a flat dark panel
+ * a light image reads as "brighter" rather than "changed".
+ */
+.preview {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 60vh;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background:
+    repeating-conic-gradient(var(--surface-raised) 0% 25%, var(--surface) 0% 50%)
+      50% / 16px 16px;
+}
+
+/*
+ * The download is an anchor, not a button: it is a navigation the browser
+ * follows to the bucket. It has to look like the button beside it.
+ */
+.button-link {
+  display: inline-block;
+  padding: 10px 20px;
+  background: var(--accent);
+  color: var(--accent-text);
+  border-radius: 7px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.button-link:hover { text-decoration: none; }

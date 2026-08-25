@@ -214,6 +214,25 @@ export default function ProcessPage() {
                     ))}
                   </ul>
                 )}
+                <div className="actions">
+                  {/*
+                    The upload travels along so the job screen can show the two
+                    side by side; /api/status does not report which upload a job
+                    ran on.
+                  */}
+                  <button
+                    className="primary"
+                    type="button"
+                    onClick={() =>
+                      router.push(
+                        `/job/?id=${encodeURIComponent(queued.job_id)}` +
+                          `&upload=${encodeURIComponent(uploadId)}`,
+                      )
+                    }
+                  >
+                    Acompanhar
+                  </button>
+                </div>
               </section>
             )}
 
