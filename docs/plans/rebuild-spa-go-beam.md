@@ -1100,10 +1100,45 @@ this log.
   manifest entries carry a `url`, it verifies the SHA-256, and it stages the layout
   `seed_local_models.py --source` expects. The gap was in `scripts/`, not in the repository.
 
-- **Not started:** the Next.js SPA, Fly.io/Beam/Cloudflare Pages deploy config and actual
-  account setup, and Phases 3–4 of the strangler cutover. Also still open: the
-  face-"impersonate" `file_store` boundary violation flagged in `engine/attacks/*`, and wiring
-  `_StaticModelRepository`/readiness-reporting to a real Go endpoint once that API exists.
+- **What is left.** Kept current deliberately: the bullet that used to sit here still said "not
+  started: the Next.js SPA", which had been wrong for three slices.
+
+  **Nothing is deployed.** This is the largest gap and the one that hides the others. There is no
+  `fly.toml`, no Beam deployment, no Cloudflare Pages project, and no account setup for any of
+  the three. Every "verified live" in this log means the local compose stack behind
+  `deploy/local-edge` — a real exercise of the code, and no evidence at all about Beam cold
+  starts, GPU-seconds, Fly's networking, or Cloudflare's routing. The 30-user burst test and the
+  per-module acceptance run against real Beam are still unwritten.
+
+  **Still on FastAPI, and each for a stated reason.** `/api/upload-reference-face` and
+  `/api/compress/{id}`, plus the `?resolution=WxH` export: all three are synchronous ML or ffmpeg
+  work that has to become a cpu-pool job before it can move, which is the same shape as the media
+  validation that already landed. Billing (`/api/billing/hubla/webhook`) — the plan wants it in
+  shadow mode, diffed against Python, before the real URL is flipped. Desktop pairing: the crypto
+  and the service are ported and pinned, but the Postgres repository, the eight routes and the
+  authorize screen are not.
+
+  **Phase 3 leftovers.** Batch upload (≤20 files) and the estimate/routing screen are not built —
+  the SPA never calls `/api/runtime/recommend`, though the endpoint exists. `frontend/` is not yet
+  at `/legacy/` behind a flag, and there is no service-worker kill-switch for clients holding
+  `hidevideo-shell-v6`, which will keep serving a cached shell after the cutover. No Playwright
+  parity suite; there are now six screens to compare, and this session showed why a browser-level
+  suite is not optional — a missing `mime.types` meant the SPA could not boot in a browser at all
+  while every status-code check passed.
+
+  **Documents the plan asks for and does not have.** `docs/architecture/queue-contract.md`, which
+  this file says to freeze. A validation record for the rebuilt stack — the existing one predates
+  it entirely and is now marked as history. And an architecture-of-record in Markdown; the v1.0
+  document describes the pre-rebuild system and is marked as such.
+
+  **Known gaps carried forward.** The face-"impersonate" `file_store` import in
+  `engine/attacks/combined_attack.py` (three call sites) still couples a DB-less worker to
+  database-bound code. `_StaticModelRepository` in `engine/beam_app.py` is still a placeholder
+  waiting on a readiness-reporting endpoint. And `clientIP` reads `RemoteAddr` and ignores
+  `X-Forwarded-For` — correct today, but behind a real edge every caller shares Cloudflare's
+  address, which collapses the per-IP half of the login-lockout key. A trusted forwarded header,
+  validated against the proxy's ranges, belongs there before launch. Python has the same
+  behaviour behind its Tunnel, so this is parity rather than a regression.
 
   One thing the local edge made visible and Phase 2 should settle: `clientIP` deliberately reads
   `RemoteAddr` and ignores `X-Forwarded-For`, because a client-settable header would let an
