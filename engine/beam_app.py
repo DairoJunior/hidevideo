@@ -65,7 +65,7 @@ from engine.storage.object_store import ObjectStore
 # (web-only) module, since engine may not import backend.
 POOL_MODULES = {
     "cpu": ("hide_video_2", "hide_image_1", "hide_image_2", "compress"),
-    "cuda": ("hide_video_1", "hide_video_3"),
+    "cuda": ("hide_video_1", "hide_video_3", "hide_video_5"),
     "whisper": ("hide_video_4",),
 }
 

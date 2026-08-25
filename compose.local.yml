@@ -67,7 +67,7 @@
         "ADMIN_USERNAME": "${ADMIN_USERNAME:-admin-local@hidevideo.pro}",
         "ADMIN_PASSWORD": "${ADMIN_PASSWORD:?missing ADMIN_PASSWORD}",
         "PUBLIC_BASE_URL": "http://127.0.0.1:8000",
-        "ADVERSARIAL_VIDEO_ALLOWED_HOSTS": "127.0.0.1,localhost",
+        "ADVERSARIAL_VIDEO_ALLOWED_HOSTS": "127.0.0.1,localhost,local-web,hidevideo-hv5-local",
         "ADVERSARIAL_VIDEO_ALLOWED_ORIGINS": "http://127.0.0.1:8000,http://localhost:8000",
         "HIDEVIDEO_DISTRIBUTED_WORKERS": "0",
         "HIDEVIDEO_DIRECT_R2_UPLOAD": "0",
@@ -84,6 +84,10 @@
         "ADVERSARIAL_VIDEO_MODEL_DIR": "/data/model_weights"
       },
       "volumes": [
+        "./backend:/app/backend:ro",
+        "./frontend:/app/frontend:ro",
+        "./packaging:/app/packaging:ro",
+        "./alembic.ini:/app/alembic.ini:ro",
         "hidevideo_local_uploads:/app/backend/uploads",
         "hidevideo_local_jobs:/app/backend/jobs",
         "./.local-data/model_weights:/data/model_weights",

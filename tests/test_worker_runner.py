@@ -15,6 +15,7 @@ class FakeJobRepository:
         self.completed = []
         self.renewals = 0
         self.progress_calls = []
+        self.blocked = []
 
     def claim_next(self, worker_id, lease_seconds):
         job, self.job = self.job, None
@@ -31,6 +32,8 @@ class FakeJobRepository:
 
     def update_progress(self, job_id, worker_id, percent, stage="", message=None):
         self.progress_calls.append((job_id, worker_id, percent, stage))
+    def block_owned(self, job_id, worker_id, reason_code):
+        self.blocked.append((job_id, worker_id, reason_code))
         return True
 
 
@@ -143,6 +146,30 @@ class WorkerRunnerTests(unittest.TestCase):
         self.assertTrue(repository.artifact["payload"]["is_image"])
         self.assertEqual(repository.artifact["payload"]["score"], 0.9)
         self.assertEqual(repository.artifact["payload"]["schema_version"], 1)
+
+    def test_defensive_block_is_terminal_without_output_artifact(self):
+        from backend.workers.runner import WorkerRunner
+
+        repository = FakeJobRepository(self._job())
+        store = FakeObjectStore()
+
+        with tempfile.TemporaryDirectory() as root:
+            result = WorkerRunner(
+                worker_id="gpu-a4500-01", job_repository=repository,
+                upload_repository=FakeUploadRepository(), object_store=store,
+                pipeline=lambda *_: {
+                    "terminal_state": "blocked",
+                    "reason_code": "content_policy_blocked",
+                },
+                workspace_root=Path(root), empty_device_cache=lambda: None,
+            ).run_once()
+
+        self.assertTrue(result)
+        self.assertEqual(
+            repository.blocked,
+            [(self._job().job_id, "gpu-a4500-01", "content_policy_blocked")],
+        )
+        self.assertEqual(store.uploaded, [])
 
     def test_worker_configures_shared_model_cache_before_loading_pipeline(self):
         from backend.workers.runner import _configure_worker_environment

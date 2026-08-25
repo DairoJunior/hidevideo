@@ -1,20 +1,241 @@
 {
   "schema_version": 2,
-  "release": "2026.08.17.1",
+  "release": "2026.08.22.1",
   "models": [
-    {"id":"whisper-tiny","version":"2026.08.17.1","source":"${HOME}/.cache/whisper/tiny.pt","destination":"whisper/tiny.pt","r2_key":"models/releases/2026.08.17.1/whisper/tiny.pt","sha256":"65147644a518d12f04e32d6f3b26facc3f8dd46e5390956a9424a650c0ce22b9","size_bytes":75572083,"required":true,"modules":["hide_video_4"],"url":"https://openaipublic.azureedge.net/main/whisper/models/65147644a518d12f04e32d6f3b26facc3f8dd46e5390956a9424a650c0ce22b9/tiny.pt"},
-    {"id":"whisper-base","version":"2026.08.17.1","source":"${HOME}/.cache/whisper/base.pt","destination":"whisper/base.pt","r2_key":"models/releases/2026.08.17.1/whisper/base.pt","sha256":"ed3a0b6b1c0edf879ad9b11b1af5a0e6ab5db9205f891f668f8b0e6c6326e34e","size_bytes":145262807,"required":true,"modules":["hide_video_4"],"url":"https://openaipublic.azureedge.net/main/whisper/models/ed3a0b6b1c0edf879ad9b11b1af5a0e6ab5db9205f891f668f8b0e6c6326e34e/base.pt"},
-    {"id":"whisper-small","version":"2026.08.17.1","source":"${HOME}/.cache/whisper/small.pt","destination":"whisper/small.pt","r2_key":"models/releases/2026.08.17.1/whisper/small.pt","sha256":"9ecf779972d90ba49c06d968637d720dd632c55bbf19d441fb42bf17a411e794","size_bytes":483617219,"required":true,"modules":["hide_video_4"],"url":"https://openaipublic.azureedge.net/main/whisper/models/9ecf779972d90ba49c06d968637d720dd632c55bbf19d441fb42bf17a411e794/small.pt"},
-    {"id":"clip-vit-b-32","version":"2026.08.17.1","source":"${HOME}/.cache/clip/ViT-B-32.pt","destination":"clip/ViT-B-32.pt","r2_key":"models/releases/2026.08.17.1/clip/ViT-B-32.pt","sha256":"40d365715913c9da98579312b702a82c18be219cc2a73407c4526f58eba950af","size_bytes":353976522,"required":true,"modules":["hide_video_1","hide_image_1"],"url":"https://openaipublic.azureedge.net/clip/models/40d365715913c9da98579312b702a82c18be219cc2a73407c4526f58eba950af/ViT-B-32.pt"},
-    {"id":"clip-rn50","version":"2026.08.17.1","source":"${HOME}/.cache/clip/RN50.pt","destination":"clip/RN50.pt","r2_key":"models/releases/2026.08.17.1/clip/RN50.pt","sha256":"afeb0e10f9e5a86da6080e35cf09123aca3b358a0c3e3b6c78a7b63bc04b6762","size_bytes":255827503,"required":true,"modules":["hide_video_1","hide_image_1"],"url":"https://openaipublic.azureedge.net/clip/models/afeb0e10f9e5a86da6080e35cf09123aca3b358a0c3e3b6c78a7b63bc04b6762/RN50.pt"},
-    {"id":"yolo-v8n","version":"2026.08.17.1","source":"${PROJECT_ROOT}/yolov8n.pt","destination":"yolo/yolov8n.pt","r2_key":"models/releases/2026.08.17.1/yolo/yolov8n.pt","sha256":"f59b3d833e2ff32e194b5bb8e08d211dc7c5bdf144b90d2c8412c47ccfc83b36","size_bytes":6549796,"required":true,"modules":["hide_video_1","hide_image_1"],"url":"https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8n.pt"},
-    {"id":"yolo-v8s","version":"2026.08.17.1","source":"${PROJECT_ROOT}/yolov8s.pt","destination":"yolo/yolov8s.pt","r2_key":"models/releases/2026.08.17.1/yolo/yolov8s.pt","sha256":"1f47a78bf100391c2a140b7ac73a1caae18c32779be7d310658112f7ac9aa78a","size_bytes":22588772,"required":true,"modules":["hide_video_1","hide_image_1"],"url":"https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8s.pt"},
-    {"id":"yolo-v8m","version":"2026.08.17.1","source":"${PROJECT_ROOT}/yolov8m.pt","destination":"yolo/yolov8m.pt","r2_key":"models/releases/2026.08.17.1/yolo/yolov8m.pt","sha256":"5d4a90cdc7a21786cc59cd19778e9eafff836df9e2da32524737c7ee6efe4fe5","size_bytes":52136884,"required":true,"modules":["hide_video_1","hide_image_1"],"url":"https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8m.pt"},
-    {"id":"torchvision-resnet50","version":"2026.08.17.1","source":"${HOME}/.cache/torch/hub/checkpoints/resnet50-11ad3fa6.pth","destination":"torch/hub/checkpoints/resnet50-11ad3fa6.pth","r2_key":"models/releases/2026.08.17.1/torch/resnet50-11ad3fa6.pth","sha256":"11ad3fa62ca79e40addfd354a8ec4b7c75143b3038b8d2a807fbc68deab379ca","size_bytes":102540417,"required":true,"modules":["hide_video_1","hide_image_1"],"url":"https://download.pytorch.org/models/resnet50-11ad3fa6.pth"},
-    {"id":"torchvision-efficientnet-b0","version":"2026.08.17.1","source":"${HOME}/.cache/torch/hub/checkpoints/efficientnet_b0_rwightman-7f5810bc.pth","destination":"torch/hub/checkpoints/efficientnet_b0_rwightman-7f5810bc.pth","r2_key":"models/releases/2026.08.17.1/torch/efficientnet_b0_rwightman-7f5810bc.pth","sha256":"7f5810bc96def8f7552d5b7e68d53c4786f81167d28291b21c0d90e1fca14934","size_bytes":21444401,"required":true,"modules":["hide_video_1","hide_image_1"],"url":"https://download.pytorch.org/models/efficientnet_b0_rwightman-7f5810bc.pth"},
-    {"id":"torchvision-vit-b-16","version":"2026.08.17.1","source":"${HOME}/.cache/torch/hub/checkpoints/vit_b_16-c867db91.pth","destination":"torch/hub/checkpoints/vit_b_16-c867db91.pth","r2_key":"models/releases/2026.08.17.1/torch/vit_b_16-c867db91.pth","sha256":"c867db91d3e12c6cbadabb610d73c24a546bf82d8c03a9fea34f43a712ddb0e9","size_bytes":346328529,"required":true,"modules":["hide_video_1","hide_image_1"],"url":"https://download.pytorch.org/models/vit_b_16-c867db91.pth"},
-    {"id":"torchvision-densenet121","version":"2026.08.17.1","source":"${HOME}/.cache/torch/hub/checkpoints/densenet121-a639ec97.pth","destination":"torch/hub/checkpoints/densenet121-a639ec97.pth","r2_key":"models/releases/2026.08.17.1/torch/densenet121-a639ec97.pth","sha256":"a639ec97d7c33b07ae66f0b5fb7d0192f95a3b11b7576c66c0126c2a727c4395","size_bytes":32342954,"required":true,"modules":["hide_video_1","hide_image_1"],"url":"https://download.pytorch.org/models/densenet121-a639ec97.pth"},
-    {"id":"torchvision-mobilenet-v2","version":"2026.08.17.1","source":"${HOME}/.cache/torch/hub/checkpoints/mobilenet_v2-7ebf99e0.pth","destination":"torch/hub/checkpoints/mobilenet_v2-7ebf99e0.pth","r2_key":"models/releases/2026.08.17.1/torch/mobilenet_v2-7ebf99e0.pth","sha256":"7ebf99e03e254b273379b23edca7ec0da9f48273b23a332b93c1c99d49e86e8f","size_bytes":14258573,"required":true,"modules":["hide_video_1","hide_image_1"],"url":"https://download.pytorch.org/models/mobilenet_v2-7ebf99e0.pth"},
-    {"id":"torchvision-resnet18","version":"2026.08.17.1","source":"${HOME}/.cache/torch/hub/checkpoints/resnet18-f37072fd.pth","destination":"torch/hub/checkpoints/resnet18-f37072fd.pth","r2_key":"models/releases/2026.08.17.1/torch/resnet18-f37072fd.pth","sha256":"f37072fd47e89c5e827621c5baffa7500819f7896bbacec160b1a16c560e07ec","size_bytes":46830571,"required":true,"modules":["hide_video_3","hide_image_2"],"url":"https://download.pytorch.org/models/resnet18-f37072fd.pth"}
+    {
+      "id": "whisper-tiny",
+      "version": "2026.08.22.1",
+      "source": "${HOME}/.cache/whisper/tiny.pt",
+      "destination": "whisper/tiny.pt",
+      "r2_key": "models/releases/2026.08.22.1/whisper/tiny.pt",
+      "sha256": "65147644a518d12f04e32d6f3b26facc3f8dd46e5390956a9424a650c0ce22b9",
+      "size_bytes": 75572083,
+      "required": true,
+      "modules": [
+        "hide_video_4"
+      ],
+      "url": "https://openaipublic.azureedge.net/main/whisper/models/65147644a518d12f04e32d6f3b26facc3f8dd46e5390956a9424a650c0ce22b9/tiny.pt"
+    },
+    {
+      "id": "whisper-base",
+      "version": "2026.08.22.1",
+      "source": "${HOME}/.cache/whisper/base.pt",
+      "destination": "whisper/base.pt",
+      "r2_key": "models/releases/2026.08.22.1/whisper/base.pt",
+      "sha256": "ed3a0b6b1c0edf879ad9b11b1af5a0e6ab5db9205f891f668f8b0e6c6326e34e",
+      "size_bytes": 145262807,
+      "required": true,
+      "modules": [
+        "hide_video_4"
+      ],
+      "url": "https://openaipublic.azureedge.net/main/whisper/models/ed3a0b6b1c0edf879ad9b11b1af5a0e6ab5db9205f891f668f8b0e6c6326e34e/base.pt"
+    },
+    {
+      "id": "whisper-small",
+      "version": "2026.08.22.1",
+      "source": "${HOME}/.cache/whisper/small.pt",
+      "destination": "whisper/small.pt",
+      "r2_key": "models/releases/2026.08.22.1/whisper/small.pt",
+      "sha256": "9ecf779972d90ba49c06d968637d720dd632c55bbf19d441fb42bf17a411e794",
+      "size_bytes": 483617219,
+      "required": true,
+      "modules": [
+        "hide_video_4"
+      ],
+      "url": "https://openaipublic.azureedge.net/main/whisper/models/9ecf779972d90ba49c06d968637d720dd632c55bbf19d441fb42bf17a411e794/small.pt"
+    },
+    {
+      "id": "clip-vit-b-32",
+      "version": "2026.08.22.1",
+      "source": "${HOME}/.cache/clip/ViT-B-32.pt",
+      "destination": "clip/ViT-B-32.pt",
+      "r2_key": "models/releases/2026.08.22.1/clip/ViT-B-32.pt",
+      "sha256": "40d365715913c9da98579312b702a82c18be219cc2a73407c4526f58eba950af",
+      "size_bytes": 353976522,
+      "required": true,
+      "modules": [
+        "hide_video_1",
+        "hide_image_1"
+      ],
+      "url": "https://openaipublic.azureedge.net/clip/models/40d365715913c9da98579312b702a82c18be219cc2a73407c4526f58eba950af/ViT-B-32.pt"
+    },
+    {
+      "id": "clip-rn50",
+      "version": "2026.08.22.1",
+      "source": "${HOME}/.cache/clip/RN50.pt",
+      "destination": "clip/RN50.pt",
+      "r2_key": "models/releases/2026.08.22.1/clip/RN50.pt",
+      "sha256": "afeb0e10f9e5a86da6080e35cf09123aca3b358a0c3e3b6c78a7b63bc04b6762",
+      "size_bytes": 255827503,
+      "required": true,
+      "modules": [
+        "hide_video_1",
+        "hide_image_1"
+      ],
+      "url": "https://openaipublic.azureedge.net/clip/models/afeb0e10f9e5a86da6080e35cf09123aca3b358a0c3e3b6c78a7b63bc04b6762/RN50.pt"
+    },
+    {
+      "id": "yolo-v8n",
+      "version": "2026.08.22.1",
+      "source": "${PROJECT_ROOT}/yolov8n.pt",
+      "destination": "yolo/yolov8n.pt",
+      "r2_key": "models/releases/2026.08.22.1/yolo/yolov8n.pt",
+      "sha256": "f59b3d833e2ff32e194b5bb8e08d211dc7c5bdf144b90d2c8412c47ccfc83b36",
+      "size_bytes": 6549796,
+      "required": true,
+      "modules": [
+        "hide_video_1",
+        "hide_image_1"
+      ],
+      "url": "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8n.pt"
+    },
+    {
+      "id": "yolo-v8s",
+      "version": "2026.08.22.1",
+      "source": "${PROJECT_ROOT}/yolov8s.pt",
+      "destination": "yolo/yolov8s.pt",
+      "r2_key": "models/releases/2026.08.22.1/yolo/yolov8s.pt",
+      "sha256": "1f47a78bf100391c2a140b7ac73a1caae18c32779be7d310658112f7ac9aa78a",
+      "size_bytes": 22588772,
+      "required": true,
+      "modules": [
+        "hide_video_1",
+        "hide_image_1"
+      ],
+      "url": "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8s.pt"
+    },
+    {
+      "id": "yolo-v8m",
+      "version": "2026.08.22.1",
+      "source": "${PROJECT_ROOT}/yolov8m.pt",
+      "destination": "yolo/yolov8m.pt",
+      "r2_key": "models/releases/2026.08.22.1/yolo/yolov8m.pt",
+      "sha256": "5d4a90cdc7a21786cc59cd19778e9eafff836df9e2da32524737c7ee6efe4fe5",
+      "size_bytes": 52136884,
+      "required": true,
+      "modules": [
+        "hide_video_1",
+        "hide_image_1"
+      ],
+      "url": "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8m.pt"
+    },
+    {
+      "id": "torchvision-resnet50",
+      "version": "2026.08.22.1",
+      "source": "${HOME}/.cache/torch/hub/checkpoints/resnet50-11ad3fa6.pth",
+      "destination": "torch/hub/checkpoints/resnet50-11ad3fa6.pth",
+      "r2_key": "models/releases/2026.08.22.1/torch/resnet50-11ad3fa6.pth",
+      "sha256": "11ad3fa62ca79e40addfd354a8ec4b7c75143b3038b8d2a807fbc68deab379ca",
+      "size_bytes": 102540417,
+      "required": true,
+      "modules": [
+        "hide_video_1",
+        "hide_image_1"
+      ],
+      "url": "https://download.pytorch.org/models/resnet50-11ad3fa6.pth"
+    },
+    {
+      "id": "torchvision-efficientnet-b0",
+      "version": "2026.08.22.1",
+      "source": "${HOME}/.cache/torch/hub/checkpoints/efficientnet_b0_rwightman-7f5810bc.pth",
+      "destination": "torch/hub/checkpoints/efficientnet_b0_rwightman-7f5810bc.pth",
+      "r2_key": "models/releases/2026.08.22.1/torch/efficientnet_b0_rwightman-7f5810bc.pth",
+      "sha256": "7f5810bc96def8f7552d5b7e68d53c4786f81167d28291b21c0d90e1fca14934",
+      "size_bytes": 21444401,
+      "required": true,
+      "modules": [
+        "hide_video_1",
+        "hide_image_1"
+      ],
+      "url": "https://download.pytorch.org/models/efficientnet_b0_rwightman-7f5810bc.pth"
+    },
+    {
+      "id": "torchvision-vit-b-16",
+      "version": "2026.08.22.1",
+      "source": "${HOME}/.cache/torch/hub/checkpoints/vit_b_16-c867db91.pth",
+      "destination": "torch/hub/checkpoints/vit_b_16-c867db91.pth",
+      "r2_key": "models/releases/2026.08.22.1/torch/vit_b_16-c867db91.pth",
+      "sha256": "c867db91d3e12c6cbadabb610d73c24a546bf82d8c03a9fea34f43a712ddb0e9",
+      "size_bytes": 346328529,
+      "required": true,
+      "modules": [
+        "hide_video_1",
+        "hide_image_1"
+      ],
+      "url": "https://download.pytorch.org/models/vit_b_16-c867db91.pth"
+    },
+    {
+      "id": "torchvision-densenet121",
+      "version": "2026.08.22.1",
+      "source": "${HOME}/.cache/torch/hub/checkpoints/densenet121-a639ec97.pth",
+      "destination": "torch/hub/checkpoints/densenet121-a639ec97.pth",
+      "r2_key": "models/releases/2026.08.22.1/torch/densenet121-a639ec97.pth",
+      "sha256": "a639ec97d7c33b07ae66f0b5fb7d0192f95a3b11b7576c66c0126c2a727c4395",
+      "size_bytes": 32342954,
+      "required": true,
+      "modules": [
+        "hide_video_1",
+        "hide_image_1"
+      ],
+      "url": "https://download.pytorch.org/models/densenet121-a639ec97.pth"
+    },
+    {
+      "id": "torchvision-mobilenet-v2",
+      "version": "2026.08.22.1",
+      "source": "${HOME}/.cache/torch/hub/checkpoints/mobilenet_v2-7ebf99e0.pth",
+      "destination": "torch/hub/checkpoints/mobilenet_v2-7ebf99e0.pth",
+      "r2_key": "models/releases/2026.08.22.1/torch/mobilenet_v2-7ebf99e0.pth",
+      "sha256": "7ebf99e03e254b273379b23edca7ec0da9f48273b23a332b93c1c99d49e86e8f",
+      "size_bytes": 14258573,
+      "required": true,
+      "modules": [
+        "hide_video_1",
+        "hide_image_1"
+      ],
+      "url": "https://download.pytorch.org/models/mobilenet_v2-7ebf99e0.pth"
+    },
+    {
+      "id": "torchvision-resnet18",
+      "version": "2026.08.22.1",
+      "source": "${HOME}/.cache/torch/hub/checkpoints/resnet18-f37072fd.pth",
+      "destination": "torch/hub/checkpoints/resnet18-f37072fd.pth",
+      "r2_key": "models/releases/2026.08.22.1/torch/resnet18-f37072fd.pth",
+      "sha256": "f37072fd47e89c5e827621c5baffa7500819f7896bbacec160b1a16c560e07ec",
+      "size_bytes": 46830571,
+      "required": true,
+      "modules": [
+        "hide_video_3",
+        "hide_image_2"
+      ],
+      "url": "https://download.pytorch.org/models/resnet18-f37072fd.pth"
+    },
+    {
+      "id": "open-nsfw-definition",
+      "version": "2026.08.22.1",
+      "source": "${HOME}/.cache/hidevideo/open_nsfw/deploy.prototxt",
+      "destination": "open_nsfw/deploy.prototxt",
+      "r2_key": "models/releases/2026.08.22.1/open_nsfw/deploy.prototxt",
+      "sha256": "a359e2d7b23abca938bb52580acf578c1b78870263fea814afa294fb4f315a4b",
+      "size_bytes": 60617,
+      "required": true,
+      "modules": [
+        "hide_video_5"
+      ],
+      "url": "https://raw.githubusercontent.com/yahoo/open_nsfw/a4e13931465f4380742545932657eeea0a10aa48/nsfw_model/deploy.prototxt"
+    },
+    {
+      "id": "open-nsfw-weights",
+      "version": "2026.08.22.1",
+      "source": "${HOME}/.cache/hidevideo/open_nsfw/resnet_50_1by2_nsfw.caffemodel",
+      "destination": "open_nsfw/resnet_50_1by2_nsfw.caffemodel",
+      "r2_key": "models/releases/2026.08.22.1/open_nsfw/resnet_50_1by2_nsfw.caffemodel",
+      "sha256": "74b7c0374425c2b324f73b134f8a7254eab9bbddc9e452a22d934b8c17015ad2",
+      "size_bytes": 23815355,
+      "required": true,
+      "modules": [
+        "hide_video_5"
+      ],
+      "url": "https://raw.githubusercontent.com/yahoo/open_nsfw/a4e13931465f4380742545932657eeea0a10aa48/nsfw_model/resnet_50_1by2_nsfw.caffemodel"
+    }
   ]
 }

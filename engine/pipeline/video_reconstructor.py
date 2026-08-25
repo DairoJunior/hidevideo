@@ -3,6 +3,7 @@
 import logging
 import shutil
 import tempfile
+import time
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
@@ -210,6 +211,7 @@ def reconstruct_streaming(
         writer = cv2.VideoWriter(video_only_path, fourcc, fps, (w, h))
 
         frame_idx = 0
+        last_progress_at = time.monotonic()
         while True:
             ret, frame = cap.read()
             if not ret:
@@ -228,9 +230,16 @@ def reconstruct_streaming(
             writer.write(perturbed)
 
             frame_idx += 1
-            if progress_callback and frame_idx % 100 == 0:
+            now = time.monotonic()
+            should_report = (
+                frame_idx == 1
+                or frame_idx == total_frames
+                or now - last_progress_at >= 1.0
+            )
+            if progress_callback and should_report:
                 pct = progress_base + progress_range * 0.7 * (frame_idx / max(total_frames, 1))
                 progress_callback(pct, f"Streaming frame {frame_idx}/{total_frames}")
+                last_progress_at = now
 
         writer.release()
         cap.release()

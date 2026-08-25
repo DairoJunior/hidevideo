@@ -28,6 +28,24 @@ class ExecutionPolicyTests(unittest.TestCase):
 
         self.assertGreaterEqual(report["disk_class_gib"], 2)
 
+    def test_capability_discovery_reports_verified_open_nsfw_artifacts(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from backend.core.capabilities import collect_capability_report
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            safety = root / "open_nsfw"
+            safety.mkdir()
+            (safety / "deploy.prototxt").write_text("definition")
+            (safety / "resnet_50_1by2_nsfw.caffemodel").write_bytes(b"weights")
+            with patch.dict("os.environ", {"ADVERSARIAL_VIDEO_MODEL_DIR": tmp}):
+                report = collect_capability_report("desktop")
+
+        self.assertIn("nsfw:open-nsfw", report["models"])
+
     def test_lightweight_image_and_hv2_work_locally_on_supported_desktop(self):
         from backend.core.execution_policy import recommend_route
 
@@ -75,6 +93,27 @@ class ExecutionPolicyTests(unittest.TestCase):
             recommend_route("hide_image_1", web, requested="cloud")["selected_route"],
             "cloud",
         )
+
+    def test_hv5_requires_defensive_and_ensemble_models(self):
+        from backend.core.execution_policy import recommend_route
+
+        strong = self._report(
+            memory=32,
+            disk=64,
+            accelerator="cuda",
+            vram=12,
+            ffmpeg=True,
+            models=["yolo:v8n", "clip:vit-b-32", "nsfw:open-nsfw"],
+        )
+        self.assertEqual(
+            recommend_route("hide_video_5", strong, "local")["selected_route"],
+            "local",
+        )
+
+        strong["models"].remove("nsfw:open-nsfw")
+        decision = recommend_route("hide_video_5", strong, "local")
+        self.assertEqual(decision["selected_route"], "unavailable")
+        self.assertFalse(decision["local_supported"])
 
     @staticmethod
     def _report(

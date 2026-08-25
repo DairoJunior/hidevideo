@@ -19,6 +19,12 @@ class JobManagerSink(ProgressSink):
     passes its own sink or the engine's no-op default.
     """
 
+    # HV5 gates its own job_manager writes on a boolean rather than routing
+    # them through a sink (its pipeline predates the extraction on this branch).
+    # This is what lets the orchestrator answer "is lifecycle being recorded?"
+    # without knowing which sink it holds.
+    manages_job_lifecycle = True
+
     def progress(self, job_id, percent, stage):
         job_manager.update_progress(job_id, percent=percent, stage=stage)
 
@@ -104,6 +110,15 @@ class JobManager:
             job.error = error
             job.completed_at = time.time()
             logger.error(f"Job {job_id} failed: {error}")
+            self.repository.save(job)
+
+    def mark_blocked(self, job_id: str, reason_code: str):
+        """Persist a policy block using a stable, non-sensitive reason code."""
+        job = self.get_job(job_id)
+        if job:
+            job.status = JobStatus.BLOCKED
+            job.error = reason_code
+            job.completed_at = time.time()
             self.repository.save(job)
 
     def list_jobs(self) -> List[Job]:

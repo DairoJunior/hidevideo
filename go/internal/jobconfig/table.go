@@ -9,7 +9,7 @@ package jobconfig
 // Order matches backend/api/routes_process.py, so the two read the same way.
 var fields = []field{
 	{name: "video_id", kind: kindString, required: true},
-	{name: "hide_mode", kind: kindString, def: "hide_video_1", pattern: "^(hide_video_[1-4]|hide_image_[12])$"},
+	{name: "hide_mode", kind: kindString, def: "hide_video_1", pattern: "^(hide_video_[1-5]|hide_image_[12])$"},
 	{name: "execution_route", kind: kindString, def: "auto", pattern: "^(auto|local|cloud)$"},
 	{name: "target_model", kind: kindString, def: "both", pattern: "^(yolo|clip|both)$"},
 	{name: "method", kind: kindString, def: "pgd", pattern: "^(fgsm|pgd)$"},
@@ -62,4 +62,21 @@ var fields = []field{
 	{name: "hv4_model", kind: kindString, def: "tiny", pattern: "^(tiny|base|small)$"},
 	{name: "hv4_epsilon", kind: kindFloat, def: 0.01, min: ptr(0.003), max: ptr(0.05)},
 	{name: "hv4_steps", kind: kindInt, def: 150, min: ptr(20), max: ptr(500)},
+
+	// HV5's parameters, from routes_process.py. They are deliberately its own
+	// contract rather than the shared audio/visual-noise fields: the module
+	// evolves without disturbing HV1-HV4, which is why the names repeat what
+	// look like existing ones.
+	{name: "hv5_diversity_intensity", kind: kindFloat, def: 0.3, min: ptr(0), max: ptr(0.6)},
+	{name: "hv5_compression_robust", kind: kindBool, def: true},
+	{name: "hv5_compression_quality_min", kind: kindInt, def: 65, min: ptr(40), max: ptr(95)},
+	{name: "hv5_compression_quality_max", kind: kindInt, def: 90, min: ptr(40), max: ptr(95)},
+	{name: "hv5_ensemble_enabled", kind: kindBool, def: true},
+	{name: "hv5_ensemble_profile", kind: kindString, def: "balanced", pattern: "^(light|balanced)$"},
+	{name: "hv5_visual_noise_enabled", kind: kindBool, def: false},
+	{name: "hv5_visual_noise_type", kind: kindString, def: "gaussian", pattern: "^(gaussian|uniform|salt_pepper)$"},
+	{name: "hv5_visual_noise_intensity", kind: kindFloat, def: 0.5, min: ptr(0), max: ptr(1)},
+	{name: "hv5_audio_perturb", kind: kindBool, def: false},
+	{name: "hv5_audio_mode", kind: kindString, def: "combined"},
+	{name: "hv5_audio_intensity", kind: kindFloat, def: 0.5, min: ptr(0.1), max: ptr(1)},
 }

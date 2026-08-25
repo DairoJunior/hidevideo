@@ -40,6 +40,14 @@ ACTIVE_JOB_STATES = (
     JobStatus.PROCESSING.value,
 )
 
+# The states a job stops moving from. 'blocked' is HV5's policy refusal —
+# terminal like a failure, but a decision rather than a fault.
+TERMINAL_JOB_STATUSES = frozenset({
+    JobStatus.COMPLETED,
+    JobStatus.FAILED,
+    JobStatus.BLOCKED,
+})
+
 
 def _timestamp(value):
     return value.timestamp() if value else None
@@ -136,7 +144,7 @@ class PostgresJobRepository:
             "total_frames": job.progress.frame_total, "message": job.progress.message,
             "error_summary": job.error, "updated_at": now,
         }
-        if job.status in {JobStatus.COMPLETED, JobStatus.FAILED}:
+        if job.status in TERMINAL_JOB_STATUSES:
             values.update(completed_at=now, lease_expires_at=None)
         with self.database.get_session() as session:
             previous = session.execute(select(
@@ -262,6 +270,37 @@ class PostgresJobRepository:
                         "expires_at": now + self.retention,
                     },
                 ))
+            return True
+
+    def block_owned(self, job_id: str, worker_id: str, reason_code: str) -> bool:
+        """Atomically finish a leased job without producing an artifact."""
+        if reason_code != "content_policy_blocked":
+            raise ValueError("Unsupported blocked reason")
+        now = datetime.now(timezone.utc)
+        job_uuid = uuid.UUID(job_id)
+        with self.database.get_session() as session:
+            result = session.execute(update(jobs).where(
+                jobs.c.id == job_uuid,
+                jobs.c.state == JobStatus.PROCESSING.value,
+                jobs.c.worker_id == worker_id,
+                jobs.c.lease_expires_at > now,
+            ).values(
+                state=JobStatus.BLOCKED.value,
+                error_summary=reason_code,
+                message="Conteúdo bloqueado pela política de segurança.",
+                completed_at=now,
+                lease_expires_at=None,
+                worker_id=None,
+                updated_at=now,
+            ))
+            if result.rowcount != 1:
+                return False
+            session.execute(insert(job_events).values(
+                job_id=job_uuid,
+                event_type=JobStatus.BLOCKED.value,
+                payload={"schema_version": 1, "reason": reason_code},
+                created_at=now,
+            ))
             return True
 
     def requeue_expired(self, now=None) -> int:

@@ -1,7 +1,7 @@
 """Combined multi-objective adversarial attack (YOLO + CLIP + NSFW)."""
 
 import logging
-from typing import List
+from typing import List, Tuple
 
 import numpy as np
 import torch
@@ -68,6 +68,7 @@ class CombinedAttack:
         lambda_clip: float = 0.5,
         ensemble_models: List[str] = None,
         compression_robust: bool = False,
+        compression_quality_range: Tuple[int, int] = (50, 95),
         hash_attack: bool = False,
         lambda_hash: float = 0.3,
         embedding_diversity: bool = False,
@@ -86,6 +87,7 @@ class CombinedAttack:
         face_ensemble: bool = False,
         face_freq_attack: bool = False,
         face_makeup_attack: bool = False,
+        retain_ensemble_models: bool = False,
         device: torch.device = None,
     ):
         self.eps = eps
@@ -97,6 +99,7 @@ class CombinedAttack:
         self.yolo_target_class = yolo_target_class if yolo_target_class is not None else 0
         self.ensemble_models = ensemble_models
         self.compression_robust = compression_robust
+        self.compression_quality_range = compression_quality_range
         self.hash_attack = hash_attack
         self.lambda_hash = lambda_hash
         self.embedding_diversity = embedding_diversity
@@ -115,6 +118,7 @@ class CombinedAttack:
         self.face_ensemble = face_ensemble
         self.face_freq_attack = face_freq_attack
         self.face_makeup_attack = face_makeup_attack
+        self.retain_ensemble_models = retain_ensemble_models
         self._face_targeted = False
         self._cached_ref_embedding = None  # Pre-loaded reference embedding
         self._cached_ensemble_embs = None  # Pre-loaded ensemble embeddings
@@ -591,7 +595,9 @@ class CombinedAttack:
             grad_input = perturbed
             if self.compression_robust:
                 from engine.attacks.compression_robust import apply_compression_transform
-                grad_input = apply_compression_transform(perturbed)
+                grad_input = apply_compression_transform(
+                    perturbed, quality_range=self.compression_quality_range
+                )
 
             # Compute main gradients (model-based)
             if use_ensemble:
@@ -652,10 +658,18 @@ class CombinedAttack:
             delta = torch.clamp(original + delta, 0.0, 1.0) - original
 
         # Cleanup ensemble models after all steps
-        if use_ensemble:
+        if use_ensemble and not self.retain_ensemble_models:
             from engine.models.ensemble_registry import unload_all_ensemble_models
             unload_all_ensemble_models()
 
         result = tensor_to_frames(original + delta)
         empty_cache()
         return result
+
+    def close(self):
+        """Release ensemble models retained across multiple frame calls."""
+        if self.ensemble_models and self.retain_ensemble_models:
+            from engine.models.ensemble_registry import unload_all_ensemble_models
+            unload_all_ensemble_models()
+            self.retain_ensemble_models = False
+        empty_cache()

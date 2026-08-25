@@ -57,7 +57,10 @@ func TestConfigSchemaGivesAnAdminEveryModule(t *testing.T) {
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("status: got %d, want 200 (%v)", res.StatusCode, body)
 	}
-	if got := modulesIn(t, body); len(got) != 6 {
+	// Seven since HV5 landed. Asserted against the grant list rather than a
+	// literal so a new module fails here once, loudly, rather than silently
+	// never appearing in the form.
+	if got := modulesIn(t, body); len(got) != len(users.AllModules) {
 		t.Errorf("an admin got %d modules: %v", len(got), got)
 	}
 }

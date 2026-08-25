@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from backend.auth.dependencies import get_current_user
 from backend.auth.models import User
@@ -26,10 +26,33 @@ router = APIRouter()
 # submitted while one is running simply wait in this executor's internal queue.
 _pipeline_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pipeline")
 
+_HV5_ALLOWED_FIELDS = frozenset({
+    "video_id",
+    "hide_mode",
+    "execution_route",
+    "lsb_mode",
+    "lsb_intensity",
+    "lsb_affect_bits",
+    "metadata_clean",
+    "metadata_mode",
+    "hv5_diversity_intensity",
+    "hv5_compression_robust",
+    "hv5_compression_quality_min",
+    "hv5_compression_quality_max",
+    "hv5_ensemble_enabled",
+    "hv5_ensemble_profile",
+    "hv5_visual_noise_enabled",
+    "hv5_visual_noise_type",
+    "hv5_visual_noise_intensity",
+    "hv5_audio_perturb",
+    "hv5_audio_mode",
+    "hv5_audio_intensity",
+})
+
 
 class ProcessRequest(BaseModel):
     video_id: str
-    hide_mode: str = Field(default="hide_video_1", pattern="^(hide_video_[1-4]|hide_image_[12])$")
+    hide_mode: str = Field(default="hide_video_1", pattern="^(hide_video_[1-5]|hide_image_[12])$")
     execution_route: str = Field(default="auto", pattern="^(auto|local|cloud)$")
     # Hide Video 1 (adversarial perturbation) settings
     target_model: str = Field(default="both", pattern="^(yolo|clip|both)$")
@@ -97,6 +120,45 @@ class ProcessRequest(BaseModel):
     hv4_model: str = Field(default="tiny", pattern="^(tiny|base|small)$")
     hv4_epsilon: float = Field(default=0.01, ge=0.003, le=0.05)
     hv4_steps: int = Field(default=150, ge=20, le=500)
+    # Hide Video 5 (defensive composed pipeline) settings. Model membership
+    # remains server-owned; the client can select only a closed profile.
+    hv5_diversity_intensity: float = Field(default=0.3, ge=0, le=0.6)
+    hv5_compression_robust: bool = Field(default=True)
+    hv5_compression_quality_min: int = Field(default=65, ge=40, le=95)
+    hv5_compression_quality_max: int = Field(default=90, ge=40, le=95)
+    hv5_ensemble_enabled: bool = Field(default=True)
+    hv5_ensemble_profile: str = Field(
+        default="balanced", pattern="^(light|balanced)$"
+    )
+    # These layers deliberately have an HV5-owned contract.  They do not
+    # inherit the legacy/shared audio or visual-noise request fields.
+    hv5_visual_noise_enabled: bool = Field(default=False)
+    hv5_visual_noise_type: str = Field(
+        default="gaussian", pattern="^(gaussian|uniform|salt_pepper)$"
+    )
+    hv5_visual_noise_intensity: float = Field(default=0.5, ge=0, le=1)
+    hv5_audio_perturb: bool = Field(default=False)
+    hv5_audio_mode: str = Field(default="combined")
+    hv5_audio_intensity: float = Field(default=0.5, ge=0.1, le=1)
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_unknown_hv5_fields(cls, value):
+        """Keep legacy payload compatibility while making HV5 fail closed."""
+        if isinstance(value, dict) and value.get("hide_mode") == "hide_video_5":
+            disallowed = set(value).difference(_HV5_ALLOWED_FIELDS)
+            if disallowed:
+                raise ValueError("fields are not allowed for hide_video_5")
+        return value
+
+    @model_validator(mode="after")
+    def validate_hv5_compression_range(self):
+        if (
+            self.hide_mode == "hide_video_5"
+            and self.hv5_compression_quality_min > self.hv5_compression_quality_max
+        ):
+            raise ValueError("hv5 compression quality range is invalid")
+        return self
 
     @field_validator("hv4_target_text")
     @classmethod
@@ -107,7 +169,7 @@ class ProcessRequest(BaseModel):
             raise ValueError("hv4_target_text is required for hide_video_4")
         return v
 
-    @field_validator("audio_mode")
+    @field_validator("audio_mode", "hv5_audio_mode")
     @classmethod
     def validate_audio_mode(cls, v):
         valid = {"noise", "jitter", "combined", "psycho", "pitch", "formant", "notch", "room", "all"}
@@ -150,6 +212,18 @@ def apply_execution_decision(config, decision):
     config["execution_route"] = decision["selected_route"]
     config["execution_policy_version"] = decision["policy_version"]
     config["execution_reasons"] = list(decision["reasons"])
+    return config
+
+
+def build_job_config(request: ProcessRequest) -> dict:
+    """Persist only the public contract for HV5; preserve legacy modules."""
+    config = request.model_dump()
+    if request.hide_mode == "hide_video_5":
+        config = {
+            key: config[key]
+            for key in _HV5_ALLOWED_FIELDS
+            if key != "video_id"
+        }
     return config
 
 
@@ -204,7 +278,7 @@ async def start_processing(
     video_path = video_meta["path"]
 
     # Create job config
-    config = request.model_dump()
+    config = build_job_config(request)
     apply_execution_decision(config, decision)
 
     # Create job (owned by the requesting user for per-user result access).

@@ -29,6 +29,10 @@ class JobStatus(str, Enum):
     PROCESSING = "processing"
     COMPLETED = "completed"
     FAILED = "failed"
+    # A job the content screening refused. Terminal like FAILED, but a policy
+    # decision rather than a fault, so it carries a stable reason code instead
+    # of a diagnostic.
+    BLOCKED = "blocked"
     INTERRUPTED = "interrupted"
     EXPIRED = "expired"
     CANCELLED = "cancelled"

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Hide Video &amp; Image</title>
-    <link rel="stylesheet" href="/css/styles.css?v=20167fa265c7">
+    <link rel="stylesheet" href="/css/styles.css?v=3546b13cf090">
 </head>
 <body>
     <header>
@@ -130,6 +130,17 @@
                     <!--A--><p class="mode-desc">Compara o áudio original (Texto A) com uma perturbação direcionada ao Texto B usando um modelo Whisper executado neste Mac.</p><!--/A--><!--U--><p class="mode-desc">Modo experimental para testar, nesta máquina, como a proteção de áudio se comporta ao comparar um texto original com um texto alvo.</p><!--/U-->
                     <div class="mode-tags">
                         <span class="tag">Somente local</span>
+                        <span class="tag tag-warn">Experimental</span>
+                    </div>
+                </div>
+                <div class="mode-card" data-mode="hide_video_5" id="mode-hv5">
+                    <div class="mode-icon" aria-hidden="true">HV5</div>
+                    <h3>Hide Video 5 <span class="info-icon" data-tooltip="Pipeline defensivo combinado, com triagem de conteúdo e processamento com memória limitada.">i</span></h3>
+                    <p class="mode-subtitle">Proteção Adaptativa</p>
+                    <p class="mode-desc">Combina proteção estatística, diversidade leve e robustez à compressão em um fluxo seguro e ajustável.</p>
+                    <div class="mode-tags">
+                        <span class="tag">Streaming</span>
+                        <span class="tag">Híbrido</span>
                         <span class="tag tag-warn">Experimental</span>
                     </div>
                 </div>
@@ -722,6 +733,124 @@
             </div>
         </section>
 
+        <!-- Config Section - Hide Video 5 (defensive combined pipeline) -->
+        <section id="config-hv5" class="card hidden">
+            <h2>3. Hide Video 5 — Proteção Adaptativa</h2>
+            <p class="hint hv5-notice">Conteúdo sensível é detectado e bloqueado antes do processamento.</p>
+
+            <div class="config-grid">
+                <div class="config-group">
+                    <label for="hv5-lsb-mode">Proteção estatística</label>
+                    <select id="hv5-lsb-mode" class="hv5-select">
+                        <option value="cloak" selected>Adaptativa ao conteúdo</option>
+                        <option value="embed">Padrão controlado</option>
+                    </select>
+                </div>
+                <div class="config-group">
+                    <label for="hv5-lsb-intensity">Intensidade LSB</label>
+                    <input type="range" id="hv5-lsb-intensity" min="0" max="100" value="60" step="5">
+                    <p class="hint">0% a 100%; mudanças limitadas aos bits mais baixos.</p>
+                </div>
+                <div class="config-group">
+                    <label for="hv5-lsb-bits">Bits afetados</label>
+                    <select id="hv5-lsb-bits" class="hv5-select">
+                        <option value="1" selected>1 bit — mais discreto</option>
+                        <option value="2">2 bits — intermediário</option>
+                        <option value="3">3 bits — mais intenso</option>
+                    </select>
+                </div>
+                <div class="config-group">
+                    <label for="hv5-diversity-intensity">Diversidade</label>
+                    <input type="range" id="hv5-diversity-intensity" min="0" max="60" value="30" step="5">
+                    <p class="hint">Variação leve para reduzir agrupamentos repetitivos.</p>
+                </div>
+                <div class="config-group">
+                    <label><input type="checkbox" id="hv5-compression-toggle" checked> Robustez à compressão</label>
+                    <p class="hint">Considera diferentes níveis de qualidade durante o processamento.</p>
+                </div>
+                <div class="config-group">
+                    <label><input type="checkbox" id="hv5-ensemble-toggle" checked> Proteção em conjunto</label>
+                    <select id="hv5-ensemble-profile" class="hv5-select">
+                        <option value="light">Leve — mais rápido</option>
+                        <option value="balanced" selected>Equilibrado</option>
+                    </select>
+                </div>
+            </div>
+
+            <details class="info-details hv5-layer-panel">
+                <summary>
+                    <span><strong>Ruído visual</strong><small>Camada visual independente do HV5</small></span>
+                    <span class="details-marker" aria-hidden="true">+</span>
+                </summary>
+                <div class="details-content">
+                    <label class="hv5-layer-toggle">
+                        <input type="checkbox" id="hv5-visual-noise-toggle">
+                        Ativar ruído visual
+                    </label>
+                    <div id="hv5-visual-noise-config" class="sub-config hidden">
+                        <label>Intensidade: <span id="hv5-visual-noise-intensity-value">50%</span></label>
+                        <input type="range" id="hv5-visual-noise-intensity" min="0" max="100" value="50" step="5">
+                        <fieldset class="noise-type-options hv5-noise-options">
+                            <legend>Tipo de ruído</legend>
+                            <label class="noise-type-option">
+                                <input type="radio" name="hv5-visual-noise-type" value="gaussian" checked>
+                                <span><strong>Ruído Gaussiano</strong><small>Distribuição normal de pixels</small></span>
+                            </label>
+                            <label class="noise-type-option">
+                                <input type="radio" name="hv5-visual-noise-type" value="uniform">
+                                <span><strong>Ruído Uniforme</strong><small>Distribuição uniforme de pixels</small></span>
+                            </label>
+                            <label class="noise-type-option">
+                                <input type="radio" name="hv5-visual-noise-type" value="salt_pepper">
+                                <span><strong>Sal e Pimenta</strong><small>Pixels pretos e brancos aleatórios</small></span>
+                            </label>
+                        </fieldset>
+                    </div>
+                </div>
+            </details>
+
+            <details class="info-details hv5-layer-panel">
+                <summary>
+                    <span><strong>Perturbação de áudio</strong><small>Camada sonora independente do HV5</small></span>
+                    <span class="details-marker" aria-hidden="true">+</span>
+                </summary>
+                <div class="details-content">
+                    <label class="hv5-layer-toggle">
+                        <input type="checkbox" id="hv5-audio-toggle">
+                        Ativar perturbação de áudio
+                    </label>
+                    <div id="hv5-audio-config" class="sub-config hidden">
+                        <label>Modos</label>
+                        <div id="hv5-audio-modes" class="button-group">
+                            <button type="button" class="btn-toggle" data-field="hv5_audio_mode" data-value="noise">Ruído HF</button>
+                            <button type="button" class="btn-toggle" data-field="hv5_audio_mode" data-value="jitter">Jitter</button>
+                            <button type="button" class="btn-toggle active" data-field="hv5_audio_mode" data-value="combined">Combinado</button>
+                            <button type="button" class="btn-toggle" data-field="hv5_audio_mode" data-value="psycho">Psicoacústico</button>
+                            <button type="button" class="btn-toggle" data-field="hv5_audio_mode" data-value="pitch">Pitch Shift</button>
+                            <button type="button" class="btn-toggle" data-field="hv5_audio_mode" data-value="formant">Formantes</button>
+                            <button type="button" class="btn-toggle" data-field="hv5_audio_mode" data-value="notch">Notch Espectral</button>
+                            <button type="button" class="btn-toggle" data-field="hv5_audio_mode" data-value="room">Reverb Sintético</button>
+                            <button type="button" class="btn-toggle" data-field="hv5_audio_mode" data-value="all">Todos</button>
+                        </div>
+                        <label>Intensidade: <span id="hv5-audio-intensity-value">50%</span></label>
+                        <input type="range" id="hv5-audio-intensity" min="10" max="100" value="50" step="5">
+                    </div>
+                </div>
+            </details>
+
+            <div id="time-estimate-hv5" class="time-estimate-panel hidden">
+                <div class="time-estimate-header">
+                    <span class="time-estimate-icon">&#9201;</span>
+                    <span class="time-estimate-title">Estimativa de Tempo</span>
+                </div>
+                <div class="time-estimate-value" id="time-estimate-value-hv5">--</div>
+                <div class="time-estimate-breakdown" id="time-estimate-breakdown-hv5"></div>
+            </div>
+            <div class="process-buttons-row">
+                <button id="btn-process-hv5" class="btn-primary">Processar com Hide Video 5</button>
+            </div>
+        </section>
+
         <!-- Config Section - Hide Image 1 (single-image adversarial perturbation) -->
         <section id="config-himg1" class="card hidden">
             <!--A--><h2>3. Hide Image 1 — Perturbação Adversarial</h2><!--/A--><!--U--><h2>3. Proteger Imagem</h2><!--/U-->
@@ -1199,13 +1328,14 @@
         }
     </script>
     <script src="/js/hv4.js?v=05459e258e74"></script>
+    <script src="/js/hv5.js?v=b00f6336c981"></script>
     <script src="/js/metadata-controls.js?v=8b41cbb19bc2"></script>
     <script src="/js/visual-noise.js?v=d0a1005eae83"></script>
     <script src="/js/execution-routing.js?v=9f0474c84aaf"></script>
-    <script src="/js/app.js?v=1f73a67e6fb5"></script>
+    <script src="/js/app.js?v=a9d5b26d6b04"></script>
     <script src="/js/multipart-upload.js?v=b9604710c46d"></script>
     <script src="/js/upload.js?v=2d52f4a8138d"></script>
-    <script src="/js/websocket.js?v=fe36c897b439"></script>
+    <script src="/js/websocket.js?v=2be410c67a59"></script>
     <script src="/js/comparison.js?v=72f800521e77"></script>
 </body>
 </html>

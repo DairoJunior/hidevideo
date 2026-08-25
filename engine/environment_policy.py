@@ -13,6 +13,7 @@ class EnvironmentIsolationError(RuntimeError):
 
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "db", "local-db"}
 _LOCAL_OBJECT_HOSTS = {"localhost", "127.0.0.1", "::1", "object-store", "local-object-store"}
+_LOCAL_PROXY_HOSTS = _LOCAL_HOSTS | {"local-web", "hidevideo-hv5-local"}
 _DISABLED_LOCAL_FLAGS = (
     "HIDEVIDEO_DISTRIBUTED_WORKERS",
     "HIDEVIDEO_DIRECT_R2_UPLOAD",
@@ -68,7 +69,7 @@ def validate_environment(environ: Mapping[str, str] | None = None) -> None:
         for item in values.get("ADVERSARIAL_VIDEO_ALLOWED_HOSTS", "").split(",")
         if item.strip()
     }
-    if not allowed_hosts or not allowed_hosts.issubset(_LOCAL_HOSTS):
+    if not allowed_hosts or not allowed_hosts.issubset(_LOCAL_PROXY_HOSTS):
         _reject("ADVERSARIAL_VIDEO_ALLOWED_HOSTS")
 
     if values.get("R2_BUCKET", "").strip() != "hidevideo-local":

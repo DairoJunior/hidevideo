@@ -5,6 +5,8 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from backend.config import MODELS_DIR
+
 
 def _floor_class(value, classes):
     value = max(0, int(value or 0))
@@ -62,16 +64,29 @@ def collect_capability_report(client_type=None):
         pass
 
     models = []
-    model_root = Path(os.environ.get("ADVERSARIAL_VIDEO_MODEL_DIR", "models"))
+    model_root = Path(os.environ.get("ADVERSARIAL_VIDEO_MODEL_DIR", MODELS_DIR))
     if model_root.is_dir():
-        for path in model_root.iterdir():
-            name = path.name.lower()
-            if "whisper" in name:
-                models.append("whisper:tiny")
-            if "yolo" in name:
-                models.append("yolo:v8n")
-            if "clip" in name:
-                models.append("clip:vit-b-32")
+        if any(path.is_file() for path in (
+            model_root / "whisper/tiny.pt",
+            model_root / "tiny.pt",
+        )):
+            models.append("whisper:tiny")
+        if any(path.is_file() for path in (
+            model_root / "yolo/yolov8n.pt",
+            model_root / "yolov8n.pt",
+        )):
+            models.append("yolo:v8n")
+        if any(path.is_file() for path in (
+            model_root / "clip/ViT-B-32.pt",
+            model_root / "ViT-B-32.pt",
+        )):
+            models.append("clip:vit-b-32")
+        safety_root = model_root / "open_nsfw"
+        if (
+            (safety_root / "deploy.prototxt").is_file()
+            and (safety_root / "resnet_50_1by2_nsfw.caffemodel").is_file()
+        ):
+            models.append("nsfw:open-nsfw")
 
     return build_capability_report(
         client_type=client_type, cpu_count=cpu_count, memory_gib=memory_gib,

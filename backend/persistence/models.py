@@ -188,7 +188,10 @@ jobs = Table(
     Column("queued_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
     Column("started_at", DateTime(timezone=True)), Column("completed_at", DateTime(timezone=True)),
     Column("interrupted_at", DateTime(timezone=True)), *timestamps(),
-    CheckConstraint("state in ('pending','queued','processing','completed','failed','interrupted','expired','cancelled')", name="ck_jobs_state"),
+    # Both sides of the merge added a state: 'queued' from Beam dispatch (0010)
+    # and 'blocked' from HV5's content screening (0009). The constraint is
+    # rewritten wholesale, so it has to carry both.
+    CheckConstraint("state in ('pending','queued','processing','completed','failed','blocked','interrupted','expired','cancelled')", name="ck_jobs_state"),
     CheckConstraint("pool is null or pool in ('cpu', 'cuda', 'whisper')", name="ck_jobs_pool"),
     CheckConstraint("progress_percent between 0 and 100", name="ck_jobs_progress"),
     CheckConstraint("attempt_count >= 0 and attempt_count <= max_attempts", name="ck_jobs_attempt_count"),

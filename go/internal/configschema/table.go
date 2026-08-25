@@ -516,6 +516,97 @@ var modules = []moduleSpec{
 		},
 	},
 	{
+		id:      "hide_video_5",
+		name:    text{admin: "Hide Video 5"},
+		summary: text{admin: "Defesa combinada com triagem de conteúdo.", user: "Proteção reforçada para vídeos."},
+		groups: []groupSpec{
+			{
+				id: "strength", title: text{admin: "Intensidade e velocidade"},
+				fields: []fieldSpec{qualityField, epsField},
+			},
+			// HV5 owns its parameters rather than sharing HV1-HV4's, so the
+			// module can change without disturbing them. That is why these names
+			// look like duplicates of fields above and are not.
+			advanced("hv5-tuning", text{admin: "Ajuste fino"}, []fieldSpec{
+				{
+					name: "hv5_diversity_intensity", control: ControlSlider,
+					label: text{admin: "Diversidade de embeddings", user: "Variação da assinatura"},
+					step:  ptr(0.05),
+				},
+				{
+					name: "hv5_ensemble_enabled", control: ControlToggle,
+					label: text{admin: "Ensemble de modelos", user: "Cobertura ampliada"},
+					hint: text{
+						admin: "Ataca vários modelos ao mesmo tempo. Transfere melhor e custa mais tempo de GPU.",
+						user:  "Protege contra mais sistemas de análise. Demora mais.",
+					},
+				},
+				{
+					name: "hv5_ensemble_profile", control: ControlChoice,
+					label: text{admin: "Perfil do ensemble", user: "Quanto ampliar"},
+					choices: []choiceSpec{
+						{"light", text{admin: "Leve"}},
+						{"balanced", text{admin: "Equilibrado"}},
+					},
+					showWhen: &Condition{Field: "hv5_ensemble_enabled", Equals: true},
+				},
+				{
+					name: "hv5_compression_robust", control: ControlToggle,
+					label: text{admin: "Robusto a compressão", user: "Resistir à recompressão"},
+					hint: text{
+						admin: "Otimiza contra recompressão, que é o que as plataformas fazem no upload.",
+						user:  "Mantém o efeito depois que a plataforma recomprime o arquivo.",
+					},
+				},
+				{
+					name: "hv5_compression_quality_min", control: ControlNumber,
+					label:    text{admin: "Qualidade mínima simulada"},
+					step:     ptr(1),
+					showWhen: &Condition{Field: "hv5_compression_robust", Equals: true},
+				},
+				{
+					name: "hv5_compression_quality_max", control: ControlNumber,
+					label:    text{admin: "Qualidade máxima simulada"},
+					step:     ptr(1),
+					showWhen: &Condition{Field: "hv5_compression_robust", Equals: true},
+				},
+			}),
+			advanced("hv5-extras", text{admin: "Proteções adicionais"}, []fieldSpec{
+				{
+					name: "hv5_visual_noise_enabled", control: ControlToggle,
+					label: text{admin: "Ruído visual"},
+				},
+				{
+					name: "hv5_visual_noise_type", control: ControlChoice,
+					label: text{admin: "Tipo de ruído"},
+					choices: []choiceSpec{
+						{"gaussian", text{admin: "Gaussiano"}},
+						{"uniform", text{admin: "Uniforme"}},
+						{"salt_pepper", text{admin: "Sal e pimenta"}},
+					},
+					showWhen: &Condition{Field: "hv5_visual_noise_enabled", Equals: true},
+				},
+				{
+					name: "hv5_visual_noise_intensity", control: ControlSlider,
+					label:    text{admin: "Intensidade do ruído"},
+					step:     ptr(0.05),
+					showWhen: &Condition{Field: "hv5_visual_noise_enabled", Equals: true},
+				},
+				{
+					name: "hv5_audio_perturb", control: ControlToggle,
+					label: text{admin: "Perturbar áudio"},
+					hint:  text{admin: "Aplica perturbação à trilha de áudio além do vídeo.", user: "Também protege o áudio do vídeo."},
+				},
+				{
+					name: "hv5_audio_intensity", control: ControlSlider,
+					label:    text{admin: "Intensidade do áudio"},
+					step:     ptr(0.05),
+					showWhen: &Condition{Field: "hv5_audio_perturb", Equals: true},
+				},
+			}, metadataFields),
+		},
+	},
+	{
 		id:      "hide_image_1",
 		name:    text{admin: "Hide Image 1"},
 		summary: text{admin: "Perturbação adversarial em imagens.", user: "Proteção principal para imagens."},

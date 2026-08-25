@@ -11,16 +11,16 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "packaging" / "model_manifest.json"
 
 
-def test_production_manifest_declares_fourteen_immutable_r2_artifacts():
+def test_production_manifest_declares_sixteen_immutable_r2_artifacts():
     manifest = ModelManifest.load(MANIFEST)
 
     assert manifest.schema_version == 2
-    assert manifest.release == "2026.08.17.1"
-    assert len(manifest.artifacts) == 14
-    assert sum(item.size_bytes for item in manifest.artifacts) == 1_959_277_031
+    assert manifest.release == "2026.08.22.1"
+    assert len(manifest.artifacts) == 16
+    assert sum(item.size_bytes for item in manifest.artifacts) == 1_983_153_003
     for item in manifest.artifacts:
-        assert item.version == "2026.08.17.1"
-        assert item.r2_key.startswith("models/releases/2026.08.17.1/")
+        assert item.version == "2026.08.22.1"
+        assert item.r2_key.startswith("models/releases/2026.08.22.1/")
         assert item.size_bytes > 0
         assert len(item.sha256) == 64
         assert item.required is True

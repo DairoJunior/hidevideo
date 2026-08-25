@@ -40,7 +40,7 @@ type UploadReader interface {
 // now so dispatch has nothing left to decide.
 var poolByModule = map[string]string{
 	"hide_video_2": "cpu", "hide_image_1": "cpu", "hide_image_2": "cpu",
-	"hide_video_1": "cuda", "hide_video_3": "cuda",
+	"hide_video_1": "cuda", "hide_video_3": "cuda", "hide_video_5": "cuda",
 	"hide_video_4": "whisper",
 }
 

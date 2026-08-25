@@ -11,7 +11,7 @@ import (
 // The modules the product offers, in the order the plan lists them.
 var expectedModules = []string{
 	"hide_video_1", "hide_video_2", "hide_video_3", "hide_video_4",
-	"hide_image_1", "hide_image_2",
+	"hide_video_5", "hide_image_1", "hide_image_2",
 }
 
 func TestEveryModuleHasAForm(t *testing.T) {

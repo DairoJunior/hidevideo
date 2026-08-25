@@ -8,6 +8,7 @@
         Object.freeze({ id: 'hide_video_2', label: 'Hide Video 2', kind: 'video' }),
         Object.freeze({ id: 'hide_video_3', label: 'Hide Video 3', kind: 'video' }),
         Object.freeze({ id: 'hide_video_4', label: 'Hide Video 4', kind: 'video' }),
+        Object.freeze({ id: 'hide_video_5', label: 'Hide Video 5', kind: 'video' }),
         Object.freeze({ id: 'hide_image_1', label: 'Hide Image 1', kind: 'image' }),
         Object.freeze({ id: 'hide_image_2', label: 'Hide Image 2', kind: 'image' }),
     ]);

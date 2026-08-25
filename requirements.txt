@@ -28,7 +28,9 @@ torch==2.13.0
 torchvision==0.28.0
 ultralytics==8.4.14
 ultralytics-thop==2.0.18
-opencv-python-headless==4.13.0.92
+# Ultralytics requires this distribution by name. Keep OpenCV on the pre-5.0
+# release because OpenCV 5 removed the Caffe model importer used by HV5.
+opencv-python==4.13.0.92
 numpy==2.0.2
 pillow==12.3.0
 scipy==1.13.1

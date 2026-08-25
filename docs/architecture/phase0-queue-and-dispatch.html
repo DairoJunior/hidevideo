@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Phase 0 of the HideVideo rebuild: moving job dispatch off the Postgres lease table onto a real broker, and removing database credentials from the GPU workers.">
-<title>HideVideo Phase 0</title>
+<meta name="description" content="The HideVideo rebuild, drawn out: job dispatch off the Postgres lease table onto a real queue, DB-less workers reporting over HTTP, the four Beam deployments, what the browser talks to directly, and which stack still answers which route.">
+<title>HideVideo rebuild — mechanisms</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500&amp;display=swap">
@@ -233,6 +233,39 @@
   }
   .cell .n { font-size: 0.845rem; color: var(--ink-dim); line-height: 1.45; }
 
+  /* ---------- the route split ---------- */
+
+  .split {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 1px;
+    background: var(--rule-soft);
+    border: 1px solid var(--rule-soft);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .split > div {
+    background: var(--surface);
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .split h3 {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    margin: 0;
+  }
+  .split h3.go  { color: var(--target); }
+  .split h3.py  { color: var(--legacy); }
+  .split ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+  .split li { font-family: var(--mono); font-size: 12px; color: var(--ink-dim); }
+  .split li b { color: var(--ink); font-weight: 500; }
+  .split p { font-size: 0.845rem; color: var(--ink-dim); margin-top: 4px; }
+
   /* ---------- lists ---------- */
 
   ul.notes { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; }
@@ -281,17 +314,21 @@
 <div class="wrap">
 
   <header class="masthead">
-    <p class="eyebrow">HideVideo · rebuild</p>
+    <p class="eyebrow">HideVideo · rebuild · phases 0–3</p>
     <h1>Taking the queue out of the database</h1>
     <p class="standfirst">
-      Phase&nbsp;0 of the HideVideo rebuild moves job dispatch off a Postgres lease table and onto a
-      real broker, and strips database credentials out of the GPU workers entirely. Three diagrams
-      below show what actually changes — and what is still only written down.
+      The rebuild moves job dispatch off a Postgres lease table onto a real queue, strips database
+      credentials out of the workers, and pulls the product out of the FastAPI monolith one route at
+      a time. Phases 0–2 have landed and the SPA now carries the whole user-facing loop: sign in,
+      upload, configure, process, watch, download. Most of what these diagrams once drew as a target
+      is the code now — with one large exception, named at the bottom. None of it has ever run on
+      real Beam.
     </p>
     <ul class="statusline">
-      <li><b>Phase 0</b> landed · 9 commits</li>
-      <li>branch <b>feat/deploy-tools</b></li>
-      <li>head <b>6dfc058</b></li>
+      <li>phases <b>0–2</b> landed · <b>3</b> under way</li>
+      <li>branch <b>feat/deploy-tools</b> · 52 commits</li>
+      <li>head <b>ae1c31d</b></li>
+      <li>Go suite <b>271 tests</b>, 0 failures</li>
     </ul>
   </header>
 
@@ -300,25 +337,35 @@
     <p class="eyebrow">Mechanism · 01</p>
     <h2>Where the queue lives</h2>
     <p>
-      Today the <em class="was">database is the broker</em>. An always-on GPU worker reaches into
-      Postgres on a loop — <code>SELECT … FOR UPDATE SKIP LOCKED</code>, then a heartbeat to renew its
-      lease. The queue has no existence independent of the jobs table, and scaling means paying for a
-      VM that polls whether or not there is work.
+      It used to be that the <em class="was">database was the broker</em>. An always-on GPU worker
+      reached into Postgres on a loop — <code>SELECT … FOR UPDATE SKIP LOCKED</code>, then a heartbeat
+      to renew its lease. The queue had no existence independent of the jobs table, and scaling meant
+      paying for a VM that polled whether or not there was work.
     </p>
     <p>
-      In the target shape the Go API <em class="term">publishes</em> and Beam <em class="term">dispatches</em>.
-      The worker is never a poller; it is called. That is what makes scale-to-zero possible: with no
-      loop to keep running, an idle pool costs nothing.
+      Now the Go API <em class="term">publishes</em> and Beam <em class="term">dispatches</em>.
+      <code>POST /api/process</code> admits the job under the same advisory lock and quotas Python
+      used, <code>internal/dispatch</code> hands it to the pool's task queue, and
+      <code>jobs.MarkDispatched</code> moves the row <code>pending → queued</code> with the task id and
+      <code>dispatched_at</code>. The worker is never a poller; it is called. That is what makes
+      scale-to-zero possible.
+    </p>
+    <p>
+      The transport had to be established rather than assumed. Beam's Python SDK enqueues over
+      <em class="term">gRPC</em> through a stub id obtained by preparing a runtime — none of which a Go
+      server can do. A deployed task queue also answers plain HTTP, and that is what this uses: the
+      request shape the SDK itself prints as a deployment's invocation snippet, so it is the
+      platform's public contract rather than a private one copied by hand.
     </p>
 
     <figure>
       <div class="plate" tabindex="0">
         <svg viewBox="0 0 880 250" role="img"
-             aria-label="Today, an always-on worker polls the Postgres jobs table, which doubles as the queue. In the target design the Go API publishes a job to a Beam task queue, which dispatches it to a worker that scales from zero.">
+             aria-label="Before, an always-on worker polled the Postgres jobs table, which doubled as the queue. Now the Go API publishes a job to a Beam task queue over HTTP, which dispatches it to a worker that scales from zero.">
 
-          <!-- ---------- ROW A : today ---------- -->
+          <!-- row A : before -->
           <g style="color: var(--legacy)">
-            <text class="row-tag" x="30" y="24" fill="currentColor">TODAY</text>
+            <text class="row-tag" x="30" y="24" fill="currentColor">BEFORE</text>
 
             <!-- API -->
             <rect x="30" y="40" width="150" height="56" rx="3"
@@ -349,19 +396,19 @@
             <text class="a-label" x="612" y="60" text-anchor="middle" fill="currentColor">polls · claims · renews lease</text>
           </g>
 
-          <!-- ---------- ROW B : target ---------- -->
+          <!-- row B : now -->
           <g style="color: var(--target)">
-            <text class="row-tag" x="30" y="158" fill="currentColor">TARGET</text>
+            <text class="row-tag" x="30" y="158" fill="currentColor">NOW</text>
 
             <rect x="30" y="174" width="150" height="56" rx="3"
                   fill="none" stroke="currentColor" stroke-width="1.5"/>
             <text class="n-label" x="105" y="200" text-anchor="middle" fill="var(--ink)">Go API</text>
-            <text class="n-sub" x="105" y="216" text-anchor="middle" fill="var(--ink-dim)">not built yet</text>
+            <text class="n-sub" x="105" y="216" text-anchor="middle" fill="currentColor">internal/dispatch</text>
 
             <rect x="365" y="174" width="150" height="56" rx="3"
                   fill="none" stroke="currentColor" stroke-width="2.5"/>
             <text class="n-label" x="440" y="200" text-anchor="middle" fill="var(--ink)">Beam queue</text>
-            <text class="n-sub" x="440" y="216" text-anchor="middle" fill="currentColor">broker + autoscaler</text>
+            <text class="n-sub" x="440" y="216" text-anchor="middle" fill="currentColor">4 deployments · autoscaler</text>
 
             <rect x="700" y="174" width="150" height="56" rx="3"
                   fill="none" stroke="currentColor" stroke-width="1.5"/>
@@ -370,7 +417,7 @@
 
             <line x1="180" y1="202" x2="356" y2="202" stroke="currentColor" stroke-width="1.5"/>
             <polygon points="364,202 355,197.5 355,206.5" fill="currentColor"/>
-            <text class="a-label" x="268" y="194" text-anchor="middle" fill="currentColor">put(job)</text>
+            <text class="a-label" x="268" y="194" text-anchor="middle" fill="currentColor">POST /{pool} · bearer</text>
 
             <line x1="515" y1="202" x2="691" y2="202" stroke="currentColor" stroke-width="1.5"/>
             <polygon points="699,202 690,197.5 690,206.5" fill="currentColor"/>
@@ -379,11 +426,21 @@
         </svg>
       </div>
       <figcaption>
-        The arrow that reverses is the whole change. <b>Today</b> the rightmost box reaches leftward into
-        the database; <b>target</b>, every arrow points away from the producer and the worker is only ever
-        called. Amber marks what runs now, teal the target — a convention the next figure reuses.
+        The arrow that reverses is the whole change: <b>before</b>, the rightmost box reached leftward
+        into the database; <b>now</b> every arrow points away from the producer and the worker is only
+        ever called. The payload is pinned to the far end — a test reads the handler signatures out of
+        <code>engine/beam_app.py</code> with <code>ast</code> (no import, so it runs in CI where
+        <code>beam-client</code> is absent) and fails if the keys Go sends and the arguments the
+        handlers take disagree. Amber marks the shape that was, teal the shape that is — a convention
+        the next figure reuses.
       </figcaption>
     </figure>
+
+    <p>
+      With no <code>HIDEVIDEO_BEAM_*</code> configured the dispatcher is simply absent and an admitted
+      job stays <code>pending</code> for the old lease worker. That is not a fallback in production;
+      it is what lets the whole stack run locally with no Beam account at all.
+    </p>
   </section>
 
   <!-- ================= FIG 2 ================= -->
@@ -397,19 +454,27 @@
       nothing in between — the split-brain.
     </p>
     <p>
-      The fix removed that flag in favour of an injected progress sink. In the target shape the worker
-      holds <em class="term">no database credentials at all</em>: it reports over HTTP and the Go API is
-      the single writer, which also keeps a scale-to-zero pool from stampeding the connection pool.
+      The flag is gone, replaced by an injected progress sink, and the callbacks it posts to now exist:
+      <code>/internal/jobs/{id}/{progress,complete,fail}</code>, shared-secret authenticated with a
+      constant-time compare and failing closed when unconfigured. The worker holds
+      <em class="term">no database credentials at all</em> and Go is the single writer — which is also
+      what keeps a scale-to-zero pool from stampeding Supabase's connection budget.
+    </p>
+    <p>
+      A callback publishes to an in-process broker and every stream watching that job wakes at once.
+      Measured on the live stack, a callback reached a connected SSE client in
+      <em class="term">30–40&nbsp;ms</em>, against the 0–500&nbsp;ms the old half-second poll cost —
+      and at one database read per <em>change</em> rather than two per second per connected client.
     </p>
 
     <figure>
       <div class="plate" tabindex="0">
         <svg viewBox="0 0 880 250" role="img"
-             aria-label="Today the worker writes completion and lease renewals to Postgres directly, while intermediate progress writes were dropped. In the target design the worker POSTs progress, completion and failure to the Go API, which is the only writer to Postgres.">
+             aria-label="Before, the worker wrote completion and lease renewals to Postgres directly while intermediate progress writes were dropped. Now the worker POSTs progress, completion and failure to the Go API, which is the only writer to Postgres and fans out to SSE.">
 
-          <!-- ---------- ROW A ---------- -->
+          <!-- row A : before -->
           <g style="color: var(--legacy)">
-            <text class="row-tag" x="30" y="24" fill="currentColor">TODAY</text>
+            <text class="row-tag" x="30" y="24" fill="currentColor">BEFORE</text>
 
             <rect x="30" y="40" width="150" height="56" rx="3"
                   fill="none" stroke="currentColor" stroke-width="1.5"/>
@@ -435,9 +500,9 @@
             <text class="a-label" x="440" y="118" text-anchor="middle" fill="var(--flag)">intermediate progress — dropped</text>
           </g>
 
-          <!-- ---------- ROW B ---------- -->
+          <!-- row B : now -->
           <g style="color: var(--target)">
-            <text class="row-tag" x="30" y="158" fill="currentColor">TARGET</text>
+            <text class="row-tag" x="30" y="158" fill="currentColor">NOW</text>
 
             <rect x="30" y="174" width="150" height="56" rx="3"
                   fill="none" stroke="currentColor" stroke-width="1.5"/>
@@ -461,13 +526,21 @@
             <line x1="515" y1="202" x2="691" y2="202" stroke="currentColor" stroke-width="1.5"/>
             <polygon points="699,202 690,197.5 690,206.5" fill="currentColor"/>
             <text class="a-label" x="603" y="194" text-anchor="middle" fill="currentColor">writes</text>
+
+            <!-- fan-out to the watchers -->
+            <line x1="440" y1="174" x2="440" y2="156" stroke="currentColor" stroke-width="1.5"/>
+            <polygon points="440,148 435.5,157 444.5,157" fill="currentColor"/>
+            <text class="a-label" x="455" y="152" fill="currentColor">fan-out ▸ SSE · WebSocket · 30–40 ms</text>
           </g>
         </svg>
       </div>
       <figcaption>
-        The struck dashed edge is the bug: those writes were issued by the pipeline and thrown away, so
-        the row in <code>hidevideo.jobs</code> never moved between 0 and 100. <b>Target</b> replaces a
-        credential with a callback — one hop longer, one blast radius smaller.
+        The struck dashed edge was the bug: those writes were issued by the pipeline and thrown away,
+        so the row in <code>hidevideo.jobs</code> never moved between 0 and 100. <b>Now</b> a credential
+        is replaced by a callback — one hop longer, one blast radius smaller — and the same callback
+        that moves the row wakes every watcher. One residue remains: the in-process path that FastAPI
+        and the desktop bundle still use writes to Postgres directly, and stamps
+        <code>worker_id="gpu-primary"</code> at <code>backend/storage/job_repository.py:146</code>.
       </figcaption>
     </figure>
   </section>
@@ -475,18 +548,24 @@
   <!-- ================= FIG 3 ================= -->
   <section>
     <p class="eyebrow">Mechanism · 03</p>
-    <h2>Three pools, three payloads</h2>
+    <h2>Three profiles, four deployments</h2>
     <p>
       GPU-seconds dominate the bill, so the pools are split by what each module actually needs rather
       than by module count. Two of the six modules never touch a GPU and none of them needs the whole
-      1.96&nbsp;GB model release — so no pool ships it. <code>ModelManifest.for_modules()</code> filters
-      the release per pool at container start.
+      1.96&nbsp;GB model release — so no pool carries it. <code>ModelManifest.for_modules()</code>
+      filters the release per pool, and <code>on_start</code> holds the container behind the readiness
+      gate until its subset is present.
+    </p>
+    <p>
+      The fourth deployment is <code>validate_upload</code>, and it is on the CPU profile with
+      <em class="term">no model volume and no readiness gate</em> — a probe reads a file rather than
+      running a model, so making it wait on a weight sync would delay every upload for nothing.
     </p>
 
     <figure>
       <div class="plate" tabindex="0">
-        <svg viewBox="0 0 880 300" role="img"
-             aria-label="Modules route to three worker pools. The cpu pool takes hide_video_2, both image modules and compress with no GPU and no model weights. The cuda pool takes hide_video_1 and hide_video_3 on an RTX 4090 with YOLO, CLIP and torchvision weights. The whisper pool takes hide_video_4 on an RTX 4090 with only the whisper weights.">
+        <svg viewBox="0 0 880 380" role="img"
+             aria-label="Modules route to three worker profiles across four deployments. The cpu profile takes hide_video_2, both image modules and compress with no GPU and no model weights, and separately runs the upload validator. The cuda profile takes hide_video_1 and hide_video_3 on an RTX 4090 with YOLO, CLIP and torchvision weights. The whisper profile takes hide_video_4 on an RTX 4090 with only the whisper weights.">
 
           <!-- pool 1 : cpu -->
           <text class="a-label" x="300" y="54" text-anchor="end" fill="var(--ink-dim)">hide_video_2 · hide_image_1</text>
@@ -494,69 +573,400 @@
           <line x1="312" y1="60" x2="351" y2="60" stroke="var(--ink-dim)" stroke-width="1.5"/>
           <polygon points="359,60 350,55.5 350,64.5" fill="var(--ink-dim)"/>
           <rect x="360" y="30" width="500" height="60" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
-          <text class="n-label" x="382" y="56" fill="var(--target)">cpu</text>
-          <text class="n-sub" x="382" y="74" fill="var(--ink-dim)">no GPU · no model weights · cheapest compute</text>
+          <text class="n-label" x="382" y="56" fill="var(--target)">cpu · process_cpu</text>
+          <text class="n-sub" x="382" y="74" fill="var(--ink-dim)">no GPU · no CUDA image · max 8 containers · 10 min timeout</text>
+
+          <!-- pool 1b : the validator, same profile -->
+          <text class="a-label" x="300" y="145" text-anchor="end" fill="var(--ink-dim)">every completed upload</text>
+          <line x1="312" y1="140" x2="351" y2="140" stroke="var(--ink-dim)" stroke-width="1.5"/>
+          <polygon points="359,140 350,135.5 350,144.5" fill="var(--ink-dim)"/>
+          <rect x="360" y="110" width="500" height="60" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"
+                stroke-dasharray="4 3"/>
+          <text class="n-label" x="382" y="136" fill="var(--target)">cpu · validate_upload</text>
+          <text class="n-sub" x="382" y="154" fill="var(--ink-dim)">same image, no weights · magic bytes + OpenCV probe · 5 min</text>
 
           <!-- pool 2 : cuda -->
-          <text class="a-label" x="300" y="155" text-anchor="end" fill="var(--ink-dim)">hide_video_1 · hide_video_3</text>
-          <line x1="312" y1="150" x2="351" y2="150" stroke="var(--ink-dim)" stroke-width="1.5"/>
-          <polygon points="359,150 350,145.5 350,154.5" fill="var(--ink-dim)"/>
-          <rect x="360" y="120" width="500" height="60" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
-          <text class="n-label" x="382" y="146" fill="var(--target)">cuda</text>
-          <text class="n-sub" x="382" y="164" fill="var(--ink-dim)">RTX 4090 · YOLO + CLIP + torchvision ≈ 1.5 GB</text>
+          <text class="a-label" x="300" y="225" text-anchor="end" fill="var(--ink-dim)">hide_video_1 · hide_video_3</text>
+          <line x1="312" y1="220" x2="351" y2="220" stroke="var(--ink-dim)" stroke-width="1.5"/>
+          <polygon points="359,220 350,215.5 350,224.5" fill="var(--ink-dim)"/>
+          <rect x="360" y="190" width="500" height="60" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
+          <text class="n-label" x="382" y="216" fill="var(--target)">cuda · process_cuda</text>
+          <text class="n-sub" x="382" y="234" fill="var(--ink-dim)">RTX 4090 · YOLO + CLIP + torchvision ≈ 1.5 GB · max 4</text>
 
           <!-- pool 3 : whisper -->
-          <text class="a-label" x="300" y="245" text-anchor="end" fill="var(--ink-dim)">hide_video_4</text>
-          <line x1="312" y1="240" x2="351" y2="240" stroke="var(--ink-dim)" stroke-width="1.5"/>
-          <polygon points="359,240 350,235.5 350,244.5" fill="var(--ink-dim)"/>
-          <rect x="360" y="210" width="500" height="60" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
-          <text class="n-label" x="382" y="236" fill="var(--target)">whisper</text>
-          <text class="n-sub" x="382" y="254" fill="var(--ink-dim)">RTX 4090 · whisper weights only ≈ 215 MB</text>
+          <text class="a-label" x="300" y="305" text-anchor="end" fill="var(--ink-dim)">hide_video_4</text>
+          <line x1="312" y1="300" x2="351" y2="300" stroke="var(--ink-dim)" stroke-width="1.5"/>
+          <polygon points="359,300 350,295.5 350,304.5" fill="var(--ink-dim)"/>
+          <rect x="360" y="270" width="500" height="60" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
+          <text class="n-label" x="382" y="296" fill="var(--target)">whisper · process_whisper</text>
+          <text class="n-sub" x="382" y="314" fill="var(--ink-dim)">RTX 4090 · whisper weights only ≈ 215 MB · max 2</text>
+
+          <text class="a-label" x="360" y="356" fill="var(--ink-dim)">all four: min_containers 0 · retries 3 · the queue depth is the autoscaler's input</text>
         </svg>
       </div>
       <figcaption>
         Routing is by resource profile, not by module family — which is why <code>compress</code>, an
-        ffmpeg rescale, sits beside the steganography and image modules. The <b>cpu</b> pool is the
-        cost lever: it ships no CUDA runtime and no weights at all.
+        ffmpeg rescale, sits beside the steganography and image modules. The <b>cpu</b> profile is the
+        cost lever: it ships no CUDA runtime and no weights at all, and it carries two of the four
+        deployments. Migration 0009 records the chosen pool on the job row, and a test reads
+        <code>POOL_MODULES</code> out of the worker with <code>ast</code> so the migration's copy of
+        that table cannot drift from it.
       </figcaption>
     </figure>
   </section>
 
-  <!-- ================= EVIDENCE ================= -->
+  <!-- ================= FIG 4 ================= -->
   <section>
-    <p class="eyebrow">Verified locally</p>
-    <h2>What was actually run, not just written</h2>
+    <p class="eyebrow">Mechanism · 04</p>
+    <h2>What the browser talks to, and what it goes around</h2>
     <p>
-      The stack was brought up on <code>compose.local.yml</code> — Postgres, MinIO and the web image on
-      loopback — with the real 1.96&nbsp;GB model release seeded through the project's own
-      <code>seed_local_models.py</code>. Two modules were driven end to end through the HTTP API.
+      The API is a $2/month instance, so the two things that move gigabytes do not pass through it.
+      An upload is presigned by the API and <em class="term">PUT straight to the bucket</em>; a
+      download is a <em class="term">302</em> to a signed URL the browser follows itself. The API sees
+      the decision and never the bytes.
+    </p>
+    <p>
+      That has consequences you only meet in a browser. A redirect cannot set
+      <code>Content-Disposition</code>, so the filename rides <em>inside</em> the signed URL as S3's
+      <code>response-content-disposition</code> — covered by the signature, so nobody can rename
+      someone else's file by editing the URL. And SigV4 signs the Host header, which is why presigning
+      uses <code>R2_PUBLIC_ENDPOINT_URL</code> rather than the address the server dials: a URL signed
+      for a compose-network hostname is one no browser can use.
     </p>
 
-    <div class="evidence">
-      <div class="cell">
-        <span class="k">L∞ clamp</span>
-        <span class="v">4 / 255</span>
-        <span class="n">Max absolute pixel delta was exactly 4, matching the <code>eps</code> budget — the PGD clamp is provably correct, not a passthrough.</span>
+    <figure>
+      <div class="plate" tabindex="0">
+        <svg viewBox="0 -24 880 344" role="img"
+             aria-label="The browser loads the static SPA from Cloudflare Pages and calls the Go API on Fly through the Cloudflare edge. The API signs URLs, and the browser PUTs upload parts and fetches downloads directly from the R2 bucket, bypassing the API. The API publishes jobs to Beam and is the only writer to Postgres.">
+
+          <!-- browser -->
+          <rect x="30" y="130" width="140" height="60" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
+          <text class="n-label" x="100" y="156" text-anchor="middle" fill="var(--ink)">Browser</text>
+          <text class="n-sub" x="100" y="172" text-anchor="middle" fill="var(--ink-dim)">Next.js SPA</text>
+
+          <!-- pages -->
+          <rect x="260" y="30" width="150" height="56" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
+          <text class="n-label" x="335" y="54" text-anchor="middle" fill="var(--ink)">Cloudflare Pages</text>
+          <text class="n-sub" x="335" y="70" text-anchor="middle" fill="var(--ink-dim)">static export · strict CSP</text>
+
+          <!-- edge -->
+          <rect x="260" y="130" width="150" height="60" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
+          <text class="n-label" x="335" y="156" text-anchor="middle" fill="var(--ink)">Edge</text>
+          <text class="n-sub" x="335" y="172" text-anchor="middle" fill="var(--ink-dim)">routes by path</text>
+
+          <!-- go api -->
+          <g style="color: var(--target)">
+            <rect x="500" y="130" width="150" height="60" rx="3" fill="none" stroke="currentColor" stroke-width="2"/>
+            <text class="n-label" x="575" y="156" text-anchor="middle" fill="var(--ink)">Go API · Fly</text>
+            <text class="n-sub" x="575" y="172" text-anchor="middle" fill="currentColor">signs · admits · writes</text>
+          </g>
+
+          <!-- bucket -->
+          <rect x="710" y="30" width="150" height="56" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
+          <text class="n-label" x="785" y="54" text-anchor="middle" fill="var(--ink)">R2 bucket</text>
+          <text class="n-sub" x="785" y="70" text-anchor="middle" fill="var(--ink-dim)">the bytes</text>
+
+          <!-- beam -->
+          <rect x="710" y="140" width="150" height="52" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
+          <text class="n-label" x="785" y="163" text-anchor="middle" fill="var(--ink)">Beam</text>
+          <text class="n-sub" x="785" y="179" text-anchor="middle" fill="var(--ink-dim)">task queue</text>
+
+          <!-- postgres -->
+          <rect x="710" y="240" width="150" height="52" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
+          <text class="n-label" x="785" y="263" text-anchor="middle" fill="var(--ink)">Supabase</text>
+          <text class="n-sub" x="785" y="279" text-anchor="middle" fill="var(--ink-dim)">job ledger</text>
+
+          <!-- browser -> edge -->
+          <line x1="170" y1="160" x2="251" y2="160" stroke="var(--ink-dim)" stroke-width="1.5"/>
+          <polygon points="259,160 250,155.5 250,164.5" fill="var(--ink-dim)"/>
+          <text class="a-label" x="210" y="152" text-anchor="middle" fill="var(--ink-dim)">/api · /ws</text>
+
+          <!-- edge -> pages -->
+          <path d="M335 130 L335 94" fill="none" stroke="var(--ink-dim)" stroke-width="1.5"/>
+          <polygon points="335,86 330.5,95 339.5,95" fill="var(--ink-dim)"/>
+          <text class="a-label" x="345" y="112" fill="var(--ink-dim)">/ → files</text>
+
+          <!-- edge -> go -->
+          <line x1="410" y1="160" x2="491" y2="160" stroke="var(--target)" stroke-width="1.5"/>
+          <polygon points="499,160 490,155.5 490,164.5" fill="var(--target)"/>
+
+          <!-- go -> beam -->
+          <line x1="650" y1="166" x2="701" y2="166" stroke="var(--target)" stroke-width="1.5"/>
+          <polygon points="709,166 700,161.5 700,170.5" fill="var(--target)"/>
+          <text class="a-label" x="675" y="158" text-anchor="middle" fill="var(--target)">put</text>
+
+          <!-- go -> postgres -->
+          <path d="M575 190 L575 266 L701 266" fill="none" stroke="var(--target)" stroke-width="1.5"/>
+          <polygon points="709,266 700,261.5 700,270.5" fill="var(--target)"/>
+          <text class="a-label" x="640" y="259" text-anchor="middle" fill="var(--target)">sole writer</text>
+
+          <!-- go -> bucket : signing (short, dashed) -->
+          <path d="M620 130 L700 76" fill="none" stroke="var(--ink-dim)" stroke-width="1.5" stroke-dasharray="4 3"/>
+          <polygon points="708,70 698,71 703,79" fill="var(--ink-dim)"/>
+          <text class="a-label" x="612" y="106" text-anchor="end" fill="var(--ink-dim)">signs a URL</text>
+
+          <!-- browser -> bucket : the bypass arc -->
+          <path d="M100 130 C 100 20, 380 -14, 706 40" fill="none" stroke="var(--target)" stroke-width="1.8"/>
+          <polygon points="714,42 704,36 703,45" fill="var(--target)"/>
+          <text class="a-label" x="430" y="4" text-anchor="middle" fill="var(--target)">PUT parts · follow the 302 — never through the API</text>
+
+          <!-- go -> browser : SSE -->
+          <path d="M500 184 C 380 250, 200 240, 100 196" fill="none" stroke="var(--target)" stroke-width="1.5"/>
+          <polygon points="94,192 100,201 105,193" fill="var(--target)"/>
+          <text class="a-label" x="300" y="252" text-anchor="middle" fill="var(--target)">progress ▸ SSE · WebSocket</text>
+        </svg>
       </div>
-      <div class="cell">
-        <span class="k">Pixels changed</span>
-        <span class="v">76,643</span>
-        <span class="n">of 76,800 in <code>hide_image_1</code>; mean absolute delta 2.07 — imperceptible but unmistakably present.</span>
+      <figcaption>
+        The long arc is the point of the design: the browser reaches the bucket directly in both
+        directions, and the API stays small enough to run on one always-on instance. Locally that edge
+        is nginx — port <b>:8081</b> serves the SPA at the root with <code>/api</code> and
+        <code>/ws</code> proxied to Go, exactly the shape Cloudflare will serve, while <b>:8080</b>
+        keeps the old frontend running against the same API so the two can be compared side by side.
+        None of it was exercisable until the bucket itself was reachable: MinIO is deliberately
+        unpublished, so <code>deploy/local-edge/bucket.conf</code> now publishes it on loopback with
+        <code>Host</code> passed through unchanged — SigV4 signs that header, so the address the API
+        signs for is the one the bucket must see — and <code>HIDEVIDEO_BUCKET_ORIGIN</code> names it
+        in <code>img-src</code> and <code>media-src</code> so the strict CSP does not block the very
+        previews the screen exists to show.
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- ================= FIG 5 ================= -->
+  <section>
+    <p class="eyebrow">Mechanism · 05</p>
+    <h2>Three transports, one demotion rule</h2>
+    <p>
+      Watching a job is the SPA's most fragile hop, because what works depends on what sits between
+      the browser and the API. So <code>webapp/src/lib/progress.ts</code> tries three in order and
+      normalises all three onto one frame shape: an event stream first, a WebSocket where an
+      intermediary buffers event streams, and a once-a-second poll of <code>/api/status</code> that
+      always works.
+    </p>
+    <p>
+      <em class="term">A transport is abandoned only if it never delivered a frame.</em> That rule is
+      the subtle part. <code>EventSource</code> reports the server closing a finished stream as an
+      error, so demoting on any error would move every completed job down the ladder for no reason;
+      once a transport has worked, a later drop is a network event and it is left to reconnect.
+    </p>
+
+    <figure>
+      <div class="plate" tabindex="0">
+        <svg viewBox="0 0 880 220" role="img"
+             aria-label="Progress is watched over server-sent events first, demoting to a WebSocket and then to polling, but only when a transport never delivered a single frame. A transport that has delivered a frame is kept and allowed to reconnect.">
+
+          <g style="color: var(--target)">
+            <rect x="40" y="90" width="200" height="62" rx="3" fill="none" stroke="currentColor" stroke-width="2"/>
+            <text class="n-label" x="140" y="116" text-anchor="middle" fill="var(--ink)">EventSource</text>
+            <text class="n-sub" x="140" y="132" text-anchor="middle" fill="currentColor">/api/progress/{id}/events</text>
+
+            <rect x="340" y="90" width="200" height="62" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <text class="n-label" x="440" y="116" text-anchor="middle" fill="var(--ink)">WebSocket</text>
+            <text class="n-sub" x="440" y="132" text-anchor="middle" fill="var(--ink-dim)">/ws/progress/{id}</text>
+
+            <rect x="640" y="90" width="200" height="62" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <text class="n-label" x="740" y="116" text-anchor="middle" fill="var(--ink)">Poll</text>
+            <text class="n-sub" x="740" y="132" text-anchor="middle" fill="var(--ink-dim)">/api/status/{id} · 1 s</text>
+
+            <!-- demotions -->
+            <line x1="240" y1="121" x2="331" y2="121" stroke="currentColor" stroke-width="1.5"/>
+            <polygon points="339,121 330,116.5 330,125.5" fill="currentColor"/>
+            <text class="a-label" x="286" y="113" text-anchor="middle" fill="var(--flag)">no frame ever</text>
+
+            <line x1="540" y1="121" x2="631" y2="121" stroke="currentColor" stroke-width="1.5"/>
+            <polygon points="639,121 630,116.5 630,125.5" fill="currentColor"/>
+            <text class="a-label" x="586" y="113" text-anchor="middle" fill="var(--flag)">no frame ever</text>
+
+            <!-- keep loop over the first box -->
+            <path d="M84 90 C 84 44, 196 44, 196 90" fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <polygon points="196,90 191,81 201,81" fill="currentColor"/>
+            <text class="a-label" x="140" y="42" text-anchor="middle" fill="currentColor">one frame arrived → keep it, reconnect</text>
+
+            <text class="a-label" x="740" y="180" text-anchor="middle" fill="var(--ink-dim)">last rung: a blip is not the end, the next tick asks again</text>
+          </g>
+        </svg>
       </div>
-      <div class="cell">
-        <span class="k">Video path</span>
-        <span class="v">20 → 20</span>
-        <span class="n">frames through <code>hide_video_2</code>, output valid H.264 with the AAC track preserved, so the ffmpeg extract/reencode/mux chain survived the extraction.</span>
+      <figcaption>
+        Both streams re-read the job row when woken rather than trusting the payload on the signal, so
+        there is exactly one source of truth for what a client is told. The screen names the rung it is
+        on, because the three are not equivalent — a bar that looks slow under
+        <b>consulta periódica</b> may just be a second behind. All three rungs were driven live
+        against a real job, once each: every one delivered <code>pending 0% → processing
+        10/45/90% → completed 100%</code> and stopped on its own, and polling <b>coalesced</b> the
+        45% frame — which is what a one-second interval against 500 ms updates does, and is worth
+        knowing before someone reports it as a bug. The WebSocket rung demoted to polling on its
+        first attempt, correctly: node does not send the session cookie on a handshake, the server
+        refused it, and the ladder did exactly what it is for.
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- ================= FIG 6 ================= -->
+  <section>
+    <p class="eyebrow">Mechanism · 06</p>
+    <h2>When nothing calls back</h2>
+    <p>
+      Beam owns worker liveness. What it cannot cover is the gap <em>between</em> the two systems: a
+      dispatch that never landed, a task accepted whose container never started, a worker that ran and
+      whose completion callback was lost. Each leaves a row saying "in progress" forever, holding the
+      account's quota and telling the user something is happening when nothing is.
+    </p>
+    <p>
+      <code>internal/reconciler</code> sweeps on a ticker and gives that work another attempt or fails
+      it. Three states, three timeouts, because they mean different things — and each failure records
+      which way it died, so whoever reads the row can tell a platform that never took the work from
+      work that started and stopped.
+    </p>
+
+    <figure>
+      <div class="plate" tabindex="0">
+        <svg viewBox="0 0 880 300" role="img"
+             aria-label="The reconciler sweeps three states with three timeouts: pending with no dispatch after two minutes, queued after five minutes, and processing with no progress after thirty minutes. A fourth sweep re-requests a verdict for an upload left unverified.">
+
+          <text class="a-label" x="300" y="55" text-anchor="end" fill="var(--ink-dim)">pending · no dispatched_at</text>
+          <line x1="312" y1="50" x2="351" y2="50" stroke="var(--ink-dim)" stroke-width="1.5"/>
+          <polygon points="359,50 350,45.5 350,54.5" fill="var(--ink-dim)"/>
+          <rect x="360" y="24" width="500" height="52" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
+          <text class="n-label" x="382" y="46" fill="var(--target)">2 min → re-dispatch</text>
+          <text class="n-sub" x="382" y="64" fill="var(--ink-dim)">dispatch_failed:never_reached_the_worker_platform</text>
+
+          <text class="a-label" x="300" y="135" text-anchor="end" fill="var(--ink-dim)">queued · cold start</text>
+          <line x1="312" y1="130" x2="351" y2="130" stroke="var(--ink-dim)" stroke-width="1.5"/>
+          <polygon points="359,130 350,125.5 350,134.5" fill="var(--ink-dim)"/>
+          <rect x="360" y="104" width="500" height="52" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
+          <text class="n-label" x="382" y="126" fill="var(--target)">5 min → re-dispatch</text>
+          <text class="n-sub" x="382" y="144" fill="var(--ink-dim)">dispatch_timeout:no_worker_started_the_job</text>
+
+          <text class="a-label" x="300" y="215" text-anchor="end" fill="var(--ink-dim)">processing · silent worker</text>
+          <line x1="312" y1="210" x2="351" y2="210" stroke="var(--ink-dim)" stroke-width="1.5"/>
+          <polygon points="359,210 350,205.5 350,214.5" fill="var(--ink-dim)"/>
+          <rect x="360" y="184" width="500" height="52" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
+          <text class="n-label" x="382" y="206" fill="var(--target)">30 min → re-dispatch</text>
+          <text class="n-sub" x="382" y="224" fill="var(--ink-dim)">worker_timeout:no_progress_reported</text>
+
+          <text class="a-label" x="300" y="278" text-anchor="end" fill="var(--ink-dim)">uploaded_unverified</text>
+          <line x1="312" y1="273" x2="351" y2="273" stroke="var(--ink-dim)" stroke-width="1.5"/>
+          <polygon points="359,273 350,268.5 350,277.5" fill="var(--ink-dim)"/>
+          <rect x="360" y="248" width="500" height="46" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"
+                stroke-dasharray="4 3"/>
+          <text class="n-label" x="382" y="270" fill="var(--target)">re-request the verdict</text>
+          <text class="n-sub" x="382" y="286" fill="var(--ink-dim)">claimed by bumping updated_at, so a late verdict still wins</text>
+        </svg>
       </div>
-      <div class="cell">
-        <span class="k">Suite in container</span>
-        <span class="v">299</span>
-        <span class="n">tests, 0 failures. All 8 errors are environmental — 6 need <code>pytest</code>, 2 need model weights.</span>
+      <figcaption>
+        Two safety properties carry the design. Every write is conditional on the <code>updated_at</code>
+        the sweep read, so a worker that reported in between the scan and the decision keeps its job —
+        the reconciler is a backstop, not an authority on liveness. And a session-level advisory lock
+        (<b>884220</b>, outside both ranges the Python app uses) makes the sweep single-flight across
+        instances, non-blocking, on one acquired connection so a crashed process drops it rather than
+        wedging the sweep. Two instances sweeping every second for eight seconds advanced a job
+        <b>two</b> attempts, not sixteen.
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- ================= ROUTE SPLIT ================= -->
+  <section>
+    <p class="eyebrow">The strangler, today</p>
+    <h2>Which stack answers which route</h2>
+    <p>
+      The edge routes by path, and that list is the honest statement of how far the rebuild has come.
+      Everything on the left is Go; everything else still reaches the FastAPI monolith. The local
+      nginx config reproduces the split so the cutover is exercised from the real UI rather than with
+      <code>curl</code>.
+    </p>
+
+    <div class="split">
+      <div>
+        <h3 class="go">Served by Go — 33 routes</h3>
+        <ul>
+          <li><b>/api/auth/*</b> login, 2FA, users</li>
+          <li><b>/api/multipart/*</b> direct-to-bucket upload</li>
+          <li><b>/api/process</b> admit · route · dispatch</li>
+          <li><b>/api/status · /api/results</b></li>
+          <li><b>/api/progress/{id}/events</b> · <b>/ws/progress/{id}</b></li>
+          <li><b>/api/export · /api/stream · /api/video/original</b></li>
+          <li><b>/api/runtime/*</b> · <b>/api/config-schema</b></li>
+          <li><b>/internal/jobs/*</b> · <b>/internal/uploads/*</b></li>
+          <li><b>/health/live · /health/ready</b></li>
+        </ul>
+        <p>10,100 lines of Go, three dependencies: pgx, gorilla/websocket, go-qrcode.</p>
+      </div>
+      <div>
+        <h3 class="py">Still FastAPI</h3>
+        <ul>
+          <li><b>/api/uploads/*</b> chunked fallback</li>
+          <li><b>/api/compress/{id}</b> ffmpeg in a request</li>
+          <li><b>/api/upload-reference-face</b></li>
+          <li><b>/api/export/{id}?resolution=</b> rescale only</li>
+          <li><b>/api/admin/*</b> workers, models</li>
+          <li>Hubla billing webhook</li>
+          <li>desktop pairing</li>
+          <li>Alembic — still the migration owner</li>
+        </ul>
+        <p>The three job-shaped ones needed a client that can wait for a job. That client now exists, so nothing but the work blocks them.</p>
       </div>
     </div>
 
     <p>
-      The strongest evidence for figure&nbsp;02 is the event trail the fixed sink left in
+      The SPA is five screens so far — sign-in, the module list, upload, the config form, and the job
+      screen that watches and then compares and downloads. Not one field name is written into it: the
+      server describes the form and the client renders what it is handed, which is the replacement for
+      <code>backend/auth/page_filter.py</code> and the reason
+      <code>check-bundle.mjs</code> can refuse a bundle containing any of the 42 denied names.
+    </p>
+  </section>
+
+  <!-- ================= EVIDENCE ================= -->
+  <section>
+    <p class="eyebrow">Verified, not just written</p>
+    <h2>What was actually run</h2>
+    <p>
+      Every slice above was cut over against the local stack with <em>both</em> stacks running —
+      Postgres, MinIO, the FastAPI image and the Go binary — and compared response by response before
+      the edge was pointed at it.
+    </p>
+
+    <div class="evidence">
+      <div class="cell">
+        <span class="k">Go suite</span>
+        <span class="v">271</span>
+        <span class="n">tests, 484 with subtests, 0 failures, race-clean. The only 4 skips are the live-S3 tests, opt-in behind <code>HIDEVIDEO_TEST_S3_ENDPOINT</code>.</span>
+      </div>
+      <div class="cell">
+        <span class="k">Callback → client</span>
+        <span class="v">30–40 ms</span>
+        <span class="n">for a worker callback to reach a connected SSE client, against the 0–500 ms the old half-second poll cost — and one read per change, not two per second per client.</span>
+      </div>
+      <div class="cell">
+        <span class="k">Pinned to Python</span>
+        <span class="v">54 + 18 + 17</span>
+        <span class="n">config fields, routing decisions and SigV4 URLs, each generated from the implementation Go has to match — pydantic, <code>recommend_route</code>, botocore.</span>
+      </div>
+      <div class="cell">
+        <span class="k">Direct upload</span>
+        <span class="v">40 MB</span>
+        <span class="n">as three presigned parts that hit the bucket <b>out of order</b> (3, 1, 2) from a client holding no credentials, reassembled in order by completion.</span>
+      </div>
+      <div class="cell">
+        <span class="k">L∞ clamp</span>
+        <span class="v">4 / 255</span>
+        <span class="n">max absolute pixel delta, matching the <code>eps</code> budget exactly — the PGD clamp is provably correct, not a passthrough. The form now renders that field as <code>4/255</code> too.</span>
+      </div>
+      <div class="cell">
+        <span class="k">Bundle gate</span>
+        <span class="v">42 / 0</span>
+        <span class="n">denied names read out of <code>labels.py</code>, none present across 48 exported files. The SPA typechecks, builds and passes the gate with the job screen in.</span>
+      </div>
+      <div class="cell">
+        <span class="k">Download</span>
+        <span class="v">302 → 200</span>
+        <span class="n">from outside the compose network: <code>image/png</code>, both forms of <code>Content-Disposition</code>, and bytes whose sha256 matched the object exactly.</span>
+      </div>
+    </div>
+
+    <p>
+      The strongest evidence for figure&nbsp;02 is still the event trail the fixed sink leaves in
       <code>hidevideo.job_events</code> — real granularity where there used to be none:
     </p>
     <p class="trail">
@@ -565,6 +975,12 @@
     <p class="trail">
       <b>hide_video_2</b> <span class="t">0 → 10 → 22 → 74 → 95 → 100</span> · completed
     </p>
+    <p>
+      And the property that makes a strangler cutover survivable at all: a session cookie issued by Go
+      is accepted by FastAPI and vice versa, <code>/api/auth/me</code> is byte-identical from both, and
+      a login against a PBKDF2 hash <em>Python wrote</em> succeeds on Go. A logout on either stack is
+      then refused by both.
+    </p>
   </section>
 
   <!-- ================= OPEN ================= -->
@@ -572,35 +988,66 @@
     <p class="eyebrow">Still open</p>
     <h2>What the diagrams promise and the repo does not yet keep</h2>
     <p>
-      The teal halves above are a target, not a description. Being precise about the gap matters more
-      than the picture looking finished:
+      Being precise about the gap matters more than the picture looking finished. The first item is
+      much larger than the rest:
     </p>
     <ul class="notes">
       <li class="open">
-        <span><b>The Go API does not exist.</b> The callback endpoints in figure&nbsp;02
-        (<code>/internal/jobs/{id}/progress</code> and friends) have no server. <code>beam_app.py</code>
-        is written and imports against the real SDK, but nothing has ever run on Beam's infrastructure.</span>
+        <span><b>Nothing has ever run on real Beam.</b> Dispatch is verified end to end against a stub
+        speaking the platform's documented invoke contract, and the payload is pinned to the handler
+        signatures — but the account, the four deployments and their invoke URLs do not exist. This is
+        the single largest piece of unproven ground in the rebuild.</span>
       </li>
       <li class="open">
-        <span><b>Worker identity is still stubbed.</b> The in-process <code>save()</code> path stamps
-        <code>worker_id="gpu-primary"</code>; a live job row confirmed it. Only the distributed path
-        writes a real id.</span>
+        <span><b>There is no deploy configuration.</b> No <code>fly.toml</code>, no Beam deployment
+        config, no Cloudflare Pages project. <code>deploy/</code> holds the old systemd/tunnel rig and
+        the local nginx edge that stands in for Cloudflare.</span>
       </li>
       <li class="open">
-        <span><b>One deliberate boundary violation remains.</b> The face-impersonate attack still reaches
-        into the DB-bound <code>file_store</code>, so a credential-free worker cannot run that path until
-        the reference face is resolved into the job payload instead.</span>
+        <span><b>Three routes are still held back by compute:</b> <code>/api/compress/{id}</code>,
+        <code>/api/upload-reference-face</code> and the export rescale. All three are the same shape as
+        the upload validation that landed — a cpu-pool job — and the client that waits for one is now
+        built, so what is left is the work itself.</span>
+      </li>
+      <li class="open">
+        <span><b>Worker identity is still stubbed on one path.</b> The in-process
+        <code>save()</code> used by FastAPI and the desktop bundle stamps
+        <code>worker_id="gpu-primary"</code>. Only the dispatched path records a real id.</span>
+      </li>
+      <li class="open">
+        <span><b>One deliberate boundary violation remains.</b> The face-impersonate attack still
+        reaches into the DB-bound <code>file_store</code>
+        (<code>engine/attacks/combined_attack.py</code>), so a credential-free worker cannot run that
+        path until the reference face is resolved into the job payload instead. Related:
+        <code>_StaticModelRepository</code> is a placeholder for readiness reporting that should post
+        to Go.</span>
       </li>
       <li class="open">
         <span><b>No in-repo way to fetch the model release.</b> The documented flow assumes a verified
-        cache already exists on disk; nothing in the repo creates one.</span>
+        cache already on disk; <code>seed_local_models.py</code> reads one, nothing creates one.</span>
+      </li>
+      <li class="open">
+        <span><b>Two smaller ones with a deadline.</b> <code>clientIP</code> ignores
+        <code>X-Forwarded-For</code> on purpose — a client-settable header would let an attacker rotate
+        their own lockout key — but behind a real edge that collapses the per-IP half of the key, so a
+        forwarded header validated against the proxy's ranges belongs there before launch. And the SPA
+        still has no admin or desktop-authorize screen — the Playwright parity suite the plan asks for
+        now has enough screens to be worth writing.</span>
       </li>
       <li class="done">
-        <span><b>Landed:</b> the <code>engine/</code> extraction, the progress sink, the three Beam pool
-        definitions, and two portability fixes surfaced by actually running the stack — Compose v2
-        support and an optional-dependency guard that would otherwise have reddened CI.</span>
+        <span><b>Landed:</b> the <code>engine/</code> extraction and the progress sink; the four Beam
+        handlers; the whole Go control plane — auth byte-compatible with Python, progress, status,
+        results, direct uploads, <code>/api/process</code>, dispatch, the reconciler, signed-redirect
+        exports, the runtime routes and the role-filtered config schema; and the SPA through sign-in,
+        upload, the config form and the job screen that watches, compares and downloads.</span>
       </li>
     </ul>
+    <p>
+      Everything drawn here is on <code>feat/deploy-tools</code> at <code>ae1c31d</code>. The loop the
+      plan set out — login → upload → configure → process → live progress → download — now runs end to
+      end from the SPA against the Go control plane; what it has never run against is the platform in
+      figure&nbsp;01.
+    </p>
   </section>
 
 </div>

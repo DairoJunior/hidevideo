@@ -1,4 +1,4 @@
-"""Migration 0009: the dispatch columns and the ``queued`` job state.
+"""Migration 0010: the dispatch columns and the ``queued`` job state.
 
 The state is the risky part. ``PostgresJobRepository._load`` builds a
 ``JobStatus`` from whatever the row says, so a value the enum does not know
@@ -30,13 +30,15 @@ def _pool_modules_from_source():
 class DispatchMigrationTests(unittest.TestCase):
     def setUp(self):
         self.migration = importlib.import_module(
-            "backend.persistence.migrations.versions.0009_beam_dispatch"
+            "backend.persistence.migrations.versions.0010_beam_dispatch"
         )
         self.models = importlib.import_module("backend.persistence.models")
 
     def test_migration_follows_the_model_registry_revision(self):
-        self.assertEqual(self.migration.revision, "0009")
-        self.assertEqual(self.migration.down_revision, "0008")
+        # Renumbered when main's 0009 (HV5's blocked state) landed first:
+        # two migrations claiming 0009 would give Alembic two heads.
+        self.assertEqual(self.migration.revision, "0010")
+        self.assertEqual(self.migration.down_revision, "0009")
 
     def test_runtime_metadata_carries_the_dispatch_columns(self):
         columns = self.models.jobs.c
@@ -123,7 +125,7 @@ class RevisionGateTests(unittest.TestCase):
 
         signature = inspect.signature(database.Database.__init__)
 
-        self.assertEqual(signature.parameters["expected_revision"].default, "0009")
+        self.assertEqual(signature.parameters["expected_revision"].default, "0010")
 
 
 if __name__ == "__main__":

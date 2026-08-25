@@ -10,6 +10,7 @@ const expected = [
   ['hide_video_2', 'Hide Video 2', 'video'],
   ['hide_video_3', 'Hide Video 3', 'video'],
   ['hide_video_4', 'Hide Video 4', 'video'],
+  ['hide_video_5', 'Hide Video 5', 'video'],
   ['hide_image_1', 'Hide Image 1', 'image'],
   ['hide_image_2', 'Hide Image 2', 'image'],
 ];
@@ -26,7 +27,7 @@ assert.deepEqual(
     group.modules.map(module => module.id),
   ]),
   [
-    ['Vídeo', ['hide_video_1', 'hide_video_2', 'hide_video_3', 'hide_video_4']],
+    ['Vídeo', ['hide_video_1', 'hide_video_2', 'hide_video_3', 'hide_video_4', 'hide_video_5']],
     ['Imagem', ['hide_image_1', 'hide_image_2']],
   ],
   'permissions must be grouped without changing their canonical IDs'

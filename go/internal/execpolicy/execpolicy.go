@@ -64,6 +64,10 @@ var profiles = map[string]profile{
 	"hide_video_1": {memoryGiB: 16, diskGiB: 8, needsAccelerator: true, vramGiB: 6, needsModels: true},
 	"hide_video_3": {memoryGiB: 16, diskGiB: 8, needsAccelerator: true, vramGiB: 8, needsModels: true},
 	"hide_video_4": {memoryGiB: 8, diskGiB: 4, needsAccelerator: true, vramGiB: 4, needsModels: true},
+	// HV5 is the only module that needs both an accelerator and ffmpeg; without
+	// this entry Resolve returns ErrUnknownModule and /api/process answers 500
+	// to every HV5 request.
+	"hide_video_5": {memoryGiB: 16, diskGiB: 8, needsFFmpeg: true, needsAccelerator: true, vramGiB: 8, needsModels: true},
 }
 
 // KnownModule reports whether a module has a routing profile.

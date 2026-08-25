@@ -3,24 +3,11 @@
 from fastapi import APIRouter, Depends, HTTPException
 
 from backend.auth.dependencies import get_current_user
-from backend.auth.labels import progress_for_user, sanitize_for_user
+from backend.auth.labels import error_for_user, progress_for_user, sanitize_for_user
 from backend.auth.models import User
 from backend.core.job_manager import Job, job_manager
 
 router = APIRouter()
-
-
-def _visible_error(job: Job, user: User):
-    """Return the failure reason with real names masked for regular users.
-
-    ``job.error`` is written by the pipeline and routinely names the thing that
-    failed: a real one reads ``model_artifact_missing:yolov8n.pt``. Every other
-    field a user can see goes through ``labels.py`` first, so this one has to as
-    well — otherwise a failed job is all it takes to learn the model names.
-    ``sanitize_for_user`` returns None unchanged, and leaves an admin's copy
-    untouched.
-    """
-    return sanitize_for_user(job.error, user)
 
 
 def _get_owned_job(job_id: str, user: User) -> Job:
@@ -57,7 +44,7 @@ async def get_job_status(job_id: str, user: User = Depends(get_current_user)):
             "frame_total": job.progress.frame_total,
             "message": visible_progress["message"],
         },
-        "error": _visible_error(job, user),
+        "error": error_for_user(job.error, user) if job.error else None,
     }
 
 
@@ -91,7 +78,7 @@ async def get_job_results(job_id: str, user: User = Depends(get_current_user)):
         return {
             "job_id": job.job_id,
             "status": "failed",
-            "error": _visible_error(job, user),
+            "error": error_for_user(job.error, user),
         }
 
     return {

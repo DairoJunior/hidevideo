@@ -11,6 +11,7 @@ const MODULES: { id: ModuleId; name: string; summary: string }[] = [
   { id: "hide_video_2", name: "Hide Video 2", summary: "Esteganografia LSB" },
   { id: "hide_video_3", name: "Hide Video 3", summary: "Áudio e OCR" },
   { id: "hide_video_4", name: "Hide Video 4", summary: "Ataque adversarial de ASR" },
+  { id: "hide_video_5", name: "Hide Video 5", summary: "Defesa combinada" },
   { id: "hide_image_1", name: "Hide Image 1", summary: "Perturbação adversarial" },
   { id: "hide_image_2", name: "Hide Image 2", summary: "Ataques combinados" },
 ];

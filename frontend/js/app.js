@@ -1,6 +1,6 @@
 /**
  * Main application logic.
- * Supports Hide Video 1-3 plus the isolated Hide Video 4 local ASR lab.
+ * Supports Hide Video 1-5 and the image modules.
  */
 
 // Configuração anterior (backup para "voltar")
@@ -25,6 +25,12 @@ const PREVIOUS_CONFIG = {
     visual_noise_enabled: false,
     visual_noise_type: 'gaussian',
     visual_noise_intensity: 0.5,
+    hv5_visual_noise_enabled: false,
+    hv5_visual_noise_type: 'gaussian',
+    hv5_visual_noise_intensity: 0.5,
+    hv5_audio_perturb: false,
+    hv5_audio_mode: 'combined',
+    hv5_audio_intensity: 0.5,
     compression_robust: false,
     hash_attack: false,
     lambda_hash: 0.3,
@@ -118,6 +124,19 @@ const APP_STATE = {
         hv4_model: 'tiny',
         hv4_epsilon: 0.01,
         hv4_steps: 150,
+        // Hide Video 5 — defensive combined pipeline
+        hv5_diversity_intensity: 0.3,
+        hv5_compression_robust: true,
+        hv5_compression_quality_min: 65,
+        hv5_compression_quality_max: 90,
+        hv5_ensemble_enabled: true,
+        hv5_ensemble_profile: 'balanced',
+        hv5_visual_noise_enabled: false,
+        hv5_visual_noise_type: 'gaussian',
+        hv5_visual_noise_intensity: 0.5,
+        hv5_audio_perturb: false,
+        hv5_audio_mode: 'combined',
+        hv5_audio_intensity: 0.5,
     },
 };
 
@@ -140,6 +159,33 @@ function estimateProcessingTime() {
     const preset = QUALITY_PRESETS[cfg.quality] || QUALITY_PRESETS.vps_cpu;
     const isHV2 = APP_STATE.hideMode === 'hide_video_2';
     const isHV3 = APP_STATE.hideMode === 'hide_video_3';
+    const isHV5 = APP_STATE.hideMode === 'hide_video_5';
+
+    let batchCount = 1;
+    if (typeof BATCH_STATE !== 'undefined' && BATCH_STATE.isBatch) {
+        batchCount = BATCH_STATE.files.filter(f => f.status === 'uploaded').length || 1;
+    }
+
+    if (isHV5) {
+        const durationSec = (info.duration_sec && isFinite(info.duration_sec))
+            ? info.duration_sec
+            : totalFrames / 30;
+        const hv5Estimate = HV5.estimateHV5Time({
+            totalFrames,
+            durationSec,
+            batchCount,
+            config: cfg,
+        });
+        const audioModes = String(cfg.hv5_audio_mode || 'combined').split(',');
+        const audioTime = cfg.hv5_audio_perturb ? 2 + audioModes.length : 0;
+        return {
+            ...hv5Estimate,
+            perturbTime: Math.max(1, Math.round(hv5Estimate.perVideoSec * 0.55)),
+            audioTime,
+            reconstructTime: Math.max(12, Math.round(durationSec * 1.2)),
+            overheadTime: 8,
+        };
+    }
 
     // === Per-step costs (seconds per PGD step per keyframe batch) ===
     // Base: YOLO forward+backward (~0.08s) + CLIP forward+backward (~0.08s)
@@ -275,11 +321,6 @@ function estimateProcessingTime() {
     }
 
     // Batch multiplier
-    let batchCount = 1;
-    if (typeof BATCH_STATE !== 'undefined' && BATCH_STATE.isBatch) {
-        batchCount = BATCH_STATE.files.filter(f => f.status === 'uploaded').length || 1;
-    }
-
     const perVideoCost = perturbTime + audioTime + reconstructTime + metadataTime + overheadTime;
     const totalSec = perVideoCost * batchCount;
 
@@ -314,17 +355,21 @@ function updateTimeEstimate() {
     const panelHV1 = document.getElementById('time-estimate-hv1');
     const panelHV2 = document.getElementById('time-estimate-hv2');
     const panelHV3 = document.getElementById('time-estimate-hv3');
+    const panelHV5 = document.getElementById('time-estimate-hv5');
     const valueHV1 = document.getElementById('time-estimate-value-hv1');
     const valueHV2 = document.getElementById('time-estimate-value-hv2');
     const valueHV3 = document.getElementById('time-estimate-value-hv3');
+    const valueHV5 = document.getElementById('time-estimate-value-hv5');
     const breakdownHV1 = document.getElementById('time-estimate-breakdown-hv1');
     const breakdownHV2 = document.getElementById('time-estimate-breakdown-hv2');
     const breakdownHV3 = document.getElementById('time-estimate-breakdown-hv3');
+    const breakdownHV5 = document.getElementById('time-estimate-breakdown-hv5');
 
     if (!est) {
         if (panelHV1) panelHV1.classList.add('hidden');
         if (panelHV2) panelHV2.classList.add('hidden');
         if (panelHV3) panelHV3.classList.add('hidden');
+        if (panelHV5) panelHV5.classList.add('hidden');
         return;
     }
 
@@ -355,6 +400,11 @@ function updateTimeEstimate() {
         panelHV3.classList.toggle('hidden', mode !== 'hide_video_3');
         if (valueHV3) valueHV3.textContent = timeStr;
         if (breakdownHV3) breakdownHV3.innerHTML = breakdownHTML;
+    }
+    if (panelHV5) {
+        panelHV5.classList.toggle('hidden', mode !== 'hide_video_5');
+        if (valueHV5) valueHV5.textContent = timeStr;
+        if (breakdownHV5) breakdownHV5.innerHTML = breakdownHTML;
     }
 }
 
@@ -911,10 +961,56 @@ function initVisualNoiseControls() {
     sync();
 }
 
+// HV5 deliberately owns an isolated visual/audio control surface.  It uses
+// HV5-prefixed state and request fields so changing another module never
+// changes these selections (and vice versa).
+function initHV5LayerControls() {
+    const visualToggle = document.getElementById('hv5-visual-noise-toggle');
+    const visualConfig = document.getElementById('hv5-visual-noise-config');
+    const visualSlider = document.getElementById('hv5-visual-noise-intensity');
+    const visualValue = document.getElementById('hv5-visual-noise-intensity-value');
+    const audioToggle = document.getElementById('hv5-audio-toggle');
+    const audioConfig = document.getElementById('hv5-audio-config');
+    const audioSlider = document.getElementById('hv5-audio-intensity');
+    const audioValue = document.getElementById('hv5-audio-intensity-value');
+
+    visualToggle?.addEventListener('change', () => {
+        APP_STATE.config.hv5_visual_noise_enabled = visualToggle.checked;
+        visualConfig?.classList.toggle('hidden', !visualToggle.checked);
+        updateTimeEstimate();
+    });
+    visualSlider?.addEventListener('input', () => {
+        if (visualValue) visualValue.textContent = `${visualSlider.value}%`;
+        APP_STATE.config.hv5_visual_noise_intensity = Number(visualSlider.value) / 100;
+        updateTimeEstimate();
+    });
+    document.querySelectorAll('input[name="hv5-visual-noise-type"]').forEach(radio => {
+        radio.addEventListener('change', () => {
+            if (radio.checked) APP_STATE.config.hv5_visual_noise_type = radio.value;
+            updateTimeEstimate();
+        });
+    });
+
+    audioToggle?.addEventListener('change', () => {
+        APP_STATE.config.hv5_audio_perturb = audioToggle.checked;
+        audioConfig?.classList.toggle('hidden', !audioToggle.checked);
+        updateTimeEstimate();
+    });
+    audioSlider?.addEventListener('input', () => {
+        if (audioValue) audioValue.textContent = `${audioSlider.value}%`;
+        APP_STATE.config.hv5_audio_intensity = Number(audioSlider.value) / 100;
+        updateTimeEstimate();
+    });
+}
+
 function mountVisualNoisePanel(mode) {
     const panel = document.getElementById('visual-noise-section');
     if (!panel) return;
-    const match = /^hide_(video|image)_([1-4])$/.exec(mode || '');
+    if (mode === 'hide_video_5') {
+        panel.classList.add('hidden');
+        return;
+    }
+    const match = /^hide_(video|image)_([1-5])$/.exec(mode || '');
     if (!match) {
         panel.classList.add('hidden');
         return;
@@ -938,6 +1034,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initMetadataControls();
     initHV3Controls();
     initHV4Controls();
+    initHV5LayerControls();
     initVisualNoiseControls();
     mountVisualNoisePanel(APP_STATE.hideMode);
     initProcessButtons();
@@ -961,6 +1058,7 @@ function initModeSelector() {
             document.getElementById('config-hv2')?.classList.toggle('hidden', mode !== 'hide_video_2');
             document.getElementById('config-hv3')?.classList.toggle('hidden', mode !== 'hide_video_3');
             document.getElementById('config-hv4')?.classList.toggle('hidden', mode !== 'hide_video_4');
+            document.getElementById('config-hv5')?.classList.toggle('hidden', mode !== 'hide_video_5');
             document.getElementById('config-himg1')?.classList.toggle('hidden', mode !== 'hide_image_1');
             document.getElementById('config-himg2')?.classList.toggle('hidden', mode !== 'hide_image_2');
 
@@ -968,7 +1066,7 @@ function initModeSelector() {
             // HV4 owns its own audio path; the shared perturbation panel is HV1-3.
             const isImage = mode === 'hide_image_1' || mode === 'hide_image_2';
             if (APP_STATE.videoId) {
-                if (mode === 'hide_video_4' || isImage) hideSection('audio-section');
+                if (mode === 'hide_video_4' || mode === 'hide_video_5' || isImage) hideSection('audio-section');
                 else showSection('audio-section');
                 if (MetadataControls.isMetadataAvailableForMode(mode)) {
                     showSection('metadata-section');
@@ -1090,6 +1188,11 @@ function initToggleButtons() {
                 updateConfigVisibility();
                 return;
             }
+            if (field === 'hv5_audio_mode') {
+                _handleHV5AudioModeClick(btn, value);
+                updateTimeEstimate();
+                return;
+            }
 
             // All other fields: single-select (deactivate siblings)
             btn.parentElement.querySelectorAll('.btn-toggle').forEach(b => b.classList.remove('active'));
@@ -1173,6 +1276,43 @@ function _handleAudioModeClick(btn, value) {
         APP_STATE.config.audio_mode = activeModes.join(',');
     } else {
         APP_STATE.config.audio_mode = activeModes.join(',');
+    }
+}
+
+function _handleHV5AudioModeClick(btn, value) {
+    const container = btn.parentElement;
+    const buttons = container.querySelectorAll('.btn-toggle[data-field="hv5_audio_mode"]');
+    const individuals = _AUDIO_INDIVIDUAL_MODES;
+
+    if (value === 'combined') {
+        buttons.forEach(item => item.classList.remove('active'));
+        btn.classList.add('active');
+        APP_STATE.config.hv5_audio_mode = 'combined';
+        return;
+    }
+    if (value === 'all') {
+        buttons.forEach(item => item.classList.remove('active'));
+        individuals.forEach(mode => {
+            container.querySelector(`[data-value="${mode}"]`)?.classList.add('active');
+        });
+        btn.classList.add('active');
+        APP_STATE.config.hv5_audio_mode = individuals.join(',');
+        return;
+    }
+
+    container.querySelector('[data-value="combined"]')?.classList.remove('active');
+    container.querySelector('[data-value="all"]')?.classList.remove('active');
+    btn.classList.toggle('active');
+    const active = individuals.filter(mode =>
+        container.querySelector(`[data-value="${mode}"]`)?.classList.contains('active'));
+    if (!active.length) {
+        container.querySelector('[data-value="combined"]')?.classList.add('active');
+        APP_STATE.config.hv5_audio_mode = 'combined';
+    } else {
+        APP_STATE.config.hv5_audio_mode = active.join(',');
+        if (active.length === individuals.length) {
+            container.querySelector('[data-value="all"]')?.classList.add('active');
+        }
     }
 }
 
@@ -1583,6 +1723,11 @@ function initProcessButtons() {
         btnHV4.addEventListener('click', () => startProcessing('hide_video_4'));
     }
 
+    const btnHV5 = document.getElementById('btn-process-hv5');
+    if (btnHV5) {
+        btnHV5.addEventListener('click', () => startProcessing('hide_video_5'));
+    }
+
     // Hide Image 1 button
     const btnHImg1 = document.getElementById('btn-process-himg1');
     if (btnHImg1) {
@@ -1609,6 +1754,7 @@ function _getProcessButton(hideMode) {
     if (hideMode === 'hide_video_1') return document.getElementById('btn-process-hv1');
     if (hideMode === 'hide_video_2') return document.getElementById('btn-process-hv2');
     if (hideMode === 'hide_video_3') return document.getElementById('btn-process-hv3');
+    if (hideMode === 'hide_video_5') return document.getElementById('btn-process-hv5');
     if (hideMode === 'hide_image_1') return document.getElementById('btn-process-himg1');
     if (hideMode === 'hide_image_2') return document.getElementById('btn-process-himg2');
     return document.getElementById('btn-process-hv4');
@@ -1617,13 +1763,14 @@ function _getProcessButton(hideMode) {
 function _getProcessButtonLabel(hideMode) {
     if (hideMode === 'hide_video_2') return 'Processar com Hide Video 2';
     if (hideMode === 'hide_video_4') return 'Executar experimento HV4';
+    if (hideMode === 'hide_video_5') return 'Processar com Hide Video 5';
     if (hideMode === 'hide_image_1' || hideMode === 'hide_image_2') return 'Processar Imagem';
     return 'Processar Vídeo(s)';
 }
 
 // Re-enable all process buttons with their correct labels (single source of truth).
 function resetProcessButtons() {
-    ['hide_video_1', 'hide_video_2', 'hide_video_3', 'hide_video_4',
+    ['hide_video_1', 'hide_video_2', 'hide_video_3', 'hide_video_4', 'hide_video_5',
      'hide_image_1', 'hide_image_2'].forEach(mode => {
         const btn = _getProcessButton(mode);
         if (btn) {
@@ -1633,6 +1780,14 @@ function resetProcessButtons() {
     });
 }
 
+function safeDisplayError(value, fallback = 'Erro no processamento') {
+    if (typeof value === 'string' && value.trim()) return value.trim();
+    if (value && typeof value.message === 'string' && value.message.trim()) {
+        return value.message.trim();
+    }
+    return fallback;
+}
+
 // Show a visible error banner in the processing section and re-enable buttons.
 function showProcessError(message) {
     const banner = document.getElementById('process-error');
@@ -1640,7 +1795,7 @@ function showProcessError(message) {
     const stageEl = document.getElementById('progress-stage');
     const percentEl = document.getElementById('progress-percent');
 
-    if (msgEl) msgEl.textContent = message || 'Falha no processamento';
+    if (msgEl) msgEl.textContent = safeDisplayError(message, 'Falha no processamento');
     if (banner) banner.classList.remove('hidden');
     if (stageEl) stageEl.textContent = 'Processamento interrompido';
     if (percentEl) percentEl.style.color = 'var(--danger)';
@@ -1657,7 +1812,8 @@ function clearProcessError() {
 }
 
 function _syncModeConfig(hideMode) {
-    if (hideMode.startsWith('hide_video_') || hideMode.startsWith('hide_image_')) {
+    if ((hideMode.startsWith('hide_video_') || hideMode.startsWith('hide_image_'))
+        && hideMode !== 'hide_video_5') {
         Object.assign(APP_STATE.config, VisualNoise.buildVisualNoiseFields({
             enabled: document.getElementById('visual-noise-toggle')?.checked,
             type: document.querySelector('input[name="visual-noise-type"]:checked')?.value,
@@ -1719,6 +1875,28 @@ function _syncModeConfig(hideMode) {
         Object.assign(APP_STATE.config, fields);
     }
 
+    if (hideMode === 'hide_video_5') {
+        const fields = HV5.buildHV5Fields({
+            lsbMode: document.getElementById('hv5-lsb-mode')?.value,
+            lsbIntensity: document.getElementById('hv5-lsb-intensity')?.value,
+            lsbBits: document.getElementById('hv5-lsb-bits')?.value,
+            diversityIntensity: document.getElementById('hv5-diversity-intensity')?.value,
+            compressionRobust: document.getElementById('hv5-compression-toggle')?.checked,
+            ensembleEnabled: document.getElementById('hv5-ensemble-toggle')?.checked,
+            ensembleProfile: document.getElementById('hv5-ensemble-profile')?.value,
+            visualNoiseEnabled: document.getElementById('hv5-visual-noise-toggle')?.checked,
+            visualNoiseType: document.querySelector('input[name="hv5-visual-noise-type"]:checked')?.value,
+            visualNoiseIntensity: document.getElementById('hv5-visual-noise-intensity')?.value || '50',
+            audioEnabled: document.getElementById('hv5-audio-toggle')?.checked,
+            audioMode: APP_STATE.config.hv5_audio_mode || 'combined',
+            audioIntensity: document.getElementById('hv5-audio-intensity')?.value || '50',
+        });
+        Object.assign(APP_STATE.config, fields, {
+            audio_perturb: false,
+            nsfw_attack: false,
+        });
+    }
+
     // Hide Image 1: adversarial perturbation on a single image (YOLO + CLIP).
     if (hideMode === 'hide_image_1') {
         APP_STATE.config.target_model = 'both';
@@ -1772,6 +1950,14 @@ async function startProcessing(hideMode) {
             }
         }
 
+        if (hideMode === 'hide_video_5') {
+            const hv5Error = HV5.validateHV5Config(APP_STATE.config);
+            if (hv5Error) {
+                alert(hv5Error);
+                return;
+            }
+        }
+
         const visualNoiseError = VisualNoise.validateVisualNoiseConfig(APP_STATE.config);
         if (visualNoiseError) {
             alert(visualNoiseError);
@@ -1814,12 +2000,19 @@ async function startProcessing(hideMode) {
             btn.textContent = 'Processando...';
         }
 
-        const body = {
+        let body = {
             video_id: APP_STATE.videoId,
             hide_mode: hideMode,
             execution_route: ExecutionRouting.routing.requestedRoute,
             ...APP_STATE.config,
         };
+        if (hideMode === 'hide_video_5') {
+            body = HV5.buildHV5Request(
+                APP_STATE.videoId,
+                ExecutionRouting.routing.requestedRoute,
+                APP_STATE.config,
+            );
+        }
 
         console.log('[startProcessing] sending request:', JSON.stringify(body).substring(0, 500));
         console.log('[startProcessing] ocr_attack:', body.ocr_attack, 'face_attack:', body.face_attack);
@@ -1945,12 +2138,19 @@ async function startBatchProcessing(hideMode) {
 }
 
 async function processSingleVideo(videoId, hideMode) {
-    const body = {
+    let body = {
         video_id: videoId,
         hide_mode: hideMode,
         execution_route: ExecutionRouting.routing.requestedRoute,
         ...APP_STATE.config,
     };
+    if (hideMode === 'hide_video_5') {
+        body = HV5.buildHV5Request(
+            videoId,
+            ExecutionRouting.routing.requestedRoute,
+            APP_STATE.config,
+        );
+    }
 
     const response = await fetch('/api/process', {
         method: 'POST',
@@ -1985,9 +2185,9 @@ function watchJobProgress(jobId, cardIndex) {
                 if (data.status === 'completed') {
                     wsConn.close();
                     resolve();
-                } else if (data.status === 'failed') {
+                } else if (data.status === 'failed' || data.status === 'blocked') {
                     wsConn.close();
-                    reject(new Error(data.error || 'Processamento falhou'));
+                    reject(new Error(safeDisplayError(data.error, 'Processamento falhou')));
                 }
             } catch (err) {
                 // ignore parse errors
@@ -2019,9 +2219,9 @@ function pollJobProgress(jobId, cardIndex) {
                 if (data.status === 'completed') {
                     clearInterval(interval);
                     resolve();
-                } else if (data.status === 'failed') {
+                } else if (data.status === 'failed' || data.status === 'blocked') {
                     clearInterval(interval);
-                    reject(new Error(data.error || 'Falhou'));
+                    reject(new Error(safeDisplayError(data.error, 'Falhou')));
                 }
             } catch (err) {
                 // keep polling
@@ -2092,7 +2292,7 @@ function updateBatchCard(index, { status, percent, stage, jobId, error }) {
         if (statusEl) statusEl.textContent = 'Falhou';
         if (fillEl) fillEl.style.width = '0%';
         if (percentEl) percentEl.textContent = '';
-        if (stageEl) stageEl.textContent = error || 'Erro no processamento';
+        if (stageEl) stageEl.textContent = safeDisplayError(error);
     }
 }
 
@@ -2141,7 +2341,7 @@ function displayBatchResults(results) {
         ${results.map(r => `
             <div class="batch-result-item ${r.status === 'completed' ? 'batch-result-ok' : 'batch-result-err'}">
                 <span class="batch-result-name">${r.name}</span>
-                <span class="batch-result-status">${r.status === 'completed' ? '\u2713 Concluído' : '\u2717 ' + (r.error || 'Falhou')}</span>
+                <span class="batch-result-status">${r.status === 'completed' ? '\u2713 Concluído' : '\u2717 ' + safeDisplayError(r.error, 'Falhou')}</span>
                 ${r.status === 'completed' ? `<a class="batch-result-download" href="/api/export/${r.jobId}" target="_blank" onclick="markDownloaded(this)">Baixar</a>` : ''}
             </div>
         `).join('')}
@@ -2377,13 +2577,14 @@ function onUploadComplete(videoId, videoInfo) {
     document.getElementById('config-hv2')?.classList.toggle('hidden', mode !== 'hide_video_2');
     document.getElementById('config-hv3')?.classList.toggle('hidden', mode !== 'hide_video_3');
     document.getElementById('config-hv4')?.classList.toggle('hidden', mode !== 'hide_video_4');
+    document.getElementById('config-hv5')?.classList.toggle('hidden', mode !== 'hide_video_5');
 
     // Visual noise is shared by all video modes, including HV4.
     mountVisualNoisePanel(mode);
 
     // HV4 has a dedicated audio path; other modes keep the existing shared panel.
     const isImage = mode === 'hide_image_1' || mode === 'hide_image_2';
-    if (mode === 'hide_video_4' || isImage) hideSection('audio-section');
+    if (mode === 'hide_video_4' || mode === 'hide_video_5' || isImage) hideSection('audio-section');
     else showSection('audio-section');
     if (MetadataControls.isMetadataAvailableForMode(mode)) {
         showSection('metadata-section');
@@ -2465,8 +2666,8 @@ async function fetchAndDisplayResults(jobId) {
             displayProcessingTimeInfo();
 
             displayComparison(data.results);
-        } else if (data.status === 'failed') {
-            alert(`Processamento falhou: ${data.error}`);
+        } else if (data.status === 'failed' || data.status === 'blocked') {
+            alert(`Processamento falhou: ${safeDisplayError(data.error, 'Falha no processamento')}`);
         }
     } catch (err) {
         console.error('Error fetching results:', err);

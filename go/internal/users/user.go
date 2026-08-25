@@ -24,6 +24,7 @@ const (
 // whatever order they arrived, which is what keeps the API's output stable.
 var AllModules = []string{
 	"hide_video_1", "hide_video_2", "hide_video_3", "hide_video_4",
+	"hide_video_5",
 	"hide_image_1", "hide_image_2",
 }
 

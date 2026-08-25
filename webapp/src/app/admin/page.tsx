@@ -39,6 +39,7 @@ const MODULES: ModuleId[] = [
   "hide_video_2",
   "hide_video_3",
   "hide_video_4",
+  "hide_video_5",
   "hide_image_1",
   "hide_image_2",
 ];

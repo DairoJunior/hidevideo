@@ -1,7 +1,7 @@
 """Dispatch bookkeeping for the Beam task queue.
 
-Revision ID: 0009
-Revises: 0008
+Revision ID: 0010
+Revises: 0009
 
 Additive and deliberately tolerant of the strangler window. The FastAPI app
 still creates jobs and knows nothing about a pool or a dispatch, so ``pool``
@@ -13,8 +13,8 @@ in a later migration, once the Python enqueue path is gone.
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0009"
-down_revision = "0008"
+revision = "0010"
+down_revision = "0009"
 branch_labels = None
 depends_on = None
 SCHEMA = "hidevideo"
@@ -24,16 +24,21 @@ SCHEMA = "hidevideo"
 # that later changes would silently rewrite history.
 POOL_BY_MODULE = {
     "cpu": ("hide_video_2", "hide_image_1", "hide_image_2", "compress"),
-    "cuda": ("hide_video_1", "hide_video_3"),
+    "cuda": ("hide_video_1", "hide_video_3", "hide_video_5"),
     "whisper": ("hide_video_4",),
 }
 
 # 'queued' sits between pending and processing: the job has been handed to
 # Beam and is waiting for a container. There is no lease — Beam owns worker
 # liveness — so the reconciler watches dispatched_at instead.
+#
+# 'blocked' is 0009's, from HV5's content screening. It has to be repeated here
+# because this migration rewrites the whole check constraint: listing only the
+# states this change introduces would silently drop the one before it, and the
+# first blocked job written afterwards would fail its insert.
 JOB_STATES = (
     "pending", "queued", "processing", "completed",
-    "failed", "interrupted", "expired", "cancelled",
+    "failed", "blocked", "interrupted", "expired", "cancelled",
 )
 
 

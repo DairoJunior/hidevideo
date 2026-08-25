@@ -1,6 +1,6 @@
 import unittest
 
-from backend.auth.labels import progress_for_user, sanitize_for_user
+from backend.auth.labels import error_for_user, progress_for_user, sanitize_for_user
 from backend.auth.models import User
 
 
@@ -54,6 +54,25 @@ class ProgressVisibilityTests(unittest.TestCase):
                 self.assertEqual(progress["message"], generic_stage)
                 self.assertNotIn("keyframe", progress["stage"])
                 self.assertNotIn("yolov8n", progress["message"])
+
+    def test_raw_failures_are_visible_only_to_administrators(self):
+        raw = "Traceback at /private/jobs/abc using yolov8n"
+
+        self.assertEqual(error_for_user(raw, self.admin), raw)
+        self.assertEqual(
+            error_for_user(raw, self.regular),
+            "Não foi possível concluir o processamento.",
+        )
+
+    def test_stable_public_failure_codes_have_safe_messages(self):
+        self.assertEqual(
+            error_for_user("content_screening_unavailable", self.regular),
+            "A verificação de segurança está temporariamente indisponível.",
+        )
+        self.assertEqual(
+            error_for_user("content_policy_blocked", self.regular),
+            "Processamento bloqueado por conteúdo sensível.",
+        )
 
 
 class FailureReasonVisibilityTests(unittest.TestCase):
@@ -110,21 +129,22 @@ class FailureReasonVisibilityTests(unittest.TestCase):
             with self.subTest(role=user.role):
                 self.assertIsNone(sanitize_for_user(None, user))
 
-    def test_status_route_masks_the_failure_reason(self):
-        from backend.api.routes_results import _visible_error
+    def test_status_route_withholds_the_failure_reason(self):
+        """The status and results routes hand a regular user a fixed message.
 
-        job = _StubJob(self.REAL_ERROR)
+        This used to go through ``sanitize_for_user``, which masked the model
+        names inside the text and passed the rest through. ``error_for_user`` is
+        stricter and is what the routes call now: a non-admin gets a whitelisted
+        message or a generic one, never the diagnostic. The shape of a reason
+        like ``model_artifact_missing:...`` is informative on its own, so
+        masking the name inside it was not enough.
+        """
+        self.assertEqual(error_for_user(self.REAL_ERROR, self.admin), self.REAL_ERROR)
 
-        self.assertEqual(_visible_error(job, self.admin), self.REAL_ERROR)
-        self.assertNotIn("yolov8n", _visible_error(job, self.regular))
-        self.assertIsNone(_visible_error(_StubJob(None), self.regular))
-
-
-class _StubJob:
-    """The one attribute ``_visible_error`` reads, without a database."""
-
-    def __init__(self, error):
-        self.error = error
+        shown = error_for_user(self.REAL_ERROR, self.regular)
+        self.assertNotIn("yolov8n", shown)
+        self.assertNotIn("model_artifact_missing", shown)
+        self.assertTrue(shown)
 
 
 if __name__ == "__main__":
