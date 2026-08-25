@@ -1,0 +1,75 @@
+# The public edge: one Worker that serves the SPA and proxies the API.
+#
+# Deploy from this directory:
+#
+#     npx wrangler deploy --config deploy/cloudflare/wrangler.toml
+#
+# Build the static export first (`cd webapp && npm run build`), because the
+# `[assets]` directory below is uploaded as it is found — an empty or stale
+# `webapp/out` deploys an empty or stale site without complaining.
+
+name = "hidevideo-edge"
+main = "worker.js"
+
+# Pin the runtime. Left unset, a redeploy months from now can pick up different
+# default behaviour than the one this was written against.
+compatibility_date = "2026-08-25"
+
+# A Custom Domain rather than a Route. Custom Domains are for when the Worker
+# *is* the origin, which is this case, and they create the DNS record; Routes
+# are for a Worker in front of some other origin in the same zone, and the docs
+# note that "Routes cannot be the target of a same-zone fetch() call". The
+# subrequest here goes to a different zone (fly.dev), so either would work, but
+# this is the documented fit.
+[[routes]]
+pattern = "hidevideo.pro"
+custom_domain = true
+
+[assets]
+# webapp/next.config.ts sets `output: "export"` and `trailingSlash: true`, so
+# the export is all `out/<route>/index.html`.
+directory = "../../webapp/out"
+binding = "ASSETS"
+
+# The default. `folder/index.html` is served at `/folder/` and `/folder`
+# redirects to it, which is what `trailingSlash: true` produces.
+html_handling = "auto-trailing-slash"
+
+# The export contains `out/404.html`. Deliberately NOT
+# "single-page-application": this is a multi-route static export, not a
+# client-routed SPA, so rewriting every unknown path to one HTML file would
+# turn a wrong URL into a page that looks right.
+not_found_handling = "404-page"
+
+# THE ROUTE LIST. This is the whole security boundary of the edge, so read it
+# with the allowlist in worker.js, which repeats it.
+#
+# Only these prefixes reach Worker code at all; everything else is served
+# straight from the asset layer and never touches the origin. That is what keeps
+# `/internal/*` off the public hostname: the eight worker callbacks
+# (/internal/jobs, /internal/uploads, /internal/media-tasks, /internal/workers)
+# are absent here on purpose, so a request for one gets the 404 page from
+# Cloudflare and never reaches Fly through this hostname. The workers post to
+# the Fly hostname directly instead — see engine/beam_app.py's
+# HIDEVIDEO_API_BASE_URL, which is documented as the Fly hostname for exactly
+# this reason.
+#
+# `/health/*` is absent for the same kind of reason and a smaller one: Fly's own
+# health checks reach the machine directly, so nothing needs those two paths to
+# be public.
+run_worker_first = ["/api/*", "/ws/*"]
+
+[vars]
+# The Go control plane. The Fly hostname, not the public one — a Worker fetching
+# its own zone would loop.
+GO_ORIGIN = "https://hidevideo-api.fly.dev"
+
+# The Python monolith, for the two surfaces the cutover has not moved yet: see
+# PYTHON_PATHS in worker.js. Empty because this repository does not record where
+# Python is deployed in production, and guessing a hostname here would send
+# sign-in-adjacent traffic somewhere unintended. With it empty those paths
+# answer 503 rather than silently falling through to Go, which would accept
+# /api/desktop/* only if HIDEVIDEO_DESKTOP_PAIRING were 1 (fly.toml sets it to
+# 0) and would take the Hubla webhook in shadow mode, recording an entitlement
+# change it did not make.
+PYTHON_ORIGIN = ""

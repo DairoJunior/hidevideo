@@ -12,6 +12,10 @@ were written from one file each and did not account for what `fly.toml` does,
 which is a reminder that a blocker found by reading a file is a claim about the
 file, not yet about the deployment.
 
+All thirteen are now closed. The last three were decisions rather than repairs
+and were taken by the owner: relax the revision gate to "at least", keep
+`/internal/*` off the public hostname, and make the allowed origin explicit.
+
 | # | What it was | Status |
 |---|---|---|
 | 1 | `on_start` closure cannot resolve | **fixed** — `2c0da52` |
@@ -21,9 +25,9 @@ file, not yet about the deployment.
 | 5 | GPU pools oversubscribe the plan | **fixed** — `2c0da52` |
 | 6 | Supabase root CA not in the Go image | **already addressed** — see the item |
 | 7 | Fly build context recipe fails | **already addressed** — see the item |
-| 8 | two Origin checks break behind an edge | **open**, and coupled to 9 |
-| 9 | `/internal/*` is not proxied | **open** — needs the edge's shape decided |
-| 10 | revision gate is exact equality | **open** — the owner's call |
+| 8 | two Origin checks break behind an edge | **fixed** — `0e473c7` |
+| 9 | `/internal/*` is not proxied | **fixed** — the edge exists and withholds it |
+| 10 | revision gate is exact equality | **fixed** — `0e473c7`, by decision |
 | 11 | `HIDEVIDEO_MODEL_RELEASE` set nowhere | **fixed** — `2c0da52` |
 | 12 | `torch` and `PIL` missing from images that import them | **fixed** — `2c0da52` |
 | 13 | nothing points at the mounted model volume | **fixed** — `2c0da52` |
@@ -159,7 +163,8 @@ positional argument: `fly deploy ./go --config ../fly.toml`.
 
 ## 8. Two Origin checks break behind an edge
 
-**OPEN**, and the failure needs stating more carefully than the item does.
+**FIXED** in `0e473c7` — and the failure is worth stating more carefully than
+the item does, because the correction changes what to look for.
 Cloudflare forwards the *original* Host to the origin — that is what "not
 possible to set the Host header to specify a host outside of your zone" means —
 so for a browser reaching the public hostname, `r.Host` is that hostname, the
@@ -170,9 +175,25 @@ through — a Pages Function doing `fetch(flyURL, request)`, for one — makes
 `r.Host` the Fly hostname while `Origin` stays the public one, and then every
 admin mutation 403s and every WebSocket upgrade is refused.
 
-So the fix is still an explicit allowed-origin setting rather than `r.Host`, but
-it is hardening against a configuration that does not exist yet, not a repair of
-one that does. Which edge shape it has to survive is question 9's.
+The fix is the explicit allowed-origin setting the item asked for, and the
+configuration it hardens against is no longer hypothetical: `deploy/cloudflare/`
+now exists and is a Worker, which fetches the origin by its `*.fly.dev` name
+because `fetch()` derives Host from the URL and Origin Rules' DNS-record override
+is Enterprise-only. Without the setting this edge would have refused every admin
+mutation and every socket upgrade on its first request.
+
+`ADVERSARIAL_VIDEO_ALLOWED_ORIGINS` carries it — the variable the Python stack
+already uses for the same question, which `config.go` already validated in local
+isolation mode without anything reading it in production, and which
+`deploy/fly/README.md` had already nominated. Entries are normalised at load to
+the `scheme://host` form a browser sends and `httpapi.originAllowed` is the one
+comparison both call sites make. Unset, the old host-to-host comparison still
+applies, so it is a hardening step rather than a flag day.
+
+One asymmetry survives on purpose: a request with no Origin is refused for an
+admin mutation and allowed for a socket upgrade, which is gorilla's default. Only
+a browser can be made to issue a request its user did not intend, and a browser
+always sends Origin on a handshake.
 
 - `go/internal/httpapi/progress_stream.go` keeps gorilla's default
   `CheckOrigin`, which compares Origin to Host.
@@ -187,12 +208,27 @@ with an explicit allowed-origin setting.
 
 ## 9. `/internal/*` is not proxied, so callbacks vanish
 
-**OPEN**, and the recommendation stands: keep the callbacks off the public
-hostname. Half of it is already true — `engine/beam_app.py`'s `_WORKER_SECRETS`
-comment now says `HIDEVIDEO_API_BASE_URL` must name the Fly hostname directly
-and why — but nothing enforces it, and `deploy/cloudflare/` does not exist, so
-the edge's route list is still unwritten. This is the item the other two open
-ones depend on.
+**FIXED**. The recommendation was taken: the callbacks stay off the public
+hostname. `deploy/cloudflare/` is a Worker whose
+`run_worker_first` names `/api/*` and `/ws/*` and nothing else, so a request for
+one of the eight callbacks through the public hostname is answered by the asset
+layer and never reaches Fly. The workers post to the Fly hostname instead, which
+`engine/beam_app.py`'s `_WORKER_SECRETS` comment already documented.
+
+The route list is written twice — `run_worker_first`, and `GO_PATHS`/
+`PYTHON_PATHS` in `worker.js`, which refuses anything else — because a mistake in
+one of them should not be enough to publish a state-changing route.
+`tests/test_cloudflare_edge.py` checks that the two agree, that neither grew an
+`/internal` entry, and that every route the Go server registers outside
+`/internal/` and `/health/` is one the edge admits. The deploy workflow's last
+step asserts the same thing against the live hostname.
+
+What this does **not** do, and `deploy/cloudflare/README.md` says so plainly: the
+Fly hostname still answers from the internet, so those eight routes are off the
+public hostname and off the WAF's path but not unreachable, and
+`HIDEVIDEO_INTERNAL_API_TOKEN` is the only thing protecting them. Closing that
+needs Fly private networking or a Worker-injected secret header, and both are
+decisions rather than settings. It is the next thing to decide about the edge.
 
 Eight routes sit outside `/api` and `/ws`:
 `/internal/jobs/{id}/progress|complete|fail`,
@@ -211,14 +247,21 @@ routes should never be publicly reachable.
 
 ## 10. The revision gate is exact equality, which makes rollback a deadlock
 
-**OPEN** — unchanged, and deliberately. It is the one item here that changes a
-safety property rather than repairing a mistake, so it stays the owner's call.
+**FIXED** in `0e473c7`, by decision: relaxed to "at least this revision".
 
 `config.ExpectedRevision` is compared with `==`. Migrating to 0012 makes every
 running 0011 binary unready and 503 all traffic; deploying an 0012 binary before
 the migration does the same in reverse. And migrations cannot run as a Fly
 release command, because Alembic lives in the Python image and the Go image is
 distroless with no Python.
+
+Both stacks now compare "at least", numerically, falling back to exact equality
+for a pair of revisions that cannot be ordered — which also keeps a missing
+`alembic_version` row out of service rather than reading it as revision zero. The
+condition that makes it safe is that migrations are additive, and it is written
+where an operator meets it: a "Migrations are additive" section in
+`deploy/fly/README.md` with the expand/contract steps, and the rollback section
+above it, which is now a list of three annoyances instead of an outage.
 
 This is the single most likely way a first deploy never goes green: the operator
 sees a running machine, a passing `/health/live`, and every API call returning

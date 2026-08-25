@@ -157,3 +157,69 @@ jobs:
             *'"direct_r2_upload":true'*) ;;
             *) echo "direct upload is not mounted: check the R2_* secrets"; exit 1 ;;
           esac
+
+  edge:
+    name: Roll out the Cloudflare edge
+    # After Fly, always. The SPA this publishes calls /api on the app the
+    # previous job deployed, so publishing the edge first would put a build in
+    # front of users that talks to an API that has not moved yet.
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: webapp/package-lock.json
+
+      - name: Install
+        working-directory: webapp
+        run: npm ci
+
+      # `verify` and not `build`: it is typecheck, then the same build, then
+      # scripts/check-bundle.mjs, which is the gate that keeps a secret name out
+      # of the client bundle. A build that skipped it could publish one.
+      - name: Build the static export
+        working-directory: webapp
+        run: npm run verify
+
+      # wrangler through npx rather than cloudflare/wrangler-action, so this
+      # adds no third-party action to the trust boundary — the tool is the same
+      # one either way. The floor is not arbitrary: `assets.run_worker_first`
+      # needs >= 4.20.0, and the raised static-asset ceiling needs >= 4.34.0.
+      #
+      # The API token wants the "Edit Cloudflare Workers" template minus what
+      # this does not use: Workers Scripts (Edit) and Workers Routes (Edit) are
+      # required, Workers KV and R2 Storage are not.
+      - name: Deploy the Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@^4.34.0 deploy --config deploy/cloudflare/wrangler.toml
+
+      # The deploy succeeding means Cloudflare accepted the script. It does not
+      # mean the public hostname serves the SPA or reaches the API, which are
+      # two different route lists away from each other — so check one of each.
+      - name: Confirm the public hostname serves both halves
+        run: |
+          host=$(sed -n 's/^pattern = "\(.*\)"$/\1/p' deploy/cloudflare/wrangler.toml | head -1)
+          test -n "$host" || { echo "no route pattern in wrangler.toml"; exit 1; }
+          curl -fsS --max-time 20 -o /dev/null "https://$host/"
+          # 401 is the pass. /api/config-schema is behind requireUser, so the Go
+          # app answering it unauthenticated is exactly a 401 — which is the
+          # point: a 404 here would mean the asset layer answered and the proxy
+          # never ran, and that is the failure this step exists to catch.
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 \
+            "https://$host/api/config-schema")
+          test "$code" = "401" || { echo "the API is not reachable through the edge ($code)"; exit 1; }
+          # And that the callbacks did NOT become public: the asset layer answers
+          # this, so anything but a 404 means the route list published them.
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 \
+            -X POST "https://$host/internal/workers/ci-probe/models")
+          test "$code" = "404" || { echo "/internal/* is reachable at the edge ($code)"; exit 1; }

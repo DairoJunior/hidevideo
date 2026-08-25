@@ -84,16 +84,31 @@ is the edge: `deploy/cloudflare/` does not exist. See the note below.
   needs beam-client, which is what made every one of these invisible to CI — and
   each check was verified by reintroducing the blocker it covers.
 
+- **All thirteen blockers are closed.** The last three were decisions rather
+  than repairs and were taken by the owner: the revision gate relaxed to "at
+  least this revision" (expand/contract, documented in `deploy/fly/README.md`),
+  `/internal/*` kept off the public hostname, and the allowed origin made
+  explicit through `ADVERSARIAL_VIDEO_ALLOWED_ORIGINS`. `0e473c7` and the edge.
+- **`deploy/cloudflare/` exists**: a Worker serving the static export with
+  `/api/*` and `/ws/*` proxied to Fly, `wrangler.toml`, a runbook, an `edge` job
+  in `.github/workflows/deploy.yml`, and `tests/test_cloudflare_edge.py` holding
+  the route list against the routes the Go server actually registers.
+
 ## Not done
 
-- **Blockers 8, 9 and 10.** All three are decisions rather than repairs, and 8
-  and 9 are the same decision: 9 needs the edge's route list settled, 8 is
-  hardening the two Origin checks against an edge shape that does not exist yet,
-  and 10 changes a safety property. `BLOCKERS.md` has the detail, including a
-  correction to how 8 actually fails.
-- The deployment configuration that is still missing: `deploy/cloudflare/`,
-  `deploy/beam/` and `docs/deployment.md`. `fly.toml`, `deploy/fly/` and
-  `.github/workflows/deploy.yml` are done — see the correction above.
+- **The Fly hostname still answers from the internet**, so the eight
+  `/internal/*` callbacks are off the public hostname and off the WAF's path but
+  not unreachable — `HIDEVIDEO_INTERNAL_API_TOKEN` is the only thing in front of
+  them. Closing it needs Fly private networking or a Worker-injected secret
+  header. Both are decisions; `deploy/cloudflare/README.md` lays out the two.
+- **`PYTHON_ORIGIN` is empty** in the edge config, because nothing in this
+  repository records where the Python monolith is deployed in production.
+  `/api/desktop/` and the Hubla webhook answer 503 until it is set — deliberately,
+  rather than falling through to a Go build that does not register the desktop
+  routes and runs billing in shadow mode.
+- The deployment configuration that is still missing: `deploy/beam/` and
+  `docs/deployment.md`. `fly.toml`, `deploy/fly/`, `deploy/cloudflare/` and
+  `.github/workflows/deploy.yml` are done.
 - The Playwright suite. The `spa-completion` group was stopped before writing it.
 - The adversarial review passes for the Go, SPA and local-dev groups — the
   implementations are unreviewed.
@@ -103,16 +118,14 @@ is the edge: `deploy/cloudflare/` does not exist. See the note below.
   Markdown and a validation record.
 - The HTML document that was the final deliverable.
 
-## One decision left to you
+## The decision that was left, and what was decided
 
-Still open, and still the only item on this list that weakens a guarantee rather
-than restoring one.
+`config.ExpectedRevision` was compared with exact equality, so a schema move made
+every running binary of the previous revision report unready and 503 all traffic,
+in both directions — a deadlock on rollback and a forced lockstep deploy.
 
-`config.ExpectedRevision` is compared with exact equality, so a schema move makes
-every running binary of the previous revision report unready and 503 all traffic —
-in both directions. That makes rollback across a migration a deadlock and forces
-lockstep deploys.
-
-Relaxing it to "at least this revision" would allow expand/contract deploys, but
-it weakens a fail-closed safety property, so I did not change it. `BLOCKERS.md`
-item 10 has the detail.
+Relaxed to "at least this revision". What it gives up is the guarantee that a
+build never meets a schema it does not know, so it holds only while migrations
+are additive, and that condition is now written down in `deploy/fly/README.md`
+under "Migrations are additive" rather than living in a commit message. Both
+stacks changed together; `BLOCKERS.md` item 10 has the detail.
