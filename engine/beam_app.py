@@ -350,7 +350,7 @@ def _run_job(*, job_id: str, owner_id: str, video_id: str, input_key: str, confi
         return {"object_key": object_key, "byte_size": output.stat().st_size, "checksum": digest.hexdigest()}
 
 
-def _on_start(pool: str):
+def _prepare_pool(pool: str) -> dict:
     """Runs once per container, before it can claim tasks — the fail-closed
     model-readiness gate. Syncs and warms only the artifacts `pool`'s modules
     need (see `POOL_MODULES` and `ModelManifest.for_modules`), and reports what
@@ -360,71 +360,218 @@ def _on_start(pool: str):
     A pool whose modules need no weights (cpu) has nothing to sync and so
     nothing to report; its absence from the operator panel's inventory is
     correct rather than a lost callback.
+
+    Called only by the three `on_start_*` functions below, which is a shape the
+    Beam SDK forces rather than a preference — see the comment on them.
     """
+    worker_id = os.environ.get("HIDEVIDEO_WORKER_ID", f"beam-{pool}-{uuid.uuid4().hex[:8]}")
+    store = ObjectStore.from_environment()
+    # All three indexed, not `.get()`: a container that cannot say whether it is
+    # ready must not start, and a missing callback URL, shared secret or release
+    # is a deploy mistake that should surface here rather than as a fleet that
+    # silently reports nothing.
+    #
+    # HIDEVIDEO_MODEL_RELEASE must not have a default, and specifically not
+    # either of the two that look reasonable. It used to default to `""`, which
+    # turned an unset variable into `active_release_mismatch` at the gate below
+    # — the symptom of an image built against the wrong release, so the operator
+    # is sent to rebuild an image that was correct while every job sits queued.
+    # Defaulting to the manifest's own release would be worse: the comparison
+    # exists precisely because the release and the image are set independently
+    # (see `HttpModelRepository.active_release`), so a default read off the
+    # manifest compares it to itself and can never fail.
+    release = os.environ["HIDEVIDEO_MODEL_RELEASE"]
+    readiness = prepare_worker_models(
+        worker_id=worker_id,
+        object_store=store,
+        model_repository=HttpModelRepository(
+            base_url=os.environ["HIDEVIDEO_API_BASE_URL"],
+            token=os.environ["HIDEVIDEO_INTERNAL_API_TOKEN"],
+            release=release,
+        ),
+        modules=POOL_MODULES[pool],
+    )
+    if not readiness.ready:
+        raise RuntimeError(f"model_readiness_blocked:{pool}:{readiness.errors}")
+    return {"worker_id": worker_id, "pool": pool}
 
-    def _start():
-        worker_id = os.environ.get("HIDEVIDEO_WORKER_ID", f"beam-{pool}-{uuid.uuid4().hex[:8]}")
-        release = os.environ.get("HIDEVIDEO_MODEL_RELEASE", "")
-        store = ObjectStore.from_environment()
-        # Indexed, not `.get()`: a container that cannot say whether it is ready
-        # must not start, and a missing callback URL or secret is a deploy
-        # mistake that should surface here rather than as a fleet that silently
-        # reports nothing.
-        readiness = prepare_worker_models(
-            worker_id=worker_id,
-            object_store=store,
-            model_repository=HttpModelRepository(
-                base_url=os.environ["HIDEVIDEO_API_BASE_URL"],
-                token=os.environ["HIDEVIDEO_INTERNAL_API_TOKEN"],
-                release=release,
-            ),
-            modules=POOL_MODULES[pool],
-        )
-        if not readiness.ready:
-            raise RuntimeError(f"model_readiness_blocked:{pool}:{readiness.errors}")
-        return {"worker_id": worker_id, "pool": pool}
 
-    return _start
+# One module-level hook per pool, rather than the `_on_start(pool)` factory
+# these replace. Beam serialises an `on_start=` callable as
+# `<module>:<function.__name__>` and the container resolves it by importing the
+# module and looking that name up — `_map_callable_to_attr` in
+# beta9/abstractions/base/runner.py. A closure returned by a factory therefore
+# serialises to `engine.beam_app:_start`, which is not an attribute of this
+# module, and every gated container crash-loops before it claims a task.
+# Nothing in a factory's signature warns about that, so `tests/
+# test_beam_deployment.py` asserts that every `on_start=` in this file names a
+# function defined at module level, and does it by reading the source, which is
+# the only way to check it without beam-client installed.
+#
+# The module half of that name is `os.path.relpath(module.__file__,
+# start=os.getcwd())`, so `beam deploy` has to run from the repository root or
+# the hook resolves against a module path that does not exist either.
+def on_start_cpu() -> dict:
+    return _prepare_pool("cpu")
 
 
-# Container images per pool — the whole point of splitting these three
-# queues is that the cpu pool never pulls in CUDA or ~2GB of model weights.
+def on_start_cuda() -> dict:
+    return _prepare_pool("cuda")
+
+
+def on_start_whisper() -> dict:
+    return _prepare_pool("whisper")
+
+
+# Every environment variable the handlers and the readiness gate read, as the
+# names of Beam secrets. `secrets=` is the only thing that puts them in a
+# container, so a queue that omits this list is a queue whose handlers raise on
+# their first line: `get_r2_settings()` raises ValueError naming whichever R2
+# value is absent, and the three `HIDEVIDEO_*` reads are indexed, so a KeyError.
+#
+# Every queue takes the whole list rather than a per-pool subset. The gated
+# pools need the R2 credentials in `on_start` to sync weights and the API pair
+# to report what they warmed; the ungated ones need the same credentials to move
+# a job's bytes. Nothing here is read by only some pools.
+#
+# `HIDEVIDEO_MODEL_RELEASE` is not a secret and is in this list anyway, because
+# `secrets=` is the only channel that carries a value an operator sets: `env=`
+# values are written in this file, and one written here would be pinned to the
+# same commit as the manifest it is supposed to be an independent check on.
+#
+# `HIDEVIDEO_API_BASE_URL` must name the Fly hostname directly, not the public
+# one. The callbacks all live under `/internal/*`, which is deliberately not
+# routed at the edge.
+#
+# Create them once per Beam workspace, before the first deploy:
+#
+#     beam secret create R2_ENDPOINT_URL          https://<account-id>.r2.cloudflarestorage.com
+#     beam secret create R2_BUCKET                hidevideo-media
+#     beam secret create R2_ACCESS_KEY_ID         <r2 token id>
+#     beam secret create R2_SECRET_ACCESS_KEY     <r2 token secret>
+#     beam secret create HIDEVIDEO_API_BASE_URL   https://<app>.fly.dev
+#     beam secret create HIDEVIDEO_INTERNAL_API_TOKEN <the value Fly has>
+#     beam secret create HIDEVIDEO_MODEL_RELEASE  <packaging/model_manifest.json's release>
+_WORKER_SECRETS = [
+    "R2_ENDPOINT_URL",
+    "R2_BUCKET",
+    "R2_ACCESS_KEY_ID",
+    "R2_SECRET_ACCESS_KEY",
+    "HIDEVIDEO_API_BASE_URL",
+    "HIDEVIDEO_INTERNAL_API_TOKEN",
+    "HIDEVIDEO_MODEL_RELEASE",
+]
+
+# One constant for the mount path and for the variable that points at it,
+# because the sync and the loaders find the weights by two different routes and
+# both have to land on the volume:
+#
+#   - `prepare_worker_models` writes under `ADVERSARIAL_VIDEO_MODEL_DIR`,
+#     defaulting to /var/lib/hidevideo/models (engine/models/worker_readiness.py).
+#   - every loader resolves through engine/core/model_paths.py, which without
+#     that variable falls back to ~/.cache/{whisper,clip,torch,yolo}.
+#
+# Unset, those are two different container-local directories and neither one is
+# the mounted volume — so the gate would re-download every artifact on every
+# cold start, into a directory the pipeline does not read.
+#
+# `MODEL_OFFLINE_REQUIRED` is the other half. Unset, `assert_offline_artifact`
+# returns a missing path instead of raising and the loaders fall back to
+# fetching weights from a public provider at run time, which is the exact thing
+# the manifest and the readiness gate exist to prevent.
+_MODEL_MOUNT_PATH = "/data/model_weights"
+_MODEL_ENV = {
+    "ADVERSARIAL_VIDEO_MODEL_DIR": _MODEL_MOUNT_PATH,
+    "MODEL_OFFLINE_REQUIRED": "1",
+}
+
+# Container images per pool. The split exists so the cpu pool does not pay for
+# CUDA or for ~2GB of weights, but it is worth being exact about what it can
+# buy: importing this module reaches `torch` at module level, through
+# engine.pipeline.orchestrator -> engine.pipeline.classifier ->
+# engine.models.yolo_wrapper, and Beam imports this module in every container to
+# find the handler. `HttpCallbackProgressSink` subclasses `ProgressSink` from
+# that same orchestrator, so the import cannot be deferred into the handlers
+# without moving `ProgressSink` to a module of its own.
+#
+# So torch is not optional in any image. What the cpu image avoids is the CUDA
+# build of it: PyPI's linux wheel bundles the nvidia runtime, while the same
+# version from PyTorch's cpu index is roughly an order of magnitude smaller.
+# That install has to be a shell command rather than an entry in
+# `python_packages`, because it needs its own `--index-url`. The two GPU images
+# take the PyPI build, since a cpu-only torch on a pool that asks for an RTX
+# 4090 would run on the CPU of a container being billed for a GPU.
+_TORCH_VERSION = "2.13.0"
+_TORCH_CPU_INSTALL = (
+    "pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu "
+    f"torch=={_TORCH_VERSION}"
+)
+
+# Read by every handler in this file: `ObjectStore.from_environment()` for the
+# job's bytes, and `_prepare_pool` for the weights. `engine/storage/
+# object_store.py` imports boto3 inside `_build_client` rather than at module
+# level, so leaving it out of an image surfaces as every task failing rather
+# than as a container that will not start — which is the slower way to find out.
+_BOTO3 = "boto3==1.43.55"
+# engine/core/ffmpeg_path.py looks for a system ffmpeg and falls back to this
+# one. Without either, every re-encode finds nothing to run: the pipeline's, the
+# media tasks', and the audio extraction that `engine/audio/asr_attack.py` does
+# before it can hand a waveform to whisper.
+_FFMPEG = "imageio-ffmpeg==0.6.0"
+
 _CPU_IMAGE = Image(
     python_packages=[
         "numpy==2.0.2", "opencv-python-headless==4.13.0.92", "pillow==12.3.0",
-        "scipy==1.13.1",
-        # engine/core/ffmpeg_path.py looks for a system ffmpeg and falls back
-        # to this one. Neither image had either, so every re-encode — the
-        # pipeline's as much as media_tasks' — would have found nothing to run.
-        "imageio-ffmpeg==0.6.0",
+        "scipy==1.13.1", _FFMPEG, _BOTO3,
     ],
-)
+).add_commands([_TORCH_CPU_INSTALL])
 _CUDA_IMAGE = Image(
     python_packages=[
-        "torch==2.13.0", "torchvision==0.28.0", "ultralytics==8.4.14",
+        f"torch=={_TORCH_VERSION}", "torchvision==0.28.0", "ultralytics==8.4.14",
         "numpy==2.0.2", "opencv-python-headless==4.13.0.92", "pillow==12.3.0",
-        "scipy==1.13.1", "imageio-ffmpeg==0.6.0",
+        "scipy==1.13.1", _FFMPEG, _BOTO3,
     ],
 )
 _WHISPER_IMAGE = Image(
     python_packages=[
-        "torch==2.13.0", "openai-whisper==20250625", "numpy==2.0.2",
-        "opencv-python-headless==4.13.0.92",
+        # The CUDA build here, from PyPI, exactly as the cuda image takes it:
+        # this pool asks for an RTX 4090, and whisper on a cpu-only torch would
+        # run on the CPU of a container being billed for a GPU. It is also
+        # openai-whisper's own dependency, so leaving it implicit would install
+        # whichever build pip resolved to rather than the pinned one.
+        f"torch=={_TORCH_VERSION}", "openai-whisper==20250625", "numpy==2.0.2",
+        # pillow is not whisper's: importing this module reaches PIL through
+        # engine.core.media_inspection -> engine.core.image_safety, so without
+        # it the whisper container cannot import its own handler.
+        "opencv-python-headless==4.13.0.92", "pillow==12.3.0",
+        _FFMPEG, _BOTO3,
     ],
 )
 
-_MODEL_VOLUME_CPU = Volume(name="hidevideo-models-cpu", mount_path="/data/model_weights")
-_MODEL_VOLUME_CUDA = Volume(name="hidevideo-models-cuda", mount_path="/data/model_weights")
-_MODEL_VOLUME_WHISPER = Volume(name="hidevideo-models-whisper", mount_path="/data/model_weights")
+_MODEL_VOLUME_CPU = Volume(name="hidevideo-models-cpu", mount_path=_MODEL_MOUNT_PATH)
+_MODEL_VOLUME_CUDA = Volume(name="hidevideo-models-cuda", mount_path=_MODEL_MOUNT_PATH)
+_MODEL_VOLUME_WHISPER = Volume(name="hidevideo-models-whisper", mount_path=_MODEL_MOUNT_PATH)
 
 
+# `app=` and `name=` are different things, and only one of them separates
+# deployments. `app` is a grouping — several queues can and do share one — while
+# `name` is the deployment, taken from this argument or from `--name` on the
+# command line and from nothing else (`deploy()` in beta9/abstractions/
+# mixins.py). Three queues here share `app="hidevideo-cpu"` and two share
+# `app="hidevideo-cuda"`, so without a distinct `name=` each they either land on
+# one deployment or the deploy stops on "You must specify an app name". Each
+# name is also what the deployment's URL is built from, so it is the value that
+# has to match the `HIDEVIDEO_BEAM_URL_*` the Go control plane is given.
 @beam.task_queue(
     app="hidevideo-cpu",
+    name="hidevideo-process-cpu",
     cpu=2,
     memory="4Gi",
     image=_CPU_IMAGE,
     volumes=[_MODEL_VOLUME_CPU],
-    on_start=_on_start("cpu"),
+    secrets=_WORKER_SECRETS,
+    env=_MODEL_ENV,
+    on_start=on_start_cpu,
     autoscaler=QueueDepthAutoscaler(max_containers=8, tasks_per_container=1, min_containers=0),
     keep_warm_seconds=10,
     timeout=600,
@@ -440,12 +587,16 @@ def process_cpu(job_id: str, owner_id: str, video_id: str, input_key: str, confi
 
 @beam.task_queue(
     app="hidevideo-cpu",
+    name="hidevideo-validate-upload",
     cpu=2,
     memory="4Gi",
     image=_CPU_IMAGE,
+    secrets=_WORKER_SECRETS,
     # No model volume and no readiness gate: validation probes a file, it does
     # not run a model, so making it wait on a weight sync would delay every
-    # upload for nothing.
+    # upload for nothing. No `env=_MODEL_ENV` either, for the same reason —
+    # pointing a container at a mount it does not have would be a lie in the
+    # environment, and this one has nothing to read there.
     autoscaler=QueueDepthAutoscaler(max_containers=8, tasks_per_container=1, min_containers=0),
     keep_warm_seconds=30,
     # Bounded by the largest upload the API admits plus its probe, not by a
@@ -463,9 +614,11 @@ def validate_upload(upload_id: str, object_key: str, kind: str, expected_size: i
 
 @beam.task_queue(
     app="hidevideo-cpu",
+    name="hidevideo-media-cpu",
     cpu=2,
     memory="4Gi",
     image=_CPU_IMAGE,
+    secrets=_WORKER_SECRETS,
     # No model volume and no readiness gate: an ffmpeg re-encode runs no model,
     # so waiting on a weight sync would delay every compression for nothing.
     autoscaler=QueueDepthAutoscaler(max_containers=8, tasks_per_container=1, min_containers=0),
@@ -485,20 +638,30 @@ def media_task_cpu(task_id: str, kind: str, params: dict):
         )
 
 
+# The three GPU queues below sum their `max_containers` to the concurrent-GPU
+# cap of the plan this deploys on — 1 + 3 + 1 against the Developer plan's 5.
+# Over that, the excess does not queue politely: it surfaces as
+# `concurrency_limit_reached` with nothing in the task payload to say so. The
+# pipeline pool takes the largest share because it is the only one whose tasks
+# are measured in minutes. Raising the plan's cap means raising these too, and
+# the pipeline pool is where the first spare container should go.
 @beam.task_queue(
     app="hidevideo-cuda",
+    name="hidevideo-media-cuda",
     gpu="RTX4090",
     gpu_count=1,
     cpu=2,
     memory="8Gi",
     image=_CUDA_IMAGE,
     volumes=[_MODEL_VOLUME_CUDA],
+    secrets=_WORKER_SECRETS,
+    env=_MODEL_ENV,
     # Unlike the ffmpeg kinds this one *is* a model, so it takes the same
     # readiness gate the cuda pipeline pool takes — an embedding produced by a
     # container with the wrong weights would not match the ones the attack
     # compares it against.
-    on_start=_on_start("cuda"),
-    autoscaler=QueueDepthAutoscaler(max_containers=2, tasks_per_container=1, min_containers=0),
+    on_start=on_start_cuda,
+    autoscaler=QueueDepthAutoscaler(max_containers=1, tasks_per_container=1, min_containers=0),
     keep_warm_seconds=10,
     # A single forward pass over one photo. The budget is the cold start.
     timeout=300,
@@ -516,14 +679,17 @@ def media_task_cuda(task_id: str, kind: str, params: dict):
 
 @beam.task_queue(
     app="hidevideo-cuda",
+    name="hidevideo-process-cuda",
     gpu="RTX4090",
     gpu_count=1,
     cpu=4,
     memory="16Gi",
     image=_CUDA_IMAGE,
     volumes=[_MODEL_VOLUME_CUDA],
-    on_start=_on_start("cuda"),
-    autoscaler=QueueDepthAutoscaler(max_containers=4, tasks_per_container=1, min_containers=0),
+    secrets=_WORKER_SECRETS,
+    env=_MODEL_ENV,
+    on_start=on_start_cuda,
+    autoscaler=QueueDepthAutoscaler(max_containers=3, tasks_per_container=1, min_containers=0),
     keep_warm_seconds=10,
     timeout=1800,
     retries=3,
@@ -538,14 +704,17 @@ def process_cuda(job_id: str, owner_id: str, video_id: str, input_key: str, conf
 
 @beam.task_queue(
     app="hidevideo-whisper",
+    name="hidevideo-process-whisper",
     gpu="RTX4090",
     gpu_count=1,
     cpu=2,
     memory="8Gi",
     image=_WHISPER_IMAGE,
     volumes=[_MODEL_VOLUME_WHISPER],
-    on_start=_on_start("whisper"),
-    autoscaler=QueueDepthAutoscaler(max_containers=2, tasks_per_container=1, min_containers=0),
+    secrets=_WORKER_SECRETS,
+    env=_MODEL_ENV,
+    on_start=on_start_whisper,
+    autoscaler=QueueDepthAutoscaler(max_containers=1, tasks_per_container=1, min_containers=0),
     keep_warm_seconds=10,
     timeout=1800,
     retries=3,

@@ -143,11 +143,14 @@ class PoolModulesTests(unittest.TestCase):
 
 # on_start now reports readiness over HTTP, so it reads the same callback
 # environment the progress and validation callbacks read — and indexes it, so a
-# deploy missing either one fails the gate rather than starting a container that
-# can never say what it is running.
+# deploy missing any one of them fails the gate rather than starting a container
+# that can never say what it is running. The release is indexed for a second
+# reason: with a default it arrives at the gate as `active_release_mismatch`,
+# which is what a wrong-weights image looks like.
 _CALLBACK_ENV = {
     "HIDEVIDEO_API_BASE_URL": "http://127.0.0.1:9",
     "HIDEVIDEO_INTERNAL_API_TOKEN": "secret-abc",
+    "HIDEVIDEO_MODEL_RELEASE": "2026.08.22.1",
 }
 
 
@@ -159,7 +162,7 @@ class OnStartTests(unittest.TestCase):
 
         with patch.object(beam_app.ObjectStore, "from_environment", return_value=fake_store), \
              patch.object(beam_app, "prepare_worker_models", return_value=fake_readiness) as prep:
-            result = beam_app._on_start("whisper")()
+            result = beam_app.on_start_whisper()
 
         _args, kwargs = prep.call_args
         self.assertEqual(kwargs["modules"], beam_app.POOL_MODULES["whisper"])
@@ -174,7 +177,7 @@ class OnStartTests(unittest.TestCase):
         with patch.object(beam_app.ObjectStore, "from_environment", return_value=MagicMock()), \
              patch.object(beam_app, "prepare_worker_models", return_value=MagicMock(ready=False, errors=("boom",))):
             with self.assertRaises(RuntimeError):
-                beam_app._on_start("cpu")()
+                beam_app.on_start_cpu()
 
     def test_a_missing_callback_environment_stops_the_container_starting(self):
         # A container that cannot reach the control plane's readiness route is
@@ -183,7 +186,19 @@ class OnStartTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True), \
              patch.object(beam_app.ObjectStore, "from_environment", return_value=MagicMock()):
             with self.assertRaises(KeyError):
-                beam_app._on_start("cuda")()
+                beam_app.on_start_cuda()
+
+
+    def test_a_missing_release_stops_the_container_starting(self):
+        # Separately from the two above, because this one used to default to ""
+        # and so failed the gate as a release mismatch instead — sending whoever
+        # read the logs to rebuild an image that was correct.
+        environment = {k: v for k, v in _CALLBACK_ENV.items() if k != "HIDEVIDEO_MODEL_RELEASE"}
+        with patch.dict(os.environ, environment, clear=True), \
+             patch.object(beam_app.ObjectStore, "from_environment", return_value=MagicMock()):
+            with self.assertRaises(KeyError) as raised:
+                beam_app.on_start_cuda()
+        self.assertIn("HIDEVIDEO_MODEL_RELEASE", str(raised.exception))
 
 
 class TaskQueueDefinitionTests(unittest.TestCase):
