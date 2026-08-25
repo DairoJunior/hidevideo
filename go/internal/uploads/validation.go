@@ -76,6 +76,55 @@ func (s *Store) MarkValidationFailed(ctx context.Context, uploadID, reason strin
 	return tag.RowsAffected() == 1, nil
 }
 
+// Replacement is a re-encoded upload: the same media, fewer bytes, at a new
+// key.
+type Replacement struct {
+	ObjectKey string
+	ByteSize  int64
+	Checksum  string
+	// MediaFacts as re-probed after the re-encode. A compression changes the
+	// bitrate and can change the container's reported duration by a frame, and
+	// the pipeline reads these — leaving the old numbers in place would
+	// describe a file that no longer exists.
+	MediaFacts map[string]any
+}
+
+// ReplaceObject repoints an available upload at a re-encoded object.
+//
+// Guarded on the key it was asked to replace, not just on the id: a second
+// compression, or a re-dispatched one that raced the first, must not move the
+// row onto an object derived from bytes that are no longer the upload's.
+// Reports whether it applied, so the caller only deletes the superseded object
+// once the row has actually stopped referencing it.
+func (s *Store) ReplaceObject(ctx context.Context, uploadID, previousKey string, replacement Replacement) (bool, error) {
+	if !ids.IsUUID(uploadID) {
+		return false, ErrNotFound
+	}
+	facts, err := json.Marshal(orEmpty(replacement.MediaFacts))
+	if err != nil {
+		return false, err
+	}
+	now := s.now()
+
+	tag, err := s.pool.Exec(ctx, `
+		update hidevideo.uploads
+		   set object_key = $3,
+		       storage_path = 'r2:' || $3,
+		       byte_size = $4,
+		       received_size = $4,
+		       content_hash = $5,
+		       media_facts = $6,
+		       updated_at = $7
+		 where id = $1 and object_key = $2
+		   and state = 'available' and multipart_state = $8`,
+		uploadID, previousKey, replacement.ObjectKey, replacement.ByteSize,
+		replacement.Checksum, facts, now, StateAvailable)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
 // Unvalidated is an upload whose verdict never arrived.
 type Unvalidated struct {
 	UploadID     string

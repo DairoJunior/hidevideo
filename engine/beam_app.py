@@ -21,7 +21,9 @@ need — this is "workers looking for the resources they need" at the Beam
 level (the queue-routing/pool-claim level is the Go control plane's job):
 
     cpu      hide_video_2, hide_image_1, hide_image_2, compress   — no GPU, no model weights
+             plus media_task_cpu: the compress and rescale re-encodes
     cuda     hide_video_1, hide_video_3                            — RTX 4090, full CV/CLIP/YOLO stack
+             plus media_task_cuda: the reference-face embedding
     whisper  hide_video_4                                          — RTX 4090, Whisper weights only (~215MB)
 
 KNOWN GAP (tracked, not accidental): `_StaticModelRepository` below is a
@@ -56,6 +58,7 @@ from beam import Image, QueueDepthAutoscaler, Volume
 
 from engine.jobs import Job
 from engine.core.media_inspection import inspect_object
+from engine.media_tasks import run_media_task
 from engine.models.worker_readiness import prepare_worker_models
 from engine.pipeline.orchestrator import ProgressSink, run_pipeline
 from engine.storage.object_store import ObjectStore
@@ -343,13 +346,17 @@ _CPU_IMAGE = Image(
     python_packages=[
         "numpy==2.0.2", "opencv-python-headless==4.13.0.92", "pillow==12.3.0",
         "scipy==1.13.1",
+        # engine/core/ffmpeg_path.py looks for a system ffmpeg and falls back
+        # to this one. Neither image had either, so every re-encode — the
+        # pipeline's as much as media_tasks' — would have found nothing to run.
+        "imageio-ffmpeg==0.6.0",
     ],
 )
 _CUDA_IMAGE = Image(
     python_packages=[
         "torch==2.13.0", "torchvision==0.28.0", "ultralytics==8.4.14",
         "numpy==2.0.2", "opencv-python-headless==4.13.0.92", "pillow==12.3.0",
-        "scipy==1.13.1",
+        "scipy==1.13.1", "imageio-ffmpeg==0.6.0",
     ],
 )
 _WHISPER_IMAGE = Image(
@@ -405,6 +412,59 @@ def validate_upload(upload_id: str, object_key: str, kind: str, expected_size: i
         upload_id=upload_id, object_key=object_key, kind=kind,
         expected_size=expected_size, worker_id=worker_id,
     )
+
+
+@beam.task_queue(
+    app="hidevideo-cpu",
+    cpu=2,
+    memory="4Gi",
+    image=_CPU_IMAGE,
+    # No model volume and no readiness gate: an ffmpeg re-encode runs no model,
+    # so waiting on a weight sync would delay every compression for nothing.
+    autoscaler=QueueDepthAutoscaler(max_containers=8, tasks_per_container=1, min_containers=0),
+    keep_warm_seconds=30,
+    # Bounded by a re-encode of the largest upload the API admits, not by a
+    # pipeline run.
+    timeout=900,
+    retries=3,
+)
+def media_task_cpu(task_id: str, kind: str, params: dict):
+    """compress and rescale: ffmpeg, no GPU, no weights."""
+    worker_id = os.environ.get("HIDEVIDEO_WORKER_ID", "beam-cpu")
+    with tempfile.TemporaryDirectory(prefix=f"media-{task_id}-") as workspace:
+        return run_media_task(
+            task_id=task_id, kind=kind, params=params, worker_id=worker_id,
+            object_store=ObjectStore.from_environment(), workspace=Path(workspace),
+        )
+
+
+@beam.task_queue(
+    app="hidevideo-cuda",
+    gpu="RTX4090",
+    gpu_count=1,
+    cpu=2,
+    memory="8Gi",
+    image=_CUDA_IMAGE,
+    volumes=[_MODEL_VOLUME_CUDA],
+    # Unlike the ffmpeg kinds this one *is* a model, so it takes the same
+    # readiness gate the cuda pipeline pool takes — an embedding produced by a
+    # container with the wrong weights would not match the ones the attack
+    # compares it against.
+    on_start=_on_start("cuda"),
+    autoscaler=QueueDepthAutoscaler(max_containers=2, tasks_per_container=1, min_containers=0),
+    keep_warm_seconds=10,
+    # A single forward pass over one photo. The budget is the cold start.
+    timeout=300,
+    retries=3,
+)
+def media_task_cuda(task_id: str, kind: str, params: dict):
+    """reference_face: the detector and the face network, so torch and weights."""
+    worker_id = os.environ.get("HIDEVIDEO_WORKER_ID", "beam-cuda")
+    with tempfile.TemporaryDirectory(prefix=f"media-{task_id}-") as workspace:
+        return run_media_task(
+            task_id=task_id, kind=kind, params=params, worker_id=worker_id,
+            object_store=ObjectStore.from_environment(), workspace=Path(workspace),
+        )
 
 
 @beam.task_queue(

@@ -162,10 +162,15 @@ func TestUnmigratedRoutesAreNotServed(t *testing.T) {
 	handler := newServer(t, db.Readiness{Ready: true}, config.Config{})
 	// The list shrinks as the cutover proceeds; everything Go serves is
 	// covered by its own tests. What is left are the surfaces Phase 3 and
-	// Phase 4 still owe: the legacy chunked upload, the synchronous ffmpeg
-	// helpers, the admin API, desktop pairing, billing, and the pages.
+	// Phase 4 still owe: the legacy chunked upload, the admin API, desktop
+	// pairing, billing, and the pages.
+	//
+	// /api/upload-reference-face stays here on purpose. Its replacement is
+	// POST /api/reference-face, which takes an upload id rather than a file —
+	// the old path is the legacy page's, and it takes the multipart form this
+	// tier has no reason to grow.
 	for _, path := range []string{
-		"/api/uploads/start", "/api/compress/x", "/api/upload-reference-face",
+		"/api/uploads/start", "/api/upload-reference-face",
 		"/api/admin/workers", "/api/auth/desktop/authorize", "/", "/admin",
 	} {
 		rec := httptest.NewRecorder()

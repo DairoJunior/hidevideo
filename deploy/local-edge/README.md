@@ -112,10 +112,10 @@ docker run -d --name hv-bucket --restart unless-stopped \
 Two ports, on purpose:
 
 - **<http://127.0.0.1:8081>** — the SPA at the root, with `/ws` and most of
-  `/api` proxied to Go. Three prefixes stay on the Python monolith until those
-  routes are cut over: `/api/uploads/`, `/api/upload` and `/api/compress/`. One origin, exactly the shape Cloudflare will serve: the
-  export emits root-absolute asset paths, and the session cookie only travels
-  because the two halves share an origin.
+  `/api` proxied to Go. Two prefixes stay on the Python monolith until those
+  routes are cut over: `/api/uploads/` and `/api/upload`. One origin, exactly
+  the shape Cloudflare will serve: the export emits root-absolute asset paths,
+  and the session cookie only travels because the two halves share an origin.
 - **<http://127.0.0.1:8080>** — the old `frontend/`, against the same API, so
   the two can be used side by side while the rewrite proceeds.
 

@@ -41,7 +41,7 @@ var (
 // /health/ready reports not-ready when the database is on a different one, so
 // a rollout cannot silently serve traffic against a schema it disagrees with.
 // Kept in lockstep with backend/persistence/database.py's expected_revision.
-const ExpectedRevision = "0010"
+const ExpectedRevision = "0011"
 
 // Config is the validated environment. Secrets are held as values here and
 // never logged; String() is deliberately not implemented to avoid accidental
@@ -245,6 +245,11 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 		// Its own deployment, not a pool: validate_upload is a separate
 		// decorated function and Beam gives each one its own stub.
 		"validate": "HIDEVIDEO_BEAM_URL_VALIDATE",
+		// Likewise the two media-task deployments. Same handler code, two
+		// images: the ffmpeg kinds must not pay for torch, and the face
+		// embedding cannot run without it.
+		"media-cpu":  "HIDEVIDEO_BEAM_URL_MEDIA_CPU",
+		"media-cuda": "HIDEVIDEO_BEAM_URL_MEDIA_CUDA",
 	} {
 		if url := get(name); url != "" {
 			cfg.Beam.PoolURLs[pool] = url

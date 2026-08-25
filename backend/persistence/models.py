@@ -227,6 +227,39 @@ job_results = Table(
 )
 Index("ix_job_results_expiry", job_results.c.expires_at, postgresql_where=text("artifact_state = 'available' and expires_at is not null"))
 
+# Short compute that is not a pipeline run: an ffmpeg re-encode, an export
+# rescale, a reference-face embedding (0011). Written and read only by the Go
+# control plane; it lives here because this metadata is what the migration
+# contract checks against.
+media_tasks = Table(
+    "media_tasks", metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("owner_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.users.id", ondelete="CASCADE"), nullable=False),
+    Column("kind", String(24), nullable=False),
+    Column("state", String(16), nullable=False, server_default="pending"),
+    Column("pool", String(16), nullable=False),
+    Column("upload_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.uploads.id", ondelete="CASCADE")),
+    Column("job_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.jobs.id", ondelete="CASCADE")),
+    Column("params", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column("result", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column("error_summary", Text), Column("external_task_id", Text),
+    Column("attempts", Integer, nullable=False, server_default="0"),
+    Column("dedupe_key", Text, nullable=False),
+    *timestamps(),
+    Column("dispatched_at", DateTime(timezone=True)),
+    Column("finished_at", DateTime(timezone=True)),
+    CheckConstraint("state in ('pending','queued','completed','failed')", name="ck_media_tasks_state"),
+    CheckConstraint("kind in ('compress','rescale','reference_face')", name="ck_media_tasks_kind"),
+    CheckConstraint("pool in ('cpu', 'cuda', 'whisper')", name="ck_media_tasks_pool"),
+    CheckConstraint("(upload_id is not null) <> (job_id is not null)", name="ck_media_tasks_one_subject"),
+    CheckConstraint("attempts >= 0 and attempts <= 10", name="ck_media_tasks_attempts"),
+    schema=SCHEMA,
+)
+Index("uq_media_tasks_dedupe", media_tasks.c.owner_id, media_tasks.c.dedupe_key, unique=True, postgresql_where=text("state <> 'failed'"))
+Index("ix_media_tasks_owner", media_tasks.c.owner_id, media_tasks.c.created_at)
+Index("ix_media_tasks_watchdog", media_tasks.c.updated_at, postgresql_where=text("state in ('pending', 'queued')"))
+
+
 schema_imports = Table(
     "schema_imports", metadata,
     Column("name", Text, primary_key=True), Column("source_checksum", String(64), nullable=False),

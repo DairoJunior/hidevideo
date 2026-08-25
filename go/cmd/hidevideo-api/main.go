@@ -26,6 +26,7 @@ import (
 	"github.com/DairoJunior/hidevideo/go/internal/httpapi"
 	"github.com/DairoJunior/hidevideo/go/internal/ids"
 	"github.com/DairoJunior/hidevideo/go/internal/jobs"
+	"github.com/DairoJunior/hidevideo/go/internal/mediatasks"
 	"github.com/DairoJunior/hidevideo/go/internal/multipart"
 	"github.com/DairoJunior/hidevideo/go/internal/objectstore"
 	"github.com/DairoJunior/hidevideo/go/internal/progress"
@@ -142,7 +143,8 @@ func run(log *slog.Logger) error {
 				Batch:             cfg.Reconciler.Batch,
 			}, log)
 		if beam, ok := dispatcher.(*dispatch.Beam); ok {
-			sweeper = sweeper.WithUploads(uploadStore, beam)
+			sweeper = sweeper.WithUploads(uploadStore, beam).
+				WithMediaTasks(mediatasks.NewStore(pool.Pool()), beam)
 		}
 		go sweeper.Run(ctx)
 	}
@@ -222,18 +224,39 @@ func run(log *slog.Logger) error {
 		log.Info("desktop pairing is disabled; /api/desktop/* stays with the Python app")
 	}
 
+	// The short compute that is not a pipeline run. It needs somewhere to
+	// dispatch to, so without a Beam client the routes are not registered and
+	// the edge keeps sending compress, rescale and reference-face to Python.
+	var mediaDispatch dispatch.MediaDispatcher
+	var mediaStore httpapi.MediaTaskStore
+	if beam, ok := dispatcher.(*dispatch.Beam); ok {
+		mediaDispatch = beam
+		mediaStore = mediatasks.NewStore(pool.Pool())
+		log.Info("media tasks enabled")
+	} else {
+		log.Info("no worker platform configured; compress, rescale and " +
+			"reference-face stay with the Python app")
+	}
+
 	server := &http.Server{
 		Addr: cfg.Addr,
 		Handler: httpapi.New(cfg, httpapi.Deps{
-			Readiness:    pool,
-			Jobs:         jobStore,
-			JobReader:    jobStore,
-			Progress:     broker,
-			Multipart:    multipartService,
-			Validator:    uploadStore,
-			Presigner:    presigner,
-			Enqueue:      jobStore,
-			Uploads:      uploadStore,
+			Readiness:      pool,
+			Jobs:           jobStore,
+			JobReader:      jobStore,
+			Progress:       broker,
+			Multipart:      multipartService,
+			Validator:      uploadStore,
+			Presigner:      presigner,
+			Enqueue:        jobStore,
+			Uploads:        uploadStore,
+			MediaTasks:     mediaStore,
+			MediaDispatch:  mediaDispatch,
+			UploadReplacer: uploadStore,
+			// nil when no bucket is configured, which the deleter tolerates:
+			// a superseded object is then left rather than the adoption
+			// failing.
+			Objects:      objectDeleter(bucket),
 			Dispatcher:   dispatcher,
 			JobsDispatch: jobStore,
 			Admin:        admin.New(pool.Pool()),
@@ -268,6 +291,15 @@ func run(log *slog.Logger) error {
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancelShutdown()
 	return server.Shutdown(shutdownCtx)
+}
+
+// objectDeleter avoids handing the server a non-nil interface wrapping a nil
+// pointer, which would pass every `!= nil` check and then panic on use.
+func objectDeleter(bucket *objectstore.Client) httpapi.ObjectDeleter {
+	if bucket == nil {
+		return nil
+	}
+	return bucket
 }
 
 func orDefault(value, fallback string) string {

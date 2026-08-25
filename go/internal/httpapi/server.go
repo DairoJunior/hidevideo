@@ -33,9 +33,19 @@ type Deps struct {
 	Progress  ProgressBroker
 	Multipart MultipartService
 	Validator UploadValidator
-	Enqueue   JobEnqueuer
-	Uploads   UploadReader
-	Presigner Presigner
+	// MediaTasks is the ledger for the short compute that is not a pipeline
+	// run — compress, rescale, reference-face. Optional: without it those
+	// routes are not registered and the edge keeps sending them to Python.
+	MediaTasks    MediaTaskStore
+	MediaDispatch dispatch.MediaDispatcher
+	// UploadReplacer and Objects exist for one verdict: a finished
+	// compression repoints its upload and then the object it replaced is
+	// deleted.
+	UploadReplacer UploadReplacer
+	Objects        ObjectDeleter
+	Enqueue        JobEnqueuer
+	Uploads        UploadReader
+	Presigner      Presigner
 	// Dispatcher is optional: without one an admitted job stays pending for
 	// the Postgres lease worker, which is how the route behaved before the
 	// task queue existed.
@@ -68,9 +78,14 @@ type Server struct {
 	progress  ProgressBroker
 	multipart MultipartService
 	validator UploadValidator
-	enqueue   JobEnqueuer
-	uploads   UploadReader
-	presigner Presigner
+
+	mediaTasks     MediaTaskStore
+	mediaDispatch  dispatch.MediaDispatcher
+	uploadReplacer UploadReplacer
+	objects        ObjectDeleter
+	enqueue        JobEnqueuer
+	uploads        UploadReader
+	presigner      Presigner
 
 	dispatcher   dispatch.Dispatcher
 	jobsDispatch JobDispatcher
@@ -98,6 +113,12 @@ func New(cfg config.Config, deps Deps) *Server {
 		progress:  deps.Progress,
 		multipart: deps.Multipart,
 		validator: deps.Validator,
+
+		mediaTasks:     deps.MediaTasks,
+		mediaDispatch:  deps.MediaDispatch,
+		uploadReplacer: deps.UploadReplacer,
+		objects:        deps.Objects,
+
 		enqueue:   deps.Enqueue,
 		uploads:   deps.Uploads,
 		presigner: deps.Presigner,
@@ -142,6 +163,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerMultipartRoutes(mux)
 	s.registerProcessRoutes(mux)
 	s.registerExportRoutes(mux)
+	s.registerMediaTaskRoutes(mux)
 	s.registerRuntimeRoutes(mux)
 	s.registerConfigSchemaRoutes(mux)
 	s.registerAdminRoutes(mux)
@@ -149,6 +171,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerProgressRoutes(mux)
 	s.registerInternalRoutes(mux)
 	s.registerInternalUploadRoutes(mux)
+	s.registerInternalMediaTaskRoutes(mux)
 
 	// Order matters: the maintenance gate runs before any handler so no route
 	// touches the database while it is unusable, and the security headers wrap

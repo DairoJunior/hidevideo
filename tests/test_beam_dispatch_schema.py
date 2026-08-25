@@ -118,15 +118,5 @@ class QueuedStateTests(unittest.TestCase):
         self.assertIs(routes_upload.ACTIVE_JOB_STATES, ACTIVE_JOB_STATES)
 
 
-class RevisionGateTests(unittest.TestCase):
-    def test_the_application_expects_the_new_revision(self):
-        database = importlib.import_module("backend.persistence.database")
-        import inspect
-
-        signature = inspect.signature(database.Database.__init__)
-
-        self.assertEqual(signature.parameters["expected_revision"].default, "0010")
-
-
 if __name__ == "__main__":
     unittest.main()

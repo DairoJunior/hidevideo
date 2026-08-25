@@ -55,6 +55,35 @@ type ValidationTask struct {
 // pool name — validation runs on the CPU profile but is its own endpoint.
 const ValidationTarget = "validate"
 
+// MediaTask asks a worker to do one short piece of media work — an ffmpeg
+// re-encode, a rescale, a face embedding. The field names are media_task's
+// keyword arguments in engine/beam_app.py.
+//
+// Everything the worker needs travels in params, because it holds no database
+// credentials: the key to read, the key to write, and whatever the kind needs
+// besides. The control plane resolved all of that when it opened the task.
+type MediaTask struct {
+	TaskID string         `json:"task_id"`
+	Kind   string         `json:"kind"`
+	Params map[string]any `json:"params"`
+}
+
+// The two media-task deployments. Both handlers are the same code; they differ
+// only in the image they run in, because a face embedding needs torch and the
+// ffmpeg kinds must not pay for it.
+const (
+	MediaCPUTarget  = "media-cpu"
+	MediaCUDATarget = "media-cuda"
+)
+
+// MediaTargetForPool names the deployment a pool's media work runs on.
+func MediaTargetForPool(pool string) string {
+	if pool == "cuda" {
+		return MediaCUDATarget
+	}
+	return MediaCPUTarget
+}
+
 // Dispatcher hands a job to a pool and returns the platform's id for it, when
 // it gives one.
 type Dispatcher interface {
@@ -65,6 +94,12 @@ type Dispatcher interface {
 // purpose: the multipart service needs this and nothing else.
 type ValidationDispatcher interface {
 	DispatchValidation(ctx context.Context, task ValidationTask) (taskID string, err error)
+}
+
+// MediaDispatcher hands a media task to its pool's deployment. Narrow for the
+// same reason: the media-task routes need this and nothing else.
+type MediaDispatcher interface {
+	DispatchMedia(ctx context.Context, pool string, task MediaTask) (taskID string, err error)
 }
 
 var (
@@ -143,6 +178,11 @@ func (b *Beam) Dispatch(ctx context.Context, pool string, job Job) (string, erro
 // DispatchValidation enqueues an inspection.
 func (b *Beam) DispatchValidation(ctx context.Context, task ValidationTask) (string, error) {
 	return b.post(ctx, ValidationTarget, task)
+}
+
+// DispatchMedia enqueues one media task onto the deployment for its pool.
+func (b *Beam) DispatchMedia(ctx context.Context, pool string, task MediaTask) (string, error) {
+	return b.post(ctx, MediaTargetForPool(pool), task)
 }
 
 // post is the one place a task reaches the platform. target selects the

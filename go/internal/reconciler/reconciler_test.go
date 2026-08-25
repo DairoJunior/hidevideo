@@ -5,11 +5,13 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/DairoJunior/hidevideo/go/internal/dispatch"
 	"github.com/DairoJunior/hidevideo/go/internal/jobs"
+	"github.com/DairoJunior/hidevideo/go/internal/mediatasks"
 	"github.com/DairoJunior/hidevideo/go/internal/uploads"
 )
 
@@ -426,5 +428,141 @@ func TestSweepSkipsValidationsWithoutAValidator(t *testing.T) {
 	}
 	if len(store.retried) != 1 {
 		t.Error("the jobs sweep did not run")
+	}
+}
+
+// --- media tasks ----------------------------------------------------------
+
+type fakeMediaStore struct {
+	stalled     []mediatasks.Record
+	before      time.Time
+	limit       int
+	redispatch  []string
+	gaveUp      []string
+	reasons     []string
+	claimSeen   []time.Time
+	findErr     error
+	claimResult bool
+}
+
+func newMediaStore(stalled ...mediatasks.Record) *fakeMediaStore {
+	return &fakeMediaStore{stalled: stalled, claimResult: true}
+}
+
+func (f *fakeMediaStore) FindStalled(_ context.Context, before time.Time, limit int) ([]mediatasks.Record, error) {
+	f.before, f.limit = before, limit
+	return f.stalled, f.findErr
+}
+
+func (f *fakeMediaStore) Redispatched(_ context.Context, taskID, _ string, seen time.Time) (bool, error) {
+	f.redispatch = append(f.redispatch, taskID)
+	f.claimSeen = append(f.claimSeen, seen)
+	return f.claimResult, nil
+}
+
+func (f *fakeMediaStore) GiveUp(_ context.Context, taskID string, _ time.Time, reason string) (bool, error) {
+	f.gaveUp = append(f.gaveUp, taskID)
+	f.reasons = append(f.reasons, reason)
+	return true, nil
+}
+
+type fakeMediaSender struct {
+	pools []string
+	kinds []string
+	err   error
+}
+
+func (f *fakeMediaSender) DispatchMedia(_ context.Context, pool string, task dispatch.MediaTask) (string, error) {
+	f.pools = append(f.pools, pool)
+	f.kinds = append(f.kinds, task.Kind)
+	return "beam-media-2", f.err
+}
+
+func stalledTask(attempts int) mediatasks.Record {
+	return mediatasks.Record{
+		ID: "8f14e45f-ceea-467a-9c22-1f4d9a3b7c11", OwnerID: "owner",
+		Kind: mediatasks.KindCompress, State: mediatasks.StateQueued, Pool: "cpu",
+		UploadID: "upload", Attempts: attempts,
+		Params:    map[string]any{"input_key": "uploads/o/u/original.mp4"},
+		UpdatedAt: time.Unix(1_700_000_000, 0).UTC(),
+	}
+}
+
+// A media task whose verdict never came back leaves a user watching a spinner
+// with nothing behind it, so it gets the same backstop the jobs get.
+func TestSweepRedispatchesAStalledMediaTask(t *testing.T) {
+	media := newMediaStore(stalledTask(1))
+	sender := &fakeMediaSender{}
+	reconciler := newReconciler(newStore(), &fakeDispatcher{}, &fakeLeaser{}).
+		WithMediaTasks(media, sender)
+
+	if err := reconciler.Sweep(context.Background()); err != nil {
+		t.Fatalf("sweep: %v", err)
+	}
+
+	if len(media.redispatch) != 1 {
+		t.Fatalf("re-dispatched %v", media.redispatch)
+	}
+	if sender.pools[0] != "cpu" || sender.kinds[0] != mediatasks.KindCompress {
+		t.Errorf("dispatched to %q as %q", sender.pools[0], sender.kinds[0])
+	}
+	// The claim is conditional on the row not having moved, so a verdict that
+	// landed while this pass was deciding wins.
+	if !media.claimSeen[0].Equal(time.Unix(1_700_000_000, 0).UTC()) {
+		t.Errorf("claimed against %v", media.claimSeen[0])
+	}
+}
+
+// Unlike validation, this one counts: a ten-minute re-encode of a file ffmpeg
+// cannot read would otherwise bill the account forever.
+func TestSweepGivesUpOnAMediaTaskThatKeepsFailing(t *testing.T) {
+	media := newMediaStore(stalledTask(mediaTaskAttempts))
+	sender := &fakeMediaSender{}
+	reconciler := newReconciler(newStore(), &fakeDispatcher{}, &fakeLeaser{}).
+		WithMediaTasks(media, sender)
+
+	if err := reconciler.Sweep(context.Background()); err != nil {
+		t.Fatalf("sweep: %v", err)
+	}
+
+	if len(media.gaveUp) != 1 {
+		t.Fatalf("gave up on %v", media.gaveUp)
+	}
+	if len(sender.pools) != 0 {
+		t.Error("an abandoned task was dispatched anyway")
+	}
+	if !strings.Contains(media.reasons[0], "abandoned") {
+		t.Errorf("reason: %q", media.reasons[0])
+	}
+}
+
+// A dispatch that failed must not be recorded as a re-dispatch: the row would
+// then look freshly attempted and the next pass would skip it.
+func TestAFailedMediaRedispatchIsNotRecorded(t *testing.T) {
+	media := newMediaStore(stalledTask(0))
+	sender := &fakeMediaSender{err: dispatch.ErrUnavailable}
+	reconciler := newReconciler(newStore(), &fakeDispatcher{}, &fakeLeaser{}).
+		WithMediaTasks(media, sender)
+
+	if err := reconciler.Sweep(context.Background()); err != nil {
+		t.Fatalf("sweep: %v", err)
+	}
+
+	if len(media.redispatch) != 0 || len(media.gaveUp) != 0 {
+		t.Errorf("recorded %v / %v after a refused dispatch", media.redispatch, media.gaveUp)
+	}
+}
+
+// Without a media dispatcher the sweep has nothing to do and must not fail the
+// pass the jobs depend on.
+func TestSweepWithoutMediaWiringStillSweepsJobs(t *testing.T) {
+	store := newStore(stalledJob("queued", 0, 3))
+	dispatcher := &fakeDispatcher{taskID: "beam-task-2"}
+
+	if err := newReconciler(store, dispatcher, &fakeLeaser{}).Sweep(context.Background()); err != nil {
+		t.Fatalf("sweep: %v", err)
+	}
+	if len(store.retried) != 1 {
+		t.Errorf("retried %v", store.retried)
 	}
 }

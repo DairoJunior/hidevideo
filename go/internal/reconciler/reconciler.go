@@ -16,10 +16,12 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strconv"
 	"time"
 
 	"github.com/DairoJunior/hidevideo/go/internal/dispatch"
 	"github.com/DairoJunior/hidevideo/go/internal/jobs"
+	"github.com/DairoJunior/hidevideo/go/internal/mediatasks"
 	"github.com/DairoJunior/hidevideo/go/internal/uploads"
 )
 
@@ -42,6 +44,21 @@ type Uploads interface {
 // Validator asks for a verdict again.
 type Validator interface {
 	DispatchValidation(ctx context.Context, task dispatch.ValidationTask) (string, error)
+}
+
+// MediaTasks is the third sweep. A compress, rescale or reference-face task
+// whose verdict never arrived leaves a user watching a spinner with nothing
+// behind it, which is the same hole as a lost job callback with a smaller
+// blast radius.
+type MediaTasks interface {
+	FindStalled(ctx context.Context, before time.Time, limit int) ([]mediatasks.Record, error)
+	Redispatched(ctx context.Context, taskID, externalID string, seen time.Time) (bool, error)
+	GiveUp(ctx context.Context, taskID string, seen time.Time, reason string) (bool, error)
+}
+
+// MediaDispatcher asks for a media task again.
+type MediaDispatcher interface {
+	DispatchMedia(ctx context.Context, pool string, task dispatch.MediaTask) (string, error)
 }
 
 // Leaser hands out the exclusive right to sweep. Only one instance may run a
@@ -81,6 +98,8 @@ type Reconciler struct {
 	dispatcher dispatch.Dispatcher
 	uploads    Uploads
 	validator  Validator
+	media      MediaTasks
+	mediaSend  MediaDispatcher
 	leaser     Leaser
 	settings   Settings
 	log        *slog.Logger
@@ -103,6 +122,14 @@ func New(store Store, dispatcher dispatch.Dispatcher, leaser Leaser, settings Se
 // ask again.
 func (r *Reconciler) WithUploads(store Uploads, validator Validator) *Reconciler {
 	r.uploads, r.validator = store, validator
+	return r
+}
+
+// WithMediaTasks adds the media-task sweep. Optional for the same reason the
+// validation sweep is: without somewhere to send the task again there is
+// nothing this could do but count.
+func (r *Reconciler) WithMediaTasks(store MediaTasks, sender MediaDispatcher) *Reconciler {
+	r.media, r.mediaSend = store, sender
 	return r
 }
 
@@ -155,6 +182,10 @@ func (r *Reconciler) Sweep(ctx context.Context) error {
 	// Uploads first: a job cannot be admitted for one that is still
 	// unverified, so clearing them is what unblocks the queue behind them.
 	if err := r.sweepValidations(ctx, now); err != nil {
+		return err
+	}
+
+	if err := r.sweepMediaTasks(ctx, now); err != nil {
 		return err
 	}
 
@@ -232,6 +263,76 @@ func (r *Reconciler) sweepValidations(ctx context.Context, now time.Time) error 
 			continue
 		}
 		logger.Info("validation re-requested for a stranded upload")
+	}
+	return nil
+}
+
+// mediaTaskAttempts is how often a media task is re-dispatched before it is
+// called failed.
+//
+// Lower than a job's, because these are cheap to ask for again and because the
+// user is waiting on one right now: a compression that has been re-dispatched
+// three times is not going to work on the fourth, and saying so is better than
+// leaving the spinner up.
+const mediaTaskAttempts = 3
+
+// sweepMediaTasks re-dispatches media tasks whose verdict never came back.
+//
+// Unlike validation this one counts attempts. A validation that keeps timing
+// out costs a probe; a media task can be a ten-minute re-encode, and an
+// unbounded retry loop on a file ffmpeg cannot read would bill the account for
+// it forever.
+func (r *Reconciler) sweepMediaTasks(ctx context.Context, now time.Time) error {
+	if r.media == nil || r.mediaSend == nil {
+		return nil
+	}
+
+	stalled, err := r.media.FindStalled(ctx, now.Add(-r.settings.QueuedTimeout), r.settings.Batch)
+	if err != nil {
+		return err
+	}
+
+	for _, task := range stalled {
+		if ctx.Err() != nil {
+			return nil
+		}
+		logger := r.log.With(slog.String("task_id", task.ID), slog.String("kind", task.Kind))
+
+		if task.Attempts >= mediaTaskAttempts {
+			// Conditional on updated_at, so a verdict that landed while this
+			// pass was deciding wins over the give-up.
+			given, err := r.media.GiveUp(ctx, task.ID, task.UpdatedAt,
+				"media_task_abandoned_after_"+strconv.Itoa(task.Attempts)+"_attempts")
+			if err != nil {
+				logger.Error("could not fail an abandoned media task",
+					slog.String("error", err.Error()))
+			} else if given {
+				logger.Warn("media task abandoned", slog.Int("attempts", task.Attempts))
+			}
+			continue
+		}
+
+		externalID, err := r.mediaSend.DispatchMedia(ctx, task.Pool, dispatch.MediaTask{
+			TaskID: task.ID,
+			Kind:   task.Kind,
+			Params: task.Params,
+		})
+		if err != nil {
+			logger.Warn("could not re-dispatch a media task; it will be tried again",
+				slog.String("error", err.Error()))
+			continue
+		}
+		// Claimed by the same write that records the dispatch, conditional on
+		// nothing having moved the row — which is also what stops the next
+		// pass picking it up immediately.
+		claimed, err := r.media.Redispatched(ctx, task.ID, externalID, task.UpdatedAt)
+		if err != nil {
+			logger.Error("could not record a media re-dispatch", slog.String("error", err.Error()))
+			continue
+		}
+		if claimed {
+			logger.Info("media task re-dispatched", slog.Int("attempts", task.Attempts+1))
+		}
 	}
 	return nil
 }

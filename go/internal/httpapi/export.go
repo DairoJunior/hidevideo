@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/DairoJunior/hidevideo/go/internal/jobs"
+	"github.com/DairoJunior/hidevideo/go/internal/mediatasks"
 	"github.com/DairoJunior/hidevideo/go/internal/uploads"
 )
 
@@ -40,17 +41,15 @@ func (s *Server) registerExportRoutes(mux *http.ServeMux) {
 }
 
 // handleExport redirects to the finished media as a download.
+//
+// `?resolution=WxH` is served from a rescale that has already been done, and
+// never by starting one: a rescale is ffmpeg work on a worker, and a GET that
+// starts a container is one a prefetch or a link preview can bill the account
+// for. POST /api/export/{job_id}/rescale is what asks; this route hands out
+// the bytes once they exist.
 func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
-	// A rescale is ffmpeg work and belongs on a worker, which cannot answer
-	// inside a plain navigation. Until that is a job, the edge sends this case
-	// to the Python app; reaching here means the edge and this build disagree,
-	// which is worth saying rather than silently ignoring the parameter and
-	// handing back the wrong resolution.
 	if resolution := r.URL.Query().Get("resolution"); resolution != "" && resolution != "original" {
-		s.log.Warn("a rescale request reached the Go export route",
-			slog.String("resolution", resolution))
-		writeDetail(w, http.StatusNotImplemented,
-			"Redimensionamento ainda não está disponível nesta rota.")
+		s.serveRescaled(w, r, resolution)
 		return
 	}
 
@@ -65,6 +64,64 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 	disposition := "attachment; filename=\"" + asciiFilename(name) + "\"; filename*=UTF-8''" + percentEncode(name)
 
 	s.redirectToObject(w, r, snapshot.ResultObjectKey, contentType, disposition)
+}
+
+// serveRescaled hands out a rescale that has already been produced.
+//
+// Three answers, and they are different on purpose: the bytes, a task the
+// client should keep waiting on, or nothing was ever asked for. Collapsing the
+// last two would leave a client polling a rescale that does not exist.
+func (s *Server) serveRescaled(w http.ResponseWriter, r *http.Request, resolution string) {
+	if s.mediaTasks == nil {
+		// This build cannot produce one, so it cannot have one. Says so rather
+		// than silently ignoring the parameter and handing back full size.
+		writeDetail(w, http.StatusNotImplemented,
+			"Redimensionamento não está disponível nesta instalação.")
+		return
+	}
+	match := resolutionPattern.FindStringSubmatch(strings.TrimSpace(resolution))
+	if match == nil {
+		writeDetail(w, http.StatusUnprocessableEntity,
+			"Resolução inválida. Use o formato LARGURAxALTURA, por exemplo 1280x720.")
+		return
+	}
+
+	snapshot, upload, ok := s.finishedJob(w, r)
+	if !ok {
+		return
+	}
+	user := currentUser(r)
+	normalised := match[1] + "x" + match[2]
+
+	record, err := s.mediaTasks.Find(r.Context(), user.ID, rescaleKey(snapshot.ID, normalised))
+	switch {
+	case errors.Is(err, mediatasks.ErrNotFound):
+		writeDetail(w, http.StatusNotFound,
+			"Essa resolução ainda não foi preparada para este job.")
+		return
+	case err != nil:
+		s.log.Error("could not look up a rescale",
+			slog.String("job_id", snapshot.ID), slog.String("error", err.Error()))
+		writeDetail(w, http.StatusInternalServerError, "Could not prepare the download.")
+		return
+	}
+	if !record.Done() {
+		// Still running. The client already has this task id from the POST;
+		// answering with it again means a client that only kept the URL can
+		// still find its way back to the poll.
+		writeJSON(w, http.StatusAccepted, mediaTaskPayload(record))
+		return
+	}
+
+	key, _ := record.Result["object_key"].(string)
+	if key == "" {
+		writeDetail(w, http.StatusNotFound, "Output file not found")
+		return
+	}
+
+	name := rescaleFilename(upload, normalised)
+	disposition := "attachment; filename=\"" + asciiFilename(name) + "\"; filename*=UTF-8''" + percentEncode(name)
+	s.redirectToObject(w, r, key, "video/mp4", disposition)
 }
 
 // handleStream redirects to the same media for inline playback — no download
