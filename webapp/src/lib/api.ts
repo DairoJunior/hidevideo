@@ -365,6 +365,46 @@ export const RELEASE_CONFIRMATION = {
 } as const;
 
 /** What the API returns once a person has confirmed a desktop client. */
+/**
+ * Short compute that is not a pipeline run: a re-encode, an export rescale, a
+ * reference-face embedding.
+ *
+ * The control plane dispatches rather than processes, so none of these can be
+ * answered inside the request that asks for one. What comes back is a task,
+ * and the client waits for it.
+ */
+export interface MediaTask {
+  task_id: string;
+  kind: "compress" | "rescale" | "reference_face";
+  state: "pending" | "queued" | "completed" | "failed";
+  /** Present once the task has completed; its shape depends on the kind. */
+  result?: Record<string, unknown>;
+  error?: string;
+  /** How long the server suggests waiting before asking again. */
+  poll_after_ms?: number;
+}
+
+/** What a finished compression reports. */
+export interface CompressResult {
+  compressed: boolean;
+  original_size_mb: number;
+  new_size_mb: number;
+  saved_mb: number;
+  saved_percent: number;
+  message: string;
+}
+
+/** A media task that ended in failure. Carries the reason the worker gave. */
+export class MediaTaskFailed extends Error {
+  readonly task: MediaTask;
+
+  constructor(task: MediaTask) {
+    super(task.error ?? "A tarefa não pôde ser concluída.");
+    this.name = "MediaTaskFailed";
+    this.task = task;
+  }
+}
+
 export interface DesktopAuthorization {
   code: string;
   state: string;
@@ -421,6 +461,56 @@ export const api = {
       body: config,
       ...(signal ? { signal } : {}),
     });
+  },
+
+  // --- media tasks ---------------------------------------------------------
+
+  /**
+   * Re-encode an upload smaller.
+   *
+   * The old route did the ffmpeg run inside this request and answered with the
+   * sizes. Now the sizes arrive with the task's verdict, and asking twice while
+   * one is running returns the one that is running rather than paying for a
+   * second.
+   */
+  compress(uploadId: string): Promise<MediaTask> {
+    return request<MediaTask>(`/api/compress/${encodeURIComponent(uploadId)}`, {
+      method: "POST",
+    });
+  },
+
+  /**
+   * Ask for a finished result at another resolution.
+   *
+   * A POST, because the GET that downloads it must stay safe: a rescale starts
+   * a container, and a prefetch or a link preview would otherwise bill the
+   * account for one.
+   */
+  prepareRescale(jobId: string, resolution: string): Promise<MediaTask> {
+    return request<MediaTask>(`/api/export/${encodeURIComponent(jobId)}/rescale`, {
+      method: "POST",
+      body: { resolution },
+    });
+  },
+
+  /**
+   * Turn an already-uploaded photo into the embedding an impersonation run
+   * compares against. The photo goes through the ordinary upload path first;
+   * this is only the compute.
+   */
+  referenceFace(uploadId: string): Promise<MediaTask> {
+    return request<MediaTask>("/api/reference-face", {
+      method: "POST",
+      body: { upload_id: uploadId },
+    });
+  },
+
+  /** Where a waiting client asks. */
+  mediaTask(taskId: string, signal?: AbortSignal): Promise<MediaTask> {
+    return request<MediaTask>(
+      `/api/media-tasks/${encodeURIComponent(taskId)}`,
+      signal ? { signal } : {},
+    );
   },
 
   // --- desktop pairing -------------------------------------------------------
@@ -635,3 +725,54 @@ export const api = {
     });
   },
 };
+
+/**
+ * Wait for a media task to finish.
+ *
+ * Polling rather than a stream: these are seconds of ffmpeg plus a cold start,
+ * and a task reports once rather than continuously — there is nothing for a
+ * stream to carry between the start and the answer. The interval comes from
+ * the server so every screen does not invent its own.
+ *
+ * Throws MediaTaskFailed for a task that failed, so a caller can tell "it did
+ * not work" from "the request did not arrive" without inspecting a state
+ * string.
+ */
+export async function waitForMediaTask(
+  task: MediaTask,
+  options: { signal?: AbortSignal; timeoutMs?: number } = {},
+): Promise<MediaTask> {
+  const deadline = Date.now() + (options.timeoutMs ?? 15 * 60 * 1000);
+  let current = task;
+
+  while (current.state !== "completed" && current.state !== "failed") {
+    if (Date.now() > deadline) {
+      // Long enough that reaching it means something is wrong rather than
+      // slow — the reconciler gives up well before this.
+      throw new Error("A tarefa demorou mais do que o esperado.");
+    }
+    await delay(current.poll_after_ms ?? 1000, options.signal);
+    current = await api.mediaTask(current.task_id, options.signal);
+  }
+
+  if (current.state === "failed") throw new MediaTaskFailed(current);
+  return current;
+}
+
+function delay(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException("Aborted", "AbortError"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    function onAbort() {
+      clearTimeout(timer);
+      reject(new DOMException("Aborted", "AbortError"));
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}

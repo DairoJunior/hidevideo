@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="The HideVideo rebuild, drawn out: job dispatch off the Postgres lease table onto a real queue, DB-less workers reporting over HTTP, the four Beam deployments, what the browser talks to directly, and which stack still answers which route.">
+<meta name="description" content="The HideVideo rebuild, drawn out: job dispatch off the Postgres lease table onto a real queue, DB-less workers reporting over HTTP, the six Beam deployments, what the browser talks to directly, and which stack still answers which route.">
 <title>HideVideo rebuild — mechanisms</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -408,7 +408,7 @@
             <rect x="365" y="174" width="150" height="56" rx="3"
                   fill="none" stroke="currentColor" stroke-width="2.5"/>
             <text class="n-label" x="440" y="200" text-anchor="middle" fill="var(--ink)">Beam queue</text>
-            <text class="n-sub" x="440" y="216" text-anchor="middle" fill="currentColor">4 deployments · autoscaler</text>
+            <text class="n-sub" x="440" y="216" text-anchor="middle" fill="currentColor">6 deployments · autoscaler</text>
 
             <rect x="700" y="174" width="150" height="56" rx="3"
                   fill="none" stroke="currentColor" stroke-width="1.5"/>
@@ -548,7 +548,7 @@
   <!-- ================= FIG 3 ================= -->
   <section>
     <p class="eyebrow">Mechanism · 03</p>
-    <h2>Three profiles, four deployments</h2>
+    <h2>Three profiles, six deployments</h2>
     <p>
       GPU-seconds dominate the bill, so the pools are split by what each module actually needs rather
       than by module count. Two of the six modules never touch a GPU and none of them needs the whole
@@ -557,15 +557,20 @@
       gate until its subset is present.
     </p>
     <p>
-      The fourth deployment is <code>validate_upload</code>, and it is on the CPU profile with
-      <em class="term">no model volume and no readiness gate</em> — a probe reads a file rather than
-      running a model, so making it wait on a weight sync would delay every upload for nothing.
+      Three of the six deployments are not pipeline runs. <code>validate_upload</code> and
+      <code>media_task_cpu</code> sit on the CPU profile with <em class="term">no model volume and no
+      readiness gate</em> — a probe reads a file and an ffmpeg re-encode runs no model, so making
+      either wait on a weight sync would delay every upload and every compression for nothing.
+      <code>media_task_cuda</code> is the exception that proves it: a reference-face embedding
+      <em class="term">is</em> a model, and one produced by a container holding the wrong weights
+      would not match what the attack later compares it against, so it takes the same gate the cuda
+      pipeline pool takes.
     </p>
 
     <figure>
       <div class="plate" tabindex="0">
-        <svg viewBox="0 0 880 380" role="img"
-             aria-label="Modules route to three worker profiles across four deployments. The cpu profile takes hide_video_2, both image modules and compress with no GPU and no model weights, and separately runs the upload validator. The cuda profile takes hide_video_1 and hide_video_3 on an RTX 4090 with YOLO, CLIP and torchvision weights. The whisper profile takes hide_video_4 on an RTX 4090 with only the whisper weights.">
+        <svg viewBox="0 0 880 540" role="img"
+             aria-label="Modules route to three worker profiles across six deployments. The cpu profile takes hide_video_2, both image modules and compress with no GPU and no model weights, and separately runs the upload validator and the ffmpeg media tasks. The cuda profile takes hide_video_1, hide_video_3 and hide_video_5 on an RTX 4090 with YOLO, CLIP and torchvision weights, and separately runs the reference-face embedding behind the same readiness gate. The whisper profile takes hide_video_4 on an RTX 4090 with only the whisper weights.">
 
           <!-- pool 1 : cpu -->
           <text class="a-label" x="300" y="54" text-anchor="end" fill="var(--ink-dim)">hide_video_2 · hide_image_1</text>
@@ -585,32 +590,51 @@
           <text class="n-label" x="382" y="136" fill="var(--target)">cpu · validate_upload</text>
           <text class="n-sub" x="382" y="154" fill="var(--ink-dim)">same image, no weights · magic bytes + OpenCV probe · 5 min</text>
 
-          <!-- pool 2 : cuda -->
-          <text class="a-label" x="300" y="225" text-anchor="end" fill="var(--ink-dim)">hide_video_1 · hide_video_3</text>
+          <!-- pool 1c : the ffmpeg media tasks, same profile -->
+          <text class="a-label" x="300" y="225" text-anchor="end" fill="var(--ink-dim)">compress · rescale</text>
           <line x1="312" y1="220" x2="351" y2="220" stroke="var(--ink-dim)" stroke-width="1.5"/>
           <polygon points="359,220 350,215.5 350,224.5" fill="var(--ink-dim)"/>
-          <rect x="360" y="190" width="500" height="60" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
-          <text class="n-label" x="382" y="216" fill="var(--target)">cuda · process_cuda</text>
-          <text class="n-sub" x="382" y="234" fill="var(--ink-dim)">RTX 4090 · YOLO + CLIP + torchvision ≈ 1.5 GB · max 4</text>
+          <rect x="360" y="190" width="500" height="60" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"
+                stroke-dasharray="4 3"/>
+          <text class="n-label" x="382" y="216" fill="var(--target)">cpu · media_task_cpu</text>
+          <text class="n-sub" x="382" y="234" fill="var(--ink-dim)">same image + imageio-ffmpeg · no weights · 15 min</text>
 
-          <!-- pool 3 : whisper -->
-          <text class="a-label" x="300" y="305" text-anchor="end" fill="var(--ink-dim)">hide_video_4</text>
+          <!-- pool 2 : cuda -->
+          <text class="a-label" x="300" y="297" text-anchor="end" fill="var(--ink-dim)">hide_video_1 · hide_video_3</text>
+          <text class="a-label" x="300" y="313" text-anchor="end" fill="var(--ink-dim)">hide_video_5</text>
           <line x1="312" y1="300" x2="351" y2="300" stroke="var(--ink-dim)" stroke-width="1.5"/>
           <polygon points="359,300 350,295.5 350,304.5" fill="var(--ink-dim)"/>
           <rect x="360" y="270" width="500" height="60" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
-          <text class="n-label" x="382" y="296" fill="var(--target)">whisper · process_whisper</text>
-          <text class="n-sub" x="382" y="314" fill="var(--ink-dim)">RTX 4090 · whisper weights only ≈ 215 MB · max 2</text>
+          <text class="n-label" x="382" y="296" fill="var(--target)">cuda · process_cuda</text>
+          <text class="n-sub" x="382" y="314" fill="var(--ink-dim)">RTX 4090 · YOLO + CLIP + torchvision ≈ 1.5 GB · max 4</text>
 
-          <text class="a-label" x="360" y="356" fill="var(--ink-dim)">all four: min_containers 0 · retries 3 · the queue depth is the autoscaler's input</text>
+          <!-- pool 2b : the embedding, same profile and the same gate -->
+          <text class="a-label" x="300" y="385" text-anchor="end" fill="var(--ink-dim)">reference_face</text>
+          <line x1="312" y1="380" x2="351" y2="380" stroke="var(--ink-dim)" stroke-width="1.5"/>
+          <polygon points="359,380 350,375.5 350,384.5" fill="var(--ink-dim)"/>
+          <rect x="360" y="350" width="500" height="60" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"
+                stroke-dasharray="4 3"/>
+          <text class="n-label" x="382" y="376" fill="var(--target)">cuda · media_task_cuda</text>
+          <text class="n-sub" x="382" y="394" fill="var(--ink-dim)">RTX 4090 · same weights, same readiness gate · 5 min</text>
+
+          <!-- pool 3 : whisper -->
+          <text class="a-label" x="300" y="465" text-anchor="end" fill="var(--ink-dim)">hide_video_4</text>
+          <line x1="312" y1="460" x2="351" y2="460" stroke="var(--ink-dim)" stroke-width="1.5"/>
+          <polygon points="359,460 350,455.5 350,464.5" fill="var(--ink-dim)"/>
+          <rect x="360" y="430" width="500" height="60" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
+          <text class="n-label" x="382" y="456" fill="var(--target)">whisper · process_whisper</text>
+          <text class="n-sub" x="382" y="474" fill="var(--ink-dim)">RTX 4090 · whisper weights only ≈ 215 MB · max 2</text>
+
+          <text class="a-label" x="360" y="516" fill="var(--ink-dim)">all six: min_containers 0 · retries 3 · the queue depth is the autoscaler's input</text>
         </svg>
       </div>
       <figcaption>
         Routing is by resource profile, not by module family — which is why <code>compress</code>, an
-        ffmpeg rescale, sits beside the steganography and image modules. The <b>cpu</b> profile is the
-        cost lever: it ships no CUDA runtime and no weights at all, and it carries two of the four
-        deployments. Migration 0009 records the chosen pool on the job row, and a test reads
-        <code>POOL_MODULES</code> out of the worker with <code>ast</code> so the migration's copy of
-        that table cannot drift from it.
+        ffmpeg re-encode, sits beside the steganography and image modules. The <b>cpu</b> profile is
+        the cost lever: it ships no CUDA runtime and no weights at all, and it carries three of the
+        six deployments. The dashed boxes are the three that are not pipeline runs. Migration 0010
+        records the chosen pool on the job row, and a test reads <code>POOL_MODULES</code> out of the
+        worker with <code>ast</code> so the migration's copy of that table cannot drift from it.
       </figcaption>
     </figure>
   </section>
@@ -878,7 +902,7 @@
 
     <div class="split">
       <div>
-        <h3 class="go">Served by Go — 33 routes</h3>
+        <h3 class="go">Served by Go — 50 routes</h3>
         <ul>
           <li><b>/api/auth/*</b> login, 2FA, users</li>
           <li><b>/api/multipart/*</b> direct-to-bucket upload</li>
@@ -886,31 +910,36 @@
           <li><b>/api/status · /api/results</b></li>
           <li><b>/api/progress/{id}/events</b> · <b>/ws/progress/{id}</b></li>
           <li><b>/api/export · /api/stream · /api/video/original</b></li>
-          <li><b>/api/runtime/*</b> · <b>/api/config-schema</b></li>
-          <li><b>/internal/jobs/*</b> · <b>/internal/uploads/*</b></li>
+          <li><b>/api/compress · /api/reference-face · /api/export/{id}/rescale</b></li>
+          <li><b>/api/media-tasks/{id}</b> where a waiting client asks</li>
+          <li><b>/api/runtime/*</b> · <b>/api/config-schema</b> · <b>/api/admin/*</b></li>
+          <li><b>/api/desktop/*</b> pairing, behind its flag</li>
+          <li><b>/internal/jobs/* · /internal/uploads/* · /internal/media-tasks/*</b></li>
           <li><b>/health/live · /health/ready</b></li>
         </ul>
-        <p>10,100 lines of Go, three dependencies: pgx, gorilla/websocket, go-qrcode.</p>
+        <p>13,700 lines of Go, three dependencies: pgx, gorilla/websocket, go-qrcode.</p>
       </div>
       <div>
         <h3 class="py">Still FastAPI</h3>
         <ul>
-          <li><b>/api/uploads/*</b> chunked fallback</li>
-          <li><b>/api/compress/{id}</b> ffmpeg in a request</li>
-          <li><b>/api/upload-reference-face</b></li>
-          <li><b>/api/export/{id}?resolution=</b> rescale only</li>
-          <li><b>/api/admin/*</b> workers, models</li>
+          <li><b>/api/uploads/* · /api/upload</b> chunked fallback</li>
+          <li><b>/api/upload-image · /api/upload-reference-face</b></li>
           <li>Hubla billing webhook</li>
-          <li>desktop pairing</li>
+          <li>the legacy HTML pages</li>
           <li>Alembic — still the migration owner</li>
         </ul>
-        <p>The three job-shaped ones needed a client that can wait for a job. That client now exists, so nothing but the work blocks them.</p>
+        <p>
+          What is left is the legacy page and the surfaces only it uses, plus billing — which the
+          plan wants running in shadow mode, diffed against Python, before the real webhook URL is
+          flipped.
+        </p>
       </div>
     </div>
 
     <p>
-      The SPA is five screens so far — sign-in, the module list, upload, the config form, and the job
-      screen that watches and then compares and downloads. Not one field name is written into it: the
+      The SPA is seven screens so far — sign-in, the module list, upload, the config form, the job
+      screen that watches and then compares and downloads, the operator panel and the desktop
+      authorize screen. Not one field name is written into it: the
       server describes the form and the client renders what it is handed, which is the replacement for
       <code>backend/auth/page_filter.py</code> and the reason
       <code>check-bundle.mjs</code> can refuse a bundle containing any of the 42 denied names.
@@ -995,19 +1024,13 @@
       <li class="open">
         <span><b>Nothing has ever run on real Beam.</b> Dispatch is verified end to end against a stub
         speaking the platform's documented invoke contract, and the payload is pinned to the handler
-        signatures — but the account, the four deployments and their invoke URLs do not exist. This is
+        signatures — but the account, the six deployments and their invoke URLs do not exist. This is
         the single largest piece of unproven ground in the rebuild.</span>
       </li>
       <li class="open">
         <span><b>There is no deploy configuration.</b> No <code>fly.toml</code>, no Beam deployment
         config, no Cloudflare Pages project. <code>deploy/</code> holds the old systemd/tunnel rig and
         the local nginx edge that stands in for Cloudflare.</span>
-      </li>
-      <li class="open">
-        <span><b>Three routes are still held back by compute:</b> <code>/api/compress/{id}</code>,
-        <code>/api/upload-reference-face</code> and the export rescale. All three are the same shape as
-        the upload validation that landed — a cpu-pool job — and the client that waits for one is now
-        built, so what is left is the work itself.</span>
       </li>
       <li class="open">
         <span><b>Worker identity is still stubbed on one path.</b> The in-process
@@ -1035,11 +1058,13 @@
         now has enough screens to be worth writing.</span>
       </li>
       <li class="done">
-        <span><b>Landed:</b> the <code>engine/</code> extraction and the progress sink; the four Beam
+        <span><b>Landed:</b> the <code>engine/</code> extraction and the progress sink; the six Beam
         handlers; the whole Go control plane — auth byte-compatible with Python, progress, status,
         results, direct uploads, <code>/api/process</code>, dispatch, the reconciler, signed-redirect
-        exports, the runtime routes and the role-filtered config schema; and the SPA through sign-in,
-        upload, the config form and the job screen that watches, compares and downloads.</span>
+        exports, the runtime routes, the role-filtered config schema, the operator panel, desktop
+        pairing, and the media tasks that replaced the last three synchronous surfaces; and the SPA
+        through sign-in, upload, the config form, the job screen that watches, compares and
+        downloads, the operator panel and the desktop authorize screen.</span>
       </li>
     </ul>
     <p>

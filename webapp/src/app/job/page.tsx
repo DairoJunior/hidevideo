@@ -1,8 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useJobProgress } from "@/hooks/useJobProgress";
+import { api, waitForMediaTask } from "@/lib/api";
 import { media, type Transport } from "@/lib/progress";
 import { useSession } from "@/lib/session";
 
@@ -50,6 +51,9 @@ export default function JobPage() {
 
   const failed = frame?.status === "failed";
   const completed = frame?.status === "completed";
+  // The rescale is video-only — the API refuses it for a still — so the
+  // control is not offered for one.
+  const isImage = results?.results?.["is_image"] === true;
   const reason = frame?.error ?? results?.error ?? null;
 
   return (
@@ -165,6 +169,8 @@ export default function JobPage() {
                     Processar outro
                   </button>
                 </div>
+
+                {!isImage && <ResolutionDownload jobId={jobId} />}
               </>
             )}
           </>
@@ -173,6 +179,120 @@ export default function JobPage() {
     </>
   );
 }
+
+/**
+ * Download the result at a smaller resolution.
+ *
+ * Two steps, deliberately. Asking is a POST, because producing the file starts
+ * a worker container and a GET that does that is one a prefetch, a link
+ * preview or a browser retry can bill the account for. Only once the task has
+ * finished does the download link appear, and that link is the ordinary export
+ * route — which by then has bytes to redirect to.
+ */
+function ResolutionDownload({ jobId }: { jobId: string }) {
+  const [resolution, setResolution] = useState<string>(RESOLUTIONS[0]);
+  const [state, setState] = useState<"idle" | "working" | "ready" | "error">("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [ready, setReady] = useState<string | null>(null);
+
+  const waiting = useRef<AbortController | null>(null);
+  useEffect(() => () => waiting.current?.abort(), []);
+
+  function prepare() {
+    const attempt = new AbortController();
+    waiting.current?.abort();
+    waiting.current = attempt;
+
+    setState("working");
+    setError(null);
+    setReady(null);
+
+    void api
+      .prepareRescale(jobId, resolution)
+      .then((task) => waitForMediaTask(task, { signal: attempt.signal }))
+      .then(
+        () => {
+          if (attempt.signal.aborted) return;
+          setReady(resolution);
+          setState("ready");
+        },
+        (cause: unknown) => {
+          if (attempt.signal.aborted) return;
+          setState("error");
+          setError(
+            cause instanceof Error && cause.message !== ""
+              ? cause.message
+              : "Não foi possível preparar essa resolução.",
+          );
+        },
+      );
+  }
+
+  return (
+    <section className="panel">
+      <h3>Outra resolução</h3>
+      {/* Radios, like every other single-valued choice on this site. */}
+      <fieldset className="field choice-field">
+        <legend>Tamanho</legend>
+        <div className="choices">
+          {RESOLUTIONS.map((option) => (
+            <label className="choice" key={option}>
+              <input
+                type="radio"
+                name="resolution"
+                value={option}
+                checked={resolution === option}
+                disabled={state === "working"}
+                onChange={() => {
+                  setResolution(option);
+                  // The prepared file is for the size that was prepared;
+                  // keeping the link after a change would hand out the wrong
+                  // one.
+                  setReady(null);
+                  setState("idle");
+                }}
+              />
+              <span>{option}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <div className="actions">
+        {ready === resolution ? (
+          <a className="primary button-link" href={media.downloadAt(jobId, ready)}>
+            Baixar {ready}
+          </a>
+        ) : (
+          <button
+            className="secondary"
+            type="button"
+            disabled={state === "working"}
+            onClick={prepare}
+          >
+            {state === "working" ? "Preparando…" : "Preparar"}
+          </button>
+        )}
+      </div>
+      {state === "working" && (
+        <p className="notice small" role="status">
+          O redimensionamento roda em um worker; isso costuma levar alguns segundos.
+        </p>
+      )}
+      {state === "error" && error !== null && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The sizes offered. Fixed rather than free-form: each one is an ffmpeg filter
+ * on a worker, and a list is the honest shape of "the ones we will produce".
+ */
+const RESOLUTIONS = ["1920x1080", "1280x720", "854x480", "640x360"] as const;
 
 /**
  * Show the media without knowing what it is.

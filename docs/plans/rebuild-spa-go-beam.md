@@ -5,16 +5,17 @@
 Phase 0 (engine extraction + serverless-GPU workers) is landed as commits `1cfe4cf`, `8e892e9`,
 `d42e61d`, `9482ae5`, `6ef61ca` on `feat/deploy-tools`. **Phase 1 (the Go control plane) is
 complete**: health, auth, worker callbacks, maintenance mode, and progress/status/results all
-serve from `go/`. **Phase 2 is effectively closed** — uploads, dispatch, reconciliation,
-downloads and routing all serve from Go; what remains under it (reference-face, compress and
-export rescale as cpu-pool jobs) needs a client that can wait for a job. **Phase 3 is under
-way and the operator panel with it** — the SPA carries the whole user-facing loop (sign-in,
-upload, the schema-driven config form, live progress, comparison/export) plus an admin-only
-panel for the queue, the model releases and the accounts. Desktop-authorize and billing are
-what is left.
+serve from `go/`. **Phase 2 is closed** — uploads, dispatch, reconciliation, downloads and
+routing all serve from Go, and the three surfaces that were still doing compute inside a
+request (compress, the export rescale, the reference-face embedding) are media tasks on the
+worker platform. **Phase 3 is under way and the operator panel with it** — the SPA carries the
+whole user-facing loop (sign-in, upload, the schema-driven config form, live progress,
+comparison/export), a client that waits on a media task, an admin-only panel for the queue,
+the model releases and the accounts, and the desktop authorize screen. Billing is what is
+left, plus the Phase 3 screens listed at the end of this log.
 
-For the mechanisms drawn out — where the queue lives, who may write job state, the four Beam
-deployments across three profiles, what the browser reaches directly, the SSE→WS→poll ladder and
+For the mechanisms drawn out — where the queue lives, who may write job state, the Beam
+deployments across the three profiles, what the browser reaches directly, the SSE→WS→poll ladder and
 the reconciler's timeouts, plus the current route split and what is still open — see
 `docs/architecture/phase0-queue-and-dispatch.html` (open it in a browser). It is kept current with
 this log.
@@ -1178,6 +1179,87 @@ this log.
   0008 → 0009 → 0010 and needs none of it. Both running containers also had to be recreated, since
   each fails closed on a revision it does not agree with — which is the gate working.
 
+- **Phase 2 is closed: the three synchronous surfaces are media tasks.**
+
+  Compress, the export rescale and the reference-face embedding were the last
+  things doing compute inside the request that asked for them, which is why
+  they were the last things on FastAPI. A control plane that dispatches rather
+  than processes cannot answer any of them synchronously.
+
+  They are a new kind of row — `media_tasks`, migration **0011** — dispatched
+  to the same Beam queues the pipeline uses and polled by the client.
+  Deliberately not `jobs`: a job has progress, a module, a config carrying a
+  schema version and a result artifact the export routes serve, and widening
+  it to fit a rescale would mean loosening every constraint that makes a job a
+  job, starting with `config ? 'schema_version'` and the not-null `upload_id` a
+  rescale does not have. Two invariants sit in the database rather than in Go:
+  exactly one subject, and one open task per request. The dedupe index is
+  partial on `state <> 'failed'`, which is what makes asking twice cheap,
+  asking after it finished free, and a failure not permanent.
+
+  **Compress writes to a new key and never touches the original.** The control
+  plane repoints the upload — guarded on the key it was asked to replace, so a
+  stale or re-dispatched task cannot move the row onto bytes that are no longer
+  the upload's — and only then deletes what the row has stopped referencing. A
+  worker deleting first would lose the media whenever the callback did not
+  land. A re-encode that came out no smaller is not a failure and touches
+  nothing, which is what the Python route did too.
+
+  **The rescale stays off the GET.** `?resolution=` serves a rescale that
+  already exists and never starts one; `POST /api/export/{id}/rescale` is what
+  asks. A GET that starts a container is one a prefetch, a link preview or a
+  browser retry can bill the account for — and all three happen to a download
+  URL.
+
+  **Two Beam deployments, not one:** the same handler code in two images,
+  because the ffmpeg kinds must not pay for torch and the face embedding cannot
+  run without it. Both images also gained `imageio-ffmpeg`. Neither had a
+  system ffmpeg nor the fallback `engine/core/ffmpeg_path.py` looks for, so
+  every re-encode — the *pipeline's* included, on the cpu pool — would have
+  found nothing to run. That was a pre-existing hole, found by needing it.
+
+  The reconciler gets a third sweep. Unlike validation it counts attempts:
+  validation is a probe, a media task can be a ten-minute re-encode, and an
+  unbounded retry on a file ffmpeg cannot read would bill for it forever.
+
+  **And the reference-face embedding is now read by something.** The attacks
+  resolved a reference by importing `backend.storage.file_store` — the known
+  boundary violation carried in this log for four slices. On a Beam worker that
+  lookup could only ever return nothing: no database credentials, no local
+  upload directory. The job did not fail; it quietly ran *untargeted*, which is
+  the worst of the three available answers. The reference now travels as object
+  keys, `/api/process` resolves both (the photo from the upload row, the
+  embedding from its completed task), the worker stages them next to the video,
+  and `engine/attacks/face_reference.py` is the only place that still knows
+  `file_store` exists — for the desktop build, which has a local store and no
+  control plane. A reference with no embedding is refused rather than silently
+  downgraded, which is the first time that difference has been visible to
+  whoever asked.
+
+  **On the SPA**, `waitForMediaTask` is the client that can wait — polling, not
+  a stream, because a media task reports once and there is nothing for a stream
+  to carry in between. Three screens use it: a compress panel on the upload
+  screen, a resolution picker on the job screen, and a real reference-face
+  control in the config form, which had been a text box for an id an admin had
+  to obtain some other way.
+
+  **Verified:** the Go suite (including new handler, callback and reconciler
+  tests), the Python contract tests for 0011 and for the worker handlers, and
+  `npm run verify` — typecheck, build and the bundle secret gate. Not verified
+  against a live stack: Docker was not running in this session, so nothing here
+  has met a real ffmpeg, a real bucket or a real Beam container. The end-to-end
+  exercise belongs with the first deployment, along with everything else in the
+  "nothing is deployed" gap below.
+
+  One edge change, on the SPA origin only: `/api/compress/` now falls through
+  to Go. Port 8080 keeps the synchronous Python route, because the legacy page
+  reads the sizes out of the response body and would have nothing to read.
+
+  Two documentation corrections while in there: `go/README.md` still listed
+  desktop pairing as FastAPI's and still said `desktop_pairing` in
+  `/health/ready` was a hardcoded false. Both had been fixed in code a slice
+  earlier.
+
 - **What is left.** Kept current deliberately: the bullet that used to sit here still said "not
   started: the Next.js SPA", which had been wrong for three slices.
 
@@ -1188,13 +1270,13 @@ this log.
   starts, GPU-seconds, Fly's networking, or Cloudflare's routing. The 30-user burst test and the
   per-module acceptance run against real Beam are still unwritten.
 
-  **Still on FastAPI, and each for a stated reason.** `/api/upload-reference-face` and
-  `/api/compress/{id}`, plus the `?resolution=WxH` export: all three are synchronous ML or ffmpeg
-  work that has to become a cpu-pool job before it can move, which is the same shape as the media
-  validation that already landed. Billing (`/api/billing/hubla/webhook`) — the plan wants it in
-  shadow mode, diffed against Python, before the real URL is flipped. Desktop pairing: the crypto
-  and the service are ported and pinned, but the Postgres repository, the eight routes and the
-  authorize screen are not.
+  **Still on FastAPI, and each for a stated reason.** Billing
+  (`/api/billing/hubla/webhook`) — the plan wants it in shadow mode, diffed
+  against Python, before the real URL is flipped. The legacy chunked upload
+  (`/api/uploads/*`, `/api/upload`, `/api/upload-image`,
+  `/api/upload-reference-face`), which stays while the legacy page does — its
+  successor, `POST /api/reference-face`, takes an upload id rather than a
+  multipart form. And the legacy HTML pages themselves.
 
   **Phase 3 leftovers.** Batch upload (≤20 files) and the estimate/routing screen are not built —
   the SPA never calls `/api/runtime/recommend`, though the endpoint exists. `frontend/` is not yet
@@ -1209,10 +1291,10 @@ this log.
   it entirely and is now marked as history. And an architecture-of-record in Markdown; the v1.0
   document describes the pre-rebuild system and is marked as such.
 
-  **Known gaps carried forward.** The face-"impersonate" `file_store` import in
-  `engine/attacks/combined_attack.py` (three call sites) still couples a DB-less worker to
-  database-bound code. `_StaticModelRepository` in `engine/beam_app.py` is still a placeholder
-  waiting on a readiness-reporting endpoint. And `clientIP` reads `RemoteAddr` and ignores
+  **Known gaps carried forward.** `_StaticModelRepository` in
+  `engine/beam_app.py` is still a placeholder waiting on a readiness-reporting
+  endpoint. (The face-"impersonate" `file_store` import that used to head this
+  list is closed — see the media-tasks entry above.) And `clientIP` reads `RemoteAddr` and ignores
   `X-Forwarded-For` — correct today, but behind a real edge every caller shares Cloudflare's
   address, which collapses the per-IP half of the login-lockout key. A trusted forwarded header,
   validated against the proxy's ranges, belongs there before launch. Python has the same

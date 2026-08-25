@@ -13,15 +13,14 @@ What is still Python's:
   `/api/upload-image` and `/api/upload-reference-face`
   (`backend/api/routes_upload.py`). The direct-to-R2 route below replaces it
   for the SPA; the old one stays while the legacy UI does.
-- `/api/compress/{video_id}` and the `?resolution=WxH` carve-out of
-  `/api/export/{job_id}`. Both are ffmpeg work that cannot finish inside the
-  request that asks for it, so they wait on becoming cpu-pool jobs and on a
-  client that can wait for one.
-- Billing (`/api/billing/hubla/webhook`) and desktop pairing
-  (`/desktop/authorize`, `/api/desktop/*`).
+  `/api/upload-reference-face` in particular has no successor on this side:
+  its replacement, `POST /api/reference-face`, takes an upload id rather than
+  a multipart form, because the photo now goes through the ordinary upload
+  path first.
+- Billing (`/api/billing/hubla/webhook`).
 - The legacy HTML pages `backend/main.py` serves out of `frontend/`.
 - Alembic. The migrations live in `backend/persistence/migrations/` and the
-  head is `0009`. This app reads the revision and refuses to serve traffic on
+  head is `0011`. This app reads the revision and refuses to serve traffic on
   one it does not agree with (see `/health/ready`), but never applies a
   migration itself.
 
@@ -58,12 +57,25 @@ Everything this build registers, from `internal/httpapi/*.go`:
     GET    /ws/progress/{job_id}                     session   (WebSocket)
 
     GET    /api/export/{job_id}                      session
+    POST   /api/export/{job_id}/rescale              session
     GET    /api/stream/{job_id}                      session
     GET    /api/video/original/{video_id}            session
+
+    POST   /api/compress/{video_id}                  session
+    POST   /api/reference-face                       session
+    GET    /api/media-tasks/{task_id}                session
 
     GET    /api/runtime/capabilities                 session
     POST   /api/runtime/recommend                    session
     GET    /api/config-schema                        session
+
+    POST   /api/desktop/authorize                   session   (flag)
+    POST   /api/desktop/token/challenge              public    (flag)
+    POST   /api/desktop/token                        public    (flag)
+    POST   /api/desktop/refresh                      public    (flag)
+    POST   /api/desktop/logout                       session   (flag)
+    GET    /api/desktop/sessions                     session   (flag)
+    DELETE /api/desktop/sessions/{session_id}        session   (flag)
 
     GET    /api/admin/workers                        admin
     GET    /api/admin/models                         admin
@@ -75,10 +87,14 @@ Everything this build registers, from `internal/httpapi/*.go`:
     POST   /internal/jobs/{id}/fail                  shared secret
     POST   /internal/uploads/{id}/validated          shared secret
     POST   /internal/uploads/{id}/rejected           shared secret
+    POST   /internal/media-tasks/{id}/complete       shared secret
+    POST   /internal/media-tasks/{id}/fail           shared secret
 
 Several groups are conditional, and deliberately: without a bucket configured
 the multipart routes are not registered, without a database-backed admin store
-the admin routes are not, and without a validator the upload callbacks are not.
+the admin routes are not, without a validator the upload callbacks are not,
+without `HIDEVIDEO_DESKTOP_PAIRING` the desktop routes are not, and without a
+worker platform to dispatch to the media-task routes are not.
 A route that is absent produces a 404 the edge can fall through on; a route
 that is present and broken produces a 500 that looks like an outage.
 
@@ -236,6 +252,9 @@ under an advisory lock, or two of them would dispatch the same job twice.
   actually mounted — that is, `HIDEVIDEO_DIRECT_R2_UPLOAD` is on *and* the
   `R2_*` configuration is complete — so it reads true in the normal
   deployment; a set flag with a half-configured bucket reads false rather than
-  advertising a surface that would fail. `desktop_pairing` is hardcoded false,
-  because pairing is still FastAPI's and this app would be answering for a
-  surface it does not serve.
+  advertising a surface that would fail. `desktop_pairing` reads the same way:
+  true when the routes are actually mounted, which needs
+  `HIDEVIDEO_DESKTOP_PAIRING` on and a store behind them. It was a hardcoded
+  false while pairing was FastAPI's, and stayed one for a slice after it was
+  not — a literal cannot report anything, which is why both of these are read
+  off the mounted surface.

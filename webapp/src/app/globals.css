@@ -98,6 +98,25 @@ button.primary {
 
 button.primary:disabled { opacity: 0.55; cursor: default; }
 
+/*
+ * The second-rank action: an outline rather than a fill, because these start
+ * work that is optional — compacting a file, preparing another resolution —
+ * and neither should compete with the button that moves the flow forward.
+ */
+button.secondary {
+  width: auto;
+  padding: 9px 18px;
+  background: none;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button.secondary:disabled { opacity: 0.55; cursor: default; }
+
 button.link {
   background: none;
   border: 0;

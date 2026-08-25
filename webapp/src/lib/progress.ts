@@ -325,6 +325,18 @@ export const media = {
   download(jobId: string): string {
     return streamURL(`/api/export/${encodeURIComponent(jobId)}`);
   },
+  /**
+   * The finished file at a resolution that has already been prepared.
+   *
+   * Only ever called after the rescale task completed: this route hands out
+   * bytes and never starts work, so asking for a resolution nobody prepared is
+   * a 404 rather than a wait.
+   */
+  downloadAt(jobId: string, resolution: string): string {
+    return streamURL(
+      `/api/export/${encodeURIComponent(jobId)}?resolution=${encodeURIComponent(resolution)}`,
+    );
+  },
   /** The finished file, for playing or showing in place. */
   result(jobId: string): string {
     return streamURL(`/api/stream/${encodeURIComponent(jobId)}`);

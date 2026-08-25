@@ -1,5 +1,6 @@
 "use client";
 
+import { ReferenceFacePicker } from "@/components/ReferenceFacePicker";
 import {
   formatValue,
   isVisible,
@@ -232,21 +233,17 @@ function Control({
         <div className="field">
           <label htmlFor={id}>{field.label}</label>
           {/*
-            The reference is an upload of its own and has to go through the
-            upload path before it can be named here. Until that screen exists
-            this takes the id, which is what the API wants and what an admin
-            can already obtain — better than a control that pretends to work.
+            The reference is an upload of its own, and the embedding a worker
+            makes from it is what the attack actually compares against. The
+            picker does both and hands back the id the API wants — this used to
+            be a text box for an id obtained some other way.
           */}
-          <input
+          <ReferenceFacePicker
             id={id}
-            type="text"
-            value={typeof value === "string" ? value : ""}
-            placeholder="ID de um envio anterior"
+            value={typeof value === "string" && value !== "" ? value : null}
             disabled={disabled}
-            {...(hintId === undefined ? {} : { "aria-describedby": hintId })}
-            onChange={(event) =>
-              onChange(field.name, event.target.value === "" ? null : event.target.value)
-            }
+            {...(hintId === undefined ? {} : { describedBy: hintId })}
+            onChange={(uploadId) => onChange(field.name, uploadId)}
           />
           {hint}
         </div>
