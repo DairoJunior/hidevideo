@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/DairoJunior/hidevideo/go/internal/admin"
 	"github.com/DairoJunior/hidevideo/go/internal/authcrypto"
 	"github.com/DairoJunior/hidevideo/go/internal/authstore"
 	"github.com/DairoJunior/hidevideo/go/internal/config"
@@ -223,6 +224,7 @@ func run(log *slog.Logger) error {
 			Uploads:      uploadStore,
 			Dispatcher:   dispatcher,
 			JobsDispatch: jobStore,
+			Admin:        admin.New(pool.Pool()),
 			Users:        users.NewStore(pool.Pool(), totpCipher),
 			Logins:       authstore.NewAttempts(pool.Pool()),
 			Sessions:     authstore.NewSessions(pool.Pool(), ids.New),

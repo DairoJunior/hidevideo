@@ -40,10 +40,14 @@ type Deps struct {
 	// task queue existed.
 	Dispatcher   dispatch.Dispatcher
 	JobsDispatch JobDispatcher
-	Users        UserStore
-	Logins       LoginGuard
-	Sessions     SessionStore
-	Log          *slog.Logger
+	// Admin is the operator surface. Optional: without a database-backed store
+	// the routes are not registered at all, which is a stronger default than
+	// registering them and having them fail.
+	Admin    AdminStore
+	Users    UserStore
+	Logins   LoginGuard
+	Sessions SessionStore
+	Log      *slog.Logger
 }
 
 // Server wires the routes. Kept small and explicit rather than pulling in a
@@ -63,6 +67,7 @@ type Server struct {
 
 	dispatcher   dispatch.Dispatcher
 	jobsDispatch JobDispatcher
+	admin        AdminStore
 	users        UserStore
 	logins       LoginGuard
 	sessions     SessionStore
@@ -92,6 +97,7 @@ func New(cfg config.Config, deps Deps) *Server {
 		dispatcher:   deps.Dispatcher,
 		jobsDispatch: deps.JobsDispatch,
 		users:        deps.Users,
+		admin:        deps.Admin,
 		logins:       deps.Logins,
 		sessions:     deps.Sessions,
 		log:          deps.Log,
@@ -116,6 +122,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerExportRoutes(mux)
 	s.registerRuntimeRoutes(mux)
 	s.registerConfigSchemaRoutes(mux)
+	s.registerAdminRoutes(mux)
 	s.registerProgressRoutes(mux)
 	s.registerInternalRoutes(mux)
 	s.registerInternalUploadRoutes(mux)
