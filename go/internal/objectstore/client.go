@@ -24,6 +24,24 @@ type Config struct {
 	AccessKeyID     string // R2_ACCESS_KEY_ID
 	SecretAccessKey string // R2_SECRET_ACCESS_KEY
 	Region          string // R2_REGION, "auto" for R2
+
+	// PublicEndpoint is where a *browser* reaches the bucket, when that is not
+	// where this process reaches it. Empty means they are the same, which is
+	// the production case: R2 has one public address and both the API and the
+	// client use it.
+	//
+	// It exists for the local stack, where the bucket is a MinIO container on
+	// the compose network and is deliberately not published — the API talks to
+	// it as `local-object-store:9000`, a name no browser can resolve. Every
+	// presigned URL is handed to a browser, so signing them against a name
+	// only the API can reach makes the direct-upload and redirect-download
+	// paths impossible to exercise from the real UI.
+	//
+	// This changes what is signed, not just where the request goes: SigV4
+	// covers the Host header, so the host in the signed URL is the host the
+	// bucket must see. Whatever serves this address has to forward the Host
+	// through unchanged.
+	PublicEndpoint string // R2_PUBLIC_ENDPOINT_URL
 }
 
 // Client performs the bucket operations the control plane needs.
@@ -34,10 +52,12 @@ type Config struct {
 // object the Python side wrote.
 type Client struct {
 	endpoint *url.URL
-	bucket   string
-	signer   *Signer
-	http     *http.Client
-	now      func() time.Time
+	// Used only for presigning; equal to endpoint unless PublicEndpoint is set.
+	publicEndpoint *url.URL
+	bucket         string
+	signer         *Signer
+	http           *http.Client
+	now            func() time.Time
 }
 
 // ObjectMetadata mirrors the Python dataclass of the same name.
@@ -80,9 +100,21 @@ func New(cfg Config) (*Client, error) {
 		return nil, fmt.Errorf("objectstore: invalid endpoint %q", cfg.Endpoint)
 	}
 
+	// Validated rather than silently ignored: a typo here produces signed URLs
+	// that fail in the browser only, which is the hardest place to debug them.
+	publicEndpoint := endpoint
+	if trimmed := strings.TrimSuffix(strings.TrimSpace(cfg.PublicEndpoint), "/"); trimmed != "" {
+		parsed, err := url.Parse(trimmed)
+		if err != nil || parsed.Host == "" {
+			return nil, fmt.Errorf("objectstore: invalid public endpoint %q", cfg.PublicEndpoint)
+		}
+		publicEndpoint = parsed
+	}
+
 	return &Client{
-		endpoint: endpoint,
-		bucket:   cfg.Bucket,
+		endpoint:       endpoint,
+		publicEndpoint: publicEndpoint,
+		bucket:         cfg.Bucket,
 		signer: NewSigner(Credentials{
 			AccessKeyID:     cfg.AccessKeyID,
 			SecretAccessKey: cfg.SecretAccessKey,
@@ -118,12 +150,23 @@ func ValidateKey(key string) error {
 // objectURL builds the request URL for a key. Each path segment is escaped so
 // a key containing a space or a "+" addresses the object it names.
 func (c *Client) objectURL(key string) *url.URL {
-	target := *c.endpoint
+	return c.objectURLAt(c.endpoint, key)
+}
+
+// presignURL is objectURL against the address a browser uses. Every presigned
+// URL goes through here, because the host it is built with is the host the
+// signature commits to.
+func (c *Client) presignURL(key string) *url.URL {
+	return c.objectURLAt(c.publicEndpoint, key)
+}
+
+func (c *Client) objectURLAt(endpoint *url.URL, key string) *url.URL {
+	target := *endpoint
 	// Joined against "/" so the path is always absolute: an endpoint with no
 	// path of its own would otherwise produce "bucket/key", and the canonical
 	// request would be signed without its leading slash — which reads as a
 	// valid URL and fails only as SignatureDoesNotMatch.
-	full := path.Join("/", c.endpoint.Path, c.bucket, key)
+	full := path.Join("/", endpoint.Path, c.bucket, key)
 
 	target.Path = full
 	// RawPath carries the escaped form, which is what String() emits. Set
@@ -154,7 +197,7 @@ func (c *Client) PresignUploadPart(key, uploadID string, partNumber int, expires
 		return "", errors.New("objectstore: upload id is required")
 	}
 
-	target := c.objectURL(key)
+	target := c.presignURL(key)
 	query := url.Values{}
 	query.Set("partNumber", strconv.Itoa(partNumber))
 	query.Set("uploadId", uploadID)
@@ -181,7 +224,7 @@ func (c *Client) PresignGetAs(key string, expires time.Duration, contentType, di
 	if err := ValidateKey(key); err != nil {
 		return "", err
 	}
-	target := c.objectURL(key)
+	target := c.presignURL(key)
 
 	query := url.Values{}
 	if contentType != "" {

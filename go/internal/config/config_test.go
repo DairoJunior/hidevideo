@@ -76,6 +76,10 @@ func TestIsolationRejectsNonLocalResources(t *testing.T) {
 			"postgresql://u:p@db.prod.supabase.co:5432/postgres", "MIGRATION_DATABASE_URL"},
 		{"real R2 endpoint", "R2_ENDPOINT_URL",
 			"https://abc123.r2.cloudflarestorage.com", "R2_ENDPOINT_URL"},
+		// This one ends up inside a signed URL handed to a browser, so a local
+		// run must not be able to point it at production.
+		{"real R2 public endpoint", "R2_PUBLIC_ENDPOINT_URL",
+			"https://abc123.r2.cloudflarestorage.com", "R2_PUBLIC_ENDPOINT_URL"},
 		{"production bucket", "R2_BUCKET", "hidevideo-prod", "R2_BUCKET"},
 		{"public base url", "PUBLIC_BASE_URL", "https://hidevideo.pro", "PUBLIC_BASE_URL"},
 		{"remote origin", "ADVERSARIAL_VIDEO_ALLOWED_ORIGINS",
@@ -344,5 +348,20 @@ func TestExpectedRevisionMatchesPython(t *testing.T) {
 		t.Errorf("revision gates disagree: go expects %q, python expects %q — "+
 			"whichever is behind will serve maintenance against the other's schema",
 			ExpectedRevision, got)
+	}
+}
+
+// Unset is the normal case, including locally: presigning then falls back to
+// R2_ENDPOINT_URL, which the guard already checks.
+func TestPublicEndpointIsOptional(t *testing.T) {
+	env := localEnv()
+	delete(env, "R2_PUBLIC_ENDPOINT_URL")
+	if err := ValidateIsolation(getter(env)); err != nil {
+		t.Fatalf("an unset public endpoint was rejected: %v", err)
+	}
+
+	env["R2_PUBLIC_ENDPOINT_URL"] = "http://127.0.0.1:9000"
+	if err := ValidateIsolation(getter(env)); err != nil {
+		t.Fatalf("a loopback public endpoint was rejected: %v", err)
 	}
 }

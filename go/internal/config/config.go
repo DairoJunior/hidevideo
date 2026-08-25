@@ -106,6 +106,9 @@ type BucketConfig struct {
 	AccessKeyID     string
 	SecretAccessKey string
 	Region          string
+	// Where a browser reaches the bucket, when that differs from where this
+	// process does. Empty in production; see objectstore.Config.PublicEndpoint.
+	PublicEndpoint string
 }
 
 // Configured reports whether every value needed to reach the bucket is set.
@@ -194,6 +197,7 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 			AccessKeyID:     get("R2_ACCESS_KEY_ID"),
 			SecretAccessKey: get("R2_SECRET_ACCESS_KEY"),
 			Region:          firstNonEmpty(get("R2_REGION"), "auto"),
+			PublicEndpoint:  get("R2_PUBLIC_ENDPOINT_URL"),
 		},
 		ObjectStorageBackend: firstNonEmpty(strings.ToLower(get("OBJECT_STORAGE_BACKEND")), "r2"),
 	}
@@ -440,6 +444,15 @@ func ValidateIsolation(get func(string) string) error {
 	}
 	if err := requireLocalURL("R2_ENDPOINT_URL", get("R2_ENDPOINT_URL"), localObjectHosts); err != nil {
 		return err
+	}
+	// Optional — it falls back to R2_ENDPOINT_URL, which is checked above — but
+	// when it is set it is the address that ends up inside a signed URL, so a
+	// local process must not be able to hand a browser one pointing at
+	// production.
+	if publicEndpoint := get("R2_PUBLIC_ENDPOINT_URL"); publicEndpoint != "" {
+		if err := requireLocalURL("R2_PUBLIC_ENDPOINT_URL", publicEndpoint, localObjectHosts); err != nil {
+			return err
+		}
 	}
 	if err := requireLocalURL("PUBLIC_BASE_URL", get("PUBLIC_BASE_URL"), localHosts); err != nil {
 		return err

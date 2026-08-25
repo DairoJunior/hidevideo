@@ -162,6 +162,7 @@ func run(log *slog.Logger) error {
 			AccessKeyID:     cfg.Bucket.AccessKeyID,
 			SecretAccessKey: cfg.Bucket.SecretAccessKey,
 			Region:          cfg.Bucket.Region,
+			PublicEndpoint:  cfg.Bucket.PublicEndpoint,
 		})
 		if err != nil {
 			return err

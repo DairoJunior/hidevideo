@@ -372,3 +372,84 @@ func TestPresignGetHasNoResponseOverrides(t *testing.T) {
 		}
 	}
 }
+
+// The bucket a browser can reach is not always the one this process reaches.
+// Locally it never is: MinIO sits on the compose network as
+// `local-object-store:9000`, a name no browser resolves. Presigned URLs are
+// handed to browsers, so they have to carry the public address — and because
+// SigV4 covers the Host header, that address is part of what is signed rather
+// than a detail of where the request goes.
+func TestPublicEndpointOnlyChangesPresignedURLs(t *testing.T) {
+	client, err := New(Config{
+		Endpoint:       "http://local-object-store:9000",
+		PublicEndpoint: "http://127.0.0.1:9000/",
+		Bucket:         "hidevideo-local",
+		AccessKeyID:    "a", SecretAccessKey: "s",
+	})
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+
+	// Server-side calls keep using the address this process can actually
+	// reach; pointing them at the public one would break every bucket
+	// operation the API performs.
+	if got := client.objectURL("uploads/x.mp4").Host; got != "local-object-store:9000" {
+		t.Errorf("objectURL host is %q, want the internal address", got)
+	}
+
+	for name, presign := range map[string]func() (string, error){
+		"upload part": func() (string, error) {
+			return client.PresignUploadPart("uploads/x.mp4", "upload-1", 1, time.Hour)
+		},
+		"get": func() (string, error) { return client.PresignGet("uploads/x.mp4", time.Hour) },
+	} {
+		signed, err := presign()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		parsed, err := url.Parse(signed)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if parsed.Host != "127.0.0.1:9000" {
+			t.Errorf("%s: signed host is %q, want the public address", name, parsed.Host)
+		}
+		// The trailing slash on the configured endpoint must not survive into
+		// the path, or the signature covers //hidevideo-local/...
+		if !strings.HasPrefix(parsed.EscapedPath(), "/hidevideo-local/uploads/") {
+			t.Errorf("%s: path is %q", name, parsed.EscapedPath())
+		}
+		// SigV4 signs the host, so the signature must be over the public one.
+		if !strings.Contains(signed, "X-Amz-SignedHeaders=host") {
+			t.Errorf("%s: host is not among the signed headers: %s", name, signed)
+		}
+	}
+}
+
+// Unset is the production case: one address serves everyone.
+func TestPublicEndpointDefaultsToTheEndpoint(t *testing.T) {
+	client, err := New(Config{
+		Endpoint: "https://account.r2.cloudflarestorage.com", Bucket: "b",
+		AccessKeyID: "a", SecretAccessKey: "s",
+	})
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+	if client.publicEndpoint != client.endpoint {
+		t.Errorf("public endpoint is %v, want it to be the endpoint itself", client.publicEndpoint)
+	}
+}
+
+// A typo here produces URLs that fail in the browser and nowhere else, which
+// is the hardest place to notice them.
+func TestInvalidPublicEndpointIsRejected(t *testing.T) {
+	for _, value := range []string{"not a url", "/just-a-path"} {
+		_, err := New(Config{
+			Endpoint: "http://local-object-store:9000", PublicEndpoint: value,
+			Bucket: "b", AccessKeyID: "a", SecretAccessKey: "s",
+		})
+		if err == nil {
+			t.Errorf("accepted public endpoint %q", value)
+		}
+	}
+}
