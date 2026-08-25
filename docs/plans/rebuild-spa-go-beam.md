@@ -8,8 +8,8 @@ complete**: health, auth, worker callbacks, maintenance mode, and progress/statu
 serve from `go/`. **Phase 2 is effectively closed** — uploads, dispatch, reconciliation,
 downloads and routing all serve from Go; what remains under it (reference-face, compress and
 export rescale as cpu-pool jobs) needs a client that can wait for a job. **Phase 3 is under
-way** — the SPA has its foundation and its upload path; the config form, progress and
-comparison/export are next.
+way** — the SPA has its foundation, its upload path and the schema-driven config form;
+progress and comparison/export are next.
 
 For the dispatch/progress mechanism drawn out — where the queue lives, who may write job state,
 and how the three pools differ — see `docs/architecture/phase0-queue-and-dispatch.html`
@@ -824,6 +824,69 @@ and how the three pools differ — see `docs/architecture/phase0-queue-and-dispa
 
   **Next in Phase 3:** the schema-driven config form for all six modules, `useJobProgress`
   (SSE → WS → poll), and comparison/export. Then admin and desktop-authorize.
+
+- **Phase 3 — the config form, and the endpoint that describes it.** `GET /api/config-schema`
+  (`go/internal/configschema`) plus `webapp/src/lib/schema.ts` and a `/process/` screen. All six
+  modules, fifty-odd parameters, and **not one field name written into the SPA**.
+
+  That is the point of it. Several controls are named after real models and techniques, hiding
+  those from a regular user is what `labels.py` and its Go port enforce on every other response,
+  and `check-bundle.mjs` refuses to ship a bundle containing them — so a form authored in the
+  client would either leak the names or fail the gate. The server describes the form instead and
+  the client renders whatever it is handed. This is the **replacement for
+  `backend/auth/page_filter.py`**: the same rule (decide on the server, before serialisation),
+  the same admin/user wording split it encoded as `<!--A-->`/`<!--U-->` pairs, as data rather
+  than markup surgery.
+
+  Two filters, and they are different. Wording follows the *role*. The set of modules follows
+  the *grants*, so a form ending in a 403 is never offered.
+
+  **Defaults and bounds are read from `jobconfig`, not repeated.** A new `jobconfig.Describe`
+  exports the contract the request is validated against, so the schema cannot advertise a range
+  the route would reject or a default it would not apply — a form and a job that disagree about
+  a default is the sort of thing nobody notices until a result is wrong. Tests hold that line
+  from four directions: every field is a real parameter, every default matches the one the route
+  applies, every offered choice actually survives `jobconfig.Build`, and every condition names a
+  field in the same module (one that does not is a control that silently never appears).
+
+  **The leak test found the real boundary, and it is worth recording rather than papering
+  over.** The first version asserted that the whole serialised non-admin document survives
+  `MaskString` unchanged. It does not, and cannot: `target_model`, the value `yolo`, `method=pgd`
+  are the *wire contract*, and the client has to send them back. So the assertion is on display
+  strings — labels, hints, titles, choice labels, placeholders — and a second test,
+  `TestWireIdentifiersAreNotHidden`, records the residual exposure deliberately, so it is visible
+  in the suite instead of implied by a missing test. This is **not a regression**: the old page
+  shipped `data-field="target_model" data-value="yolo"` to every role and swapped only the button
+  text beside it. Closing it means opaque aliases translated server-side — a protocol change that
+  would break parity with the legacy client while both are live.
+
+  Two things the schema-driven approach buys immediately. `eps` renders as **`4/255`** rather
+  than `0.0157`, derived from the *step* the server sent rather than from the field's name —
+  naming a field in the client is exactly the coupling this avoids. And only *visible* fields are
+  submitted: a weight belonging to an attack that is switched off was never a choice anyone made,
+  and storing it would put a value in `jobs.config` that the form never showed, which is what a
+  result gets explained by later.
+
+  **Verified live, by running `schema.ts` itself** against the stack, as a real non-admin account
+  created for the purpose. The admin document names YOLO, CLIP, FGSM and PGD; the same request as
+  a regular user comes back with "Objetos", "Significado", "Rápido", "Preciso" and only the two
+  modules that account was granted. Flipping `hash_attack` revealed `lambda_hash`; `eps` rendered
+  as `4/255`; 18 of 23 fields were submitted; and the row in `hidevideo.jobs` came back
+  `hash_attack=true, lambda_hash=0.3, quality=standard, eps=0.01568627450980392` — exactly what
+  was on screen. `check-bundle` still passes with 42 names and none present, which is the gate
+  that would have caught this being done the easy way.
+
+  Two smaller things. The route set `Cache-Control: private, no-store` until it turned out
+  `withSecurityHeaders` already sets `no-store` on every response; `private` adds nothing on top
+  of it and differing from every other route for no benefit is worse than not, so the header came
+  back out and the reasoning moved into a comment. And a reminder about images rather than code:
+  `docker restart` restarts a container from the image it was *created* with, so the rebuilt
+  binary was not running and the new route 404'd against a suite that passed. Recreate, do not
+  restart.
+
+  **Next in Phase 3:** `useJobProgress` (SSE → WS → poll) and comparison/export, which is what
+  turns the queued job this screen produces into something a user can see and download. Then
+  admin and desktop-authorize.
 
 - **Not started:** the Next.js SPA, Fly.io/Beam/Cloudflare Pages deploy config and actual
   account setup, and Phases 3–4 of the strangler cutover. Also still open: the
