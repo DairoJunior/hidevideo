@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, api, needsSecondFactor } from "@/lib/api";
 import { useSession } from "@/lib/session";
 
@@ -14,9 +14,31 @@ import { useSession } from "@/lib/session";
  * the two — the password is re-sent rather than held in a variable across a
  * round trip.
  */
+/**
+ * Where to go after signing in.
+ *
+ * Only a path on this site, and never one starting with `//` — that is a
+ * protocol-relative URL, so `//evil.example/x` is a different origin wearing a
+ * path's clothes. Getting this wrong turns the login page into an open
+ * redirect, which is exactly the thing an attacker wants a login page to be.
+ */
+function safeNext(raw: string | null): string {
+  if (raw === null) return "/";
+  if (!raw.startsWith("/") || raw.startsWith("//")) return "/";
+  return raw;
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const { setUser } = useSession();
+  const [next, setNext] = useState("/");
+
+  // The desktop authorize screen sends people here with the request they were
+  // making, because a native client is still blocked on its listener and
+  // dropping them on the home page loses it.
+  useEffect(() => {
+    setNext(safeNext(new URLSearchParams(window.location.search).get("next")));
+  }, []);
 
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -43,7 +65,7 @@ export default function LoginPage() {
         return;
       }
       setUser(result.user);
-      router.replace("/");
+      router.replace(next);
     } catch (cause) {
       setError(
         cause instanceof ApiError ? cause.message : "Não foi possível entrar.",

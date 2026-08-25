@@ -364,6 +364,22 @@ export const RELEASE_CONFIRMATION = {
   rollback: "REVERTER",
 } as const;
 
+/** What the API returns once a person has confirmed a desktop client. */
+export interface DesktopAuthorization {
+  code: string;
+  state: string;
+  callback_uri: string;
+  expires_in: number;
+}
+
+export interface DesktopSession {
+  session_id: string;
+  client_name: string;
+  created_at: string;
+  last_used_at: string;
+  expires_at: string;
+}
+
 export const api = {
   login(username: string, password: string, totpCode?: string): Promise<LoginResult> {
     return request<LoginResult>("/api/auth/login", {
@@ -405,6 +421,46 @@ export const api = {
       body: config,
       ...(signal ? { signal } : {}),
     });
+  },
+
+  // --- desktop pairing -------------------------------------------------------
+
+  /**
+   * Confirm a desktop client, on behalf of the signed-in person.
+   *
+   * The API answers with the single-use code rather than redirecting to the
+   * client's loopback listener, because a 303 would be a redirect the page's
+   * own `form-action 'self'` policy refuses. The page navigates instead — what
+   * reaches the desktop client is the same callback either way.
+   */
+  authorizeDesktop(
+    input: {
+      pkce_challenge: string;
+      public_key: string;
+      state_hash: string;
+      callback_uri: string;
+      client_name: string;
+    },
+  ): Promise<DesktopAuthorization> {
+    return request<DesktopAuthorization>("/api/desktop/authorize", {
+      method: "POST",
+      body: input,
+    });
+  },
+
+  /** The desktop clients paired to this account. */
+  desktopSessions(signal?: AbortSignal): Promise<{ sessions: DesktopSession[] }> {
+    return request<{ sessions: DesktopSession[] }>(
+      "/api/desktop/sessions",
+      signal ? { signal } : {},
+    );
+  },
+
+  revokeDesktopSession(sessionId: string): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>(
+      `/api/desktop/sessions/${encodeURIComponent(sessionId)}`,
+      { method: "DELETE" },
+    );
   },
 
   // --- admin ---------------------------------------------------------------

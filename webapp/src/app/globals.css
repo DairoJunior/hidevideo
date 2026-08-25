@@ -457,3 +457,17 @@ table.grid tr:last-child td { border-bottom: 0; }
 
 /* The module checkboxes in a table cell need to wrap rather than stretch it. */
 table.grid .choices { white-space: normal; max-width: 380px; }
+
+/*
+ * The desktop authorize screen. Its own small set, because it is the one page
+ * a native client depends on and it should not shift when the app's chrome does.
+ */
+.eyebrow {
+  margin: 0 0 6px;
+  color: var(--text-dim);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+}
+
+.card .facts { margin: 16px 0; }
+.card .facts code { word-break: break-all; }
