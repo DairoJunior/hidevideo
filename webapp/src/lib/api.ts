@@ -271,6 +271,19 @@ export interface Readiness {
   desktop_pairing: boolean;
 }
 
+/**
+ * A queued job. `status` is the state the row is really in: `queued` once the
+ * worker platform has it, `pending` when dispatch did not go through and the
+ * reconciler will pick it up — not an error, and worth not reporting as one.
+ */
+export interface ProcessResult {
+  job_id: string;
+  status: "queued" | "pending";
+  message: string;
+  execution_route: string;
+  execution_reasons: string[];
+}
+
 export const api = {
   login(username: string, password: string, totpCode?: string): Promise<LoginResult> {
     return request<LoginResult>("/api/auth/login", {
@@ -297,6 +310,21 @@ export const api = {
    */
   readiness(signal?: AbortSignal): Promise<Readiness> {
     return request<Readiness>("/health/ready", signal ? { signal } : {});
+  },
+
+  // --- processing ----------------------------------------------------------
+
+  /**
+   * Queue a job. The body is the module's parameters plus the upload to run
+   * them on; the server fills its own default for anything omitted, which is
+   * why the form sends only the fields it actually showed.
+   */
+  process(config: Record<string, unknown>, signal?: AbortSignal): Promise<ProcessResult> {
+    return request<ProcessResult>("/api/process", {
+      method: "POST",
+      body: config,
+      ...(signal ? { signal } : {}),
+    });
   },
 
   // --- direct-to-bucket upload ---------------------------------------------

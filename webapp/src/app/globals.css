@@ -270,3 +270,105 @@ progress.bar::-moz-progress-bar { background: var(--accent); border-radius: 4px;
 
 /* Sits under a block that already has bottom margin of its own. */
 .notice.footnote { margin: 14px 0 0; }
+
+/* --- the schema-driven config form --------------------------------------- */
+
+.config-group {
+  margin-top: 16px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.config-group > h3 { margin: 0 0 12px; font-size: 15px; }
+
+/* An advanced group is a <details>; the marker is the browser's own. */
+.config-group > summary {
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.config-group > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+details.config-group[open] > summary { margin-bottom: 12px; }
+
+.config-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 4px 20px;
+  align-items: start;
+}
+
+.field .value { color: var(--text-dim); font-weight: 400; }
+
+.field input[type="range"] { width: 100%; accent-color: var(--accent); }
+.field input[type="checkbox"], .field input[type="radio"] { accent-color: var(--accent); }
+
+/* A toggle reads as one thing: the box and its wording share a label. */
+.toggle-field label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.choice-field {
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+}
+
+.choice-field legend {
+  padding: 0;
+  margin-bottom: 5px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.choices { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+/*
+ * The picker is a set of buttons rather than cards, so the .module rules need
+ * the button chrome removed and a pressed state added.
+ */
+button.module {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+button.module.selected {
+  border-color: var(--accent);
+  background: var(--surface-raised);
+}
+
+button.module:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.reasons {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-dim);
+  font-size: 13px;
+}

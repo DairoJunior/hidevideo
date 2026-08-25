@@ -110,17 +110,33 @@ export default function UploadPage() {
                 </>
               )}
             </dl>
-            <button
-              className="primary"
-              type="button"
-              onClick={() => {
-                choose(null);
-                upload.reset();
-                if (input.current !== null) input.current.value = "";
-              }}
-            >
-              Enviar outro
-            </button>
+            <div className="actions">
+              {/*
+                The upload id travels in the URL so the next screen can be
+                reloaded, shared or bookmarked without this one having stashed
+                anything for it.
+              */}
+              <button
+                className="primary"
+                type="button"
+                onClick={() =>
+                  router.push(`/process/?upload=${encodeURIComponent(result.uploadId)}`)
+                }
+              >
+                Processar
+              </button>
+              <button
+                className="link"
+                type="button"
+                onClick={() => {
+                  choose(null);
+                  upload.reset();
+                  if (input.current !== null) input.current.value = "";
+                }}
+              >
+                Enviar outro
+              </button>
+            </div>
           </section>
         ) : (
           <>

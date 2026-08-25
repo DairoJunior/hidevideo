@@ -49,6 +49,9 @@ export default function HomePage() {
         <button className="link" type="button" onClick={() => router.push("/upload/")}>
           Enviar arquivo
         </button>
+        <button className="link" type="button" onClick={() => router.push("/process/")}>
+          Processar
+        </button>
         <button
           className="link"
           type="button"
