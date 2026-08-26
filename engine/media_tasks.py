@@ -20,14 +20,13 @@ decision only the row's owner can make in the right order.
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import os
 import subprocess
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+from engine.callbacks import deliver
 from engine.core.ffmpeg_path import get_ffmpeg
 from engine.core.video_io import get_video_info, validate_video_facts
 
@@ -48,11 +47,16 @@ class MediaTaskCallback:
     """Reports a media task's verdict to the Go control plane.
 
     Not best-effort, for the same reason the upload verdict is not: a lost
-    verdict leaves the task queued forever with a user watching it. A failed
-    post raises, which makes Beam retry the whole task — every kind here is
-    deterministic and writes to a key derived from its subject, so running one
-    twice produces the same object, and the control plane treats a repeated
-    verdict as a no-op.
+    verdict leaves the task queued with a user watching it, until the
+    reconciler's media sweep dispatches it again.
+
+    So a post that cannot be delivered retries, and then raises
+    `CallbackDeliveryError` — the type every `@task_queue` names in
+    `retry_for`, which is what makes Beam run the task again rather than record
+    it as failed. Running one twice is safe: every kind here is deterministic
+    and writes to a key derived from its subject, so it produces the same
+    object, and the control plane answers a verdict for a task that has already
+    finished with a 200 and `applied: false`.
     """
 
     def __init__(self, base_url: str, token: str, worker_id: str, timeout: float = 15.0):
@@ -62,17 +66,7 @@ class MediaTaskCallback:
         self._timeout = timeout
 
     def _post(self, path: str, payload: dict) -> None:
-        request = urllib.request.Request(
-            f"{self._base_url}{path}",
-            data=json.dumps(payload).encode("utf-8"),
-            method="POST",
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {self._token}",
-            },
-        )
-        with urllib.request.urlopen(request, timeout=self._timeout):
-            pass
+        deliver(f"{self._base_url}{path}", payload, token=self._token, timeout=self._timeout)
 
     def completed(self, task_id: str, result: dict) -> None:
         self._post(
@@ -330,9 +324,15 @@ def run_media_task(*, task_id: str, kind: str, params: dict, worker_id: str, obj
     """Run one task and report its verdict.
 
     Failure is reported and then re-raised. Reporting first is what a user
-    needs — the task stops being "queued" and says why — and re-raising is what
-    Beam needs, so a transient fault is retried rather than being recorded as a
-    permanent verdict on the first try.
+    needs — the task stops being "queued" and says why. Re-raising is what the
+    platform needs, so the task is marked failed there too and the dashboard
+    agrees with the row.
+
+    Note what re-raising does *not* do: it does not ask for a retry. Beam
+    retries only the exception types listed in `retry_for`, and the one type
+    listed there is `CallbackDeliveryError` — so a deterministic failure like
+    an unreadable file is recorded once, as it should be, and only an
+    undeliverable verdict runs the task again.
     """
     callback = MediaTaskCallback(
         base_url=os.environ["HIDEVIDEO_API_BASE_URL"],

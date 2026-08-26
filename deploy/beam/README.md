@@ -13,8 +13,10 @@ sources on 2026-08-25. Two things have been checked mechanically:
 the plan's limits, and `tests/test_beam_deploy_config.py`, which holds
 `deployments.py` against both the worker and the Go dispatcher.
 
-One thing in this directory is genuinely unknown and the first deploy will
-settle it: see "The one unverified step" at the end.
+Two claims in it are stronger than the rest, because they were read out of the
+`beam-client` package installed on this machine rather than out of prose: what
+`retry_for` matches, and what `beam deploy` does with the file you point it at.
+Both are cited where they are used.
 
 ## What these six are
 
@@ -205,23 +207,38 @@ three gated pools so containers pick up the new value. Doing it the other way
 round makes every gated pool report `active_release_mismatch` until the panel
 catches up.
 
-## What `retries=3` does and does not cover
+## What `retries=3` covers, and what the reconciler covers
 
-Every queue declares `retries=3`, and it does **not** mean what it looks like.
+Every queue declares `retries=3`, and on its own that does not mean what it
+looks like. Beam's runner asks for a retry only when the raised exception's type
+appears in `retry_for` — an exact match, `type(e) is err` in
+`beta9/runner/taskqueue.py::retry_on_errors`, not `isinstance` — so with `retry_for` unset it covers container-level death alone:
+an OOM kill, a SIGKILL, a heartbeat that stops. Every application exception is
+terminal.
 
-The runner only asks for a retry when the raised exception's type is in
-`retry_for` — an exact type match, not `isinstance` — and no queue here sets
-`retry_for`. So an application exception marks the task `FAILED` and the gateway
-completes it. `retries` on its own covers container-level death: OOM, SIGKILL, a
-heartbeat that stops.
+So `retry_for` names exactly one type: `CallbackDeliveryError`, from
+`engine/callbacks.py`. That is raised when a verdict — a completion, a failure,
+a validation result — could not be delivered to the control plane after the
+worker's own retries, and it is the one failure where re-running the whole task
+is the only way to find out whether the work landed. Everything else stays
+terminal on purpose: an unreadable file fails the same way the second time, and
+re-running a pipeline job to learn that again costs GPU minutes.
 
-This is recorded rather than fixed because the fix is a change to
-`engine/beam_app.py` and belongs with someone who can watch a real queue while
-making it. What it means operationally is that **the Go reconciler is the actual
-backstop**, and that is the design either way: it sweeps `pending` at 2 minutes,
-`queued` at 5, `processing` at 30, and media tasks at 5 with a cap of three
-attempts. A task that dies on the worker comes back through that sweep, not
-through Beam.
+The list must not be widened. `Exception` in it would match *nothing*, because
+no exception's type is `Exception`, while reading like a catch-all —
+`tests/test_beam_deployment.py` fails if it grows past the one type.
+
+Before that error is raised, the callback has already tried five times over
+about fifteen seconds, which is enough to cross a Fly rollout without a task
+retry. A refusal — a 401 from a wrong token, a 404 for a job that does not
+exist — is not retried at all, at either level: it raises `CallbackRefused` and
+fails the task immediately, because sending it again changes nothing except how
+long it takes to notice.
+
+**The Go reconciler is still the outer backstop**, and always was: it sweeps
+`pending` at 2 minutes, `queued` at 5, `processing` at 30, and media tasks at 5
+with a cap of three attempts. A container that dies without reporting anything
+comes back through that sweep, not through Beam.
 
 Two related numbers worth knowing before they surprise someone:
 
@@ -312,26 +329,33 @@ deploy/beam/deploy.sh cuda
 `beam deployment stop|start|delete <id>` is how an old version stops answering
 at all. Deleting one is irreversible and there is no reason to hurry.
 
-## The one unverified step
+## Why the machine that deploys needs torch installed
 
-**Whether `beam deploy` imports `engine/beam_app.py` locally.** If it does — and
-the way the CLI resolves `FILE:FUNCTION` suggests it does — then the machine
-running the deploy needs everything that module reaches at import time: `beam`,
-plus `torch`, `cv2`, `PIL`, `numpy`, `scipy`. That is a heavy install for a
-laptop and a heavier one for a CI runner.
+`beam deploy engine/beam_app.py:process_cpu` **imports the module**. The CLI
+resolves `FILE:FUNCTION` through `load_module_spec`, which inserts the working
+directory into `sys.path` and calls `importlib.import_module` on the path with
+its separators turned into dots (`beta9/utils.py`, and
+`beta9/cli/deployment.py` calls it) — so the decorator objects it then reads are
+the ones this Python process built.
 
-Two ways through it, and the first deploy decides which is needed:
+That means the deploy host needs everything `engine/beam_app.py` reaches at
+import time, even though it never runs a model: `beam`, and `torch`, `cv2`,
+`PIL`, `numpy` and `scipy` through the orchestrator and `media_inspection`.
 
-1. Deploy from a machine that already has the project's Python environment —
-   `pip install -r requirements.txt` plus `beam-client`.
-2. Install only the import-time set, with the CPU build of torch:
+Two ways to have that:
+
+1. The project's own environment — `pip install -r requirements.txt` plus
+   `engine/requirements-beam.txt`.
+2. Only the import-time set, with the CPU build of torch:
    `pip install --index-url https://download.pytorch.org/whl/cpu torch==2.13.0`
-   then `numpy scipy opencv-python-headless pillow beam-client`. The deploy
-   never runs the model; it only needs the import to succeed.
+   then `numpy scipy opencv-python-headless pillow beam-client`. This is what
+   the GitHub Actions job does; it is the same import, an order of magnitude
+   less download.
 
-The GitHub Actions job in `.github/workflows/deploy.yml` takes the second path.
-If it turns out the CLI reads the file without importing it, that install can be
-deleted and the job gets much faster.
+It is also the second reason the working directory matters. The module *name*
+is derived from the path you type, so `engine/beam_app.py` typed from the
+repository root is `engine.beam_app` — which is what the `on_start` hook's
+serialised `<module>:<function>` has to resolve to inside the container.
 
 ## Changes needed outside this directory
 

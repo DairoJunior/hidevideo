@@ -1469,15 +1469,55 @@ log as of `5b1eb18`: seven figures, the last of which is the readiness gate and 
   at 2am: that `HIDEVIDEO_INTERNAL_API_TOKEN` failing to match is invisible from the worker side,
   that promoting a model release is two steps in one order, that there is no health field for
   "which pools can I reach" because an unreachable pool is a pending job rather than an unready
-  app, and that `retries=3` does not mean what it looks like — Beam only retries the exception
-  types listed in `retry_for`, which no queue sets, so the Go reconciler is the actual backstop.
-  That last one is a finding from the deploy research that nobody had actioned; it is recorded
-  here rather than fixed, because the fix belongs with someone who can watch a real queue.
+  app, and that `retries=3` did not mean what it looked like. That last one turned out to be
+  worth fixing rather than documenting — see the entry below.
+
+  One thing the runbook first recorded as unknown is now settled, against the `beam-client`
+  package installed on this machine rather than against prose: `beam deploy` does import the
+  module it is pointed at — `load_module_spec` puts the working directory on `sys.path` and calls
+  `importlib.import_module` — so the host that publishes a worker needs everything
+  `engine/beam_app.py` reaches at import time. It is also the second reason the working directory
+  matters, since the module *name* is derived from the path typed on the command line.
 
   **The CI job is `workers`, and it is skipped by default.** It runs after the migration and
   before the Fly rollout — the control plane is the thing that dispatches, so it should not be
   newer than what it dispatches to — and `deploy` guards on `needs.workers.result != 'failure'`
   rather than on success, because a skipped dependency would otherwise skip the rollout too.
+
+- **What `retries=3` actually retried, which was nothing.** Three docstrings in this repository
+  said that a failed callback raises "which makes Beam retry the whole task". None of it was
+  true. Beam's runner asks for a retry only when the raised exception's *type* appears in
+  `retry_for`, matched with `type(error) is listed` rather than `isinstance`, and no queue set
+  `retry_for` at all — so `retries=3` covered container-level death and nothing else, and an
+  undeliverable verdict marked the task failed and left the job, upload or media task waiting for
+  the reconciler. The deploy research found this and nobody had actioned it.
+
+  **`engine/callbacks.py` is the fix, and most of it is not about Beam.** The retries that matter
+  are the cheap ones: five attempts over about fifteen seconds, which is enough to cross a Fly
+  rollout, and each one costs a single HTTP request rather than the minutes of GPU a task retry
+  costs. Only when those are exhausted does it raise `CallbackDeliveryError` — and that type, and
+  only that type, is what the six queues now name in `retry_for`. It is the one failure where
+  running the whole task again is the only way to find out whether the work landed.
+
+  **A refusal is not a failure to deliver.** A 401 from a wrong token or a 404 for a job that does
+  not exist raises `CallbackRefused` and stops immediately, at both levels: retrying turns a clear
+  misconfiguration into a slow one. Transient is a refused connection, a timeout, a 429, or any
+  5xx — the control plane being restarted, which ends.
+
+  Progress stays best-effort and explicitly so. A dropped frame is a bar that moves late; a raise
+  there would end a job that was about to succeed, and by the time a retry landed its percentage
+  would be stale.
+
+  What this does not change is the outer backstop. The reconciler still sweeps `pending` at two
+  minutes, `queued` at five, `processing` at thirty and media tasks at five — a container that
+  dies without reporting anything comes back through that sweep, and always did.
+
+  `tests/test_callbacks.py` drives the ladder against a real loopback server that answers a
+  programmed sequence of statuses, so the backoff and the transient/permanent split are checked
+  against what the control plane would actually send. `tests/test_beam_deployment.py` gained three
+  checks that keep `retry_for` present, pointed at that one type, and un-widened: `Exception` in
+  that list would match nothing at all while reading like a catch-all, which is the shape of the
+  bug this entry is about.
 
 - **What is left.** Kept current deliberately: the bullet that used to sit here still said there
   was no `fly.toml` and no Cloudflare project, and still listed batch upload, the routing screen,
@@ -1493,10 +1533,10 @@ log as of `5b1eb18`: seven figures, the last of which is the readiness gate and 
 
   **The Beam deploy path is written and unproven.** `deploy/beam/` carries the runbook, the
   manifest and the script, and `.github/workflows/deploy.yml` has a `workers` job — see the entry
-  above. What is unverified is one step of it: whether `beam deploy` imports the module locally,
-  which decides whether the runner that publishes a worker needs torch installed. The first deploy
-  settles it, and the CI job assumes the expensive answer. `docs/deployment.md` — the one document
-  that would tie the three runbooks together — still does not exist.
+  above. Unproven means unrun: no workspace, no deployment, no container. Everything checkable
+  without one has been checked, including two claims read out of the installed `beam-client`
+  package rather than out of prose. `docs/deployment.md` — the one document that would tie the
+  three runbooks together — still does not exist.
 
   **Three settings that are empty or absent, each breaking something quietly.**
   `HIDEVIDEO_TRUSTED_PROXIES` is implemented, validated, fatal-on-typo — and set nowhere: not in

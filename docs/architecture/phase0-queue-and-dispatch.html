@@ -571,7 +571,7 @@
 
     <figure>
       <div class="plate" tabindex="0">
-        <svg viewBox="0 0 880 556" role="img"
+        <svg viewBox="0 0 880 572" role="img"
              aria-label="Modules route to three worker profiles across six deployments. The cpu profile takes hide_video_2, both image modules and compress with no GPU and no model weights, and separately runs the upload validator and the ffmpeg media tasks. The cuda profile takes hide_video_1, hide_video_3 and hide_video_5 on an RTX 4090 with YOLO, CLIP and torchvision weights, and separately runs the reference-face embedding behind the same readiness gate. The whisper profile takes hide_video_4 on an RTX 4090 with only the whisper weights.">
 
           <!-- pool 1 : cpu -->
@@ -627,8 +627,9 @@
           <text class="n-label" x="382" y="456" fill="var(--target)">whisper · process_whisper</text>
           <text class="n-sub" x="382" y="474" fill="var(--ink-dim)">RTX 4090 · whisper weights only ≈ 215 MB · max 1</text>
 
-          <text class="a-label" x="360" y="516" fill="var(--ink-dim)">all six: min_containers 0 · retries 3 · queue depth is the autoscaler's input</text>
-          <text class="a-label" x="360" y="532" fill="var(--flag)">the three GPU queues sum to 5 — the plan's concurrent-GPU limit, not a preference</text>
+          <text class="a-label" x="360" y="516" fill="var(--ink-dim)">all six: min_containers 0 · queue depth is the autoscaler's input</text>
+          <text class="a-label" x="360" y="532" fill="var(--ink-dim)">retries 3, for one exception type only: a verdict that could not be delivered</text>
+          <text class="a-label" x="360" y="548" fill="var(--flag)">the three GPU queues sum to 5 — the plan's concurrent-GPU limit, not a preference</text>
         </svg>
       </div>
       <figcaption>
@@ -1206,9 +1207,11 @@
         carries the runbook, the manifest joining each deployment to the
         <code>HIDEVIDEO_BEAM_URL_*</code> the dispatcher reads it from, and a script that deploys all
         six from the repository root — plus a <code>workers</code> job in the deploy workflow, ordered
-        before the Fly rollout and skipped by default. One step in it is genuinely unverified and the
-        first deploy settles it: whether <code>beam deploy</code> imports the module locally, which
-        decides whether that runner needs torch installed to publish a worker.</span>
+        before the Fly rollout and skipped by default. What it has never done is run: no workspace, no
+        deployment, no container. Everything checkable without one has been, including the two claims
+        read out of the installed <code>beam-client</code> rather than out of prose — what
+        <code>retry_for</code> matches, and that <code>beam deploy</code> imports the module it is
+        pointed at.</span>
       </li>
       <li class="open">
         <span><b>Nothing is deployed.</b> The configuration for all three tiers is written and

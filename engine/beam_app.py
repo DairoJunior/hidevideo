@@ -43,18 +43,16 @@ local store and no control plane.
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import os
 import tempfile
-import urllib.error
-import urllib.request
 import uuid
 from pathlib import Path
 
 import beam
 from beam import Image, QueueDepthAutoscaler, Volume
 
+from engine.callbacks import CallbackDeliveryError, deliver, deliver_best_effort
 from engine.jobs import Job
 from engine.core.media_inspection import inspect_object
 from engine.media_tasks import run_media_task
@@ -92,6 +90,13 @@ class HttpCallbackProgressSink(ProgressSink):
     key and checksum are known (mirroring how the legacy
     `PostgresLeaseProgressSink` in `backend/workers/runner.py` also leaves
     completion to its caller rather than to the sink itself).
+
+    The two kinds of report are delivered differently on purpose. Progress is
+    best-effort: losing one costs a bar that moves late. Completion and failure
+    are not: losing one means a finished job nothing knows is finished, and
+    minutes of GPU thrown away when the reconciler eventually re-dispatches it.
+    So those retry, and raise `CallbackDeliveryError` when they cannot land —
+    the one exception type these queues ask Beam to retry a task for.
     """
 
     def __init__(self, base_url: str, token: str, worker_id: str, timeout: float = 10.0):
@@ -100,31 +105,16 @@ class HttpCallbackProgressSink(ProgressSink):
         self._worker_id = worker_id
         self._timeout = timeout
 
-    def _post(self, path: str, payload: dict) -> None:
-        body = json.dumps(payload).encode("utf-8")
-        request = urllib.request.Request(
-            f"{self._base_url}{path}",
-            data=body,
-            method="POST",
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {self._token}",
-            },
+    def _post_best_effort(self, path: str, payload: dict) -> None:
+        deliver_best_effort(
+            f"{self._base_url}{path}", payload, token=self._token, timeout=self._timeout,
         )
-        try:
-            with urllib.request.urlopen(request, timeout=self._timeout):
-                pass
-        except (urllib.error.URLError, OSError):
-            # Progress is best-effort: a dropped callback must never crash a
-            # job that would otherwise complete successfully. A timed-out or
-            # refused connection can surface as a bare OSError (e.g.
-            # socket.timeout) rather than always being wrapped in URLError,
-            # so both must be caught. The Go-side
-            # reconciler is the backstop for jobs that go quiet.
-            pass
+
+    def _post(self, path: str, payload: dict) -> None:
+        deliver(f"{self._base_url}{path}", payload, token=self._token, timeout=self._timeout)
 
     def progress(self, job_id: str, percent: float, stage: str) -> None:
-        self._post(
+        self._post_best_effort(
             f"/internal/jobs/{job_id}/progress",
             {"worker_id": self._worker_id, "percent": max(0, min(100, percent)), "stage": stage},
         )
@@ -159,10 +149,15 @@ class UploadValidationCallback:
 
     Unlike progress, this one is *not* best-effort. Progress that goes missing
     is cosmetic — the next report supersedes it — but a lost verdict leaves the
-    upload stuck in `uploaded_unverified` forever, with nothing able to process
-    it. So a failed post raises, which makes Beam retry the whole task; the
-    validation is deterministic and the control plane treats a repeated verdict
-    as a no-op, so running it twice is safe.
+    upload in `uploaded_unverified` with nothing able to process it, until the
+    reconciler's validation sweep asks again.
+
+    So a post that cannot be delivered retries, and then raises
+    `CallbackDeliveryError` — the type `retry_for` names, which is what makes
+    Beam run the task again rather than record it as failed. Running it twice
+    is safe: the validation is deterministic, and the control plane answers a
+    verdict for an upload that has already moved on with a 200 and
+    `applied: false`.
     """
 
     def __init__(self, base_url: str, token: str, worker_id: str, timeout: float = 15.0):
@@ -172,17 +167,7 @@ class UploadValidationCallback:
         self._timeout = timeout
 
     def _post(self, path: str, payload: dict) -> None:
-        request = urllib.request.Request(
-            f"{self._base_url}{path}",
-            data=json.dumps(payload).encode("utf-8"),
-            method="POST",
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {self._token}",
-            },
-        )
-        with urllib.request.urlopen(request, timeout=self._timeout):
-            pass
+        deliver(f"{self._base_url}{path}", payload, token=self._token, timeout=self._timeout)
 
     def validated(self, upload_id: str, *, byte_size: int, checksum: str, media_facts: dict) -> None:
         self._post(
@@ -232,8 +217,10 @@ def _validate_upload(*, upload_id: str, object_key: str, kind: str, expected_siz
             try:
                 store.delete(object_key)
             finally:
-                # Raises on a failed post, so Beam retries the task. A verdict
-                # that never lands strands the upload.
+                # Retries, then raises CallbackDeliveryError if it still cannot
+                # land — which is what `retry_for` makes Beam run the task again
+                # for. A verdict that never lands leaves the upload unverified
+                # until the reconciler's validation sweep asks again.
                 callback.rejected(upload_id, reason)
             return {"upload_id": upload_id, "state": "rejected", "reason": reason}
 
@@ -553,6 +540,32 @@ _MODEL_VOLUME_CUDA = Volume(name="hidevideo-models-cuda", mount_path=_MODEL_MOUN
 _MODEL_VOLUME_WHISPER = Volume(name="hidevideo-models-whisper", mount_path=_MODEL_MOUNT_PATH)
 
 
+# What `retries=3` covers, and what it does not.
+#
+# It is not "three attempts at anything that goes wrong". Beam's runner asks for
+# a retry only when the raised exception's type appears in `retry_for`, and the
+# comparison is `type(error) is listed` — an exact match, not `isinstance`. With
+# `retry_for` unset, `retries` covers container-level death only: an OOM kill, a
+# SIGKILL, a heartbeat that stops. Every application exception is terminal.
+#
+# That mattered, because three docstrings in this repository claimed a failed
+# callback would make Beam retry the task, and none of it was true: an
+# undeliverable verdict marked the task failed and left the job, upload or media
+# task waiting for the reconciler.
+#
+# So the list names exactly one type. `CallbackDeliveryError` is raised by
+# `engine/callbacks.py` when the control plane could not be reached after its
+# own retries — which is the one failure where running the whole task again is
+# the only way to find out whether the work landed. Everything else stays
+# terminal on purpose: an unreadable file fails the same way the second time,
+# and re-running a pipeline job to re-learn that costs GPU minutes.
+#
+# It must not be widened to a base class. `Exception` here would catch nothing
+# at all, because no exception's type *is* `Exception`, and a list that looks
+# like a catch-all while matching nothing is worse than an empty one.
+_RETRY_FOR = [CallbackDeliveryError]
+
+
 # `app=` and `name=` are different things, and only one of them separates
 # deployments. `app` is a grouping — several queues can and do share one — while
 # `name` is the deployment, taken from this argument or from `--name` on the
@@ -576,6 +589,7 @@ _MODEL_VOLUME_WHISPER = Volume(name="hidevideo-models-whisper", mount_path=_MODE
     keep_warm_seconds=10,
     timeout=600,
     retries=3,
+    retry_for=_RETRY_FOR,
 )
 def process_cpu(job_id: str, owner_id: str, video_id: str, input_key: str, config: dict, attempt: int = 0):
     worker_id = os.environ.get("HIDEVIDEO_WORKER_ID", "beam-cpu")
@@ -603,6 +617,7 @@ def process_cpu(job_id: str, owner_id: str, video_id: str, input_key: str, confi
     # pipeline run.
     timeout=300,
     retries=3,
+    retry_for=_RETRY_FOR,
 )
 def validate_upload(upload_id: str, object_key: str, kind: str, expected_size: int):
     worker_id = os.environ.get("HIDEVIDEO_WORKER_ID", "beam-cpu")
@@ -627,6 +642,7 @@ def validate_upload(upload_id: str, object_key: str, kind: str, expected_size: i
     # pipeline run.
     timeout=900,
     retries=3,
+    retry_for=_RETRY_FOR,
 )
 def media_task_cpu(task_id: str, kind: str, params: dict):
     """compress and rescale: ffmpeg, no GPU, no weights."""
@@ -666,6 +682,7 @@ def media_task_cpu(task_id: str, kind: str, params: dict):
     # A single forward pass over one photo. The budget is the cold start.
     timeout=300,
     retries=3,
+    retry_for=_RETRY_FOR,
 )
 def media_task_cuda(task_id: str, kind: str, params: dict):
     """reference_face: the detector and the face network, so torch and weights."""
@@ -693,6 +710,7 @@ def media_task_cuda(task_id: str, kind: str, params: dict):
     keep_warm_seconds=10,
     timeout=1800,
     retries=3,
+    retry_for=_RETRY_FOR,
 )
 def process_cuda(job_id: str, owner_id: str, video_id: str, input_key: str, config: dict, attempt: int = 0):
     worker_id = os.environ.get("HIDEVIDEO_WORKER_ID", "beam-cuda")
@@ -718,6 +736,7 @@ def process_cuda(job_id: str, owner_id: str, video_id: str, input_key: str, conf
     keep_warm_seconds=10,
     timeout=1800,
     retries=3,
+    retry_for=_RETRY_FOR,
 )
 def process_whisper(job_id: str, owner_id: str, video_id: str, input_key: str, config: dict, attempt: int = 0):
     worker_id = os.environ.get("HIDEVIDEO_WORKER_ID", "beam-whisper")

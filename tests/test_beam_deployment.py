@@ -288,6 +288,55 @@ class DeploymentNameTests(unittest.TestCase):
         self.assertEqual(set(), duplicates, f"queues sharing a deployment name: {sorted(duplicates)}")
 
 
+class RetryPolicyTests(unittest.TestCase):
+    """`retries=3` alone means "three attempts at a container that died", not
+    "three attempts at anything that went wrong".
+
+    Beam's runner asks for a retry only when the raised exception's type is in
+    `retry_for`, matched with `type(error) is listed` rather than `isinstance`.
+    Three docstrings in this repository once claimed a failed callback would be
+    retried and none of it was true, which is the failure this class exists to
+    stop coming back."""
+
+    def test_every_queue_declares_what_it_retries_for(self):
+        for queue, kwargs in SOURCE.queues:
+            self.assertIn(
+                "retry_for", kwargs,
+                f"{queue}: retries= without retry_for retries only container death",
+            )
+
+    def test_the_list_is_exactly_the_undeliverable_callback(self):
+        # One type, and a specific one. Widening this to a base class would be
+        # worse than leaving it out: `Exception` here matches nothing at all,
+        # because no exception's type *is* Exception, while reading like a
+        # catch-all.
+        names = []
+        for node in ast.walk(SOURCE.tree):
+            if isinstance(node, ast.Assign) and len(node.targets) == 1:
+                target = node.targets[0]
+                if isinstance(target, ast.Name) and target.id == "_RETRY_FOR":
+                    self.assertIsInstance(
+                        node.value, ast.List, "_RETRY_FOR is no longer a list literal"
+                    )
+                    names = [
+                        element.id for element in node.value.elts if isinstance(element, ast.Name)
+                    ]
+        self.assertEqual(
+            names, ["CallbackDeliveryError"],
+            "the only failure worth re-running a whole task for is a verdict "
+            "that could not be delivered",
+        )
+
+    def test_every_queue_uses_that_list(self):
+        for queue, kwargs in SOURCE.queues:
+            value = kwargs.get("retry_for")
+            self.assertIsInstance(
+                value, ast.Name,
+                f"{queue}: retry_for should name _RETRY_FOR, not restate a list",
+            )
+            self.assertEqual(value.id, "_RETRY_FOR", f"{queue}: retry_for names {value.id}")
+
+
 class WorkerEnvironmentTests(unittest.TestCase):
     """`secrets=` is the only thing that puts an environment variable in a Beam
     container. A variable the handlers read and no decorator declares is a
