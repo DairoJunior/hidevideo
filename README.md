@@ -36,8 +36,9 @@ final pretendido e o registro de progresso estão em
   Some depois do corte da SPA.
 - `deploy/` — `fly/` (o runbook e o certificado raiz do Supabase),
   `cloudflare/` (o Worker, o `wrangler.toml` e a lista de rotas que ele admite),
-  `local-edge/`, o nginx que imita a borda, mais os scripts e units systemd dos
-  contêineres atuais.
+  `beam/` (o runbook dos workers, o manifesto das seis implantações e o script
+  que as publica), `local-edge/`, o nginx que imita a borda, mais os scripts e
+  units systemd dos contêineres atuais.
 - `desktop/` e `packaging/` — o aplicativo nativo em Python, que pareia pelas
   rotas `/desktop/*` do FastAPI, e os scripts que geram o pacote offline de
   macOS a partir de `packaging/model_manifest.json`.

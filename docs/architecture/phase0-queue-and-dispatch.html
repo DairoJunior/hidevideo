@@ -1018,8 +1018,11 @@
       carries the environment, the pinned deploy invocation and a <code>[[files]]</code> stanza that
       installs the Supabase root certificate; <code>deploy/cloudflare/</code> carries the Worker and
       its route list; <code>.github/workflows/deploy.yml</code> runs the three jobs above in order.
-      What has no deploy path at all is the worker platform: there is no <code>deploy/beam/</code> and
-      no Beam job in that workflow.
+      <code>deploy/beam/</code> carries the worker tier: a manifest joining each of the six
+      deployments to the environment variable its invoke URL is read from, a script that deploys them
+      from the repository root — not a nicety, since the working directory is what an
+      <code>on_start</code> hook's module path resolves against — and a <code>workers</code> job in
+      the same workflow, ordered before the Fly rollout and skipped by default.
     </p>
     <p>
       Worth recording next to figure&nbsp;03, because it is what a deployment would have met on its
@@ -1199,16 +1202,18 @@
         This is still the single largest piece of unproven ground.</span>
       </li>
       <li class="open">
-        <span><b>Beam is the one tier with no deploy path.</b> There is no <code>deploy/beam/</code>,
-        no Beam job in <code>.github/workflows/deploy.yml</code>, and the
-        <code>beam secret create</code> invocations live in a comment in
-        <code>engine/beam_app.py</code>. Two images have to be built per profile change, which is the
-        thing most worth automating before a first release rather than after one.</span>
+        <span><b>The Beam deploy path is written and unproven.</b> <code>deploy/beam/</code> now
+        carries the runbook, the manifest joining each deployment to the
+        <code>HIDEVIDEO_BEAM_URL_*</code> the dispatcher reads it from, and a script that deploys all
+        six from the repository root — plus a <code>workers</code> job in the deploy workflow, ordered
+        before the Fly rollout and skipped by default. One step in it is genuinely unverified and the
+        first deploy settles it: whether <code>beam deploy</code> imports the module locally, which
+        decides whether that runner needs torch installed to publish a worker.</span>
       </li>
       <li class="open">
-        <span><b>Nothing is deployed.</b> The configuration for the Go app and the edge is written and
-        tested statically; no Fly app has been created, no Worker published, no account set up for any
-        of the three platforms. Every "verified live" in this document means the local compose stack
+        <span><b>Nothing is deployed.</b> The configuration for all three tiers is written and
+        tested statically; no Fly app has been created, no Worker published, no Beam deployment made,
+        no account set up for any of the three platforms. Every "verified live" in this document means the local compose stack
         behind <code>deploy/local-edge</code> — a real exercise of the code, and no evidence at all
         about cold starts, GPU-seconds, Fly's networking or Cloudflare's routing.</span>
       </li>

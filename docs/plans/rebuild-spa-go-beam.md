@@ -1435,23 +1435,68 @@ log as of `5b1eb18`: seven figures, the last of which is the readiness gate and 
   with, which is the whole point of the suite. The job keeps its name, because renaming a required
   check is how a gate silently stops gating.
 
+- **`deploy/beam/` — the worker tier gets a deploy path.** It was the one tier with none: the
+  `beam secret create` invocations lived in a comment, the six deployments were named only on
+  their decorators, and the mapping from a deployment to the `HIDEVIDEO_BEAM_URL_*` the Go
+  dispatcher reads it from existed nowhere at all. That last one is the reason this is a directory
+  rather than a page of instructions. Getting it wrong does not fail loudly: the dispatcher has no
+  URL for that target, jobs of one module sit in `pending`, every other module works, and the only
+  sign is a log line nobody is reading.
+
+  **`deployments.py` is that join**, and it holds only the join — handler, deployment name, app,
+  the dispatcher's target key, and the variable its URL goes into. GPU type, memory, ceilings and
+  timeouts stay on the decorators, where Beam reads them; a second copy would be a second thing to
+  drift. `tests/test_beam_deploy_config.py` holds it against both sides: every queue in
+  `engine/beam_app.py` has exactly one entry with the same name and app, every
+  `HIDEVIDEO_BEAM_URL_*` in `go/internal/config/config.go` has exactly one entry, and the secrets
+  and volumes the runbook tells an operator to create are the ones the worker declares. Fifteen
+  checks, each verified by making the mutation it exists to catch.
+
+  **`deploy.sh` changes to the repository root before it does anything**, and that is the one
+  correctness check in the directory rather than a convenience. Beam serialises an `on_start` hook
+  as a module path relative to the deploy-time working directory, so a deploy run from
+  `deploy/beam/` produces containers that cannot resolve their own readiness gate — and it fails
+  at the first cold start, not at deploy time. It also checks the seven secrets exist *before* the
+  first image is built, because a queue with none deploys perfectly and then fails every task on
+  its first line, and finding that out at the end costs six image builds.
+
+  It strips the `-vN` label off the invoke URL it prints. A deployment answers at both the
+  versioned URL and a versionless one that always resolves to the latest; pinning the first means
+  the next deploy lands, reports success, and changes nothing about what is actually invoked.
+
+  **The runbook is written from the research pass rather than from a terminal** — nothing here has
+  been run, and it says so. What it adds beyond the commands is the part that will not be obvious
+  at 2am: that `HIDEVIDEO_INTERNAL_API_TOKEN` failing to match is invisible from the worker side,
+  that promoting a model release is two steps in one order, that there is no health field for
+  "which pools can I reach" because an unreachable pool is a pending job rather than an unready
+  app, and that `retries=3` does not mean what it looks like — Beam only retries the exception
+  types listed in `retry_for`, which no queue sets, so the Go reconciler is the actual backstop.
+  That last one is a finding from the deploy research that nobody had actioned; it is recorded
+  here rather than fixed, because the fix belongs with someone who can watch a real queue.
+
+  **The CI job is `workers`, and it is skipped by default.** It runs after the migration and
+  before the Fly rollout — the control plane is the thing that dispatches, so it should not be
+  newer than what it dispatches to — and `deploy` guards on `needs.workers.result != 'failure'`
+  rather than on success, because a skipped dependency would otherwise skip the rollout too.
+
 - **What is left.** Kept current deliberately: the bullet that used to sit here still said there
   was no `fly.toml` and no Cloudflare project, and still listed batch upload, the routing screen,
   the service-worker kill-switch, `_StaticModelRepository` and the `clientIP` gap as open. All of
   those had closed.
 
   **Nothing is deployed.** Still the largest gap, and now the narrowest description of it: the
-  configuration exists for the Go app and for the edge, and no Fly app has been created, no Worker
+  configuration now exists for all three tiers, and no Fly app has been created, no Worker
   published, no Beam app deployed, and no account set up for any of the three. Every "verified
   live" in this log means the local compose stack behind `deploy/local-edge`, which is a real
   exercise of the code and no evidence at all about Beam cold starts, GPU-seconds, Fly's
   networking or Cloudflare's routing.
 
-  **Beam is the tier with no deploy path at all.** `deploy/beam/` does not exist,
-  `.github/workflows/deploy.yml` has `migrate`, `deploy` and `edge` jobs and no Beam job, and the
-  `beam secret create` invocations live in a comment in `engine/beam_app.py`. `docs/deployment.md`
-  does not exist either. Two images now have to be built and deployed per profile change, which is
-  the thing most worth automating before the first release rather than after it.
+  **The Beam deploy path is written and unproven.** `deploy/beam/` carries the runbook, the
+  manifest and the script, and `.github/workflows/deploy.yml` has a `workers` job — see the entry
+  above. What is unverified is one step of it: whether `beam deploy` imports the module locally,
+  which decides whether the runner that publishes a worker needs torch installed. The first deploy
+  settles it, and the CI job assumes the expensive answer. `docs/deployment.md` — the one document
+  that would tie the three runbooks together — still does not exist.
 
   **Three settings that are empty or absent, each breaking something quietly.**
   `HIDEVIDEO_TRUSTED_PROXIES` is implemented, validated, fatal-on-typo — and set nowhere: not in
