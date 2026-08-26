@@ -22,6 +22,13 @@ jobs:
           cache: pip
       - name: Install application
         run: python -m pip install -r requirements.txt
+      # A second manifest, because pytest is not an application dependency and
+      # requirements.txt is what the container installs. Without this the step
+      # below answered "No module named pytest" — a job that existed, was
+      # asserted on by tests/test_dependency_contract.py, and had never run a
+      # single test.
+      - name: Install what the suite needs
+        run: python -m pip install -r requirements-tests.txt
       - name: Run test suite
         run: python -m pytest -q
 

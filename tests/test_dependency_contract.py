@@ -77,6 +77,53 @@ class DependencyContractTests(unittest.TestCase):
         self.assertIn("dependency-audit", jobs)
         self.assertIn("container-build", jobs)
 
+    def test_the_tests_job_can_actually_run_the_suite(self):
+        """Asserting the job exists is not the same as asserting it works.
+
+        The check above has passed since the day it was written while the job it
+        names could not run a single test: the suite is driven by pytest, six
+        modules use pytest's own API, and pytest is deliberately not an
+        application dependency — so `python -m pytest` answered "No module named
+        pytest" on every run. This pins the second manifest and the step that
+        installs it together with the step that needs them.
+        """
+        manifest = ROOT / "requirements-tests.txt"
+        self.assertTrue(manifest.exists(), "requirements-tests.txt is missing")
+        pins = {
+            line.split("==", 1)[0].strip().lower()
+            for line in manifest.read_text(encoding="utf-8").splitlines()
+            if "==" in line and not line.lstrip().startswith("#")
+        }
+        self.assertIn("pytest", pins, "the test manifest does not pin pytest")
+
+        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+        commands = " ".join(
+            step.get("run", "") for step in workflow["jobs"]["tests"]["steps"]
+        )
+        self.assertIn("requirements-tests.txt", commands,
+                      "the tests job never installs the manifest the runner needs")
+        self.assertIn("pytest", commands, "the tests job no longer runs the suite")
+
+    def test_the_review_tooling_pins_a_release_that_exists(self):
+        """A version that was never published is the one dependency mistake
+        nothing local catches, because nothing local installs it. This does not
+        reach the network either — it pins the major version the script is
+        written against, so an 0.x pin (a different, incompatible API) or an
+        obviously invented minor cannot pass unnoticed."""
+        manifest = ROOT / "scripts" / "ci" / "requirements.txt"
+        pins = {
+            line.split("==", 1)[0].strip().lower(): line.split("==", 1)[1].strip()
+            for line in manifest.read_text(encoding="utf-8").splitlines()
+            if "==" in line and not line.lstrip().startswith("#")
+        }
+        self.assertIn("anthropic", pins)
+        major = pins["anthropic"].split(".", 1)[0]
+        self.assertEqual(
+            major, "1",
+            "scripts/ci/tiered_review.py is written for the 1.x SDK — it uses "
+            "output_config and adaptive thinking, and 0.x has neither",
+        )
+
     def test_dependabot_tracks_python_docker_and_actions(self):
         config_path = ROOT / ".github" / "dependabot.yml"
         self.assertTrue(config_path.exists())

@@ -4,4 +4,9 @@
 # serves traffic has no reason to carry an LLM SDK, and tests/test_dependency_contract.py
 # treats that file as the application's contract. Nothing in backend/, engine/ or
 # go/ imports anything from here.
-anthropic==1.4.0
+# The pin was `1.4.0`, which has never existed: the newest release on PyPI is
+# 1.0.0, so every run of this workflow died on `pip install` before it could
+# route anything. A version invented rather than read is the one dependency
+# mistake that no amount of local testing catches, because nothing local
+# installs it.
+anthropic==1.0.0
