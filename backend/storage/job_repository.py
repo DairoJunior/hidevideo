@@ -1,5 +1,6 @@
 """PostgreSQL job, progress, event, and result persistence."""
 
+import os
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -53,10 +54,30 @@ def _timestamp(value):
     return value.timestamp() if value else None
 
 
+# What `save()` stamps on a job it moves to `processing`.
+#
+# This path is the in-process one — the CLI and the desktop bundle, which run
+# the pipeline in the same process that owns the job. A distributed worker never
+# reaches it: since `8e892e9` those go through the lease-guarded statements in
+# `backend/workers/lease.py` and write their real claimed id.
+#
+# It used to stamp `"gpu-primary"` unconditionally, which was issue "c" on the
+# original risk list. That is not a neutral placeholder: it names a worker that
+# is not running the job, and the admin queue view reads this column, so a
+# desktop run showed up as the GPU box being busy. `HIDEVIDEO_WORKER_ID` is the
+# same override the Beam handlers honour.
+DEFAULT_INPROCESS_WORKER_ID = "in-process"
+
+
 class PostgresJobRepository:
-    def __init__(self, database, retention_hours=24):
+    def __init__(self, database, retention_hours=24, worker_id=None):
         self.database = database
         self.retention = timedelta(hours=retention_hours)
+        self.worker_id = (
+            worker_id
+            or os.environ.get("HIDEVIDEO_WORKER_ID")
+            or DEFAULT_INPROCESS_WORKER_ID
+        )
 
     def _load(self, row):
         if not row:
@@ -151,7 +172,7 @@ class PostgresJobRepository:
                 jobs.c.state, jobs.c.progress_percent, jobs.c.started_at
             ).where(jobs.c.id == job_uuid)).mappings().one()
             if job.status == JobStatus.PROCESSING:
-                values.update(worker_id="gpu-primary", lease_expires_at=now + timedelta(minutes=5))
+                values.update(worker_id=self.worker_id, lease_expires_at=now + timedelta(minutes=5))
                 if previous["started_at"] is None:
                     values["started_at"] = now
             session.execute(update(jobs).where(jobs.c.id == job_uuid).values(**values))

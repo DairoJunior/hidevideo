@@ -1,5 +1,7 @@
+import os
 import unittest
 from datetime import datetime, timezone
+from unittest import mock
 
 from sqlalchemy.dialects import postgresql
 
@@ -78,3 +80,47 @@ class WorkerLeaseSqlTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InProcessWorkerIdTests(unittest.TestCase):
+    """Issue "c" from the original risk list, the in-process half.
+
+    ``save()`` used to stamp ``worker_id = "gpu-primary"`` on every job it moved
+    to ``processing``. The distributed half closed in ``8e892e9`` — those
+    workers go through the lease statements and write their real claimed id —
+    but the CLI and the desktop bundle still reach ``save()``, and naming a GPU
+    worker that is not running the job is not a neutral placeholder: the admin
+    queue view reads this column, so a desktop run showed the GPU box as busy.
+    """
+
+    def test_default_is_honest_about_running_in_process(self):
+        from backend.storage.job_repository import (
+            DEFAULT_INPROCESS_WORKER_ID,
+            PostgresJobRepository,
+        )
+
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("HIDEVIDEO_WORKER_ID", None)
+            repository = PostgresJobRepository(database=None)
+
+        self.assertEqual(repository.worker_id, DEFAULT_INPROCESS_WORKER_ID)
+        self.assertNotEqual(repository.worker_id, "gpu-primary")
+
+    def test_the_environment_overrides_it(self):
+        """The same variable the Beam handlers honour, so one convention covers
+        every worker that can write this column."""
+        from backend.storage.job_repository import PostgresJobRepository
+
+        with mock.patch.dict(os.environ, {"HIDEVIDEO_WORKER_ID": "desktop-mateus"}):
+            self.assertEqual(
+                PostgresJobRepository(database=None).worker_id, "desktop-mateus"
+            )
+
+    def test_an_explicit_argument_wins_over_the_environment(self):
+        from backend.storage.job_repository import PostgresJobRepository
+
+        with mock.patch.dict(os.environ, {"HIDEVIDEO_WORKER_ID": "from-env"}):
+            self.assertEqual(
+                PostgresJobRepository(database=None, worker_id="explicit").worker_id,
+                "explicit",
+            )
