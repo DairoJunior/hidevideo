@@ -1,0 +1,839 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Bringing HideVideo up from nothing: five services, the order they have to start in, the values that must match across them, and how to tell whether it worked.">
+<title>Bringing HideVideo Up</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500&amp;display=swap">
+
+<style>
+  /* Tokens are this repository's existing set, from
+     docs/architecture/phase0-queue-and-dispatch.html. An operator moving
+     between "how it works" and "how to bring it up" should not cross a visual
+     boundary, so the two documents share one system; --well is the only
+     addition, for the command blocks this one needs and that one does not. */
+  :root {
+    --bg: #f6f7f9;
+    --surface: #ffffff;
+    --well: #eef1f4;
+    --ink: #111820;
+    --ink-dim: #5a6673;
+    --rule: #d8dde4;
+    --rule-soft: #e7eaef;
+    --legacy: #9a5b08;
+    --target: #0b7c7c;
+    --flag: #a3341f;
+
+    --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+    --body: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0d1116;
+      --surface: #141a21;
+      --well: #10161c;
+      --ink: #e4e9ef;
+      --ink-dim: #8e9aa8;
+      --rule: #242c36;
+      --rule-soft: #1c232b;
+      --legacy: #e0a44e;
+      --target: #43cfc6;
+      --flag: #ea7a5f;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --bg: #0d1116;
+    --surface: #141a21;
+    --well: #10161c;
+    --ink: #e4e9ef;
+    --ink-dim: #8e9aa8;
+    --rule: #242c36;
+    --rule-soft: #1c232b;
+    --legacy: #e0a44e;
+    --target: #43cfc6;
+    --flag: #ea7a5f;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--body);
+    font-size: 16px;
+    line-height: 1.62;
+    margin: 0;
+    padding: 0 24px 96px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap { max-width: 940px; margin: 0 auto; }
+
+  /* ---------- masthead ---------- */
+
+  header.masthead {
+    padding: 72px 0 32px;
+    border-bottom: 1px solid var(--rule);
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+    color: var(--ink-dim);
+    margin: 0;
+  }
+
+  h1 {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: clamp(2.1rem, 5.6vw, 3.15rem);
+    line-height: 1.04;
+    letter-spacing: -0.022em;
+    text-wrap: balance;
+    margin: 0;
+    max-width: 22ch;
+  }
+
+  .standfirst { font-size: 1.075rem; color: var(--ink-dim); max-width: 64ch; margin: 0; }
+
+  .statusline {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 28px;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: var(--ink-dim);
+    margin: 6px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .statusline b { color: var(--ink); font-weight: 500; }
+
+  /* ---------- sections ---------- */
+
+  section {
+    padding: 44px 0 8px;
+    border-bottom: 1px solid var(--rule-soft);
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  section:last-of-type { border-bottom: none; }
+
+  h2 {
+    font-family: var(--display);
+    font-weight: 600;
+    font-size: 1.42rem;
+    letter-spacing: -0.012em;
+    line-height: 1.22;
+    text-wrap: balance;
+    margin: 0;
+    max-width: 34ch;
+  }
+
+  p { margin: 0; max-width: 68ch; }
+  p + p { margin-top: -4px; }
+
+  code {
+    font-family: var(--mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    border: 1px solid var(--rule-soft);
+    border-radius: 3px;
+    padding: 0.08em 0.32em;
+  }
+
+  em.term { font-style: normal; color: var(--target); font-weight: 500; }
+  em.was  { font-style: normal; color: var(--legacy); font-weight: 500; }
+
+  /* ---------- figure ---------- */
+
+  figure { margin: 6px 0 0; display: flex; flex-direction: column; gap: 12px; }
+
+  .plate {
+    overflow-x: auto;
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    padding: 20px 18px;
+  }
+  .plate svg { display: block; width: 100%; min-width: 640px; max-width: 100%; height: auto; }
+
+  figcaption { font-size: 0.9rem; color: var(--ink-dim); max-width: 70ch; }
+  figcaption b { color: var(--ink); font-weight: 500; }
+
+  .n-label { font-family: var(--body); font-size: 13px; font-weight: 500; }
+  .n-sub   { font-family: var(--mono); font-size: 10.5px; }
+  .a-label { font-family: var(--mono); font-size: 10.5px; }
+
+  /* ---------- the ordered walkthrough ----------
+     Numbered because the order is the content: each tier needs the one before
+     it to exist, and doing them in another order produces a system that looks
+     deployed and is not. */
+
+  ol.steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 1px; background: var(--rule-soft); border: 1px solid var(--rule-soft); border-radius: 4px; overflow: hidden; }
+
+  li.step {
+    background: var(--surface);
+    display: grid;
+    grid-template-columns: 52px 1fr;
+    gap: 0 18px;
+    padding: 20px 20px 22px;
+  }
+
+  .step .ord {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    color: var(--target);
+    padding-top: 3px;
+    font-variant-numeric: tabular-nums;
+  }
+  .step .body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .step h3 {
+    font-family: var(--display);
+    font-weight: 600;
+    font-size: 1.06rem;
+    letter-spacing: -0.008em;
+    margin: 0;
+    text-wrap: balance;
+  }
+  .step p { font-size: 0.945rem; }
+  .step .where {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--ink-dim);
+  }
+
+  pre.cmd {
+    margin: 0;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.62;
+    background: var(--well);
+    border: 1px solid var(--rule-soft);
+    border-radius: 4px;
+    padding: 12px 14px;
+    overflow-x: auto;
+    color: var(--ink);
+  }
+  pre.cmd .c { color: var(--ink-dim); }
+
+  /* ---------- the matched pairs ---------- */
+
+  .pairs { display: flex; flex-direction: column; gap: 1px; background: var(--rule-soft); border: 1px solid var(--rule-soft); border-radius: 4px; overflow: hidden; }
+  .pair { background: var(--surface); padding: 15px 18px; display: flex; flex-direction: column; gap: 8px; }
+  .pair .join { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .pair .chip {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--ink);
+    background: var(--well);
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+    padding: 3px 8px;
+  }
+  .pair .eq { font-family: var(--mono); font-size: 11px; color: var(--target); letter-spacing: 0.06em; }
+  .pair .breaks { font-size: 0.9rem; color: var(--flag); max-width: 74ch; }
+  .pair .breaks b { color: var(--flag); font-weight: 500; }
+
+  /* ---------- tables ---------- */
+
+  .scroll { overflow-x: auto; border: 1px solid var(--rule-soft); border-radius: 4px; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.9rem; background: var(--surface); }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--rule-soft); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  th {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ink-dim);
+    white-space: nowrap;
+  }
+  td.mono { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
+  td.num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+
+  /* ---------- checks ---------- */
+
+  .checks { display: flex; flex-direction: column; gap: 1px; background: var(--rule-soft); border: 1px solid var(--rule-soft); border-radius: 4px; overflow: hidden; }
+  .check { background: var(--surface); padding: 16px 18px; display: flex; flex-direction: column; gap: 9px; }
+  .check h3 { font-family: var(--body); font-size: 0.955rem; font-weight: 500; margin: 0; }
+  .check .verdict { font-size: 0.885rem; color: var(--ink-dim); max-width: 72ch; }
+  .check .verdict .good { color: var(--target); font-family: var(--mono); font-size: 0.95em; }
+  .check .verdict .bad  { color: var(--flag);  font-family: var(--mono); font-size: 0.95em; }
+
+  /* ---------- notes ---------- */
+
+  ul.notes { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; }
+  ul.notes > li { display: grid; grid-template-columns: 15px 1fr; gap: 12px; max-width: 72ch; font-size: 0.955rem; }
+  ul.notes > li::before { content: ""; width: 7px; height: 7px; margin-top: 9px; border: 1px solid currentColor; color: var(--ink-dim); }
+  li.open::before { background: var(--flag); border-color: var(--flag); color: var(--flag); }
+  li.done::before { background: var(--target); border-color: var(--target); color: var(--target); }
+
+  .reading { display: flex; flex-direction: column; gap: 7px; font-size: 0.945rem; }
+  .reading .f { font-family: var(--mono); font-size: 12px; }
+
+  a { color: var(--target); text-underline-offset: 2px; }
+  a:focus-visible, .plate:focus-visible { outline: 2px solid var(--target); outline-offset: 3px; }
+
+  @media (max-width: 640px) {
+    header.masthead { padding-top: 48px; }
+    body { padding: 0 18px 64px; }
+    li.step { grid-template-columns: 1fr; gap: 8px; }
+  }
+</style>
+
+<div class="wrap">
+
+  <header class="masthead">
+    <p class="eyebrow">HideVideo · deployment · first run</p>
+    <h1>Bringing HideVideo Up</h1>
+    <p class="standfirst">
+      Five services, three platforms, and an order they have to start in. This is the walkthrough:
+      what to create, what to type, which values have to match across tiers, and how to tell
+      whether it worked. The detail for each tier lives in that tier's own runbook; what lives
+      here is the seam between them.
+    </p>
+    <ul class="statusline">
+      <li>tiers <b>3</b> · services <b>5</b></li>
+      <li>idle cost <b>~$28–35/mo</b></li>
+      <li>deployed so far <b>nothing</b></li>
+    </ul>
+  </header>
+
+  <section>
+    <p class="eyebrow">Before anything</p>
+    <h2>Nothing here has been run</h2>
+    <p>
+      There is no Fly app, no Cloudflare Worker, no Beam deployment and no account for any of the
+      three. Every command below comes from the platforms' own documentation and, where it
+      mattered, from the CLIs and SDKs installed locally — not from a terminal that executed it
+      against production. Treat a surprise as new information about the platform rather than as
+      your mistake, and write down what it was.
+    </p>
+    <p>
+      What <em class="term">is</em> proven is the configuration: the repository's own checks read
+      the manifests against the code they configure, and CI is green. That means the values agree
+      with each other. It does not mean they are the right values for your accounts.
+    </p>
+  </section>
+
+  <!-- ================= FIG 1 ================= -->
+  <section>
+    <p class="eyebrow">The shape of it</p>
+    <h2>Who holds which credential</h2>
+    <p>
+      The deployment is easiest to reason about by credential rather than by request. Two tiers
+      hold none at all; one holds nearly everything; and the workers hold the bucket but
+      <em class="term">not the database</em> — which is the property the whole architecture is
+      arranged around.
+    </p>
+
+    <figure>
+      <div class="plate" tabindex="0">
+        <svg viewBox="0 0 880 320" role="img"
+             aria-label="The Cloudflare Worker holds no credential and proxies to the Go control plane on Fly, which holds the database, bucket, auth and worker secrets and reaches Supabase and R2. The Beam workers hold the bucket credentials and the callback token, reach R2, and report back to the control plane over HTTP. The workers have no path to Postgres at all, drawn as a struck dashed line.">
+
+          <!-- edge -->
+          <rect x="30" y="52" width="170" height="62" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
+          <text class="n-label" x="115" y="78" text-anchor="middle" fill="var(--ink)">Cloudflare Worker</text>
+          <text class="n-sub" x="115" y="95" text-anchor="middle" fill="var(--ink-dim)">SPA + proxy · no secret</text>
+
+          <!-- control plane -->
+          <g style="color: var(--target)">
+            <rect x="258" y="52" width="210" height="62" rx="3" fill="none" stroke="currentColor" stroke-width="2"/>
+            <text class="n-label" x="363" y="78" text-anchor="middle" fill="var(--ink)">Go control plane · Fly</text>
+            <text class="n-sub" x="363" y="95" text-anchor="middle" fill="currentColor">holds eleven secrets</text>
+          </g>
+
+          <!-- data tier -->
+          <rect x="680" y="26" width="170" height="54" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
+          <text class="n-label" x="765" y="48" text-anchor="middle" fill="var(--ink)">Supabase</text>
+          <text class="n-sub" x="765" y="65" text-anchor="middle" fill="var(--ink-dim)">the ledger</text>
+
+          <rect x="680" y="120" width="170" height="54" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
+          <text class="n-label" x="765" y="142" text-anchor="middle" fill="var(--ink)">R2</text>
+          <text class="n-sub" x="765" y="159" text-anchor="middle" fill="var(--ink-dim)">every byte of media</text>
+
+          <!-- workers -->
+          <g style="color: var(--target)">
+            <rect x="258" y="216" width="210" height="62" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <text class="n-label" x="363" y="242" text-anchor="middle" fill="var(--ink)">Beam workers · six</text>
+            <text class="n-sub" x="363" y="259" text-anchor="middle" fill="currentColor">bucket + callback token</text>
+          </g>
+
+          <!-- edge -> control plane -->
+          <line x1="200" y1="83" x2="249" y2="83" stroke="var(--ink-dim)" stroke-width="1.5"/>
+          <polygon points="257,83 248,78.5 248,87.5" fill="var(--ink-dim)"/>
+          <text class="a-label" x="224" y="74" text-anchor="middle" fill="var(--ink-dim)">/api</text>
+
+          <!-- control plane -> supabase -->
+          <path d="M468 74 L671 53" fill="none" stroke="var(--target)" stroke-width="1.5"/>
+          <polygon points="679,52 669,49 670,58" fill="var(--target)"/>
+          <text class="a-label" x="566" y="53" text-anchor="middle" fill="var(--target)">sole writer</text>
+
+          <!-- control plane -> r2 -->
+          <path d="M468 96 L671 140" fill="none" stroke="var(--target)" stroke-width="1.5"/>
+          <polygon points="679,142 670,136 668,145" fill="var(--target)"/>
+          <text class="a-label" x="566" y="132" text-anchor="middle" fill="var(--target)">signs URLs</text>
+
+          <!-- workers -> r2 -->
+          <path d="M468 240 L640 170" fill="none" stroke="var(--target)" stroke-width="1.5"/>
+          <polygon points="648,167 638,165 641,174" fill="var(--target)"/>
+          <text class="a-label" x="690" y="228" text-anchor="middle" fill="var(--target)">reads and writes media</text>
+
+          <!-- workers -> control plane : callbacks -->
+          <line x1="363" y1="216" x2="363" y2="123" stroke="var(--target)" stroke-width="1.5"/>
+          <polygon points="363,115 358.5,124 367.5,124" fill="var(--target)"/>
+          <text class="a-label" x="374" y="170" fill="var(--target)">/internal/* · shared secret</text>
+
+          <!-- workers -> postgres : the line that does not exist -->
+          <line x1="468" y1="262" x2="660" y2="262" stroke="var(--flag)" stroke-width="1.5" stroke-dasharray="5 4"/>
+          <polygon points="668,262 659,257.5 659,266.5" fill="var(--flag)" opacity="0.4"/>
+          <line x1="557" y1="255" x2="571" y2="269" stroke="var(--flag)" stroke-width="1.8"/>
+          <line x1="571" y1="255" x2="557" y2="269" stroke="var(--flag)" stroke-width="1.8"/>
+          <text class="n-sub" x="676" y="266" fill="var(--flag)">Postgres</text>
+          <text class="a-label" x="556" y="290" text-anchor="middle" fill="var(--flag)">no database credential, by design</text>
+        </svg>
+      </div>
+      <figcaption>
+        The struck line is the design decision, not an omission. A worker that could reach Postgres
+        would be a scale-to-zero pool able to exhaust Supabase's connection budget, and a
+        compromised container able to write job state. Instead every worker result arrives as an
+        HTTP callback to <code>/internal/*</code> authenticated by one shared secret — which is why
+        that secret appears twice in the next section, and why those routes are never published at
+        the edge.
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- ================= THE ORDER ================= -->
+  <section>
+    <p class="eyebrow">Setup, in order</p>
+    <h2>Each tier needs the one before it</h2>
+    <p>
+      The numbering is the content. Doing these in another order does not fail loudly — it produces
+      a deployment that looks finished and does not work, which is a worse afternoon than an error
+      message. Step 1 exists because of a dependency that looks circular and is not.
+    </p>
+
+    <ol class="steps">
+      <li class="step">
+        <span class="ord">01</span>
+        <div class="body">
+          <span class="where">Fly · no deploy yet</span>
+          <h3>Create the app without deploying to it</h3>
+          <p>
+            The workers need the API's hostname and the control plane needs the workers' invoke
+            URLs, which reads like a loop. It is not: <code>fly apps create</code> decides the
+            hostname long before anything runs on it, and that opens the circle.
+          </p>
+          <pre class="cmd">fly apps create hidevideo-api      <span class="c"># must match `app` in fly.toml</span></pre>
+        </div>
+      </li>
+
+      <li class="step">
+        <span class="ord">02</span>
+        <div class="body">
+          <span class="where">Supabase · Cloudflare R2</span>
+          <h3>Bring up the data tier</h3>
+          <p>
+            The Postgres project and the bucket, plus the bucket's CORS from
+            <code>deploy/r2-cors-production.json</code>. Everything above them reads or writes
+            them, and they are the only two tiers holding state worth protecting. Take the pooler
+            DSN in <em class="term">session</em> mode on port 5432 — not 6543, which is the one
+            configuration mistake in this deployment that produces a wrong answer instead of an
+            error.
+          </p>
+        </div>
+      </li>
+
+      <li class="step">
+        <span class="ord">03</span>
+        <div class="body">
+          <span class="where">GitHub Actions · the production environment</span>
+          <h3>Set the secrets</h3>
+          <p>
+            Five for the deploy workflow, then the per-tier values through each platform's own
+            CLI. Nothing in the repository writes a secret; the next section is the list of the
+            ones that have to agree with each other.
+          </p>
+          <pre class="cmd">MIGRATION_DATABASE_URL   <span class="c"># Alembic, session-mode DSN</span>
+FLY_API_TOKEN            <span class="c"># the rollout</span>
+BEAM_TOKEN               <span class="c"># deploys the workers, and invokes them</span>
+CLOUDFLARE_API_TOKEN     <span class="c"># Workers Scripts + Routes, edit</span>
+CLOUDFLARE_ACCOUNT_ID    <span class="c"># also builds the SPA's bucket origin</span></pre>
+        </div>
+      </li>
+
+      <li class="step">
+        <span class="ord">04</span>
+        <div class="body">
+          <span class="where">Alembic, from CI or a laptop</span>
+          <h3>Migrate, before any binary that expects the new schema</h3>
+          <p>
+            Both stacks fail closed on a revision they do not accept, and the gate asks for
+            <em class="term">at least</em> — so migrating first is always safe and deploying first
+            is a window. Keep migrations additive; that condition is what makes rollback possible
+            at all, and it is written up in the Fly runbook.
+          </p>
+        </div>
+      </li>
+
+      <li class="step">
+        <span class="ord">05</span>
+        <div class="body">
+          <span class="where">Beam · from the repository root</span>
+          <h3>Deploy the six workers</h3>
+          <p>
+            Before the control plane, because the control plane is the thing that dispatches: a
+            new binary in front of the previous worker build is a window where jobs run against
+            code nobody meant to ship. Run it from the root and let the script do it — the working
+            directory is baked into every readiness hook's module path, and getting it wrong
+            fails at the first cold start rather than at deploy time.
+          </p>
+          <pre class="cmd">deploy/beam/deploy.sh --print   <span class="c"># the plan, no network</span>
+deploy/beam/deploy.sh           <span class="c"># all six, then prints the wiring</span></pre>
+        </div>
+      </li>
+
+      <li class="step">
+        <span class="ord">06</span>
+        <div class="body">
+          <span class="where">Fly</span>
+          <h3>Deploy the control plane, with the worker URLs</h3>
+          <p>
+            The script above prints one <code>fly secrets set</code> line carrying all six invoke
+            URLs. Store the <em class="term">root</em> URL of each, with no <code>-vN</code> — the
+            root always resolves to a deployment's latest version, so redeploying a worker needs
+            no secret change. Pin a version and the next deploy will land, report success, and
+            change nothing about what is actually invoked.
+          </p>
+          <pre class="cmd">flyctl deploy ./go --config ../fly.toml --remote-only</pre>
+          <p>
+            Not <code>flyctl deploy</code> from the root: that builds the <em class="was">Python
+            monolith's</em> Dockerfile and ships it as the control plane, and it would pass the
+            liveness check, because FastAPI serves that path too.
+          </p>
+        </div>
+      </li>
+
+      <li class="step">
+        <span class="ord">07</span>
+        <div class="body">
+          <span class="where">Cloudflare</span>
+          <h3>Publish the edge, last</h3>
+          <p>
+            The SPA it serves calls the API that step 6 just moved, so publishing it first puts a
+            build in front of users that talks to an API which has not caught up. One Worker
+            serves the static export and proxies only <code>/api/*</code> and <code>/ws/*</code>;
+            everything it does not name is answered from the asset layer and never reaches an
+            origin, which is what keeps the worker callbacks off the public hostname.
+          </p>
+          <pre class="cmd">npx wrangler@^4.34.0 deploy --config deploy/cloudflare/wrangler.toml</pre>
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <!-- ================= THE PAIRS ================= -->
+  <section>
+    <p class="eyebrow">The part no runbook can hold</p>
+    <h2>Values that live in two places and must match</h2>
+    <p>
+      Each tier's runbook is complete about its own side and silent about the others. These are
+      the values that span them — and what they have in common is that
+      <em class="term">nothing raises</em> when they disagree. The five below are the expensive
+      ones; the table after it is all of them.
+    </p>
+
+    <div class="pairs">
+      <div class="pair">
+        <div class="join">
+          <span class="chip">Fly · HIDEVIDEO_INTERNAL_API_TOKEN</span>
+          <span class="eq">must equal</span>
+          <span class="chip">Beam · HIDEVIDEO_INTERNAL_API_TOKEN</span>
+        </div>
+        <p class="breaks">
+          <b>Every job runs to completion, bills for its GPU, and reports nothing.</b> Every
+          callback is a 401, the reconciler re-dispatches, and it happens again. Invisible from
+          the worker's side, which sees an HTTP error with no reason in it.
+        </p>
+      </div>
+
+      <div class="pair">
+        <div class="join">
+          <span class="chip">Fly · AUTH_SECRET_KEY</span>
+          <span class="eq">must equal</span>
+          <span class="chip">the FastAPI monolith's</span>
+        </div>
+        <p class="breaks">
+          <b>Sessions stop being interchangeable</b> — signed in on one stack, signed out by the
+          other. A <em>fresh</em> value here logs out every user everywhere, because both stacks
+          sign session tokens with it.
+        </p>
+      </div>
+
+      <div class="pair">
+        <div class="join">
+          <span class="chip">Beam · HIDEVIDEO_API_BASE_URL</span>
+          <span class="eq">must be</span>
+          <span class="chip">the *.fly.dev hostname</span>
+        </div>
+        <p class="breaks">
+          <b>Not the public one.</b> The callbacks live under <code>/internal/*</code>, which the
+          edge deliberately does not route — so a worker pointed at the public hostname collects
+          Cloudflare's 404 page for every result it reports.
+        </p>
+      </div>
+
+      <div class="pair">
+        <div class="join">
+          <span class="chip">Fly · R2_ENDPOINT_URL</span>
+          <span class="eq">must equal</span>
+          <span class="chip">the SPA build's HIDEVIDEO_BUCKET_ORIGIN</span>
+        </div>
+        <p class="breaks">
+          <b>Uploads and previews are blocked in the browser</b> while every server-side check
+          passes. That origin becomes the bucket entry in the built Content-Security-Policy, and
+          the browser PUTs upload parts straight to it. The deploy workflow derives it from the
+          Cloudflare account id for exactly this reason.
+        </p>
+      </div>
+
+      <div class="pair">
+        <div class="join">
+          <span class="chip">the admin panel's active release</span>
+          <span class="eq">must equal</span>
+          <span class="chip">Beam · HIDEVIDEO_MODEL_RELEASE</span>
+        </div>
+        <p class="breaks">
+          <b>Every gated pool refuses to serve</b> with <code>active_release_mismatch</code>.
+          Promote in the panel first, then update the secret and redeploy the three gated pools —
+          the other order leaves the fleet down until the panel catches up.
+        </p>
+      </div>
+    </div>
+
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr><th>Value</th><th>Lives in</th><th>And in</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="mono">HIDEVIDEO_INTERNAL_API_TOKEN</td><td>Fly secret</td><td>Beam secret</td></tr>
+          <tr><td class="mono">AUTH_SECRET_KEY</td><td>Fly secret</td><td>the monolith's environment</td></tr>
+          <tr><td class="mono">TOTP_ENCRYPTION_KEY</td><td>Fly secret</td><td>the monolith's environment</td></tr>
+          <tr><td class="mono">HIDEVIDEO_API_BASE_URL</td><td>Beam secret</td><td><code>fly apps create</code>'s hostname</td></tr>
+          <tr><td class="mono">HIDEVIDEO_BEAM_URL_*</td><td>six Fly secrets</td><td><code>deployments.py</code>'s six names</td></tr>
+          <tr><td class="mono">HIDEVIDEO_BEAM_TOKEN</td><td>Fly secret</td><td>the Beam workspace token</td></tr>
+          <tr><td class="mono">R2_* (four)</td><td>Fly secrets</td><td>Beam secrets</td></tr>
+          <tr><td class="mono">HIDEVIDEO_BUCKET_ORIGIN</td><td>the SPA build</td><td>Fly's <code>R2_ENDPOINT_URL</code></td></tr>
+          <tr><td class="mono">ADVERSARIAL_VIDEO_ALLOWED_ORIGINS</td><td><code>fly.toml</code></td><td><code>wrangler.toml</code>'s route</td></tr>
+          <tr><td class="mono">HIDEVIDEO_MODEL_RELEASE</td><td>Beam secret</td><td><code>model_releases</code>, promoted</td></tr>
+          <tr><td class="mono">HIDEVIDEO_TRUSTED_PROXIES</td><td><code>fly.toml</code></td><td>Cloudflare's ranges + Fly's private one</td></tr>
+          <tr><td class="mono">the Alembic revision</td><td>the database</td><td>the binary's expected revision</td></tr>
+          <tr><td class="mono">PYTHON_ORIGIN</td><td><code>wrangler.toml</code></td><td>wherever the monolith runs</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ================= VERIFY ================= -->
+  <section>
+    <p class="eyebrow">Afterwards</p>
+    <h2>Four checks, in this order</h2>
+    <p>
+      Each answer makes the next one meaningful. None of them is the real test, which is at the
+      bottom.
+    </p>
+
+    <div class="checks">
+      <div class="check">
+        <h3>The control plane is serving, not merely running</h3>
+        <pre class="cmd">curl -s https://hidevideo-api.fly.dev/health/ready</pre>
+        <p class="verdict">
+          <span class="good">ready:true</span> — the schema is accepted.
+          <span class="good">direct_r2_upload:true</span> — the R2 secrets landed and the upload
+          routes are mounted; <span class="bad">false</span> means a missing <code>R2_*</code>,
+          which does not error and does not stop the boot, it just quietly serves no uploads.
+          <span class="good">desktop_pairing:false</span> is expected while that flag is
+          <code>0</code>.
+        </p>
+      </div>
+
+      <div class="check">
+        <h3>It knows where the workers are</h3>
+        <pre class="cmd">fly logs --app hidevideo-api | grep "dispatching to the task queue"</pre>
+        <p class="verdict">
+          Six targets: <span class="good">cpu, cuda, whisper, validate, media-cpu,
+          media-cuda</span>. There is no health field for this, because an unreachable pool is not
+          an unready app — it is one module's jobs sitting in <code>pending</code> forever while
+          every other module works.
+        </p>
+      </div>
+
+      <div class="check">
+        <h3>The edge serves both halves, and withholds the third</h3>
+        <pre class="cmd">curl -sI https://hidevideo.pro/ | head -1
+curl -so /dev/null -w '%{http_code}\n' https://hidevideo.pro/api/config-schema
+curl -so /dev/null -w '%{http_code}\n' -X POST \
+  https://hidevideo.pro/internal/workers/probe/models</pre>
+        <p class="verdict">
+          <span class="good">200</span>, then <span class="good">401</span> — the proxy ran and Go
+          answered; a <span class="bad">404</span> there means the asset layer answered and the
+          proxy never ran. Then <span class="good">404</span> — the callbacks did
+          <em>not</em> become public. Anything else on the third line is the one result worth
+          stopping for.
+        </p>
+      </div>
+
+      <div class="check">
+        <h3>A worker can actually start</h3>
+        <pre class="cmd">curl -X POST https://hidevideo-process-cuda-&lt;id&gt;.app.beam.cloud/warmup \
+  -H "Authorization: Bearer $BEAM_TOKEN"
+beam ls hidevideo-models-cuda</pre>
+        <p class="verdict">
+          The first cold start of a gated pool syncs the release from R2 before it claims
+          anything, so ask for it deliberately rather than discovering it with a user's job. A file
+          written to a volume can take up to a minute to become visible to other containers —
+          that costs time, not correctness.
+        </p>
+      </div>
+    </div>
+
+    <p>
+      Then the thing none of those cover: <b>process one job per module from the SPA</b>, sign-in
+      to download, watching the bar move. HV1, HV3 and HV5 exercise the cuda pool, HV2 and both
+      image modules the cpu pool, HV4 whisper — and a non-admin's output must carry only masked
+      labels. That run is the acceptance test for a deployment, and it is the one thing on this
+      page that has never been performed against real Beam.
+    </p>
+  </section>
+
+  <!-- ================= ROUTINE ================= -->
+  <section>
+    <p class="eyebrow">Every deploy after the first</p>
+    <h2>One workflow, dispatched by hand</h2>
+    <p>
+      <code>.github/workflows/deploy.yml</code> is <code>workflow_dispatch</code> and not
+      <code>push: [main]</code>, because its first job runs Alembic against production Postgres. A
+      merge should not be able to migrate a database as a side effect.
+    </p>
+    <pre class="cmd">migrate ──▶ workers ──▶ deploy ──▶ edge
+(Alembic)   (Beam)      (Fly)      (Worker)</pre>
+    <p>
+      <code>workers</code> takes <code>skip</code> (the default), <code>all</code>, or a list of
+      targets — skipped by default because worker images change only when <code>engine/</code> or
+      an image pin does, and a rollout that does not touch them should not spend six image builds
+      establishing that. <code>skip_migrations</code> is for a rollout carrying no schema change.
+    </p>
+    <p>
+      Each job asserts something the one before it does not, and the last two check the deployment
+      from outside: that the public hostname reports ready <em>and</em> has its upload routes
+      mounted, that the API is reachable through the proxy, and that <code>/internal/*</code> is
+      not.
+    </p>
+  </section>
+
+  <!-- ================= OPEN ================= -->
+  <section>
+    <p class="eyebrow">Read before launch</p>
+    <h2>What is not automated, and what is still a decision</h2>
+    <ul class="notes">
+      <li class="open">
+        <span><b>The Fly hostname answers the internet.</b> So <code>/internal/*</code> is off the
+        public hostname and off the WAF's path, but not unreachable — the shared secret is the only
+        thing in front of it. It is also what stops
+        <code>HIDEVIDEO_TRUSTED_PROXIES</code> from being a real control: a request through any
+        Cloudflare zone arrives from a trusted range. Fly private networking or a secret header
+        the Worker injects closes both. This is the decision worth taking before launch rather
+        than after.</span>
+      </li>
+      <li class="open">
+        <span><b><code>PYTHON_ORIGIN</code> is empty</b>, because nothing in the repository records
+        where the FastAPI monolith runs in production. Until it is set,
+        <code>/api/desktop/*</code> and the Hubla webhook answer 503 rather than reaching it.</span>
+      </li>
+      <li class="open">
+        <span><b>Billing and pairing are switched off, not missing.</b> The cutover for billing is:
+        diff the shadow rows against Python, set the flag to <code>0</code>, then add the edge
+        route — never the other order, because a webhook reaching a shadow-mode handler is a 200
+        with no subscription behind it.</span>
+      </li>
+      <li class="open">
+        <span><b>A refused job cannot be reported by a worker yet.</b> HV5 screens media for
+        sensitive content; on the Beam path that verdict currently surfaces as an internal-sounding
+        failure, because there is no callback that carries it. Harmless until HV5 runs on Beam,
+        and worth closing before it does.</span>
+      </li>
+      <li class="open">
+        <span><b>Every secret is manual</b>, and so are the model weights — the gated pools sync
+        them from R2 on first cold start, or <code>beam cp</code> puts them on the volume ahead of
+        time. Nothing in CI does either.</span>
+      </li>
+    </ul>
+  </section>
+
+  <!-- ================= COST ================= -->
+  <section>
+    <p class="eyebrow">What it costs</p>
+    <h2>Roughly $30 a month, asleep</h2>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr><th>Service</th><th class="num">Idle</th><th>Under load</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Supabase</td><td class="num">$25/mo</td><td>$25/mo</td></tr>
+          <tr><td>Fly — one machine</td><td class="num">$2–5/mo</td><td>$2–5/mo</td></tr>
+          <tr><td>R2</td><td class="num">$1–2/mo</td><td>storage, and no egress fee</td></tr>
+          <tr><td>Cloudflare Worker</td><td class="num">free</td><td>free tier</td></tr>
+          <tr><td>Beam</td><td class="num">$0</td><td>~$0.05 per three-minute GPU job</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>
+      Beam is genuinely zero at rest: every pool has <code>min_containers=0</code>, and neither
+      waiting for a machine nor pulling an image is billed. The lever that matters is not the
+      per-second rate but <code>keep_warm_seconds</code> and whether the CPU-only modules stay off
+      the GPU pools — both already set that way, and both easy to undo by accident.
+    </p>
+  </section>
+
+  <!-- ================= WHERE ================= -->
+  <section>
+    <p class="eyebrow">Where the detail lives</p>
+    <h2>Four documents under this one</h2>
+    <div class="reading">
+      <p><span class="f">docs/deployment.md</span> — the authority for everything on this page: the
+      full matched-values table, the rollback procedure per tier, and the verification commands.</p>
+      <p><span class="f">deploy/fly/README.md</span> — the DSN and why session mode, the secrets
+      table, the readiness gate, expand/contract migrations, and what the trusted-proxy setting is
+      and is not worth.</p>
+      <p><span class="f">deploy/beam/README.md</span> — the seven worker secrets, the volumes and
+      the weights, what <code>retries=3</code> actually retries, the plan's concurrency cap, and
+      cost per second per pool.</p>
+      <p><span class="f">deploy/cloudflare/README.md</span> — the route list as a security
+      boundary, why a Worker and not Pages, and the two paths still answered by Python.</p>
+      <p><span class="f">docs/architecture/phase0-queue-and-dispatch.html</span> — the mechanisms
+      rather than the procedure: where the queue lives, who may write job state, and the seven
+      figures behind all of the above.</p>
+    </div>
+  </section>
+
+</div>

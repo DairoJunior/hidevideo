@@ -19,6 +19,7 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEPLOYMENT = REPO_ROOT / "docs" / "deployment.md"
+GUIDE = REPO_ROOT / "docs" / "deployment-guide.html"
 FLY_RUNBOOK = REPO_ROOT / "deploy" / "fly" / "README.md"
 BEAM_RUNBOOK = REPO_ROOT / "deploy" / "beam" / "README.md"
 EDGE_RUNBOOK = REPO_ROOT / "deploy" / "cloudflare" / "README.md"
@@ -79,6 +80,48 @@ class SeamDocumentTests(unittest.TestCase):
             "HIDEVIDEO_TRUSTED_PROXIES",
         ):
             self.assertIn(name, self.text, f"{name} has to match across tiers and is not in the table")
+
+
+class SetupGuideTests(unittest.TestCase):
+    """The HTML walkthrough is a second document about one deployment.
+
+    Two documents on one subject is how a contradiction gets written down, so
+    the guide carries no value the reference does not: it sends a reader to
+    `deployment.md` for the authority and to each tier's runbook for the
+    detail, and it names the same secrets. What it adds is the order, drawn.
+    """
+
+    def setUp(self):
+        self.assertTrue(GUIDE.exists(), "docs/deployment-guide.html is missing")
+        self.text = GUIDE.read_text(encoding="utf-8")
+
+    def test_it_sends_the_reader_to_the_reference_and_every_runbook(self):
+        for reference in (
+            "docs/deployment.md",
+            "deploy/fly/README.md",
+            "deploy/beam/README.md",
+            "deploy/cloudflare/README.md",
+        ):
+            self.assertIn(reference, self.text, f"the guide does not point at {reference}")
+
+    def test_it_names_the_same_repository_secrets(self):
+        workflow = DEPLOY_WORKFLOW.read_text(encoding="utf-8")
+        for secret in sorted(set(re.findall(r"secrets\.([A-Z][A-Z0-9_]*)", workflow))):
+            self.assertIn(
+                secret, self.text,
+                f"{secret} is required by the deploy workflow and absent from the guide",
+            )
+
+    def test_it_is_a_self_contained_page(self):
+        # The artifact runtime blocks every external host except Google Fonts,
+        # and this file is also opened straight off disk from the repository.
+        # Either way a CDN reference is a page that renders differently for the
+        # next reader than it did for the one who wrote it.
+        hosts = set(re.findall(r'(?:src|href)="https?://([^/"]+)', self.text))
+        self.assertLessEqual(
+            hosts, {"fonts.googleapis.com", "fonts.gstatic.com"},
+            f"the guide loads from {sorted(hosts)}; inline it instead",
+        )
 
 
 class RunbookAgreementTests(unittest.TestCase):

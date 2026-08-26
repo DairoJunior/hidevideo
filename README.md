@@ -48,7 +48,7 @@ final pretendido e o registro de progresso estão em
   código, dentro de `go/`.
 - `docs/`, `artifacts/` e `cli.py` — planos e arquitetura, `deployment.md` (a
   ordem em que as três camadas sobem e os valores que precisam coincidir entre
-  elas), notas de monitoramento, e o modo linha de comando que processa mídia
+  elas) com `deployment-guide.html` como o passo a passo ilustrado, notas de monitoramento, e o modo linha de comando que processa mídia
   sem web.
 
 ## Quem responde o quê hoje

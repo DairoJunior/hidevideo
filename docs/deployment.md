@@ -12,6 +12,11 @@ does not repeat what each tier's own runbook says:
 - **`deploy/cloudflare/README.md`** — the public edge. The route list, why a
   Worker, what stays Python.
 
+`docs/deployment-guide.html` is this file drawn: the same order as a numbered
+walkthrough, the credential topology as a figure, and the matched values as
+paired chips with the failure under each. Open it in a browser when bringing the
+system up for the first time; read this one when you need the authority.
+
 For the mechanisms rather than the procedure — where the queue lives, who may
 write job state, what the browser reaches directly — read
 `docs/architecture/phase0-queue-and-dispatch.html` in a browser.
