@@ -151,6 +151,28 @@ def main() -> int:
         print("skipped: the diff is empty")
         return 0
 
+    # No credential means no review, and saying so is the whole point. The SDK
+    # raises a TypeError out of the first request when it cannot resolve an
+    # authentication method, which in a workflow log is eleven frames of
+    # traceback that read like a bug in this script. The step is advisory
+    # (`continue-on-error`), so the job stays green either way — but a reader
+    # deserves to be told the secret is missing rather than left to work it out
+    # from `_validate_headers`.
+    #
+    # Env vars only, because that is what a runner has: the SDK also accepts an
+    # `ant auth login` profile on disk and Workload Identity Federation, and
+    # neither is a thing a GitHub runner arrives with.
+    if not any(
+        os.environ.get(name)
+        for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_FEDERATION_RULE_ID")
+    ):
+        print(
+            "skipped: no Anthropic credential in the environment. "
+            "Set the ANTHROPIC_API_KEY repository secret to enable the review; "
+            "the routing above is what it would have cost."
+        )
+        return 0
+
     # Imported here rather than at module scope so --dry-run works on a machine
     # with no SDK installed, which is what makes the router testable in CI
     # without credentials.
