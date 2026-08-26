@@ -72,10 +72,10 @@ R2_BUCKET=hidevideo-prod
 R2_ACCESS_KEY_ID=...
 R2_SECRET_ACCESS_KEY=...
 HIDEVIDEO_BEAM_TOKEN=...
-HIDEVIDEO_BEAM_URL_CPU=https://hidevideo-cpu-XXXXXXX.app.beam.cloud
-HIDEVIDEO_BEAM_URL_CUDA=https://hidevideo-cuda-XXXXXXX.app.beam.cloud
-HIDEVIDEO_BEAM_URL_WHISPER=https://hidevideo-whisper-XXXXXXX.app.beam.cloud
-HIDEVIDEO_BEAM_URL_VALIDATE=https://hidevideo-validate-XXXXXXX.app.beam.cloud
+HIDEVIDEO_BEAM_URL_CPU=https://hidevideo-process-cpu-XXXXXXX.app.beam.cloud
+HIDEVIDEO_BEAM_URL_CUDA=https://hidevideo-process-cuda-XXXXXXX.app.beam.cloud
+HIDEVIDEO_BEAM_URL_WHISPER=https://hidevideo-process-whisper-XXXXXXX.app.beam.cloud
+HIDEVIDEO_BEAM_URL_VALIDATE=https://hidevideo-validate-upload-XXXXXXX.app.beam.cloud
 HIDEVIDEO_BEAM_URL_MEDIA_CPU=https://hidevideo-media-cpu-XXXXXXX.app.beam.cloud
 HIDEVIDEO_BEAM_URL_MEDIA_CUDA=https://hidevideo-media-cuda-XXXXXXX.app.beam.cloud
 EOF
@@ -92,7 +92,7 @@ Where each value comes from:
 | `R2_ENDPOINT_URL` | `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`. The S3 endpoint, never a custom domain: presigned URLs only validate against this host. |
 | `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | Cloudflare → R2 → Manage API tokens. Object Read & Write, scoped to this bucket. On creation the Access Key ID is the token id and the Secret is shown once. |
 | `HIDEVIDEO_BEAM_TOKEN` | platform.beam.cloud → Settings → API keys. One workspace token invokes every deployment in the workspace. |
-| `HIDEVIDEO_BEAM_URL_*` | `beam deploy --json` prints `invoke_url` for each of the six deployments. Store the **root** URL with no `-vN` suffix: the root always resolves to the latest version, so a redeploy of a worker does not require a secret change here. |
+| `HIDEVIDEO_BEAM_URL_*` | `deploy/beam/deploy.sh` prints the whole `fly secrets set` line, having read each deployment's `invoke_url` out of `beam deploy --json`. The host contains the deployment's name, which is why the names above are the ones in `deploy/beam/deployments.py` and not something shorter. Store the **root** URL with no `-vN` suffix: the root always resolves to the latest version, so redeploying a worker needs no secret change here. |
 
 Two things to know about the shape of that list:
 

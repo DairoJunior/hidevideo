@@ -46,8 +46,10 @@ final pretendido e o registro de progresso estão em
   modelo e as ferramentas de verificação.
 - `tests/` — a suíte pytest da metade Python; os testes do Go ficam ao lado do
   código, dentro de `go/`.
-- `docs/`, `artifacts/` e `cli.py` — planos e arquitetura, notas de
-  monitoramento, e o modo linha de comando que processa mídia sem web.
+- `docs/`, `artifacts/` e `cli.py` — planos e arquitetura, `deployment.md` (a
+  ordem em que as três camadas sobem e os valores que precisam coincidir entre
+  elas), notas de monitoramento, e o modo linha de comando que processa mídia
+  sem web.
 
 ## Quem responde o quê hoje
 

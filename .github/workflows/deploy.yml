@@ -257,9 +257,34 @@ jobs:
       # `verify` and not `build`: it is typecheck, then the same build, then
       # scripts/check-bundle.mjs, which is the gate that keeps a secret name out
       # of the client bundle. A build that skipped it could publish one.
+      #
+      # HIDEVIDEO_BUCKET_ORIGIN is read by webapp/scripts/emit-headers.mjs and
+      # becomes the bucket entry in the built Content-Security-Policy. Unset, it
+      # means same-origin only — correct for a local build whose uploads go
+      # through the API, and wrong here: production has
+      # HIDEVIDEO_DIRECT_R2_UPLOAD=1, so the browser PUTs parts straight to the
+      # bucket and reads previews from it. A build without it publishes a policy
+      # that blocks the upload the app exists to do, and every server-side check
+      # in this workflow still passes.
+      #
+      # Derived rather than a seventh secret: R2's S3 endpoint is
+      # https://<cloudflare account id>.r2.cloudflarestorage.com, and that
+      # account id is already here. It has to be the S3 endpoint and not a
+      # custom domain — SigV4 signs the Host header, so it is the origin the
+      # presigned URLs are signed for. Guarded, because an empty account id
+      # would build "https://.r2.cloudflarestorage.com", which parses as a URL
+      # and is not an origin anything will serve.
       - name: Build the static export
         working-directory: webapp
-        run: npm run verify
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || {
+            echo "CLOUDFLARE_ACCOUNT_ID is empty; the built CSP would block the bucket" >&2
+            exit 1
+          }
+          HIDEVIDEO_BUCKET_ORIGIN="https://$CLOUDFLARE_ACCOUNT_ID.r2.cloudflarestorage.com" \
+            npm run verify
 
       # wrangler through npx rather than cloudflare/wrangler-action, so this
       # adds no third-party action to the trust boundary — the tool is the same

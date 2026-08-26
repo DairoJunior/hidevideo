@@ -1519,6 +1519,45 @@ log as of `5b1eb18`: seven figures, the last of which is the readiness gate and 
   that list would match nothing at all while reading like a catch-all, which is the shape of the
   bug this entry is about.
 
+- **`docs/deployment.md` — the seam between the three runbooks.** Each runbook is complete about
+  its own tier and silent about the others, which leaves the most expensive class of mistake
+  undocumented: a value that lives in two tiers and has to be the same in both. Nothing owned
+  that, so this file does.
+
+  **The table is the point.** Thirteen rows, each a value in two places and what breaks when they
+  disagree — and what they mostly have in common is that nothing raises. A mismatched
+  `HIDEVIDEO_INTERNAL_API_TOKEN` means every job runs to completion, bills for its GPU, and
+  reports nothing, while the worker sees an HTTP error with no reason in it. A fresh
+  `AUTH_SECRET_KEY` logs out every user of both stacks. A `HIDEVIDEO_API_BASE_URL` pointing at the
+  public hostname instead of the Fly one gets Cloudflare's 404 page for every callback, because
+  `/internal/*` is deliberately unrouted there.
+
+  **The order has a dependency that looks circular and is not.** The workers need the Fly
+  hostname; the control plane needs the six invoke URLs. `fly apps create` decides the hostname
+  long before anything is deployed to it, so the loop opens there — which is why the first step of
+  a first deploy is to create an app and *not* deploy it.
+
+  **One defect found while writing the table.** The edge job built the SPA without
+  `HIDEVIDEO_BUCKET_ORIGIN`, so `emit-headers.mjs` emitted a Content-Security-Policy naming no
+  bucket — correct for a local build whose uploads go through the API, and wrong for production,
+  where `HIDEVIDEO_DIRECT_R2_UPLOAD=1` means the browser PUTs parts straight to R2 and reads
+  previews from it. The published app would have failed to upload anything while every
+  status-code check in the workflow passed. It is derived from `CLOUDFLARE_ACCOUNT_ID` rather than
+  added as a seventh secret, since R2's S3 endpoint is built from that same id, and guarded
+  because an empty one produces `https://.r2.cloudflarestorage.com`, which parses as a URL and is
+  not an origin anything serves.
+
+  Two smaller corrections in passing: the Fly runbook's example invoke URLs named four
+  deployments that do not exist (`hidevideo-cpu`, `hidevideo-validate`, …) rather than the ones
+  `deploy/beam/deployments.py` deploys — and the name is what the URL is built from.
+
+  `tests/test_deployment_docs.py` holds the seam: every repository secret the deploy workflow
+  reads is named in the document, every cross-tier value has a row, all three runbooks are still
+  linked, the Fly runbook still uses the manifest's names, and the edge job still builds with a
+  bucket origin — that last one read out of the step rather than the file, because a mention in a
+  comment would otherwise satisfy it. Five checks, each verified against the drift it exists to
+  catch.
+
 - **What is left.** Kept current deliberately: the bullet that used to sit here still said there
   was no `fly.toml` and no Cloudflare project, and still listed batch upload, the routing screen,
   the service-worker kill-switch, `_StaticModelRepository` and the `clientIP` gap as open. All of
@@ -1535,8 +1574,7 @@ log as of `5b1eb18`: seven figures, the last of which is the readiness gate and 
   manifest and the script, and `.github/workflows/deploy.yml` has a `workers` job — see the entry
   above. Unproven means unrun: no workspace, no deployment, no container. Everything checkable
   without one has been checked, including two claims read out of the installed `beam-client`
-  package rather than out of prose. `docs/deployment.md` — the one document that would tie the
-  three runbooks together — still does not exist.
+  package rather than out of prose.
 
   **Three settings that are empty or absent, each breaking something quietly.**
   `HIDEVIDEO_TRUSTED_PROXIES` is implemented, validated, fatal-on-typo — and set nowhere: not in
