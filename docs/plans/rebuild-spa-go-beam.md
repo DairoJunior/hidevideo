@@ -1613,11 +1613,17 @@ log as of `5b1eb18`: seven figures, the last of which is the readiness gate and 
   system and is marked as such) and a validation record for the rebuilt stack
   (`docs/validation-2026-08-14.md` predates it entirely).
 
-  **Known gaps carried forward.** One, and it is small:
-  `backend/storage/job_repository.py:154` still stamps `worker_id = "gpu-primary"` on the
-  in-process/desktop save path — issue "c" from the original risk list, whose distributed half
-  closed in `8e892e9`. The `clientIP` and `_StaticModelRepository` items that used to head this
-  list are both closed above.
+  **Known gaps carried forward.** None. Issue "c" from the original risk list is closed: the
+  in-process/desktop save path stamped `worker_id = "gpu-primary"`, which named a worker that was
+  not running the job on a column the admin queue view groups by, so a desktop run showed the GPU
+  box as busy. It defaults to `in-process` now, with `HIDEVIDEO_WORKER_ID` overriding it — the
+  same variable the Beam handlers honour, so one convention covers every writer of that column.
+  The `clientIP` and `_StaticModelRepository` items that used to head this list closed earlier.
+
+  What remains is not code. Every open item above waits on a deployment that needs accounts,
+  credentials and money: a Fly app, a Cloudflare Worker, a Beam workspace. The two missing
+  documents and the unreviewed local-dev tooling are the only things left that can be finished
+  without one.
 
 
 ## Context
