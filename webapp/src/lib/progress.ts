@@ -22,13 +22,21 @@
 
 import { request, type MediaInfo } from "./api";
 
-/** The states a job can be in. Only two of them stop. */
+/** The states a job can be in. Three of them stop. */
 export type JobState =
   | "pending"
   | "queued"
   | "processing"
   | "completed"
   | "failed"
+  /**
+   * Refused by content screening rather than broken. HV5 screens the media and
+   * a refusal is a terminal decision, not an error — the schema has carried the
+   * state since migration 0009 and the API returns it, but this union did not
+   * list it, so `isTerminal` said false and the screen waited for a job that
+   * had already stopped.
+   */
+  | "blocked"
   | "cancelled"
   | "interrupted"
   | "expired";
@@ -45,7 +53,7 @@ export interface ProgressFrame {
   frame_current: number;
   frame_total: number;
   message: string;
-  /** Present only on a failed job. */
+  /** Present on a failed job, and on a blocked one as the masked reason. */
   error?: string;
 }
 
@@ -64,10 +72,11 @@ export class JobVanished extends Error {
   }
 }
 
-/** Completed and failed. The others are terminal in the schema but the API's
- * stream loop does not close on them, so neither does this. */
+/** The three the API's stream loop closes on. The rest are terminal in the
+ * schema but that loop does not close on them, so neither does this — see
+ * `jobs.Snapshot.Terminal` in the control plane, which is the same list. */
 export function isTerminal(status: JobState): boolean {
-  return status === "completed" || status === "failed";
+  return status === "completed" || status === "failed" || status === "blocked";
 }
 
 export interface WatchOptions {

@@ -50,6 +50,11 @@ export default function JobPage() {
   if (user === null) return null;
 
   const failed = frame?.status === "failed";
+  // Refused, not broken. A separate case because the two are different answers
+  // to a user: one says try again, the other says this file will not be
+  // processed. The sentence comes from the API's masked label table, so it says
+  // the same thing here as it does on the legacy page.
+  const blocked = frame?.status === "blocked";
   const completed = frame?.status === "completed";
   // The rescale is video-only — the API refuses it for a still — so the
   // control is not offered for one.
@@ -123,6 +128,12 @@ export default function JobPage() {
             {failed && (
               <p className="error" role="alert">
                 {reason ?? "O processamento falhou."}
+              </p>
+            )}
+
+            {blocked && (
+              <p className="error" role="alert">
+                {reason ?? "Processamento bloqueado por conteúdo sensível."}
               </p>
             )}
 

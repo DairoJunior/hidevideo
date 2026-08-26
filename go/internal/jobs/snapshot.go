@@ -46,12 +46,22 @@ type Snapshot struct {
 // Terminal reports whether the job has stopped moving, so a progress stream
 // knows to close rather than wait for an update that will never come.
 //
-// Only completed and failed count, matching the Python WebSocket loop.
-// interrupted/expired/cancelled are terminal in the schema but the loop never
-// broke on them, and closing early on a state the client does not expect would
-// be a behaviour change rather than a fix.
+// Three states, matching the Python WebSocket loop, which breaks on exactly
+// these (`backend/api/websocket_progress.py`). interrupted/expired/cancelled
+// are terminal in the schema but that loop never broke on them, and closing
+// early on a state the client does not expect would be a behaviour change
+// rather than a fix.
+//
+// `blocked` was missing here, and it is a state the deployed system produces
+// today: HV5's content screening refuses some media outright and the
+// Postgres-lease worker records it (`backend/workers/runner.py` →
+// `block_owned`). A watcher on this stream then waited for an update that was
+// never coming — the row had already reached its terminal state — while the
+// same job watched through Python's loop closed correctly. The stream is the
+// SPA's only view of a job, so "not terminal" reads to a user as a job that
+// hangs at whatever percentage it stopped at.
 func (s Snapshot) Terminal() bool {
-	return s.State == "completed" || s.State == "failed"
+	return s.State == "completed" || s.State == "failed" || s.State == "blocked"
 }
 
 // Get loads one job. Returns ErrNotFound for both a missing row and a

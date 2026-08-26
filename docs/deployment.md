@@ -105,7 +105,7 @@ breaks when they do not.
 | The public hostname | `wrangler.toml`'s route | Fly's `ADVERSARIAL_VIDEO_ALLOWED_ORIGINS` | Every admin mutation and every WebSocket upgrade is refused: the Worker reaches the app with `fetch()`, so `Host` is the Fly name while `Origin` stays public, and the comparison has to be against a configured origin. |
 | The active model release | the admin panel (`model_releases`) | Beam's `HIDEVIDEO_MODEL_RELEASE` | Every gated pool reports `active_release_mismatch` and refuses to serve. Promote first, then update the secret and redeploy the three gated pools. |
 | The Alembic revision | the database | the binary's `ExpectedRevision` | The app serves 503 on everything while `/health/live` stays green. The gate accepts "at least", so migrate-then-deploy is safe and deploy-then-migrate is a window. |
-| Cloudflare's IP ranges | `cloudflare.com/ips` | Fly's `HIDEVIDEO_TRUSTED_PROXIES` | Not set, every caller shares Cloudflare's address and the per-IP half of the login lockout collapses onto one bucket. Set wrong, the app refuses to start — deliberately, because the failure it prevents is silent. |
+| Cloudflare's IP ranges, plus Fly's private range | `cloudflare.com/ips` and the platform | Fly's `HIDEVIDEO_TRUSTED_PROXIES` (set, in `fly.toml`) | Missing the private range, nothing is believed and every caller shares Cloudflare's address; missing Cloudflare's, the forwarded walk stops at the edge. Set wrong, the app refuses to start — deliberately, because the failure it prevents is silent. **It is configuration, not a boundary, while `*.fly.dev` answers the internet** — see "What it is worth while this hostname is public" in the Fly runbook. |
 
 ## A routine deploy, afterwards
 

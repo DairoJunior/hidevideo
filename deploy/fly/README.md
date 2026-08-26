@@ -417,6 +417,55 @@ migration run too early. That is the one failure this choice bought, and it is
 why the two steps are worth separating in the same way the migration and the
 rollout are.
 
+## What `HIDEVIDEO_TRUSTED_PROXIES` is worth while this hostname is public
+
+`fly.toml` now sets it, and the value is in two halves that do different jobs:
+the private ranges are the *direct peer* — Fly Proxy, which is what the app
+actually accepts connections from — and the Cloudflare ranges are the hop after
+the client, which the `X-Forwarded-For` walk has to step over to reach the
+caller. Without the first half nothing is believed at all, because
+`httpapi.clientIP` refuses to read any header from an untrusted peer.
+
+With it set, a real user arriving through `hidevideo.pro` is keyed on their own
+address instead of on Cloudflare's, which is the whole point: the per-IP half of
+the login lockout starts working.
+
+**It is not a boundary, and it is worth being exact about why.** This app also
+answers on `https://hidevideo-api.fly.dev`, and a request that reaches it
+through *any* Cloudflare zone — someone else's Worker, pointed here — arrives
+from an address in the trusted list. So a determined attacker can route through
+Cloudflare and present whatever client address they like, and get a fresh
+lockout key per attempt.
+
+Compare the two states honestly:
+
+| | Per-IP lockout for real users | Attacker who routes through Cloudflare |
+| --- | --- | --- |
+| Unset | broken — everyone shares Cloudflare's address | irrelevant; already one bucket |
+| Set (now) | works | can rotate keys |
+
+Set is better on the axis that affects users and no worse on the axis that
+affects an attacker, which is why it ships. What closes the second column is
+closing this hostname, and that is the open decision recorded in
+`deploy/cloudflare/README.md`: Fly private networking with Flycast, so only the
+Worker can reach the app, or a secret header the Worker injects and this app
+requires. Until one of those exists, do not read this setting as protection
+against someone who is trying.
+
+### Refreshing the Cloudflare half
+
+Cloudflare adds ranges occasionally. A stale list is not a hole — a caller
+through a new range is keyed on the edge, which is the old behaviour for those
+requests — but it is worth re-reading at the same time as any other edge change:
+
+```sh
+{ curl -s https://www.cloudflare.com/ips-v4; curl -s https://www.cloudflare.com/ips-v6; } \
+  | tr '\n' ',' | sed 's/,$//'
+```
+
+Compare that against the tail of `HIDEVIDEO_TRUSTED_PROXIES` in `fly.toml`; the
+two private ranges at the front are not Cloudflare's and stay.
+
 ## Cost, in real numbers
 
 At the configuration in `fly.toml`, in `gru`, from Fly's pricing page today:

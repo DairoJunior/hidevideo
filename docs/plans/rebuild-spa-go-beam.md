@@ -1577,10 +1577,9 @@ log as of `5b1eb18`: seven figures, the last of which is the readiness gate and 
   package rather than out of prose.
 
   **Three settings that are empty or absent, each breaking something quietly.**
-  `HIDEVIDEO_TRUSTED_PROXIES` is implemented, validated, fatal-on-typo — and set nowhere: not in
-  `fly.toml`'s `[env]`, not in the Fly runbook, mentioned only in `deploy/cloudflare/README.md`.
-  Deployed as it stands, no proxy is trusted, `clientIP` reads Cloudflare's address, and the first
-  day behind the edge has exactly the lockout collapse that setting exists to prevent.
+  `HIDEVIDEO_TRUSTED_PROXIES` is now set — see the review entry above — and is configuration
+  rather than a boundary while `*.fly.dev` answers the internet, which is the same open decision
+  as the item below it.
   `PYTHON_ORIGIN` is `""` in `wrangler.toml`, so `/api/desktop/` and the Hubla webhook answer 503
   instead of reaching the monolith — deliberately, since falling through to a Go build with those
   routes unregistered would be worse, but nothing in this repository records where that monolith
@@ -1605,8 +1604,9 @@ log as of `5b1eb18`: seven figures, the last of which is the readiness gate and 
   Beam container, or a browser pointed at a live API. Every Beam-staging item in this file's
   Verification section is untouched — the 30-user burst test, the per-module acceptance run
   (HV1–HV4, HI1–HI2), cold-start and GPU-seconds-per-module measurement, and confirming the
-  reconciler re-dispatches a killed job. And the Go, SPA and local-dev groups' implementations are
-  **unreviewed**: the adversarial pass is exactly what the stop cut short, and `STATE.md` says so.
+  reconciler re-dispatches a killed job. The Go groups have now had a pass — see the review entry
+  above, which found one live defect — the SPA's was a spot-check rather than a read, and
+  **local-dev's 2,100 lines of tooling has had none**.
 
   **Documents.** `queue-contract.md` is frozen, which leaves the two this file asks for and does
   not have: an architecture-of-record in Markdown (the v1.0 document describes the pre-rebuild

@@ -31,6 +31,47 @@ func TestIsLive(t *testing.T) {
 	}
 }
 
+// Terminal decides whether a progress stream closes, so a terminal state
+// missing from it is a screen that waits for an update nobody will send. The
+// list has to be the one Python's WebSocket loop breaks on —
+// tests/test_terminal_states.py is what compares them, and this is the table
+// that says what the answer should be.
+func TestTerminal(t *testing.T) {
+	terminal := map[string]bool{
+		"completed": true,
+		"failed":    true,
+		// Content screening refused the media. Terminal, and it was missing:
+		// the row stops moving and the watcher did not.
+		"blocked": true,
+
+		"pending":    false,
+		"queued":     false,
+		"processing": false,
+		// Terminal in the schema, but Python's loop never broke on these and
+		// closing early on a state the client does not expect would be a
+		// behaviour change rather than a fix.
+		"interrupted": false,
+		"expired":     false,
+		"cancelled":   false,
+		"":            false,
+		"unknown":     false,
+	}
+
+	for state, want := range terminal {
+		if got := (Snapshot{State: state}).Terminal(); got != want {
+			t.Errorf("Snapshot{State: %q}.Terminal() = %v, want %v", state, got, want)
+		}
+	}
+}
+
+// A blocked job must also stop being written to. isLive is the other half of
+// the same decision: Terminal closes the stream, isLive refuses the callback.
+func TestBlockedIsNotLive(t *testing.T) {
+	if isLive("blocked") {
+		t.Error(`isLive("blocked") = true; a refused job must not accept worker callbacks`)
+	}
+}
+
 // Python appends a job event on a state change or a crossed 10% milestone.
 // Matching it is what keeps the event trail the same shape whichever stack
 // wrote it.

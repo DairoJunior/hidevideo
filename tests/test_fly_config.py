@@ -12,6 +12,7 @@ The values are read out of the Go source rather than restated, so this file
 cannot agree with a stale copy of them.
 """
 
+import ipaddress
 import re
 import unittest
 from pathlib import Path
@@ -184,6 +185,43 @@ class FlyConfigTests(unittest.TestCase):
                         f"{entry['local_path']} does not resolve to a file "
                         "from the go/ build context",
                     )
+
+    def test_the_trusted_proxies_are_parseable_and_include_a_peer(self):
+        """The setting is inert unless it names the *direct peer*.
+
+        `httpapi.clientIP` reads no forwarded header at all unless the address
+        the connection came from is in this list, and behind Fly the connection
+        comes from Fly's own private network — so a list of nothing but public
+        edge ranges parses, loads, looks configured, and changes nothing. The
+        two halves are checked separately for that reason.
+
+        A malformed entry is fatal at startup in Go, which is the right
+        behaviour and also a deploy that fails after the image is built; parsing
+        it here is cheaper.
+        """
+        raw = self.env.get("HIDEVIDEO_TRUSTED_PROXIES")
+        self.assertTrue(raw, "HIDEVIDEO_TRUSTED_PROXIES is not set, so clientIP keys on the proxy")
+
+        entries = [item.strip() for item in raw.split(",") if item.strip()]
+        networks = []
+        for entry in entries:
+            try:
+                # strict=True matches Go's netip.ParsePrefix, which is the
+                # parser that decides whether this deploy boots.
+                networks.append(ipaddress.ip_network(entry, strict=True))
+            except ValueError as error:
+                self.fail(f"{entry!r} is not a CIDR or address Go will accept: {error}")
+
+        self.assertTrue(
+            any(network.is_private for network in networks),
+            "no private range is trusted, so the peer never is either and the "
+            "whole setting has no effect",
+        )
+        self.assertTrue(
+            any(not network.is_private for network in networks),
+            "no public range is trusted, so the X-Forwarded-For walk cannot "
+            "step over the edge's own entry to reach the caller",
+        )
 
     def test_the_concurrency_limit_clears_the_burst_target(self):
         # Fly's default soft_limit is 20, and every user in the 30-user burst

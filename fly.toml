@@ -155,6 +155,41 @@ strategy = "rolling"
   ADVERSARIAL_VIDEO_ALLOWED_ORIGINS = "https://hidevideo.pro"
   ADVERSARIAL_VIDEO_ALLOWED_HOSTS = "hidevideo.pro,www.hidevideo.pro"
 
+  # Whose forwarded client address `httpapi.clientIP` is allowed to believe.
+  #
+  # Unset, the app keys the login lockout on the direct peer — which behind a
+  # proxy is the proxy, so every caller on earth shares one bucket and the
+  # per-IP half of the lockout does nothing. That is the failure this setting
+  # exists to prevent, and a malformed entry here is fatal at startup rather
+  # than skipped, because the alternative fails silently in exactly that way.
+  #
+  # Two groups, for two different reasons:
+  #
+  #   fdaa::/16, 172.16.0.0/12 — the direct peer. Fly Proxy forwards to the
+  #     machine over the platform's private network, so the address the app
+  #     accepts the connection from is Fly's, never the client's. Nothing is
+  #     believed unless the peer is trusted, so without these the setting has
+  #     no effect at all. Fly documents 6PN as fdaa::/16; the RFC1918 range is
+  #     here because the platform has presented an IPv4 internal hop too, and
+  #     the cost of including it is limited to what can route inside the
+  #     organisation's own private network.
+  #
+  #   the Cloudflare ranges — the hop *after* the client. `CF-Connecting-IP` is
+  #     preferred where present, but the X-Forwarded-For walk has to step over
+  #     the edge's own entry to reach the caller, and it only steps over
+  #     addresses in this list.
+  #
+  # Fetched 2026-08-26 from https://www.cloudflare.com/ips-v4 and ips-v6.
+  # Cloudflare adds ranges occasionally; a stale list means a caller through a
+  # new range is keyed on the edge instead of on itself, which is the old
+  # behaviour for those requests rather than a new hole. Refresh it with the
+  # command in deploy/fly/README.md.
+  #
+  # IMPORTANT — read "What this is worth while the Fly hostname is public" in
+  # deploy/fly/README.md before treating this as a security control. It is
+  # configuration that makes the Go side live; it is not yet a boundary.
+  HIDEVIDEO_TRUSTED_PROXIES = "fdaa::/16,172.16.0.0/12,173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/22,141.101.64.0/18,108.162.192.0/18,190.93.240.0/20,188.114.96.0/20,197.234.240.0/22,198.41.128.0/17,162.158.0.0/15,104.16.0.0/13,104.24.0.0/14,172.64.0.0/13,131.0.72.0/22,2400:cb00::/32,2606:4700::/32,2803:f800::/32,2405:b500::/32,2405:8100::/32,2a06:98c0::/29,2c0f:f248::/32"
+
   # Browser-to-bucket upload. On, but note that the flag alone does not mount
   # the routes: `main.go` needs the flag *and* a complete R2_* configuration,
   # and reports the combined state as `direct_r2_upload` in /health/ready. A
