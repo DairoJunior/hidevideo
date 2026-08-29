@@ -7,7 +7,6 @@
     "dev": "next dev",
     "build": "next build && node scripts/emit-headers.mjs",
     "typecheck": "tsc --noEmit",
-    "lint": "next lint",
     "verify": "npm run typecheck && npm run build && node scripts/check-bundle.mjs",
     "test:e2e": "playwright test"
   },
