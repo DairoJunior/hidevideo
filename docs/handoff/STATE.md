@@ -94,6 +94,18 @@ is the edge: `deploy/cloudflare/` does not exist. See the note below.
   in `.github/workflows/deploy.yml`, and `tests/test_cloudflare_edge.py` holding
   the route list against the routes the Go server actually registers.
 
+- **The local stack has been run, and `local-dev` has had its review pass.** Docker
+  was up for the first time since the handoff, so `make dev` was executed rather
+  than read: it failed on its first step for everyone (a duplicate `cwd` keyword
+  in `scripts/dev.py::run`), and with that fixed it brings all nine containers up
+  and reports every tier ready. The whole user loop was then exercised against it
+  — sign-in, chunked upload, a `hide_video_2` job run by `scripts/local_worker.py`
+  on CPU, live SSE progress, and a presigned export download. One further defect
+  came out of it: the media-task routes were registered only where a Beam
+  dispatcher existed, so compress, rescale and reference-face answered 404 on
+  every local stack. Both fixed, both with tests verified against the mutation.
+  The plan's progress log carries the detail.
+
 ## Not done
 
 - **The Fly hostname still answers from the internet**, so the eight

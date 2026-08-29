@@ -127,8 +127,9 @@ declared.
 
 ## What does not work locally, and why
 
-This is the section to read before concluding something is broken. Each of these
-is a deliberate refusal, not a gap — and the last one is a genuine gap.
+This is the section to read before concluding something is broken. Every one of
+these is now a deliberate refusal rather than a gap; the last entry records the
+one that was a gap, and what closed it.
 
 **Beam, and therefore dispatch.** The control plane dispatches work; it never
 performs it, and dispatch needs Beam credentials no local machine has. So it logs
@@ -161,17 +162,25 @@ it does not run here.
 environment is complete, and it is a webhook — the vendor has to be able to reach
 it, which loopback is not. Nothing about billing is exercised by this stack.
 
-**Compress, rescale and reference-face — a real gap.** These are media tasks, and
-`go/cmd/hidevideo-api/main.go` builds the media-task store *only* when it has a
-Beam dispatcher to hand tasks to. With no Beam credentials the routes are
-therefore not registered, so on the SPA origin `POST /api/compress/{id}`,
-`POST /api/reference-face`, `GET /api/media-tasks/{id}` and
-`POST /api/export/{job}/rescale` answer **404**, and `local-worker`'s `media`
-kind sits idle because no row is ever written for it to claim. The legacy UI on
-`:8080` is unaffected — the edge keeps `?resolution=` exports and the synchronous
-compress route on Python. Wiring the store up whenever the database is available,
-independently of whether a dispatcher exists, is what would close this; it is a
-change in `go/` and is not made here.
+**Compress, rescale and reference-face — the gap this section used to describe,
+now closed.** These are media tasks, and `go/cmd/hidevideo-api/main.go` used to
+build the media-task store *only* when it had a Beam dispatcher to hand tasks
+to. With no Beam credentials the routes were not registered, so on the SPA
+origin `POST /api/compress/{id}`, `POST /api/reference-face`,
+`GET /api/media-tasks/{id}` and `POST /api/export/{job}/rescale` answered
+**404** — and `local-worker`'s `media` kind sat idle, because no row was ever
+written for it to claim.
+
+The change this section asked for is made: the store is built wherever there is
+a database, the routes are registered wherever there is a store, and a task with
+nowhere to be pushed is admitted `pending` and answered 202 — the same shape
+`POST /api/process` has always had. So the compress button now returns a task
+id, `local-worker` claims it within a couple of seconds, ffmpeg runs, and the
+verdict comes back through `/internal/media-tasks/{id}/complete`, which was
+gated on the same store and so had not been registered either. Exercised
+against a running stack, not inferred. The legacy UI on `:8080` is unchanged —
+the edge still keeps `?resolution=` exports and the synchronous compress route
+on Python, because that page reads a body rather than polling.
 
 **Model weights.** `MODEL_OFFLINE_REQUIRED=1`, so nothing reaches for the network
 mid-pipeline. Weights come from `.local-data/model_weights`, seeded by

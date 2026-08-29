@@ -27,6 +27,35 @@ slow; it is silent. Nobody can see their own change work.
 once. It covers all three kinds, because covering only jobs would leave uploads
 stuck before they could become jobs.
 
+### Which of the three the local stack can actually hand it
+
+Two of them. Measured against a running `make dev` stack rather than read off
+the table above, which describes the contract and not what a local machine can
+reach:
+
+| Kind | Reachable locally | Why |
+|---|---|---|
+| Jobs | **Yes** | `POST /api/process` admits `pending` and dispatches only if a dispatcher exists. |
+| Media tasks | **Yes**, since the registration stopped being gated on Beam | The three routes are registered wherever there is a database; a task with nowhere to be pushed is admitted `pending`. |
+| Upload validation | **No** | Nothing on a local stack writes `uploaded_unverified`. |
+
+The third one is worth spelling out, because the worker covers it and the code
+is exercised only by its tests. `uploaded_unverified` is written by
+`POST /api/multipart/{id}/complete`, and the multipart routes are served only
+when `HIDEVIDEO_DIRECT_R2_UPLOAD` is on — which
+`engine/environment_policy.py` refuses in a local environment, since it would
+mean a browser holding presigned credentials for a bucket. So the SPA reads
+`direct_r2_upload: false` from `/health/ready`, chooses the chunked transport,
+and that path validates inside the FastAPI request and publishes the upload
+`available` in one step. Locally an upload is never in a state a worker could
+be given.
+
+That is the isolation policy working, not a gap to close: turning the flag on
+to exercise the branch would be turning off the thing the policy is for. What
+it means in practice is that `claim_validation` and `run_validation` are
+covered by `tests/test_local_worker.py` and by nothing else until there is a
+deployment, and a change to either should be read with that in mind.
+
 ## Running it
 
 It needs the compose network, because `compose.local.yml` publishes no database

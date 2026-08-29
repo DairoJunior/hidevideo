@@ -1558,6 +1558,69 @@ log as of `5b1eb18`: seven figures, the last of which is the readiness gate and 
   comment would otherwise satisfy it. Five checks, each verified against the drift it exists to
   catch.
 
+- **The local stack, actually run — and the two things that were broken in it.** Docker was up
+  for this session, which it had not been for the four before it, so `make dev` was run rather
+  than read. It failed on its first step, on every machine: `run` in `scripts/dev.py` passed
+  `cwd=PROJECT_ROOT` as a hard-coded keyword and then spread `**kwargs` after it, so `npm ci`
+  and `npm run build` — the two steps that legitimately run in `webapp/` — raised TypeError for
+  a duplicate keyword before npm was reached. `setdefault` instead. Nothing static catches it:
+  it is a valid call to a function taking `**kwargs`, and it fires only on the path `--skip-spa`
+  avoids, which is the first run on a machine.
+
+  With that fixed the entry point does what it claims. It builds the export, builds both images,
+  starts nine containers and reports every tier ready on revision 0011 — the FastAPI monolith,
+  the Go control plane, both edge origins, the object store and the worker — which is the
+  `local-dev` group's first-run verification, cut short when it was written and never run since.
+
+  **The whole user loop was then exercised end to end against it**, which nothing in this plan
+  had been. Sign-in through the edge to Go; a chunked upload through the edge to Python,
+  published to the local bucket; `POST /api/process` admitting a `hide_video_2` job as `pending`;
+  `scripts/local_worker.py` claiming it, loading YOLO and CLIP on CPU from the seeded weights and
+  running the pipeline; twelve frames of live progress arriving over `/internal/jobs/{id}/progress`
+  → the broker → SSE, in order and terminating on `completed`; and `GET /api/export/{job}` handing
+  back a 302 to a presigned URL on the browser-facing bucket origin that downloads 38 KB of real
+  MP4. The signature verifies because Go signs against `127.0.0.1:9000` and `hv-bucket` passes the
+  Host header through — the reasoning in `compose.dev.yml` holds in practice, not only on paper.
+
+  **`POST /api/compress` answered 404 on the SPA origin, and had since Phase 2.**
+  `registerMediaTaskRoutes` returned early when `s.mediaDispatch` was nil, and `main.go` built the
+  media-task store only for a `*dispatch.Beam`. No local machine has Beam credentials, so on every
+  local stack those routes did not exist, the edge's `/api/` catch-all reached the Go mux, found
+  nothing, and the compress button answered 404 with nothing in any log to say why. Two comments
+  in the tree said this was fine — `main.go`'s "the edge keeps sending compress, rescale and
+  reference-face to Python" and `nginx.conf`'s "/api/compress/ is Go's on this origin now" — and
+  both are true of port 8080, where the legacy page reads a synchronous body Python still answers,
+  and neither is true of 8081, where the SPA reads a task id and polls. There was no fallback
+  there to keep.
+
+  A task is a row before it is a dispatch. The job path has always worked that way — admit, then
+  dispatch only `if s.dispatcher != nil` — so media tasks now match it: the store is built wherever
+  there is a database, the routes wherever there is a store, and a task with nowhere to be pushed
+  is admitted `pending` and answered 202. `registerInternalMediaTaskRoutes` is gated on the same
+  store, so `/internal/media-tasks/{id}/complete` had not been registered either — the verdict had
+  nowhere to go even if a task had existed. Verified live: 202 with a pending task, claimed within
+  two seconds, ffmpeg run, `completed` with the sizes on the next poll. Two Go tests cover
+  registration with no dispatcher, both confirmed against the mutation.
+
+  This was not a new discovery. `docs/local-development.md` had described the 404 as "a real gap"
+  and named this exact fix as what would close it; it was the one item in that document's "what
+  does not work locally" list that was not a deliberate refusal. That section now records it
+  closed.
+
+  **The third kind of work cannot be reached locally at all, and that is the policy working.**
+  `scripts/local_worker.py` covers upload validation, and nothing on a local stack ever writes
+  `uploaded_unverified`: that state comes from `POST /api/multipart/{id}/complete`, the multipart
+  routes are served only when `HIDEVIDEO_DIRECT_R2_UPLOAD` is on, and
+  `engine/environment_policy.py` refuses that flag locally — so the SPA reads
+  `direct_r2_upload: false`, takes the chunked transport, and Python validates inside the request
+  and publishes `available` in one step. Turning the flag on to exercise the branch would be
+  turning off the thing the policy exists for. `claim_validation` and `run_validation` are
+  therefore covered by `tests/test_local_worker.py` and by nothing else until there is a
+  deployment; `docs/local-worker.md` now says so beside the table that implied otherwise.
+
+  Green alongside all of it: the Go suite, the 50-case browser suite, and the 55 cases in
+  `tests/test_local_worker.py` and `tests/test_dev_compose_contract.py`.
+
 - **What is left.** Kept current deliberately: the bullet that used to sit here still said there
   was no `fly.toml` and no Cloudflare project, and still listed batch upload, the routing screen,
   the service-worker kill-switch, `_StaticModelRepository` and the `clientIP` gap as open. All of
@@ -1599,14 +1662,17 @@ log as of `5b1eb18`: seven figures, the last of which is the readiness gate and 
   do, and `frontend/` was never moved to `/legacy/` behind an admin flag — the Worker has no
   `legacy` route. The tombstone landing first is what makes leaving that one safe.
 
-  **Verification that has never met anything real.** Docker was down for the sessions that
-  produced the last four commits, so nothing in them has met a real ffmpeg, a real bucket, a real
-  Beam container, or a browser pointed at a live API. Every Beam-staging item in this file's
-  Verification section is untouched — the 30-user burst test, the per-module acceptance run
-  (HV1–HV4, HI1–HI2), cold-start and GPU-seconds-per-module measurement, and confirming the
-  reconciler re-dispatches a killed job. The Go groups have now had a pass — see the review entry
-  above, which found one live defect — the SPA's was a spot-check rather than a read, and
-  **local-dev's 2,100 lines of tooling has had none**.
+  **Verification, and what it has now met.** The local stack has been run: see the entry above
+  for the loop that was exercised against it end to end, real ffmpeg and real bucket included.
+  What that does *not* touch is anything about Beam, Fly or Cloudflare, so every Beam-staging item
+  in this file's Verification section is still untouched — the 30-user burst test, the per-module
+  acceptance run (HV1–HV4, HI1–HI2), cold-start and GPU-seconds-per-module measurement, and
+  confirming the reconciler re-dispatches a killed job. Nothing local can answer any of those: the
+  reconciler is not even started without a dispatcher. Only `hide_video_2` and `compress` have
+  been run for real; the CUDA and whisper modules are minutes-per-second on CPU and were not.
+  The Go groups have had a review pass — see the entry above, which found one live defect — the
+  SPA's was a spot-check rather than a read, and **local-dev's 2,100 lines has now had one**: two
+  defects, both fixed, one of them the entry point's own first step.
 
   **Documents.** `queue-contract.md` is frozen, which leaves the two this file asks for and does
   not have: an architecture-of-record in Markdown (the v1.0 document describes the pre-rebuild
