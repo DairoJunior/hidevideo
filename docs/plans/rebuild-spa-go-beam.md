@@ -17,10 +17,13 @@ off**: billing serves from Go in shadow mode, pairing serves from Go behind a fl
 and nothing has been decommissioned — the FastAPI web tier, the Tunnel and the legacy pages are
 all still live.
 
-**The gap is now deployment rather than code.** The configuration exists for the Go app on Fly
-and for the Cloudflare edge; there is none for Beam, and nothing has been deployed anywhere —
-no Fly app, no published Worker, no Beam app, no account for any of the three. Everything this
-log calls verified was verified against the local compose stack. See "What is left" at the end.
+**The gap is now deployment rather than code.** The configuration exists for all three tiers —
+the Go app on Fly, the Cloudflare edge and the Beam workers — and nothing has been deployed
+anywhere: no Fly app, no published Worker, no Beam app, no account for any of the three.
+Everything this log calls verified was verified against the local compose stack, which has now
+been run rather than only described: `docs/validation-2026-08-29.md` is a job per module through
+the real HTTP surface, and half of that document is what such a run cannot establish. See "What
+is left" at the end.
 
 For the mechanisms drawn out — where the queue lives, who may write job state, the Beam
 deployments across the three profiles, what the browser reaches directly, the SSE→WS→poll ladder and
