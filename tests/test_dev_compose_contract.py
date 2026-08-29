@@ -130,6 +130,26 @@ class DevComposeContractTests(unittest.TestCase):
         self.assertEqual(dev.GO_URL, "http://127.0.0.1:8090")
         self.assertEqual(dev.BUCKET_URL, "http://127.0.0.1:9000")
 
+    def test_a_step_that_runs_somewhere_else_can_say_so(self):
+        from unittest import mock
+
+        from scripts import dev
+
+        # `run` used to pass `cwd=PROJECT_ROOT` positionally in the keyword
+        # list, so the two steps that legitimately run elsewhere — `npm ci` and
+        # `npm run build`, both in `webapp/` — raised TypeError for a duplicate
+        # keyword before npm was ever reached. Nothing static catches it: it is
+        # a valid call to a function whose signature accepts **kwargs, and it
+        # only fires on the first run of `make dev` on a machine, which is
+        # exactly the run that must not fail.
+        with mock.patch("subprocess.run") as child:
+            dev.run(["npm", "ci"], cwd=dev.WEBAPP)
+        self.assertEqual(child.call_args.kwargs["cwd"], dev.WEBAPP)
+
+        with mock.patch("subprocess.run") as child:
+            dev.run(["docker", "compose", "ps"])
+        self.assertEqual(child.call_args.kwargs["cwd"], dev.PROJECT_ROOT)
+
     def test_the_spa_is_built_against_the_origin_the_control_plane_signs_for(self):
         from scripts import dev
 

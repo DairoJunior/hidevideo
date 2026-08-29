@@ -136,7 +136,11 @@ def compose(*arguments: str) -> list[str]:
 
 
 def run(command: list[str], **kwargs) -> subprocess.CompletedProcess:
-    return subprocess.run(command, check=True, cwd=PROJECT_ROOT, **kwargs)
+    # `setdefault` rather than a positional `cwd=PROJECT_ROOT`: the SPA steps
+    # run in `webapp/` and pass their own, which a hard-coded keyword turns
+    # into a TypeError before npm is ever reached.
+    kwargs.setdefault("cwd", PROJECT_ROOT)
+    return subprocess.run(command, check=True, **kwargs)
 
 
 # ---------------------------------------------------------------------------
