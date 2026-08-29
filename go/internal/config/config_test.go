@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // localEnv is a complete, valid local environment. Tests mutate one key at a
@@ -180,6 +181,75 @@ func TestLoadDefaults(t *testing.T) {
 	}
 	if cfg.CookieSecure {
 		t.Error("AUTH_COOKIE_SECURE=0 should not yield a secure cookie")
+	}
+}
+
+// Every reconciler timeout has to be non-zero, and this is a regression test
+// rather than a tidiness one.
+//
+// `HIDEVIDEO_RECONCILE_VALIDATION_SEC` was read out of a map that nothing ever
+// wrote it into, so `ValidationTimeout` was the missing-key zero. The sweep's
+// cutoff is `now.Add(-ValidationTimeout)`, which at zero matches every upload
+// awaiting a verdict — including one whose worker is still probing it — so up
+// to `Batch` of them were re-dispatched to the validation queue on every
+// 60-second pass, forever, on a platform billed by the second. Nothing logged
+// anything, and setting the variable could not work around it.
+//
+// Checked as a family, not as one field: the defect was a name missing from a
+// list, and asserting only the name that went missing last time would not
+// catch the next one.
+func TestEveryReconcilerTimeoutHasANonZeroDefault(t *testing.T) {
+	cfg, err := load(lookup(localEnv()))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	for name, value := range map[string]time.Duration{
+		"Interval":          cfg.Reconciler.Interval,
+		"PendingTimeout":    cfg.Reconciler.PendingTimeout,
+		"QueuedTimeout":     cfg.Reconciler.QueuedTimeout,
+		"ProcessingTimeout": cfg.Reconciler.ProcessingTimeout,
+		"ValidationTimeout": cfg.Reconciler.ValidationTimeout,
+	} {
+		if value <= 0 {
+			t.Errorf("%s is %v: a zero here sweeps work that has not had time to report",
+				name, value)
+		}
+	}
+	if cfg.Reconciler.Batch <= 0 {
+		t.Errorf("Batch is %d, so a pass would sweep nothing", cfg.Reconciler.Batch)
+	}
+}
+
+// ...and each of them has to be settable, which is the half the defect above
+// also broke: the variable existed, was documented in .env.example, and was
+// read from a map it was never put into.
+func TestEveryReconcilerTimeoutCanBeSet(t *testing.T) {
+	env := localEnv()
+	env["HIDEVIDEO_RECONCILE_INTERVAL_SEC"] = "11"
+	env["HIDEVIDEO_RECONCILE_PENDING_SEC"] = "22"
+	env["HIDEVIDEO_RECONCILE_QUEUED_SEC"] = "33"
+	env["HIDEVIDEO_RECONCILE_PROCESSING_SEC"] = "44"
+	env["HIDEVIDEO_RECONCILE_VALIDATION_SEC"] = "55"
+	env["HIDEVIDEO_RECONCILE_BATCH"] = "66"
+
+	cfg, err := load(lookup(env))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	for name, pair := range map[string][2]time.Duration{
+		"Interval":          {cfg.Reconciler.Interval, 11 * time.Second},
+		"PendingTimeout":    {cfg.Reconciler.PendingTimeout, 22 * time.Second},
+		"QueuedTimeout":     {cfg.Reconciler.QueuedTimeout, 33 * time.Second},
+		"ProcessingTimeout": {cfg.Reconciler.ProcessingTimeout, 44 * time.Second},
+		"ValidationTimeout": {cfg.Reconciler.ValidationTimeout, 55 * time.Second},
+	} {
+		if pair[0] != pair[1] {
+			t.Errorf("%s: got %v, want %v — the variable is not reaching the field",
+				name, pair[0], pair[1])
+		}
+	}
+	if cfg.Reconciler.Batch != 66 {
+		t.Errorf("Batch: got %d, want 66", cfg.Reconciler.Batch)
 	}
 }
 

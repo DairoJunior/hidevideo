@@ -522,8 +522,8 @@ credentials wearing an expiry; pick a horizon you will actually rotate on.
 
 ## Changes needed outside this directory
 
-Three, found while writing this and not fixable from here. The first is now
-done; the other two are not.
+Three, found while writing this and not fixable from here. Two are now done;
+the third is not.
 
 **~~The WebSocket and admin origin checks will reject every request that comes
 through Cloudflare.~~ Fixed.** The diagnosis was right and worth keeping: both
@@ -550,16 +550,24 @@ intend, and a browser always sends `Origin` on a handshake, so a handshake
 without one is a non-browser client that no hostile page can drive. It is still
 authenticated by its session cookie.
 
-**`HIDEVIDEO_RECONCILE_VALIDATION_SEC` is read by nothing.**
-`reconcilerConfig` in `go/internal/config/config.go` builds its `seconds` map
-from five names and `HIDEVIDEO_RECONCILE_VALIDATION_SEC` is not one of them, so
-`ValidationTimeout` is always zero and the variable cannot change it.
-`sweepValidations` then calls `FindUnvalidated(ctx, now.Add(-0), batch)` —
+**~~`HIDEVIDEO_RECONCILE_VALIDATION_SEC` is read by nothing.~~ Fixed.** Kept
+because the diagnosis is the useful part. `reconcilerConfig` in
+`go/internal/config/config.go` built its `seconds` map from five names and
+`HIDEVIDEO_RECONCILE_VALIDATION_SEC` was not one of them, so `ValidationTimeout`
+was the missing-key zero and the variable could not change it.
+`sweepValidations` then called `FindUnvalidated(ctx, now.Add(-0), batch)` —
 every upload awaiting a verdict is older than *now*, so up to `Batch` (25) of
-them are re-dispatched to `validate_upload` on every 60-second sweep, forever,
-until the verdict lands or retention expires the row. On a platform billed by
-the second that is a real bill, and there is no error anywhere. The other four
-timeouts have defaults; this one needs adding to the map with one.
+them were re-dispatched to `validate_upload` on every 60-second sweep, forever,
+until the verdict landed or retention expired the row. On a platform billed by
+the second that is a real bill, and there was no error anywhere.
+
+The name is in the map now with a default of 300 seconds, the same grace the
+queued sweep gives, because it is the same failure: a task the platform accepted
+and no container reported on. Two tests in `go/internal/config` hold it — one
+that every reconciler timeout has a non-zero default, one that every one of them
+is settable — checked as a family rather than as this one field, because the
+defect was a name missing from a list and pinning only the name that went
+missing would not catch the next one.
 
 **`go/Dockerfile` carries no CA bundle for Supabase.** `fly.toml` works around
 it with `[[files]]`, which is arguably the better home for a certificate with an

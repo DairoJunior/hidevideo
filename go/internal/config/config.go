@@ -529,6 +529,11 @@ const (
 	defaultPendingTimeout    = 120
 	defaultQueuedTimeout     = 300
 	defaultProcessingTimeout = 1800
+	// Five minutes, the same grace the queued sweep gives, because the failure
+	// is the same one: a task the platform accepted and no container reported
+	// on. A probe is cheap but it is not free, and re-asking for one that is
+	// still running pays for a second container to reach the same verdict.
+	defaultValidationTimeout = 300
 	defaultReconcileBatch    = 25
 )
 
@@ -539,6 +544,15 @@ func reconcilerConfig(get func(string) string) (ReconcilerConfig, error) {
 		"HIDEVIDEO_RECONCILE_PENDING_SEC":    defaultPendingTimeout,
 		"HIDEVIDEO_RECONCILE_QUEUED_SEC":     defaultQueuedTimeout,
 		"HIDEVIDEO_RECONCILE_PROCESSING_SEC": defaultProcessingTimeout,
+		// Absent from this map until now, which was not benign: a missing key
+		// reads as the zero value, so ValidationTimeout was always 0 and the
+		// cutoff `now.Add(-0)` matched every upload awaiting a verdict —
+		// including one whose worker was still probing it. Up to Batch of them
+		// were re-dispatched on every 60-second pass, forever, on a platform
+		// billed by the second, and nothing logged anything. The variable also
+		// could not be used to work around it, because it was read from a map
+		// nothing ever wrote to.
+		"HIDEVIDEO_RECONCILE_VALIDATION_SEC": defaultValidationTimeout,
 		"HIDEVIDEO_RECONCILE_BATCH":          defaultReconcileBatch,
 	} {
 		value, err := positiveInt(get(name), fallback, name)
