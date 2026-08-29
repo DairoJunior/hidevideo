@@ -72,4 +72,20 @@ GO_ORIGIN = "https://hidevideo-api.fly.dev"
 # /api/desktop/* only if HIDEVIDEO_DESKTOP_PAIRING were 1 (fly.toml sets it to
 # 0) and would take the Hubla webhook in shadow mode, recording an entitlement
 # change it did not make.
+# Empty is also a decision about the first launch, taken on 29 August: desktop
+# pairing and Hubla billing are **out of scope for the first release**, so this
+# stays empty deliberately rather than pending. The 503 is the intended answer
+# for both paths until the cutover moves them to Go, and the SPA does not link
+# to either. See "The two paths that are still Python" in README.md.
 PYTHON_ORIGIN = ""
+
+# EDGE_AUTH_TOKEN is deliberately NOT set here. It is a secret, not a var:
+#
+#     wrangler secret put EDGE_AUTH_TOKEN
+#     fly secrets set HIDEVIDEO_EDGE_AUTH_TOKEN=<the same value>
+#
+# The Worker injects it on every request it forwards and the Go app refuses
+# anything on /api/ or /ws/ that arrives without it, which is what makes
+# addressing hidevideo-api.fly.dev directly cost a secret. Set neither and the
+# check is simply off, which is what the local stack relies on. Set the Fly one
+# without the Worker one and every request 403s — set the Worker's first.

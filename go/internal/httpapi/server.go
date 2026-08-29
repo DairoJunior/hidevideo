@@ -190,10 +190,12 @@ func (s *Server) Handler() http.Handler {
 	s.registerInternalMediaTaskRoutes(mux)
 	s.registerInternalWorkerRoutes(mux)
 
-	// Order matters: the maintenance gate runs before any handler so no route
-	// touches the database while it is unusable, and the security headers wrap
-	// everything including the gate's own 503.
-	return s.withSecurityHeaders(s.withMaintenanceGate(mux))
+	// Order matters. The edge check runs first of the three, because a request
+	// that did not come through the edge should not reach the maintenance gate's
+	// database state or any handler. The maintenance gate runs next so no route
+	// touches the database while it is unusable. The security headers wrap
+	// everything, including both refusals.
+	return s.withSecurityHeaders(s.withEdgeAuth(s.withMaintenanceGate(mux)))
 }
 
 // livePayload matches the Python response byte-for-byte in shape, because

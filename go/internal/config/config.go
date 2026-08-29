@@ -109,6 +109,28 @@ type Config struct {
 	// an unauthenticated caller and a job-state write.
 	InternalToken string
 
+	// EdgeAuthToken is the secret the Cloudflare Worker injects on every request
+	// it proxies, and without which the published API surface refuses to answer.
+	// It exists because the Fly hostname answers the internet directly, so every
+	// control at the edge — the login rate limit, the Managed Ruleset, the custom
+	// rules — is bypassed by anyone who addresses the origin by name.
+	//
+	// Empty — the default — disables the check entirely, which is what every
+	// deployment did before this existed and what the local stack still does:
+	// there is no Worker in front of compose, and a local stack that demanded a
+	// header nothing sends would refuse every request.
+	//
+	// What it does *not* protect is /internal/* and /health/*, and that is not an
+	// oversight. The Beam workers reach the callbacks at the Fly hostname without
+	// traversing Cloudflare at all — engine/beam_app.py documents
+	// HIDEVIDEO_API_BASE_URL as the Fly hostname for exactly that reason — so
+	// requiring an edge header there would break every callback, and giving the
+	// workers the header would put it in a Beam container and destroy the one
+	// thing it asserts: that the request came through the edge. /internal/* keeps
+	// InternalToken as its only control. Closing *that* needs Fly private
+	// networking; see deploy/cloudflare/README.md.
+	EdgeAuthToken string
+
 	// DirectR2Upload gates the browser-to-bucket upload path, mirroring
 	// backend/config.py::DIRECT_R2_UPLOAD_ENABLED. Off means the multipart
 	// routes are not served at all and the client falls back to the legacy
@@ -291,6 +313,7 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 		CookieSecure:      get("AUTH_COOKIE_SECURE") == "1",
 		TOTPEncryptionKey: get("TOTP_ENCRYPTION_KEY"),
 		InternalToken:     get("HIDEVIDEO_INTERNAL_API_TOKEN"),
+		EdgeAuthToken:     get("HIDEVIDEO_EDGE_AUTH_TOKEN"),
 		DirectR2Upload:    get("HIDEVIDEO_DIRECT_R2_UPLOAD") == "1",
 		DesktopPairing:    get("HIDEVIDEO_DESKTOP_PAIRING") == "1",
 		Hubla:             hublaConfig(get),

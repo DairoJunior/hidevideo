@@ -167,5 +167,70 @@ class EdgeConfigTests(unittest.TestCase):
         self.assertEqual("404-page", self.config["assets"]["not_found_handling"])
 
 
+
+class EdgeHeaderTests(unittest.TestCase):
+    """The header that makes the Fly hostname's public reachability cost a secret.
+
+    Split from the class above because none of this needs `tomllib`: it compares
+    `worker.js` against `edge_auth.go`, and both are read as text. On an
+    interpreter without tomllib the configuration tests skip and these still run,
+    which is the point — the failure they catch is a total outage of the API.
+    """
+
+    def setUp(self):
+        self.worker = WORKER.read_text(encoding="utf-8")
+        self.go_source = (HTTPAPI / "edge_auth.go").read_text(encoding="utf-8")
+
+    def test_the_worker_injects_the_edge_header_the_go_side_reads(self):
+        # The header name lives in two files that never import each other. If
+        # they drift, the Fly app refuses every request the Worker forwards —
+        # a total outage of the API behind a one-word typo.
+        go_name = re.search(r'EdgeAuthHeader\s*=\s*"([^"]+)"', self.go_source)
+        self.assertIsNotNone(go_name, "edge_auth.go no longer names the header")
+        js_name = re.search(r'EDGE_AUTH_HEADER\s*=\s*"([^"]+)"', self.worker)
+        self.assertIsNotNone(js_name, "worker.js no longer names the header")
+        self.assertEqual(
+            go_name.group(1), js_name.group(1),
+            "the Worker and the Go middleware disagree about the edge header name",
+        )
+        self.assertIn(
+            "outbound.headers.set(EDGE_AUTH_HEADER, env.EDGE_AUTH_TOKEN)", self.worker,
+            "worker.js no longer sets the edge header on the request it forwards",
+        )
+
+    def test_the_worker_strips_a_client_supplied_edge_header(self):
+        # A caller may send any header it likes. Forwarding their own
+        # X-HideVideo-Edge-Auth would let a guess at the secret be tested through
+        # the edge, and would let a client assert the one thing the header means
+        # whenever this Worker has no token of its own configured. The delete has
+        # to be unconditional and has to come before the set.
+        deleted = self.worker.find("outbound.headers.delete(EDGE_AUTH_HEADER)")
+        was_set = self.worker.find("outbound.headers.set(EDGE_AUTH_HEADER")
+        self.assertNotEqual(-1, deleted, "worker.js does not delete an inbound edge header")
+        self.assertNotEqual(-1, was_set, "worker.js does not set the edge header")
+        self.assertLess(deleted, was_set, "worker.js deletes the edge header after setting it")
+        # Unconditional: a delete nested under `if (env.EDGE_AUTH_TOKEN)` would
+        # leave the client's header in place on an edge with no token.
+        guard = self.worker.find("if (env.EDGE_AUTH_TOKEN)")
+        self.assertTrue(
+            guard == -1 or deleted < guard,
+            "the edge header is only deleted when a token is configured",
+        )
+
+    def test_the_edge_header_is_not_a_control_on_the_withheld_routes(self):
+        # The Go middleware must exempt exactly the prefixes the edge does not
+        # publish. Requiring the header on /internal/* would break every Beam
+        # callback, since the workers reach the Fly hostname directly; requiring
+        # it on /health/* would take the app out of Fly's load balancer the
+        # moment the Worker was misconfigured.
+        match = re.search(
+            r"edgeAuthExemptPrefixes\s*=\s*\[\]string\{(.*?)\}", self.go_source, re.DOTALL)
+        self.assertIsNotNone(match, "edge_auth.go no longer lists its exempt prefixes")
+        exempt = set(re.findall(r'"([^"]+)"', match.group(1)))
+        self.assertEqual(
+            set(UNPUBLISHED_PREFIXES), exempt,
+            "the edge check's exemptions and the routes the edge withholds have drifted",
+        )
+
 if __name__ == "__main__":
     unittest.main()

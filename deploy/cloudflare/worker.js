@@ -40,6 +40,15 @@ const PYTHON_PATHS = [
 
 const GO_PATHS = ["/api/", "/ws/"];
 
+// Proof to the origin that a request came through this Worker. The Go side
+// reads the same name from go/internal/httpapi/edge_auth.go and
+// `tests/test_cloudflare_edge.py` holds the two together.
+//
+// It is not a control on `/internal/*`: those never reach this Worker at all —
+// Beam calls them at the Fly hostname — and they keep
+// HIDEVIDEO_INTERNAL_API_TOKEN as their only control. See the README.
+const EDGE_AUTH_HEADER = "X-HideVideo-Edge-Auth";
+
 // What a path the edge is meant to serve answers when its origin is not
 // configured. A 5xx and not a 404, because the path exists and the deployment is
 // the thing that is incomplete — and emphatically not a fall-through to the
@@ -104,10 +113,30 @@ export default {
     // go/internal/httpapi/progress_stream.go beats every 15 seconds.
     //
     // `new Request(target, request)` carries the method, body, cookie, Origin
-    // and Upgrade headers through as sent. Nothing is added — in particular no
-    // X-Forwarded-Host, which would be a header the origin has to decide
-    // whether to trust, and the configured-origin comparison means it does not
-    // need one.
-    return fetch(new Request(target, request));
+    // and Upgrade headers through as sent. No X-Forwarded-Host is added, which
+    // would be a header the origin has to decide whether to trust, and the
+    // configured-origin comparison means it does not need one.
+    const outbound = new Request(target, request);
+
+    // The one header this Worker does add, and the reason it is deleted first.
+    //
+    // `hidevideo-api.fly.dev` answers the internet, so everything configured
+    // here — the rate limit on the login POST, the Managed Ruleset, the custom
+    // rules — is bypassed by addressing the origin by name. With
+    // HIDEVIDEO_EDGE_AUTH_TOKEN set on the Fly app and EDGE_AUTH_TOKEN set here,
+    // the Go side refuses anything on `/api/` or `/ws/` that arrives without
+    // this header, so that bypass costs a secret.
+    //
+    // Deleted unconditionally before it is set, because a client may send
+    // whatever headers it likes: forwarding a caller's own
+    // X-HideVideo-Edge-Auth would let a guess at the secret be tested through
+    // the edge, and leaving it in place when this Worker has no token
+    // configured would let a client assert the one thing the header means.
+    outbound.headers.delete(EDGE_AUTH_HEADER);
+    if (env.EDGE_AUTH_TOKEN) {
+      outbound.headers.set(EDGE_AUTH_HEADER, env.EDGE_AUTH_TOKEN);
+    }
+
+    return fetch(outbound);
   },
 };

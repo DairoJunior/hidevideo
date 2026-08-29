@@ -72,25 +72,72 @@ WAF's path, but it is not unreachable: the shared secret in
 `HIDEVIDEO_INTERNAL_API_TOKEN` is what protects those eight routes, and it is the
 only thing protecting them.
 
-Closing that needs one of two things, and both are decisions rather than
-configuration:
+**Decided on 29 August: the Worker injects a secret header.** The second of the
+two options below, and it is now implemented rather than proposed.
+
+`worker.js` sets `X-HideVideo-Edge-Auth` on every request it forwards, from the
+`EDGE_AUTH_TOKEN` secret, and `go/internal/httpapi/edge_auth.go` refuses anything
+on `/api/` or `/ws/` that arrives without it. Addressing `hidevideo-api.fly.dev`
+directly now costs the secret.
+
+    wrangler secret put EDGE_AUTH_TOKEN
+    fly secrets set HIDEVIDEO_EDGE_AUTH_TOKEN=<the same value>
+
+**Set the Worker's first.** With the Fly secret set and the Worker's missing,
+every request 403s — the Worker becomes a hard dependency of the API, which is
+the cost of this option and is the reason both halves fail open when unset. A
+local stack has no Worker in front of it and sets neither, so the check is off
+and behaves exactly as it did before.
+
+**Be precise about what this does not close.** It does not protect `/internal/*`,
+and `edge_auth.go` exempts those eight routes explicitly. The Beam workers reach
+them at the Fly hostname without traversing Cloudflare at all — that is what
+`HIDEVIDEO_API_BASE_URL` is — so requiring an edge header there would break every
+callback, and giving the workers the header would put it inside a Beam container
+and destroy the only thing it asserts. **`HIDEVIDEO_INTERNAL_API_TOKEN` remains
+the sole control on the eight callbacks.** `/health/*` is exempt for a different
+reason: a probe that failed on a missing header would pull the app out of Fly's
+load balancer at the moment the Worker was misconfigured, turning a header typo
+into an outage.
+
+What it does close is the rest — the login rate limit, the Managed Ruleset and
+the custom rules can no longer be skipped by asking the origin by name.
+
+Closing `/internal/*` too still needs the other option, and it is still a design
+change rather than a setting:
 
 1. Bind the Go listener to a Fly private address and reach it over a Tunnel or
    Fly's private network, so the app has no public hostname at all. The Beam
    workers then need a path in — which is the part that makes this a design
-   change and not a setting.
-2. Have the Worker inject a long secret header on every request and have the Go
-   app refuse requests without it. Cheap to add, and it makes the Worker a hard
-   dependency of the API: a Worker deploy that drops the header takes the site
-   down.
+   change. **Still open**, and now the only remaining exposure at this boundary.
+2. ~~Have the Worker inject a long secret header~~ — done, above.
 
-Neither is done. It is the next thing to decide about the edge.
+`tests/test_cloudflare_edge.py::EdgeHeaderTests` holds the two halves together:
+the header name in `worker.js` against the one in `edge_auth.go`, the delete of
+any client-supplied header before the set, and the Go exemptions against the
+prefixes this file withholds. A drift in the name alone would 403 every request
+the Worker forwards.
 
 ## The two paths that are still Python
 
 `/api/desktop/` and `/api/billing/hubla/webhook` go to `PYTHON_ORIGIN`, which is
 **empty**, because this repository does not record where the Python monolith is
 deployed in production. Requests to them answer 503 until it is set.
+
+**Decided on 29 August: both are out of scope for the first release.** The empty
+value is the intended configuration and not an unfinished one. Desktop pairing
+and Hubla billing do not ship in the first launch — `fly.toml` already has
+`HIDEVIDEO_DESKTOP_PAIRING=0` and `HIDEVIDEO_BILLING_SHADOW=1`, the SPA links to
+neither surface, and the 503 is the correct answer for a path that is published
+but deliberately unserved.
+
+What this means for the launch checklist: neither route needs an origin, neither
+needs testing against one, and the billing shadow comparison is not a launch
+gate. What it costs: customers cannot pair the desktop app, and Hubla
+entitlement changes are not applied by this stack during the first release —
+whatever handles them today keeps handling them, unchanged, because nothing here
+takes that traffic. Setting `PYTHON_ORIGIN` and flipping the two flags is the
+work that ends this exclusion, and it is a later slice.
 
 That is deliberately not a fall-through to Go. `fly.toml` sets
 `HIDEVIDEO_DESKTOP_PAIRING=0`, so the Go build does not register the desktop

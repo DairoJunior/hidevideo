@@ -1813,6 +1813,58 @@ log as of `5b1eb18`: seven figures, the last of which is the readiness gate and 
   environments, and the missing one is a staging record. That cannot be written until there is a
   staging environment, which is the same P0 as everything else here.
 
+- **The two edge decisions, taken and built.** Both were the owner's to take and both had been
+  sitting in `deploy/cloudflare/README.md` as a pair of options with no choice made.
+
+  **`X-HideVideo-Edge-Auth`, and being honest about what it buys.** The Worker injects a secret
+  header on every request it forwards; `go/internal/httpapi/edge_auth.go` refuses anything on
+  `/api/` or `/ws/` that arrives without it. `hidevideo-api.fly.dev` answers the internet, so
+  until now the login rate limit, the Managed Ruleset and the custom rules were all skippable by
+  asking the origin by name. They are not any more.
+
+  **It does not protect `/internal/*`, and the question it was chosen to answer was about
+  `/internal/*`.** That is worth stating plainly rather than letting the commit imply otherwise.
+  The eight callbacks never traverse Cloudflare — `engine/beam_app.py` points the workers at the
+  Fly hostname, which is the whole reason those routes are withheld from the edge — so a header
+  the Worker adds cannot be a control on them. Requiring it there would break every callback, and
+  giving the workers the header would put the secret inside a Beam container and destroy the one
+  claim it makes: that the request came through the edge. `edgeAuthExemptPrefixes` therefore names
+  `/internal/` and `/health/` exactly, and a test holds that list against the prefixes the edge
+  withholds. `HIDEVIDEO_INTERNAL_API_TOKEN` is still the only thing in front of the callbacks, and
+  Fly private networking — the other option, a design change — is still what would close it.
+
+  `/health/*` is exempt for a different reason worth keeping: a probe that started failing on a
+  missing header would pull the app out of Fly's load balancer at the exact moment the Worker was
+  misconfigured, turning a typo into an outage.
+
+  **Both halves fail open when unset**, which is the deliberate asymmetry against
+  `requireInternalToken`'s fail-closed. That one guards a write path into job state; this one
+  restores a defence that is absent by default anyway, and a local stack has no Worker in front of
+  it. The failure mode that *is* sharp is setting the Fly secret without the Worker's: everything
+  403s. The runbook and `.env.example` both say to set the Worker's first.
+
+  **`PYTHON_ORIGIN` stays empty, as a scope decision rather than a pending one.** Desktop pairing
+  and Hubla billing are out of the first release. `fly.toml` already had
+  `HIDEVIDEO_DESKTOP_PAIRING=0` and `HIDEVIDEO_BILLING_SHADOW=1`, the SPA links to neither
+  surface, and the 503 is the right answer for a published path that is deliberately unserved.
+  What it costs is now written where someone planning the launch will read it: no desktop pairing,
+  and Hubla entitlement changes stay wherever they are handled today. This also removes the
+  billing shadow comparison from the launch gates, which the outside review had listed as a P1.
+
+  **Five tests, each verified against its own mutation.** Three in Go — the check off when no
+  token is set, the 403 on a missing and on a wrong header across `/api/` and `/ws/`, and the two
+  exemptions — caught by removing the middleware from the chain and by emptying the exempt list.
+  Two in `tests/test_cloudflare_edge.py`, holding the header name in `worker.js` against the one
+  in `edge_auth.go` and the unconditional delete of a client-supplied header before the set;
+  caught by drifting the name, by moving the delete after the set, and by shortening the
+  exemptions. The name check earns its place: a one-word drift between two files that never import
+  each other 403s every request the Worker forwards.
+
+  Those two went into a class of their own, because the existing `EdgeConfigTests` skips whole on
+  an interpreter without `tomllib` and these need only the two source files. On the 3.9 available
+  here the configuration tests skip and these three run, which is the arrangement that suits the
+  failure they catch.
+
 - **What is left.** Kept current deliberately: the bullet that used to sit here still said there
   was no `fly.toml` and no Cloudflare project, and still listed batch upload, the routing screen,
   the service-worker kill-switch, `_StaticModelRepository` and the `clientIP` gap as open. All of
@@ -1831,17 +1883,23 @@ log as of `5b1eb18`: seven figures, the last of which is the readiness gate and 
   without one has been checked, including two claims read out of the installed `beam-client`
   package rather than out of prose.
 
-  **Three settings that are empty or absent, each breaking something quietly.**
-  `HIDEVIDEO_TRUSTED_PROXIES` is now set — see the review entry above — and is configuration
-  rather than a boundary while `*.fly.dev` answers the internet, which is the same open decision
-  as the item below it.
-  `PYTHON_ORIGIN` is `""` in `wrangler.toml`, so `/api/desktop/` and the Hubla webhook answer 503
-  instead of reaching the monolith — deliberately, since falling through to a Go build with those
-  routes unregistered would be worse, but nothing in this repository records where that monolith
-  runs in production. And the **Fly hostname still answers from the internet**, so the eight
-  `/internal/*` callbacks are off the public hostname and off the WAF's path but not unreachable,
-  with `HIDEVIDEO_INTERNAL_API_TOKEN` the only thing in front of them. Fly private networking or a
-  Worker-injected secret header closes it; `deploy/cloudflare/README.md` lays out both.
+  **The three settings that were empty or absent are now two decisions taken and one thing
+  left.** `HIDEVIDEO_TRUSTED_PROXIES` is set — see the review entry above.
+
+  `PYTHON_ORIGIN` is still `""` and now stays that way: desktop pairing and Hubla billing are
+  **out of scope for the first release**, so the 503 on `/api/desktop/` and the Hubla webhook is
+  the intended answer rather than a gap. What it costs is written down in
+  `deploy/cloudflare/README.md` rather than implied — no desktop pairing in the first release,
+  and Hubla entitlement changes stay with whatever handles them today, since nothing here takes
+  that traffic.
+
+  The **Fly hostname still answers from the internet**, and the edge header that was the second
+  of that file's two options is now built: `X-HideVideo-Edge-Auth`, injected by the Worker and
+  required by Go on `/api/` and `/ws/`. **It does not close `/internal/*` and was never going
+  to** — the workers reach the callbacks at the Fly hostname without passing through Cloudflare,
+  so the eight routes are exempt by construction and `HIDEVIDEO_INTERNAL_API_TOKEN` remains their
+  only control. Fly private networking is what closes that, it is a design change rather than a
+  setting, and it is the one open item left at this boundary.
 
   **Phase 4 remains, and every piece of it now waits on a deployment rather than on code.**
   Billing is written and in shadow mode; the diff against Python has never been run, because

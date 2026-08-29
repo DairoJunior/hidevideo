@@ -108,16 +108,26 @@ is the edge: `deploy/cloudflare/` does not exist. See the note below.
 
 ## Not done
 
-- **The Fly hostname still answers from the internet**, so the eight
-  `/internal/*` callbacks are off the public hostname and off the WAF's path but
-  not unreachable — `HIDEVIDEO_INTERNAL_API_TOKEN` is the only thing in front of
-  them. Closing it needs Fly private networking or a Worker-injected secret
-  header. Both are decisions; `deploy/cloudflare/README.md` lays out the two.
-- **`PYTHON_ORIGIN` is empty** in the edge config, because nothing in this
-  repository records where the Python monolith is deployed in production.
-  `/api/desktop/` and the Hubla webhook answer 503 until it is set — deliberately,
-  rather than falling through to a Go build that does not register the desktop
-  routes and runs billing in shadow mode.
+- **The Fly hostname still answers from the internet**, and the decision about it
+  was taken on 29 August: the Worker injects `X-HideVideo-Edge-Auth` and the Go
+  app refuses anything on `/api/` or `/ws/` without it, so the WAF, the login
+  rate limit and the custom rules can no longer be skipped by addressing the
+  origin by name. Two secrets, set the Worker's first.
+
+  **What that does not close, and this is the part to keep reading:** the eight
+  `/internal/*` callbacks are exempt from the check and `HIDEVIDEO_INTERNAL_API_TOKEN`
+  is still the only thing in front of them. The Beam workers reach them at the Fly
+  hostname without passing through Cloudflare, so an edge header cannot apply
+  there — and handing the workers the header would put it in a Beam container and
+  destroy what it asserts. Closing that needs Fly private networking, which is a
+  design change and is now the one open item at this boundary.
+- **`PYTHON_ORIGIN` is empty and stays empty.** Decided on 29 August: desktop
+  pairing and Hubla billing are out of scope for the first release, so the 503 on
+  `/api/desktop/` and the Hubla webhook is the intended answer rather than an
+  unfinished one. `fly.toml` already has `HIDEVIDEO_DESKTOP_PAIRING=0` and
+  `HIDEVIDEO_BILLING_SHADOW=1` and the SPA links to neither surface. The cost is
+  written down in `deploy/cloudflare/README.md`: no desktop pairing in the first
+  release, and Hubla entitlement changes stay with whatever handles them today.
 - Nothing that does not need a deployment. All three groups have had their review
   pass; the SPA's is in the plan's progress log, and the one finding it left open
   is that the SPA has no linter — a tool decision rather than a defect.
