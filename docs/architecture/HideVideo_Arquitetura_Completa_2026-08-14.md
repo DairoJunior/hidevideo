@@ -2,8 +2,9 @@
 
 > **Nota histórica — este documento descreve a arquitetura anterior ao rebuild.**
 > Ele continua valendo como registro do que o sistema era em 14 de agosto de 2026, e não
-> deve ser lido como descrição do repositório atual. O desenho vigente está em
-> `docs/plans/rebuild-spa-go-beam.md` (estado pretendido e registro de progresso) e em
+> deve ser lido como descrição do repositório atual. **O documento de arquitetura vigente é
+> `docs/architecture/architecture-of-record.md` (v2.0), que substitui este.** O plano e o
+> registro de progresso estão em `docs/plans/rebuild-spa-go-beam.md`, e os desenhos em
 > `docs/architecture/phase0-queue-and-dispatch.html` (onde vive a fila, quem escreve estado
 > de job e qual stack atende cada rota).
 >
