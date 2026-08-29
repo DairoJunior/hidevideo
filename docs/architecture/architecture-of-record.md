@@ -192,8 +192,8 @@ misconfiguration into a slow one.
 
 ### 3.4 The FastAPI monolith, still live
 
-`backend/`, about 8,900 lines. It is not a legacy shim: it still owns the
-chunked upload path, the `?resolution=` export, billing ingress, desktop
+`backend/`, about 7,900 lines of Python outside the migrations. It is not a
+legacy shim: it still owns the chunked upload path, billing ingress, desktop
 pairing's server-rendered form, and the legacy HTML pages in `frontend/`. It is
 also the only process that seeds the first administrator, so a deployment whose
 Python tier never started has no account that can sign in anywhere.
@@ -265,8 +265,18 @@ The cutover is a path split at the edge. This is the state today.
 eight `/internal/*` worker callbacks.
 
 **Python still serves:** the chunked upload (`/api/uploads/*`, `/api/upload`,
-`/api/upload-image`, `/api/upload-reference-face`), the `?resolution=` export,
-`/api/desktop/*`, the Hubla webhook, and the legacy pages.
+`/api/upload-image`, `/api/upload-reference-face`), `/api/desktop/*`, the Hubla
+webhook, and the legacy pages.
+
+`GET /api/export/{job}?resolution=WxH` is Go's: it serves a rescale that has
+already been done and never starts one, because a GET that starts a container
+is one a prefetch, a link preview or a retry can bill the account for. Starting
+one is the separate `POST /api/export/{job}/rescale`. The **local** edge is the
+exception and diverges here deliberately — `deploy/local-edge/nginx.conf` sends
+a non-original `?resolution=` to Python through a `map $arg_resolution`, because
+the legacy page on port 8080 reads a body where the SPA reads a task id and
+polls. Production has no such rule; the Worker forwards the whole of `/api/*` to
+Go apart from the two paths it names.
 
 Two of those are Python only because a flag says so, not because the code is
 missing. `fly.toml` sets `HIDEVIDEO_DESKTOP_PAIRING=0`, so the Go build does not
