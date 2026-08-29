@@ -1673,6 +1673,48 @@ log as of `5b1eb18`: seven figures, the last of which is the readiness gate and 
   because of a real one: `hv4_steps: 10` against a floor of 20 answered 422 after six modules had
   already run.
 
+- **The architecture of record, and a timeout of zero found while writing it.**
+  `docs/architecture/architecture-of-record.md` is the v2.0 document, and the last thing this
+  file has asked for since it was written. The v1.0 record describes the pre-rebuild system and
+  is marked as such, so until now the only current description of the architecture was this
+  progress log, seven HTML figures and three runbooks — none of which is a map. Seventeen
+  sections: the tiers, the repository shape, which stack answers which route, the data model and
+  the revision gate, the pipeline from upload to download, the modules and pools, security, the
+  deployment topology, CI, local development, failure behaviour, capacity, what is still Python,
+  and the gaps.
+
+  It defines nothing. `queue-contract.md` owns the payloads and the state machines,
+  `deployment.md` owns the cross-tier seam, the two local documents own the laptop, and the
+  validation record owns the measurements; a contract written down twice is one that will
+  disagree with itself, so §0 is the table of what belongs where and the rest links to it. The
+  first thing the document says is that nothing is deployed, because an architecture of record
+  for a system that has only ever run on a compose stack has to lead with that or every
+  present-tense sentence in it is a lie of tense.
+
+  **Writing it turned up a live defect that three documents already described and nobody had
+  fixed.** `reconcilerConfig` built its `seconds` map from five names and
+  `HIDEVIDEO_RECONCILE_VALIDATION_SEC` was not one of them, so `ValidationTimeout` was the
+  missing-key zero and `sweepValidations`' cutoff of `now.Add(-0)` matched every upload awaiting
+  a verdict — including one whose worker was still probing it. Up to `Batch` of them were
+  re-dispatched on every 60-second pass, forever, on a platform billed by the second, with
+  nothing logged; and the variable could not work around it, because it was read from a map
+  nothing ever wrote into. The deploy research found this and `deploy/fly/README.md` listed it
+  under "changes needed outside this directory", where it stayed. 300 seconds now, the same
+  grace the queued sweep gives, and that runbook entry records it closed.
+
+  I could not write "the reconciler sweeps validations at five minutes" while the code said
+  zero, which is the argument for writing a document of record at all: it forces every number
+  in it to be looked up, and a number that is looked up is a number that gets checked.
+
+  **`tests/test_architecture_record.py` is what keeps it true.** Twelve checks over the
+  document's checkable half — the Alembic revision against `config.ExpectedRevision`, the six
+  Beam deployments against the manifest, the module-to-pool table against `poolByModule`, the
+  reconciler graces and the limits against the defaults in `config.go`, the counts against the
+  tree, and every relative link against the filesystem. Six kinds of drift introduced
+  deliberately, each caught by the check meant for it. One of them exists because of the defect
+  above: every variable the limits table names must be read by the code, since a table naming a
+  variable nothing reads is exactly how that one survived.
+
 - **What is left.** Kept current deliberately: the bullet that used to sit here still said there
   was no `fly.toml` and no Cloudflare project, and still listed batch upload, the routing screen,
   the service-worker kill-switch, `_StaticModelRepository` and the `clientIP` gap as open. All of
@@ -1726,14 +1768,12 @@ log as of `5b1eb18`: seven figures, the last of which is the readiness gate and 
   SPA's was a spot-check rather than a read, and **local-dev's 2,100 lines has now had one**: two
   defects, both fixed, one of them the entry point's own first step.
 
-  **Documents.** `queue-contract.md` is frozen and the validation record now exists:
+  **Documents.** Both of the ones this file asked for exist.
   `docs/validation-2026-08-29.md` is the first measurement of the rebuilt stack, taken from a
-  running system rather than from a reading, and `docs/validation-2026-08-14.md` points forward
-  to it. What that leaves is the one this file has asked for from the beginning and still does
-  not have: an architecture-of-record in Markdown. The v1.0 document describes the pre-rebuild
-  system and says so; `docs/architecture/phase0-queue-and-dispatch.html` and
-  `docs/deployment.md` cover most of the ground between them, in HTML and as a runbook rather
-  than as a document of record.
+  running system rather than from a reading, and `docs/architecture/architecture-of-record.md`
+  is the v2.0 architecture document. Each of the two it replaced now points forward to its
+  successor. `queue-contract.md` stays frozen and stays the definition of the surface between
+  the two languages; the record links to it rather than restating it.
 
   **Known gaps carried forward.** None. Issue "c" from the original risk list is closed: the
   in-process/desktop save path stamped `worker_id = "gpu-primary"`, which named a worker that was

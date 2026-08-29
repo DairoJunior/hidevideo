@@ -120,15 +120,13 @@ is the edge: `deploy/cloudflare/` does not exist. See the note below.
   routes and runs billing in shadow mode.
 - The adversarial review pass for the SPA group. The Go group has had one and so
   has local-dev; the SPA's was a spot-check rather than a read.
-- The two documents the plan asks for and does not have: an architecture-of-record
-  in Markdown (the v1.0 document describes the pre-rebuild system and says so) and
-  a validation record for the rebuilt stack (`docs/validation-2026-08-14.md`
-  predates it entirely).
 
-Four items that stood here are done and were removed rather than left to read as
+Six items that stood here are done and were removed rather than left to read as
 open: `deploy/beam/` and `docs/deployment.md` both exist, the browser suite is
 `webapp/e2e/` and is 50 passing cases, the root `README.md` names head `0011`,
-and the plan's progress log carries every piece of this work.
+the plan's progress log carries every piece of this work, and both documents the
+plan asked for are written — `docs/architecture/architecture-of-record.md` (v2.0)
+and `docs/validation-2026-08-29.md`, each linked from the one it replaces.
 
 ## The decision that was left, and what was decided
 
