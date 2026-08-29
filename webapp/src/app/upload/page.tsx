@@ -146,10 +146,18 @@ export default function UploadPage() {
                   </dd>
                 </>
               )}
-              {readNumber(result.mediaInfo, "duration") !== null && (
+              {/*
+                `duration_sec`, not `duration`. The probe's fact names come
+                from `get_video_info` in engine/core/video_io.py and travel
+                unchanged through both transports; this row read a key that has
+                never existed, so the duration simply never appeared — which
+                looks like a design choice rather than a bug.
+                tests/test_media_fact_keys.py holds the two together.
+              */}
+              {readNumber(result.mediaInfo, "duration_sec") !== null && (
                 <>
                   <dt>Duração</dt>
-                  <dd>{formatSeconds(readNumber(result.mediaInfo, "duration"))}</dd>
+                  <dd>{formatSeconds(readNumber(result.mediaInfo, "duration_sec"))}</dd>
                 </>
               )}
             </dl>

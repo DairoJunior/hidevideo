@@ -245,7 +245,16 @@ export function useBatchUpload(): BatchController {
           void abortUpload(open.id, open.transport);
           forgetResume(open.file);
         }
-        if (cause instanceof DOMException && cause.name === "AbortError") {
+        // The signal first, then the error's shape. A cancelled file is
+        // cancelled whatever the pool happened to throw on the way out — and
+        // it does not always throw AbortError, because it rethrows the first
+        // failure it recorded rather than the last one it saw. Reporting that
+        // as this file's error would put a red card in a batch the person had
+        // just stopped.
+        if (
+          attempt.signal.aborted ||
+          (cause instanceof DOMException && cause.name === "AbortError")
+        ) {
           if (live.current) patch(entry.id, { status: "cancelled", progress: null });
           return;
         }

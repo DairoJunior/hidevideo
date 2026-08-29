@@ -42,17 +42,29 @@ async function forbiddenNames() {
  * How to look for a name.
  *
  * Some of the entries are ordinary words — "clip" is a CSS property, React
- * ships `clipPath` and `clipboardData`, and a substring search for it fires on
- * every build. Those are only meaningful as a *value*, and a leaked value
- * arrives as a string literal, so they are matched quoted and exactly.
+ * ships `clipPath` and `clipboardData`, and "EAST" is a direction — so a
+ * substring search for those fires on every build. They are only meaningful as
+ * a *value*, and a leaked value arrives as a string literal, so they are
+ * matched quoted and exactly.
  *
- * Everything else — anything with a digit, a separator, or mixed case —
- * cannot collide with ordinary code, so it is matched anywhere. That is the
- * stricter half, and it covers the names that actually identify a model:
- * yolov8n, ViT-B/32, ArcFace, EfficientNet-B0.
+ * Everything else is matched anywhere, which is the stricter half: yolov8n,
+ * ViT-B/32, ArcFace, EfficientNet-B0 — and the all-caps acronyms, which is the
+ * part that changed. `^[A-Z]+$` used to send YOLO, CLIP, CRNN, PGD, FGSM and
+ * UAP down the quoted path alongside "clip", on the reasoning that they were
+ * ordinary words. They are not, and the leak shape they actually have is a
+ * sentence: a hardcoded "Modelo YOLO" in the client matched nothing, while a
+ * bare `"YOLO"` did. Nothing in the current build matches any of them
+ * unquoted, which is what made the stricter rule free rather than a
+ * negotiation.
+ *
+ * EAST keeps the exception it earns by being a word. A backstop that fails
+ * every build over a compass direction gets turned off, which costs more than
+ * the coverage it buys.
  */
+const AMBIGUOUS_ACRONYMS = new Set(["EAST"]);
+
 function isAmbiguousWord(name) {
-  return /^[a-z]+$/.test(name) || /^[A-Z]+$/.test(name);
+  return /^[a-z]+$/.test(name) || AMBIGUOUS_ACRONYMS.has(name);
 }
 
 function patternFor(name) {

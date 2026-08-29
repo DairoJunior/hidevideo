@@ -305,7 +305,7 @@ export const MULTIPART_COMPLETED: MultipartCompletion = {
 export const MULTIPART_AVAILABLE: MultipartView = {
   ...MULTIPART_STARTED,
   state: "available",
-  media_info: { width: 1920, height: 1080, duration: 12.5, fps: 30 },
+  media_info: { width: 1920, height: 1080, duration_sec: 12.5, fps: 30 },
 };
 
 export const RESUMABLE_STARTED: ResumableStart = {
@@ -322,7 +322,7 @@ export const RESUMABLE_DONE: ResumableStatus = {
   committed_offset: 1024,
   expected_size: 1024,
   state: "available",
-  media_info: { width: 1280, height: 720, duration: 8 },
+  media_info: { width: 1280, height: 720, duration_sec: 8 },
 };
 
 /** A media task that is already over, so nothing has to poll for it. */

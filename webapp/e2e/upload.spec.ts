@@ -85,8 +85,15 @@ test("the validation wait is its own phase, and the file is only ready after it"
 
   await expect(page.getByRole("heading", { name: "Arquivo pronto" })).toBeVisible();
   await expect(page.getByText(MULTIPART_STARTED.upload_id)).toBeVisible();
-  // The probe's facts, which only exist because the verdict arrived.
+  // The probe's facts, which only exist because the verdict arrived. Both of
+  // them: the duration row read `media_info.duration` while every probe emits
+  // `duration_sec`, so it rendered for no file that has ever existed — and
+  // this suite's own fixture carried the same wrong name, so it agreed with
+  // the defect. `tests/test_media_fact_keys.py` now holds the fixture and the
+  // screen against `get_video_info`; asserting the row here is what makes the
+  // agreement visible in a browser.
   await expect(page.getByText("1920 × 1080")).toBeVisible();
+  await expect(page.getByText("0:13", { exact: true })).toBeVisible();
 
   // The bytes went to the bucket rather than through the API: one PUT per part,
   // and none of the file in a request to the control plane.

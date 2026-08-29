@@ -159,6 +159,21 @@ export function watchJob(jobId: string, options: WatchOptions): () => void {
   let stopped = false;
   let cleanup: (() => void) | null = null;
 
+  /**
+   * Install a transport's teardown, running the previous one first.
+   *
+   * Every rung assigns `cleanup`, and a plain assignment loses the rung it
+   * replaces: a WebSocket that demoted to polling was never closed, and the
+   * poll timer that overwrote its teardown became the only thing the caller's
+   * stop function could reach. Anything the demotion left running then ran for
+   * the life of the page.
+   */
+  const handOverTo = (next: () => void) => {
+    const previous = cleanup;
+    cleanup = next;
+    previous?.();
+  };
+
   const finish = (frame: ProgressFrame) => {
     if (stopped) return;
     stopped = true;
@@ -230,7 +245,7 @@ export function watchJob(jobId: string, options: WatchOptions): () => void {
     };
 
     const timer = setInterval(() => void tick(), POLL_INTERVAL_MS);
-    cleanup = () => clearInterval(timer);
+    handOverTo(() => clearInterval(timer));
     void tick();
   };
 
@@ -244,13 +259,19 @@ export function watchJob(jobId: string, options: WatchOptions): () => void {
       return;
     }
 
-    cleanup = () => socket.close();
+    handOverTo(() => socket.close());
 
     socket.onmessage = (event) => {
       deliver(readPayload(String(event.data)), "websocket");
     };
+    // Single-shot. A failing socket fires `onerror` and then `onclose`, and
+    // both are the same event as far as this is concerned — without the guard
+    // the pair started two poll loops, and only the second one was reachable
+    // from the teardown.
+    let handedOver = false;
     const drop = () => {
-      if (stopped) return;
+      if (stopped || handedOver) return;
+      handedOver = true;
       // No distinction to draw here, unlike the event stream: polling is the
       // last rung, so a socket that never connected and one that dropped
       // after working both end up in the same place.
@@ -266,6 +287,7 @@ export function watchJob(jobId: string, options: WatchOptions): () => void {
       return;
     }
     let delivered = false;
+    let handedOver = false;
     const source = new EventSource(
       streamURL(`/api/progress/${encodeURIComponent(jobId)}/events`),
       // Same-origin in the deployed shape, so this only matters to a build
@@ -273,7 +295,7 @@ export function watchJob(jobId: string, options: WatchOptions): () => void {
       // whole point.
       { withCredentials: true },
     );
-    cleanup = () => source.close();
+    handOverTo(() => source.close());
 
     source.onmessage = (event) => {
       delivered = true;
@@ -289,7 +311,8 @@ export function watchJob(jobId: string, options: WatchOptions): () => void {
         // reconnect; a terminal job just re-reads and closes again.
         return;
       }
-      source.close();
+      if (handedOver) return;
+      handedOver = true;
       startWebSocket();
     };
   };
@@ -359,6 +382,10 @@ export const media = {
 /** Whether the media facts describe something to show in an <img> or a <video>. */
 export function looksLikeImage(info: MediaInfo | null | undefined): boolean {
   if (info === null || info === undefined) return false;
-  // A probe reports a duration for a video and does not for a still.
-  return !("duration" in info);
+  // A probe reports `duration_sec` for a video and does not for a still —
+  // `get_video_info` in engine/core/video_io.py is where the name comes from.
+  // This checked `duration`, which no probe has ever emitted, so it answered
+  // "image" for every video it was given. Nothing calls it yet, which is the
+  // only reason that was invisible.
+  return !("duration_sec" in info);
 }

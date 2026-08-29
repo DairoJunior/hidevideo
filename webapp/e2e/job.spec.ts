@@ -7,14 +7,17 @@
  * has started, the transport named because polling really is slower, and a
  * result that only appears once there is one.
  *
- * Only the polling rung is exercised. `support/api.ts` takes `EventSource` and
- * `WebSocket` away before any page script runs, because route interception can
- * answer a request but cannot hold a response open — an intercepted event
- * stream arrives complete and closed, which is not what a stream is. So the
- * demotion path down to polling is covered and the two stream transports are
- * not; those need a server that can keep a connection open, which is an
- * integration test against a real control plane rather than anything this
- * suite can be.
+ * Mostly the polling rung. `support/api.ts` takes `EventSource` and `WebSocket`
+ * away before any page script runs, because route interception can answer a
+ * request but cannot hold a response open — an intercepted event stream
+ * arrives complete and closed, which is not what a stream is. So the demotion
+ * path down to polling is what these tests drive.
+ *
+ * One test below puts a WebSocket back, as a stub that fails. That covers the
+ * hand-over from the socket rung, which failing is all it takes to reach. A
+ * socket or an event stream that *works* still needs a server that can keep a
+ * connection open, which is an integration test against a real control plane
+ * rather than anything this suite can be.
  */
 
 import {
@@ -61,6 +64,61 @@ test("a running job shows a measured bar, and the transport carrying it", async 
   await expect(page.getByText("consulta periódica")).toBeVisible();
 
   await expect(page.getByRole("heading", { name: "Resultado" })).toBeVisible();
+});
+
+/**
+ * The rung above polling, driven for the first time.
+ *
+ * This file's header says the two stream transports are not covered, and that
+ * stays true of the event stream — it needs a server that can hold a response
+ * open. A WebSocket that *fails* is different: failing is all this rung has to
+ * do to hand over, and a stub can fail exactly the way a real socket does,
+ * `onerror` and then `onclose`, which the specification requires in that pair.
+ *
+ * What this pins is the hand-over: a job watched through a socket that never
+ * connects still runs to completion on the rung below. What it does not pin is
+ * the teardown that pair used to leave behind — both handlers ran, so the
+ * ladder demoted twice and the first poll loop's timer was overwritten rather
+ * than cleared. That orphan is invisible from here and the honest reason is
+ * worth writing down: `stopped` is shared by every loop, so the leaked timer
+ * ticks and returns without asking for anything. It was a wasted timer and one
+ * duplicate request, not the runaway poll it first looked like.
+ */
+test("a job watched through a socket that fails still finishes on the rung below", async ({
+  page,
+  api,
+}) => {
+  await api.sequence("**/api/status/*", [
+    processing(JOB, 12, 36),
+    processing(JOB, 12, 36),
+    finished(JOB),
+  ]);
+
+  // Put a WebSocket back over the fixture's `undefined`. EventSource stays
+  // gone, so the ladder reaches this rung rather than starting below it.
+  await page.addInitScript(() => {
+    class FailingSocket {
+      onerror: ((event: unknown) => void) | null = null;
+      onclose: ((event: unknown) => void) | null = null;
+      onmessage: ((event: unknown) => void) | null = null;
+      constructor() {
+        setTimeout(() => {
+          this.onerror?.({});
+          this.onclose?.({});
+        }, 0);
+      }
+      close(): void {}
+    }
+    Object.defineProperty(window, "WebSocket", { value: FailingSocket, configurable: true });
+  });
+
+  await page.goto(WATCHING);
+
+  await expect(page.getByText("Processando", { exact: true })).toBeVisible();
+  // Named as polling, which is the assertion that the demotion happened rather
+  // than the socket having quietly worked.
+  await expect(page.getByText("consulta periódica")).toBeVisible();
+  await expect(page.getByText("Concluído", { exact: true })).toBeVisible();
 });
 
 test("a job that has not started yet gets an indeterminate bar, not one at zero", async ({

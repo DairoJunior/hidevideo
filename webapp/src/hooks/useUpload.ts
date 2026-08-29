@@ -90,6 +90,16 @@ export function useUpload(): UploadController {
         if (!live.current) return;
         // A cancel is not a failure, and the screen has already been put back
         // to idle by whoever asked for it.
+        //
+        // The signal is checked as well as the error's shape, and it has to
+        // be: an abort usually surfaces as AbortError, but not always. The
+        // part pool records the *first* failure it saw and rethrows that one
+        // after the rest have unwound, so a part that had already been refused
+        // — an expired signature, a 403 — is what comes out of a cancel that
+        // followed it. Without this the screen went from idle back to a red
+        // error the person had just dismissed, at the moment they were most
+        // likely to be cancelling.
+        if (attempt.signal.aborted) return;
         if (cause instanceof DOMException && cause.name === "AbortError") return;
         setError(describeUploadFailure(cause));
         setStatus("error");
