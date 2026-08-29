@@ -188,6 +188,16 @@ mid-pipeline. Weights come from `.local-data/model_weights`, seeded by
 weights are missing fails as a job, with the reason visible in the UI — which is
 the feedback loop working, not a broken stack.
 
+Where that trusted directory comes from is the step that is easy to miss, and
+the failure it produces reads like a bug in the module rather than a missing
+file. `packaging/stage_offline_resources.py --download-missing` builds it: all
+sixteen manifest entries carry a `url`, it verifies each SHA-256, and it lays
+them out exactly as `seed_local_models.py --source` expects. Seed *before* the
+first run of a module, not after it fails — `hide_video_5` needs the two
+`open_nsfw` artifacts and refuses with `content_screening_unavailable` without
+them, which is the screening gate failing closed and is the right behaviour for
+a module whose whole subject is content screening.
+
 ## Day to day
 
     make status              # what compose thinks is running, and what answers

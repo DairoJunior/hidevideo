@@ -7,7 +7,8 @@
 > a SPA em `webapp/`. Nada disto foi reexecutado contra esses três — a seção "Cache seguro",
 > por exemplo, descreve `frontend/service-worker.js`, e a SPA não registra service worker
 > nenhum. Portanto isto não vale como aceite do sistema atual. Para o estado corrente, veja
-> `docs/plans/rebuild-spa-go-beam.md`.
+> `docs/plans/rebuild-spa-go-beam.md`, e para a medição do sistema atual veja
+> `docs/validation-2026-08-29.md`, que é o sucessor deste registro.
 
 ## Cache seguro
 

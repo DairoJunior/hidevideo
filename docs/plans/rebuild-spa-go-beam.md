@@ -1621,6 +1621,55 @@ log as of `5b1eb18`: seven figures, the last of which is the readiness gate and 
   Green alongside all of it: the Go suite, the 50-case browser suite, and the 55 cases in
   `tests/test_local_worker.py` and `tests/test_dev_compose_contract.py`.
 
+- **A job per module, over HTTP, and the validation record that came out of it.** The plan's
+  end-to-end verification item asks for one video per module — login, upload, process, live
+  progress, download — and the only thing resembling it was `scripts/real_media_acceptance.py`,
+  which calls `run_pipeline` in-process. That is a test of the pipeline and no test of the
+  system: it opens no socket, so it cannot see an unregistered route, a callback that 401s, a
+  presigned URL signed for the wrong origin, or a progress frame that never leaves the broker.
+  Every defect this stack has produced has been of that kind.
+
+  **`scripts/local_acceptance.py` is that run**, and three of its choices are the substance. It
+  drives the *edge* rather than the control plane, because the route split is where the mistakes
+  are and a route can answer on `:8090` while 404ing on `:8081`. It reads the SSE stream rather
+  than polling `/api/status`, because polling proves the row moved, which the database would show
+  anyway, while the stream is what has separable parts. And it uses the chunked upload and says
+  so: the multipart routes are served only under `HIDEVIDEO_DIRECT_R2_UPLOAD`, which the policy
+  refuses locally, so the plan's "multipart + chunked" cannot both be covered here and half that
+  item still waits on a second, non-local control plane.
+
+  **Seven of seven modules pass**, each finishing and each handing back real bytes through its
+  presigned URL — `hide_video_2`, `hide_image_1`, `hide_image_2`, `hide_video_5`, `hide_video_3`,
+  `hide_video_1` and `hide_video_4`, on cpu, cuda and whisper pools alike, all on a CPU fallback.
+  The compress media task runs the same way. `docs/validation-2026-08-29.md` is the record, with
+  the timings, what was checked and — at the same length — what it does not establish, which is
+  everything about Beam, Fly and Cloudflare.
+
+  **Two more defects, both of the same shape as the first two: a claim nothing had submitted.**
+  `hv4_target_text` is conditionally required, and both role wordings of its hint told the user to
+  leave it empty for a "degrade instead of target" mode that exists in no validator and in no
+  pipeline. The suite already knew the field was required — `baseRequest` in
+  `configschema_test.go` works around it and calls it "the only conditionally-required parameter"
+  — because nothing in that file looked at hint text. The new check is the general rule: a text
+  field whose hint offers an empty value must have a route that accepts one, verified by building
+  the config the way `POST /api/process` does. What it does *not* close is that the schema has no
+  way to say "required", so the SPA cannot stop the submit; that is a `Field` addition and a
+  client change, and it is not made here.
+
+  And `hide_video_5` refused every job with `content_screening_unavailable`, which is the
+  screening gate failing closed — correct for a module whose subject is content screening — for
+  want of the two `open_nsfw` artifacts. The manifest declares them required for that module and
+  carries their URLs and SHA-256; `packaging/stage_offline_resources.py --download-missing` is
+  what fetches them, and no document said so at the point a reader needs it. Not a code defect: a
+  step that existed and was not written down where the failure sends you.
+
+  **What holds it from going stale.** `tests/test_local_acceptance.py` pins the script's tables
+  against the sources they stand in for — every module the route can dispatch has an entry, the
+  pool map matches `poolByModule` *and* `POOL_MODULES`, every parameter it sends is one
+  `jobconfig` accepts, and every value is inside the bound that admits it. That last check exists
+  because of a real one: `hv4_steps: 10` against a floor of 20 answered 422 after six modules had
+  already run.
+
 - **What is left.** Kept current deliberately: the bullet that used to sit here still said there
   was no `fly.toml` and no Cloudflare project, and still listed batch upload, the routing screen,
   the service-worker kill-switch, `_StaticModelRepository` and the `clientIP` gap as open. All of
@@ -1674,10 +1723,14 @@ log as of `5b1eb18`: seven figures, the last of which is the readiness gate and 
   SPA's was a spot-check rather than a read, and **local-dev's 2,100 lines has now had one**: two
   defects, both fixed, one of them the entry point's own first step.
 
-  **Documents.** `queue-contract.md` is frozen, which leaves the two this file asks for and does
-  not have: an architecture-of-record in Markdown (the v1.0 document describes the pre-rebuild
-  system and is marked as such) and a validation record for the rebuilt stack
-  (`docs/validation-2026-08-14.md` predates it entirely).
+  **Documents.** `queue-contract.md` is frozen and the validation record now exists:
+  `docs/validation-2026-08-29.md` is the first measurement of the rebuilt stack, taken from a
+  running system rather than from a reading, and `docs/validation-2026-08-14.md` points forward
+  to it. What that leaves is the one this file has asked for from the beginning and still does
+  not have: an architecture-of-record in Markdown. The v1.0 document describes the pre-rebuild
+  system and says so; `docs/architecture/phase0-queue-and-dispatch.html` and
+  `docs/deployment.md` cover most of the ground between them, in HTML and as a runbook rather
+  than as a document of record.
 
   **Known gaps carried forward.** None. Issue "c" from the original risk list is closed: the
   in-process/desktop save path stamped `worker_id = "gpu-primary"`, which named a worker that was
@@ -1888,10 +1941,16 @@ FastAPI web tier + the Cloudflare Tunnel + systemd units; `backend/` shrinks to 
 desktop. **Exit:** the Cloudflare Worker + Fly Go API + Beam workers + Supabase + R2; parity 100%.
 
 ## Local development
-`docker-compose.local.yml`: Postgres + MinIO + the Go API + a **local engine worker** that runs
-`run_pipeline` directly in a loop (or Beam's local dev mode) — no Beam cloud needed. Set
-`HIDEVIDEO_ENVIRONMENT=local` so the fail-closed isolation checks fire (Go port +
-`validate_environment()` in the worker). Successor to today's `compose.local.yml`.
+Postgres + MinIO + the Go API + a **local engine worker** that runs `run_pipeline` directly in a
+loop — no Beam cloud needed. `HIDEVIDEO_ENVIRONMENT=local`, so the fail-closed isolation checks
+fire (the Go port and `validate_environment()` in the worker).
+
+Built, and not as the single `docker-compose.local.yml` this line first asked for: `compose.dev.yml`
+is the whole stack behind `make dev` (`scripts/dev.py`), `scripts/local_worker.py` is the worker,
+and `compose.local-worker.yml` adds that worker to the older isolated stack in `compose.local.yml`.
+`docs/local-development.md` is the runbook and `docs/local-worker.md` covers the worker.
+`scripts/local_acceptance.py` drives a job per module through the edge against a running stack;
+`docs/validation-2026-08-29.md` is the record of the first such run.
 
 ## Edge
 Replace the outbound-only Cloudflare Tunnel with **one Cloudflare Worker in front of the Fly
