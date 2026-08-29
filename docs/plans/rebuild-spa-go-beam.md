@@ -1769,6 +1769,50 @@ log as of `5b1eb18`: seven figures, the last of which is the readiness gate and 
   now; nothing in the build matches them unquoted, which is what made it free. EAST keeps the
   exception it earns by being a word.
 
+- **An outside review of this plan, and where its twelve findings landed.**
+  `docs/project-plan-review-2026-08-29.html` — a documentation-and-structure review, written
+  against the tree as it stood at 00:33 on 29 August. It is committed unedited, because a review
+  is evidence of what a reader saw at a moment and rewriting it to agree with the tree would
+  destroy the only thing it is good for. This entry is the disposition instead.
+
+  **The three P0s all stand, and this file already named all three.** Nothing is deployed; the
+  Fly hostname answers the internet with only a bearer token in front of `/internal/*`; and
+  `PYTHON_ORIGIN` is empty. The two that are decisions are still the owner's to take. The review's
+  contribution here is not the finding but the framing: it separates them into decisions to be
+  taken *before* provisioning, rather than things to discover during it.
+
+  **Three of the P1s are one gap wearing three hats** — billing and pairing have no cutover
+  evidence, multipart upload and the validation worker are not exercised end to end, and
+  capacity, retry and cost are unmeasured. Each is blocked on the same missing staging
+  environment, and none of them can be closed by any amount of further local work.
+
+  **One P2 was right, and it is fixed above.** The verification paragraph in this log said only
+  `hide_video_2` and `compress` had been run for real. The seven-module acceptance run landed
+  sixteen minutes after that paragraph was written, and nobody came back to it.
+
+  **One P2 was right about a contradiction and wrong about where it was.** It read "six modules"
+  in this file as a stale current claim. Those sit in dated Phase 3 entries and were true when
+  written — the config form really did carry six modules on 24 August, and this log records HV5
+  arriving as "a seventh module" when `main` moved under it. The real contradiction was in
+  `phase0-queue-and-dispatch.html`, whose prose said "two of the six modules never touch a GPU"
+  while its own diagram, in the same document, named all seven and put three of them on the CPU
+  profile. Three of the seven, now, matching the picture beside it.
+
+  **Two P2s were already closed when the review was written**, six minutes later in one case:
+  the architecture of record it asks for is `408a9b1`, and the "What is left" bullet it calls
+  stale had been rewritten on 24 August. Both are the cost of reviewing a tree that is moving.
+
+  **The one recommendation not acted on** is to split this file into a short current plan and an
+  archive. It is a fair reading — 2,100 lines of plan and journal is a poor place to look
+  something up — and it is left open rather than done quietly, because the journal is currently
+  the only record of *why* several decisions went the way they did, and splitting it is the kind
+  of move that loses exactly that. `architecture-of-record.md` already exists to be the short
+  document; if anything supersedes this file, that is the candidate.
+
+  **The last P2 is the honest one:** validation is split across records taken in different
+  environments, and the missing one is a staging record. That cannot be written until there is a
+  staging environment, which is the same P0 as everything else here.
+
 - **What is left.** Kept current deliberately: the bullet that used to sit here still said there
   was no `fly.toml` and no Cloudflare project, and still listed batch upload, the routing screen,
   the service-worker kill-switch, `_StaticModelRepository` and the `clientIP` gap as open. All of
@@ -1811,13 +1855,23 @@ log as of `5b1eb18`: seven figures, the last of which is the readiness gate and 
   `legacy` route. The tombstone landing first is what makes leaving that one safe.
 
   **Verification, and what it has now met.** The local stack has been run: see the entry above
-  for the loop that was exercised against it end to end, real ffmpeg and real bucket included.
-  What that does *not* touch is anything about Beam, Fly or Cloudflare, so every Beam-staging item
-  in this file's Verification section is still untouched — the 30-user burst test, the per-module
-  acceptance run (HV1–HV4, HI1–HI2), cold-start and GPU-seconds-per-module measurement, and
-  confirming the reconciler re-dispatches a killed job. Nothing local can answer any of those: the
-  reconciler is not even started without a dispatcher. Only `hide_video_2` and `compress` have
-  been run for real; the CUDA and whisper modules are minutes-per-second on CPU and were not.
+  for the loop that was exercised against it end to end, real ffmpeg and real bucket included,
+  and `docs/validation-2026-08-29.md` for the per-module run that followed. **All seven modules
+  passed**, each dispatched as a job through the edge and each producing real output bytes; the
+  cuda and whisper ones ran on the CPU fallback, because this machine has no GPU.
+
+  That is the correction this paragraph needed. It used to close by saying only `hide_video_2`
+  and `compress` had been run for real, and it used to list the per-module acceptance run
+  (HV1–HV4, HI1–HI2 — a list that omitted HV5) among the things still untouched. The run landed
+  sixteen minutes after the paragraph was written and nothing came back to it, which is the same
+  failure the entry above this one describes: a record that stops being re-read is a record that
+  stops being true.
+
+  What none of it touches is Beam, Fly or Cloudflare, so the rest of this file's Verification
+  section is still untouched — the 30-user burst test, cold-start and GPU-seconds-per-module
+  measurement, and confirming the reconciler re-dispatches a killed job. Nothing local can answer
+  any of those: the reconciler is not even started without a dispatcher, and a module timed on a
+  CPU fallback says nothing about the hardware the bill is computed on.
   All three groups have now had a review pass. Go's found one live defect, local-dev's found two
   — one of them the entry point's own first step — and the SPA's found five, of which the one
   worth remembering is not a line of code: the browser suite's fixtures were written from the
@@ -2074,10 +2128,11 @@ the `1cc9eae` entry in the progress log. Supabase reached over TLS verify-full; 
   password/JWT/TOTP formats (before Phase 1); port `tests/test_desktop_pairing_protocol.py`.
 - **Per phase**: the ~90 tests in `tests/` are the spec — ported as Go table tests, cross-language
   contract tests, or kept as `engine/` tests. CI spins an empty Postgres and runs Alembic to head.
-- **End-to-end (local compose)**: process one video per module (HV1–HV4, HI1–HI2) — login →
+- **End-to-end (local compose)**: process one video per module (HV1–HV5, HI1–HI2) — login →
   upload (multipart + chunked) → process → live SSE progress → download — verifying routing
-  (HV2/images to the CPU worker, HV1/HV3 to CUDA, HV4 to Whisper) and that non-admin output
-  carries only masked labels.
+  (HV2/images to the CPU worker, HV1/HV3/HV5 to CUDA, HV4 to Whisper) and that non-admin output
+  carries only masked labels. **Met on 29 August** — `docs/validation-2026-08-29.md`, all seven
+  through the edge, the cuda and whisper modules on the CPU fallback for want of a GPU.
 - **Beam staging**: deploy the three Beam apps to a staging environment; run the 30-user burst
   load test (`scripts/load_test_30_users.py` adapted) to measure cold-start latency, GPU-seconds
   per module, and per-job cost; validate the reconciler re-dispatches a killed job.

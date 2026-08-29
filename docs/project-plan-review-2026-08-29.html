@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HideVideo Plan Review — 29 August 2026</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #09111b;
+      --panel: #101c2a;
+      --panel-2: #142337;
+      --text: #e9f0f7;
+      --muted: #9eb0c3;
+      --line: #29405a;
+      --cyan: #55d6d0;
+      --green: #7ee29a;
+      --amber: #ffc66d;
+      --red: #ff8a8a;
+      --blue: #8bbcff;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at 80% 0, #17304a 0, var(--bg) 34rem);
+      color: var(--text);
+      font: 16px/1.65 ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    main { width: min(1120px, calc(100% - 32px)); margin: 0 auto; padding: 56px 0 80px; }
+    header { max-width: 880px; margin-bottom: 38px; }
+    .eyebrow { color: var(--cyan); font-size: .78rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+    h1 { margin: 8px 0 12px; font-size: clamp(2.2rem, 6vw, 4.8rem); line-height: 1.02; letter-spacing: -.045em; }
+    h2 { margin: 0 0 18px; font-size: 1.55rem; letter-spacing: -.02em; }
+    h3 { margin: 0 0 8px; font-size: 1.06rem; }
+    p { margin: 0 0 16px; }
+    a { color: var(--cyan); }
+    code { color: #c9e4ff; background: #0a1521; padding: .1em .35em; border-radius: 4px; }
+    .lede { color: #c9d6e3; font-size: 1.18rem; max-width: 780px; }
+    .verdict {
+      border: 1px solid #35617a;
+      border-left: 5px solid var(--cyan);
+      background: linear-gradient(135deg, #10283a, #101c2a);
+      border-radius: 14px;
+      padding: 24px;
+      margin: 28px 0;
+      font-size: 1.08rem;
+    }
+    .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 16px; margin: 20px 0 36px; }
+    .card { grid-column: span 4; background: rgba(16, 28, 42, .94); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+    .card.wide { grid-column: span 6; }
+    .card.full { grid-column: 1 / -1; }
+    .metric { display: block; margin-bottom: 4px; font-size: 2rem; font-weight: 800; line-height: 1; }
+    .muted, small { color: var(--muted); }
+    .good { color: var(--green); }
+    .warn { color: var(--amber); }
+    .bad { color: var(--red); }
+    .info { color: var(--blue); }
+    section { margin-top: 46px; }
+    table { width: 100%; border-collapse: collapse; background: rgba(16, 28, 42, .9); border: 1px solid var(--line); }
+    th, td { padding: 13px 14px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { color: #c7d8e8; background: #142337; font-size: .82rem; letter-spacing: .05em; text-transform: uppercase; }
+    tr:last-child td { border-bottom: 0; }
+    ul, ol { margin: 8px 0 0; padding-left: 1.35rem; }
+    li { margin: 7px 0; }
+    .pill { display: inline-block; border-radius: 999px; padding: 3px 9px; font-size: .76rem; font-weight: 800; letter-spacing: .03em; }
+    .pill.good { background: #163727; }
+    .pill.warn { background: #3c2c14; }
+    .pill.bad { background: #401f24; }
+    .pill.info { background: #172d49; }
+    .flow { display: flex; align-items: stretch; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+    .flow span { flex: 1 1 130px; padding: 13px; text-align: center; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; }
+    .flow b { display: block; color: var(--cyan); }
+    .note { border-left: 3px solid var(--amber); padding: 5px 0 5px 16px; color: #dce6ef; }
+    footer { margin-top: 56px; padding-top: 22px; border-top: 1px solid var(--line); color: var(--muted); }
+    @media (max-width: 760px) { .card, .card.wide { grid-column: 1 / -1; } th, td { padding: 10px; } }
+    @media print { body { background: white; color: #15202b; } .card, table, .verdict { background: white; break-inside: avoid; } a { color: #075a8c; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">Independent documentation review · 29 August 2026</div>
+    <h1>HideVideo rebuild plan review</h1>
+    <p class="lede">A reconstruction of the intended product and architecture, an assessment of what the repository demonstrates today, and a prioritized route from a strong local implementation to a defensible production release.</p>
+  </header>
+
+  <div class="verdict">
+    <strong>Executive verdict:</strong> the strangler rebuild is technically coherent and much farther along than an ordinary prototype. The Go control plane, exported Next.js SPA, DB-less Beam worker design, shared Postgres/R2 data plane, edge route boundary, and local end-to-end path are all represented in code and tests. The remaining critical path is operational: provision the managed services, resolve two production topology decisions, deploy in dependency order, and collect real production-like evidence. Until that happens, this is <strong class="warn">deployment-ready configuration, not a production-validated system</strong>.
+  </div>
+
+  <div class="grid">
+    <article class="card"><span class="metric good">7 / 7</span><strong>modules passed locally</strong><br><span class="muted">Through login, upload, process, SSE and downloaded output.</span></article>
+    <article class="card"><span class="metric good">50</span><strong>browser cases passed</strong><br><span class="muted">The recorded Playwright suite result.</span></article>
+    <article class="card"><span class="metric bad">0</span><strong>managed tiers deployed</strong><br><span class="muted">No Fly app, Cloudflare Worker or Beam deployment is evidenced.</span></article>
+  </div>
+
+  <section>
+    <h2>What you planned to build</h2>
+    <p>The master plan describes an incremental replacement of a Python/FastAPI monolith. The target is a static Next.js application at Cloudflare, an always-on Go control plane at Fly.io, and Python compute workers on Beam. Supabase Postgres remains the durable ledger and Cloudflare R2 remains the media store. The old stack stays reachable route-by-route until feature parity and deployment evidence permit decommissioning.</p>
+    <div class="flow" aria-label="Target request flow">
+      <span><b>Browser</b>SPA, upload, progress</span>
+      <span><b>Cloudflare</b>assets + explicit proxy routes</span>
+      <span><b>Fly / Go</b>auth, policy, jobs, dispatch</span>
+      <span><b>Beam</b>CPU / CUDA / Whisper pools</span>
+      <span><b>R2 + Supabase</b>media + durable ledger</span>
+    </div>
+    <p>The architectural intent is sound: Go is the sole database writer in the target state; ephemeral workers receive no database credentials; media bypasses the API through multipart R2 uploads and presigned downloads; Beam supplies the real queue and scale-to-zero compute; progress returns through authenticated HTTP callbacks and Go fans it out over SSE/WebSocket.</p>
+  </section>
+
+  <section>
+    <h2>Plan status, reconstructed from the docs and tree</h2>
+    <table>
+      <thead><tr><th>Area</th><th>Status</th><th>Review</th></tr></thead>
+      <tbody>
+        <tr><td>Engine extraction</td><td><span class="pill good">Implemented</span></td><td>Compute is separated under <code>engine/</code>; Beam handlers, resource profiles, model readiness and callback reporting exist.</td></tr>
+        <tr><td>Go control plane</td><td><span class="pill good">Implemented locally</span></td><td>Auth, uploads, process/status/results, progress, admin, media tasks, worker callbacks and health routes are documented as cut over.</td></tr>
+        <tr><td>Next.js SPA</td><td><span class="pill good">Implemented locally</span></td><td>The full user loop, admin surfaces, batch upload, role-filtered configuration and service-worker tombstone are present. Browser acceptance is recorded.</td></tr>
+        <tr><td>Local integrated stack</td><td><span class="pill good">Validated</span></td><td><code>make dev</code> and <code>scripts/local_acceptance.py</code> exercised all seven module identifiers through the edge with real output bytes.</td></tr>
+        <tr><td>Fly / Beam / Cloudflare config</td><td><span class="pill info">Written</span></td><td>Runbooks, manifests, CI workflow and edge code exist. Static/unit checks do not prove provider behavior.</td></tr>
+        <tr><td>Production deployment</td><td><span class="pill bad">Not started</span></td><td>The docs explicitly say no provider accounts/apps/deployments have been created.</td></tr>
+        <tr><td>Phase 4 cutover</td><td><span class="pill warn">Gated</span></td><td>Billing is in shadow mode, desktop pairing is disabled, Python routes remain, and legacy infrastructure has not been retired.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>What is strong</h2>
+    <div class="grid">
+      <article class="card wide"><h3>Security boundaries are deliberate</h3><p>The edge uses an allowlist rather than a broad reverse proxy, omits <code>/internal/*</code>, tests the route list against Go registrations, preserves IDOR-safe behavior, masks model terminology for non-admin users, and keeps workers DB-less.</p></article>
+      <article class="card wide"><h3>Failure behavior is designed</h3><p>Schema mismatch, unavailable models, local/production configuration crossover and missing secrets generally fail closed. Job callbacks and completion are idempotent, with reconciliation as the backstop.</p></article>
+      <article class="card wide"><h3>Local validation tests the seams</h3><p>The acceptance driver goes through the edge, consumes SSE and follows presigned downloads. That is materially stronger than calling the pipeline in-process and already exposed routing, media-task and documentation defects.</p></article>
+      <article class="card wide"><h3>Deployment order is correctly dependency-aware</h3><p>The documented sequence—accounts and hostname, data tier, migrations, workers, control plane, edge—handles the otherwise circular dependency between Beam callback URLs and Fly dispatch URLs.</p></article>
+    </div>
+  </section>
+
+  <section>
+    <h2>Findings and risks</h2>
+    <table>
+      <thead><tr><th>Priority</th><th>Finding</th><th>Why it matters / recommended action</th></tr></thead>
+      <tbody>
+        <tr><td><span class="pill bad">P0</span></td><td>No managed environment has been exercised.</td><td>Provider networking, Beam cold starts, GPU behavior, Cloudflare streaming, real multipart R2 upload, secrets and cost assumptions remain hypotheses. Create a staging environment and run the documented deployment acceptance before calling the rebuild complete.</td></tr>
+        <tr><td><span class="pill bad">P0</span></td><td>The public Fly hostname bypasses Cloudflare.</td><td><code>/internal/*</code> is protected only by its bearer secret when accessed directly. Decide before launch between private ingress and a Worker-injected origin-auth header; rotate and scope the callback token either way.</td></tr>
+        <tr><td><span class="pill bad">P0</span></td><td><code>PYTHON_ORIGIN</code> is empty.</td><td>Desktop and Hubla webhook routes intentionally return 503. Record the actual legacy origin and test it, or formally postpone these capabilities and make the user-facing launch scope explicit.</td></tr>
+        <tr><td><span class="pill warn">P1</span></td><td>Billing and desktop pairing have code but no cutover evidence.</td><td>Run billing shadow comparisons, verify Hubla delivery/idempotency, and test desktop pairing on a non-local control plane before changing either feature flag.</td></tr>
+        <tr><td><span class="pill warn">P1</span></td><td>Multipart upload and upload-validation workers are not end-to-end tested.</td><td>The local isolation policy correctly prevents this. Exercise large multipart uploads, abandoned-part cleanup, validation, retry and rejection in staging against real R2.</td></tr>
+        <tr><td><span class="pill warn">P1</span></td><td>Capacity, retry and cost behavior are unmeasured.</td><td>Run the 30-user burst, kill a worker to prove reconciliation, record cold-start and GPU-seconds per module, and establish budget alarms before production traffic.</td></tr>
+        <tr><td><span class="pill warn">P1</span></td><td>The master plan has become a 2,000-line mixed plan/progress journal.</td><td>It is valuable evidence but a poor source of truth. Move historical entries to an archive/change log and keep a short current plan with owners, prerequisites, acceptance gates and links.</td></tr>
+        <tr><td><span class="pill info">P2</span></td><td>Documentation contradicts itself.</td><td>The plan/context says “six modules,” while the implemented and validated set has seven identifiers (five video and two image). A late “What is left” paragraph also says only <code>hide_video_2</code> and compress ran, despite the same section and the 29 August record saying seven of seven ran. Correct these stale claims.</td></tr>
+        <tr><td><span class="pill info">P2</span></td><td>The architecture-of-record remains missing.</td><td>Create one concise Markdown document describing current production boundaries, route ownership, data flows, trust boundaries, state ownership and migration state. Link it from the README and treat generated diagrams/runbooks as supporting material.</td></tr>
+        <tr><td><span class="pill info">P2</span></td><td>Validation is split across records with different environments.</td><td>Keep the 29 August local record, then add a staging record with immutable commit, provider regions/plans, model release, test media hashes, results, costs and known exclusions.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Recommended release sequence</h2>
+    <ol>
+      <li><strong>Clean the decision surface:</strong> choose direct-Fly protection, identify <code>PYTHON_ORIGIN</code>, confirm the seven-module product inventory, and define what is in the first launch.</li>
+      <li><strong>Create staging:</strong> provision Supabase/R2, create the Fly hostname, configure Cloudflare and Beam accounts, and install secrets using a documented secret inventory.</li>
+      <li><strong>Deploy in the documented order:</strong> migrate → Beam workers → Fly control plane → Cloudflare edge. Preserve additive migrations and capture exact deployed versions.</li>
+      <li><strong>Run acceptance:</strong> all seven modules, non-admin masking, SSE and WebSocket reconnect, direct multipart upload, media tasks, presigned export, callback denial, and legacy Python routes.</li>
+      <li><strong>Prove resilience and economics:</strong> worker kill/re-dispatch, duplicate callbacks, cold starts, 30-user burst, large media, provider timeout behavior, and per-module cost.</li>
+      <li><strong>Cut over Phase 4 deliberately:</strong> compare billing shadow output, enable billing before changing its edge route, validate desktop pairing, then retire legacy routes in measured slices with rollback checkpoints.</li>
+      <li><strong>Only then decommission:</strong> remove the old web tier, Tunnel/systemd services and chunked legacy upload after production telemetry shows no remaining callers.</li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Suggested launch gates</h2>
+    <div class="grid">
+      <article class="card"><h3>Functional</h3><p>Every module completes from the public staging hostname; media bytes and checksums are verified; both progress transports recover correctly.</p></article>
+      <article class="card"><h3>Security</h3><p>Direct origin access is controlled; callbacks reject missing/wrong credentials; privileged and non-admin responses are compared; secrets are rotated and inventoried.</p></article>
+      <article class="card"><h3>Operational</h3><p>Alerts, logs, rollback commands, model release recovery, migrations, queue stalls and R2 cleanup each have an exercised runbook.</p></article>
+      <article class="card"><h3>Performance</h3><p>Cold and warm latency, maximum supported media, 30-user behavior and GPU-seconds are recorded on actual provider hardware.</p></article>
+      <article class="card"><h3>Migration</h3><p>Route ownership matches the edge; billing/pairing flags and legacy origin are explicit; rollback preserves old sessions and additive-schema compatibility.</p></article>
+      <article class="card"><h3>Documentation</h3><p>A short architecture-of-record and a staging validation record supersede stale progress statements without deleting historical evidence.</p></article>
+    </div>
+  </section>
+
+  <section>
+    <h2>Evidence reviewed</h2>
+    <p class="note">This is a documentation and repository-structure review, not a fresh execution of the full test suite or a provider deployment. Recorded test outcomes are attributed to the project’s own validation records.</p>
+    <ul>
+      <li><code>README.md</code> — current repository map, route ownership and local workflow.</li>
+      <li><code>docs/plans/rebuild-spa-go-beam.md</code> — target architecture, phased plan and progress journal.</li>
+      <li><code>docs/validation-2026-08-29.md</code> — integrated local acceptance evidence and explicit exclusions.</li>
+      <li><code>docs/handoff/STATE.md</code> and <code>docs/handoff/BLOCKERS.md</code> — implementation history, blocker closure and remaining decisions.</li>
+      <li><code>docs/deployment.md</code>, <code>deploy/cloudflare/README.md</code>, and the visible repository layout — deployment topology, route boundary and operational gaps.</li>
+    </ul>
+  </section>
+
+  <footer>
+    Generated from the repository state visible on 29 August 2026. The uncommitted edit to <code>go/internal/config/config.go</code> was treated as user-owned and was not modified or used as evidence of completion.
+  </footer>
+</main>
+</body>
+</html>
