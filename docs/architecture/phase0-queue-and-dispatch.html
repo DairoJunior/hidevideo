@@ -553,7 +553,7 @@
     <h2>Three profiles, six deployments</h2>
     <p>
       GPU-seconds dominate the bill, so the pools are split by what each module actually needs rather
-      than by module count. Two of the six modules never touch a GPU and none of them needs the whole
+      than by module count. Three of the seven modules never touch a GPU and none of them needs the whole
       1.96&nbsp;GB model release — so no pool carries it. <code>ModelManifest.for_modules()</code>
       filters the release per pool, and <code>on_start</code> holds the container behind the readiness
       gate until its subset is present.
