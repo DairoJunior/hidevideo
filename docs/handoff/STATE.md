@@ -118,17 +118,17 @@ is the edge: `deploy/cloudflare/` does not exist. See the note below.
   `/api/desktop/` and the Hubla webhook answer 503 until it is set — deliberately,
   rather than falling through to a Go build that does not register the desktop
   routes and runs billing in shadow mode.
-- The deployment configuration that is still missing: `deploy/beam/` and
-  `docs/deployment.md`. `fly.toml`, `deploy/fly/`, `deploy/cloudflare/` and
-  `.github/workflows/deploy.yml` are done.
-- The Playwright suite. The `spa-completion` group was stopped before writing it.
-- The adversarial review passes for the Go, SPA and local-dev groups — the
-  implementations are unreviewed.
-- The docs pass: the root `README.md` still says the Alembic head is `0009` (it is
-  `0011`) and that the SPA has six screens; the plan's progress log has no entry
-  for any of this work; the plan still asks for an architecture-of-record in
-  Markdown and a validation record.
-- The HTML document that was the final deliverable.
+- The adversarial review pass for the SPA group. The Go group has had one and so
+  has local-dev; the SPA's was a spot-check rather than a read.
+- The two documents the plan asks for and does not have: an architecture-of-record
+  in Markdown (the v1.0 document describes the pre-rebuild system and says so) and
+  a validation record for the rebuilt stack (`docs/validation-2026-08-14.md`
+  predates it entirely).
+
+Four items that stood here are done and were removed rather than left to read as
+open: `deploy/beam/` and `docs/deployment.md` both exist, the browser suite is
+`webapp/e2e/` and is 50 passing cases, the root `README.md` names head `0011`,
+and the plan's progress log carries every piece of this work.
 
 ## The decision that was left, and what was decided
 
