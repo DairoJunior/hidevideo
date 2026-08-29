@@ -311,6 +311,59 @@ func TestCompressReportsPendingWhenDispatchFails(t *testing.T) {
 	}
 }
 
+// A stack with no worker platform at all — which is every local one, and was
+// every one of them until this test existed.
+//
+// Registration used to be gated on the dispatcher, so where no Beam client was
+// configured these three routes were not registered: the edge's catch-all
+// /api/ rule reached the Go mux, found nothing, and the SPA's compress button
+// answered 404. Verified against the running local stack before the fix and
+// after it. A task is a row before it is a dispatch, and a row with nowhere to
+// be pushed is exactly what a lease worker claims.
+func TestCompressIsAdmittedWithNoWorkerPlatformAtAll(t *testing.T) {
+	user := testUser(t, regularID, "regular", users.RoleUser)
+	h := newMediaHarness(t, user)
+	h.server.mediaDispatch = nil
+	h.handler = h.server.Handler()
+
+	res, body := h.call(t, http.MethodPost, "/api/compress/"+testVideoID, nil, h.as(t, user))
+
+	if res.StatusCode != http.StatusAccepted {
+		t.Fatalf("status: got %d, want 202 — 404 here is the defect this test exists for", res.StatusCode)
+	}
+	if body["state"] != "pending" {
+		t.Errorf("state: got %v, want pending — there is nothing to queue it on", body["state"])
+	}
+	if body["task_id"] != testMediaTaskID {
+		t.Errorf("body: %v", body)
+	}
+	if h.dispatcher.calls != 0 {
+		t.Error("dispatched through a platform the process was not given")
+	}
+}
+
+// The other two surfaces of the same registration, since one route answering
+// is no evidence about the block it was registered in.
+func TestTheOtherMediaRoutesAreRegisteredWithoutADispatcherToo(t *testing.T) {
+	user := testUser(t, regularID, "regular", users.RoleUser)
+	h := newMediaHarness(t, user)
+	h.server.mediaDispatch = nil
+	h.handler = h.server.Handler()
+
+	res, _ := h.call(t, http.MethodPost, "/api/reference-face",
+		map[string]any{"upload_id": testImageID}, h.as(t, user))
+	if res.StatusCode != http.StatusAccepted {
+		t.Errorf("reference-face: got %d, want 202", res.StatusCode)
+	}
+
+	res, _ = h.call(t, http.MethodGet, "/api/media-tasks/"+testMediaTaskID, nil, h.as(t, user))
+	if res.StatusCode == http.StatusNotFound {
+		// 404 from the mux and 404 for an unknown task are the same code, so
+		// this asserts the route exists by asking for a task that does.
+		t.Error("polling answered 404 for a task that was opened")
+	}
+}
+
 // --- reference face -------------------------------------------------------
 
 func TestReferenceFaceRunsOnTheGPUPool(t *testing.T) {

@@ -225,18 +225,19 @@ func run(log *slog.Logger) error {
 		log.Info("desktop pairing is disabled; /api/desktop/* stays with the Python app")
 	}
 
-	// The short compute that is not a pipeline run. It needs somewhere to
-	// dispatch to, so without a Beam client the routes are not registered and
-	// the edge keeps sending compress, rescale and reference-face to Python.
+	// The short compute that is not a pipeline run. The store is built either
+	// way, exactly as the job store is: a task is a row before it is a
+	// dispatch, and a worker that claims from the table rather than being
+	// pushed to — scripts/local_worker.py — needs that row to exist. Only the
+	// push half depends on Beam.
 	var mediaDispatch dispatch.MediaDispatcher
-	var mediaStore httpapi.MediaTaskStore
+	mediaStore := mediatasks.NewStore(pool.Pool())
 	if beam, ok := dispatcher.(*dispatch.Beam); ok {
 		mediaDispatch = beam
-		mediaStore = mediatasks.NewStore(pool.Pool())
 		log.Info("media tasks enabled")
 	} else {
 		log.Info("no worker platform configured; compress, rescale and " +
-			"reference-face stay with the Python app")
+			"reference-face are admitted and stay pending for a lease worker")
 	}
 
 	// Billing, which the plan puts last and behind a second gate. The route is

@@ -45,7 +45,13 @@ type ObjectDeleter interface {
 }
 
 func (s *Server) registerMediaTaskRoutes(mux *http.ServeMux) {
-	if s.mediaTasks == nil || s.uploads == nil || s.mediaDispatch == nil {
+	// Not gated on a dispatcher. These three surfaces belong to the SPA, and
+	// the SPA reads a task id and polls; leaving them unregistered where there
+	// is no Beam client means the edge's /api/ rule finds no route and the
+	// button answers 404 — which is what the local stack did for as long as
+	// this guard named s.mediaDispatch. A task with nowhere to be pushed is
+	// admitted and left pending, the same answer POST /api/process gives.
+	if s.mediaTasks == nil || s.uploads == nil {
 		return
 	}
 	mux.Handle("POST /api/compress/{video_id}", s.requireUser(http.HandlerFunc(s.handleCompress)))
@@ -274,6 +280,14 @@ func (s *Server) openAndDispatch(w http.ResponseWriter, r *http.Request, request
 		// 200, not 202: nothing was accepted here, an existing task is being
 		// reported.
 		writeJSON(w, http.StatusOK, mediaTaskPayload(record))
+		return
+	}
+
+	if s.mediaDispatch == nil {
+		// No worker platform. The row is `pending`, which is the truth and is
+		// what a lease worker claims — locally, scripts/local_worker.py. 202
+		// because the task was accepted; the client polls either way.
+		writeJSON(w, http.StatusAccepted, mediaTaskPayload(record))
 		return
 	}
 
