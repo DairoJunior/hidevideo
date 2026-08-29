@@ -2,6 +2,7 @@ package configschema
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/DairoJunior/hidevideo/go/internal/jobconfig"
@@ -115,6 +116,38 @@ func TestNumericControlsCarryTheirBounds(t *testing.T) {
 				}
 				if field.Step == nil {
 					t.Errorf("%s/%s: %s has no step", module.ID, group.ID, field.Name)
+				}
+			}
+		}
+	}
+}
+
+// A hint that says a field may be left empty, on a route that refuses an empty
+// one, is not a small wording problem: it is an instruction to do the thing
+// that will be rejected. `hv4_target_text` carried exactly that in both role
+// wordings, and nothing here looked at hints, so the contradiction survived a
+// suite that already knew the field was conditionally required — `baseRequest`
+// works around it three lines from this test.
+//
+// Found by submitting the form's own defaults against a running stack, which is
+// what `scripts/local_acceptance.py` now does on every module.
+func TestNoHintInvitesAnEmptyValueTheRouteRefuses(t *testing.T) {
+	for _, isAdmin := range []bool{true, false} {
+		for _, module := range Build(isAdmin).Modules {
+			for _, group := range module.Groups {
+				for _, field := range group.Fields {
+					if field.Control != ControlText {
+						continue
+					}
+					if !strings.Contains(strings.ToLower(field.Hint), "vazio") {
+						continue
+					}
+					body := baseRequest(module.ID)
+					body[field.Name] = ""
+					if _, err := jobconfig.Build(body); err != nil {
+						t.Errorf("%s/%s: the hint offers an empty value (%q) that the route refuses: %v",
+							module.ID, field.Name, field.Hint, err)
+					}
 				}
 			}
 		}

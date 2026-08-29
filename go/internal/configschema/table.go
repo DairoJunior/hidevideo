@@ -476,9 +476,16 @@ var modules = []moduleSpec{
 							admin: "Transcrição alvo",
 							user:  "O que a transcrição automática deve entender",
 						},
+						// Both wordings used to say the field could be left
+						// empty, and neither mode they described exists:
+						// jobconfig refuses an empty target for this module,
+						// as backend/api/routes_process.py always has and as
+						// the pipeline itself does. A form that instructs a
+						// person to do the one thing the route rejects is
+						// worse than a form with no hint.
 						hint: text{
-							admin: "Deixe vazio para apenas degradar a transcrição em vez de direcioná-la.",
-							user:  "Deixe vazio para apenas dificultar a transcrição.",
+							admin: "Obrigatório: é o texto para o qual a transcrição é empurrada.",
+							user:  "Obrigatório: é o que a transcrição automática deve passar a entender.",
 						},
 						placeholder: "silêncio",
 					},
