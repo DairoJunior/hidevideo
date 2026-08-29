@@ -1715,6 +1715,60 @@ log as of `5b1eb18`: seven figures, the last of which is the readiness gate and 
   above: every variable the limits table names must be read by the code, since a table naming a
   variable nothing reads is exactly how that one survived.
 
+- **The SPA review pass, and the fixture that agreed with the bug.** The last of the three
+  groups to be read rather than spot-checked. Five findings, four fixed and one raised.
+
+  **The upload screen read a key no probe has ever emitted.** `media_info.duration`, where every
+  probe writes `duration_sec` — `get_video_info` names the facts, `validate_video_facts` returns
+  them untouched, and they travel unchanged through the worker callback and out of both upload
+  endpoints. The "Duração" row therefore rendered for no file that has ever existed, and
+  `looksLikeImage`, which decides `<img>` against `<video>`, asked for the same absent key and so
+  called every video an image. Nothing calls that one yet, which is the only reason it was
+  invisible rather than wrong on screen.
+
+  **The browser suite could not have caught it, and that is the finding.**
+  `webapp/e2e/support/api.ts` is a mock whose `media_info` fixtures were written from the
+  client's expectations rather than from a response, so they carried `duration` too: the suite
+  agreed with the defect and went green. `MediaInfo` is `Record<string, unknown>` deliberately,
+  because the probe owns the shape — which makes it the one payload the compiler cannot check
+  and the one place a shared guess survives. Every other endpoint the SPA consumes was then
+  diffed field by field against a live response from the running stack; those all agree.
+  `tests/test_media_fact_keys.py` holds the screen, the helper and the fixture against
+  `get_video_info`, verified against all three reintroduced.
+
+  **A cancelled upload could flip back to an error.** Both hooks decided "this was a cancel"
+  from the error's shape alone, and the part pool does not oblige: it records the first failure
+  it saw and rethrows that one after the rest unwind, so a part already refused — an expired
+  signature, a 403 — is what comes out of a cancel that followed it. The screen went from idle
+  back to a red error the person had just dismissed, at the moment they were most likely to be
+  cancelling. Both check the signal first now.
+
+  **The progress ladder dropped the transport it replaced**, and this one is written down at the
+  size it actually is rather than the size it first looked. Every rung assigned `cleanup` over
+  the previous rung's, and a failing WebSocket fires `onerror` and then `onclose` — the pair the
+  specification requires — so the ladder demoted twice and the first poll loop's timer became
+  unreachable. That reads like a runaway poll and is not one: `stopped` is shared by every loop,
+  so the orphan ticks and returns without asking for anything. A wasted timer and one duplicate
+  request. The first draft of the test asserted the runaway and passed against the bug, which is
+  how the overstatement was caught.
+
+  The suite gains its first test above the polling rung — a stubbed socket failing the way a real
+  one does — and the test says plainly that it pins the hand-over rather than the timer, because
+  the timer has nothing observable to pin.
+
+  **`npm run lint` could not run.** `next lint` was removed in Next 16; the script parsed "lint"
+  as a directory. Two agents diagnosed it while working on the SPA and each recorded it as
+  pre-existing, which is how it survived. Removed, because there is nothing behind it — no
+  eslint dependency, no config, nothing in CI. **The SPA has no linter**, and that is the one
+  finding here left open rather than closed: adding one is a tool decision with a ruleset
+  attached, and the class it would catch is exactly what this pass had to look for by hand.
+
+  **Hardening in passing:** the bundle secret gate treated all-caps acronyms as ordinary words,
+  so YOLO, CLIP, CRNN, PGD, FGSM and UAP were only caught as a bare literal — while the leak
+  shape they have is a sentence. A hardcoded "Modelo YOLO" matched nothing. Matched anywhere
+  now; nothing in the build matches them unquoted, which is what made it free. EAST keeps the
+  exception it earns by being a word.
+
 - **What is left.** Kept current deliberately: the bullet that used to sit here still said there
   was no `fly.toml` and no Cloudflare project, and still listed batch upload, the routing screen,
   the service-worker kill-switch, `_StaticModelRepository` and the `clientIP` gap as open. All of
@@ -1764,9 +1818,11 @@ log as of `5b1eb18`: seven figures, the last of which is the readiness gate and 
   confirming the reconciler re-dispatches a killed job. Nothing local can answer any of those: the
   reconciler is not even started without a dispatcher. Only `hide_video_2` and `compress` have
   been run for real; the CUDA and whisper modules are minutes-per-second on CPU and were not.
-  The Go groups have had a review pass — see the entry above, which found one live defect — the
-  SPA's was a spot-check rather than a read, and **local-dev's 2,100 lines has now had one**: two
-  defects, both fixed, one of them the entry point's own first step.
+  All three groups have now had a review pass. Go's found one live defect, local-dev's found two
+  — one of them the entry point's own first step — and the SPA's found five, of which the one
+  worth remembering is not a line of code: the browser suite's fixtures were written from the
+  client's expectations rather than from a response, so a wrong key was agreed on by both sides
+  and the suite went green over it.
 
   **Documents.** Both of the ones this file asked for exist.
   `docs/validation-2026-08-29.md` is the first measurement of the rebuilt stack, taken from a

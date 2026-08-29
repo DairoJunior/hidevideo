@@ -118,8 +118,9 @@ is the edge: `deploy/cloudflare/` does not exist. See the note below.
   `/api/desktop/` and the Hubla webhook answer 503 until it is set — deliberately,
   rather than falling through to a Go build that does not register the desktop
   routes and runs billing in shadow mode.
-- The adversarial review pass for the SPA group. The Go group has had one and so
-  has local-dev; the SPA's was a spot-check rather than a read.
+- Nothing that does not need a deployment. All three groups have had their review
+  pass; the SPA's is in the plan's progress log, and the one finding it left open
+  is that the SPA has no linter — a tool decision rather than a defect.
 
 Six items that stood here are done and were removed rather than left to read as
 open: `deploy/beam/` and `docs/deployment.md` both exist, the browser suite is
