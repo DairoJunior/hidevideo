@@ -140,6 +140,24 @@ class RunbookAgreementTests(unittest.TestCase):
 
 
 class EdgeBuildTests(unittest.TestCase):
+    def test_the_fly_rollout_proves_direct_api_access_is_refused(self):
+        """The edge-auth setting fails open, so reachability is not evidence
+        that it was configured. The deploy must probe the origin hostname and
+        require the middleware's refusal before the edge rollout can proceed.
+        """
+        workflow = yaml.safe_load(DEPLOY_WORKFLOW.read_text(encoding="utf-8"))
+        deploy_steps = workflow["jobs"]["deploy"]["steps"]
+        probes = [
+            step.get("run", "")
+            for step in deploy_steps
+            if "api/config-schema" in step.get("run", "")
+        ]
+        self.assertEqual(len(probes), 1, "the Fly deploy must have exactly one direct API probe")
+        self.assertIn(
+            'test "$code" = "403"', probes[0],
+            "the direct Fly API probe does not require the edge middleware's 403",
+        )
+
     def test_the_published_spa_is_built_with_the_bucket_in_its_policy(self):
         """`emit-headers.mjs` puts HIDEVIDEO_BUCKET_ORIGIN into the built CSP's
         img-src, media-src and connect-src. Unset means same-origin only —

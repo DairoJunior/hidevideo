@@ -75,10 +75,12 @@ only thing protecting them.
 **Decided on 29 August: the Worker injects a secret header.** The second of the
 two options below, and it is now implemented rather than proposed.
 
-`worker.js` sets `X-HideVideo-Edge-Auth` on every request it forwards, from the
-`EDGE_AUTH_TOKEN` secret, and `go/internal/httpapi/edge_auth.go` refuses anything
-on `/api/` or `/ws/` that arrives without it. Addressing `hidevideo-api.fly.dev`
-directly now costs the secret.
+`worker.js` sets `X-HideVideo-Edge-Auth` on every request it forwards to the Go
+origin, from the `EDGE_AUTH_TOKEN` secret, and
+`go/internal/httpapi/edge_auth.go` refuses anything on `/api/` or `/ws/` that
+arrives without it. It deliberately does not send that control-plane credential
+to `PYTHON_ORIGIN`, which neither validates nor needs it. Addressing
+`hidevideo-api.fly.dev` directly now costs the secret.
 
     wrangler secret put EDGE_AUTH_TOKEN
     fly secrets set HIDEVIDEO_EDGE_AUTH_TOKEN=<the same value>

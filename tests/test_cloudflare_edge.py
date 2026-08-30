@@ -198,6 +198,20 @@ class EdgeHeaderTests(unittest.TestCase):
             "worker.js no longer sets the edge header on the request it forwards",
         )
 
+    def test_the_worker_only_injects_the_edge_header_for_the_go_origin(self):
+        # PYTHON_ORIGIN is intentionally empty for the first launch, but may be
+        # set later for desktop pairing or billing. The Fly control-plane secret
+        # must not then be forwarded to a host that neither checks nor needs it.
+        guard = re.search(
+            r'if\s*\(\s*origin\.name\s*===\s*["\']go["\']\s*&&\s*env\.EDGE_AUTH_TOKEN\s*\)\s*\{'
+            r'\s*outbound\.headers\.set\(EDGE_AUTH_HEADER,\s*env\.EDGE_AUTH_TOKEN\)',
+            self.worker,
+        )
+        self.assertIsNotNone(
+            guard,
+            "worker.js does not scope edge-header injection to the Go origin",
+        )
+
     def test_the_worker_strips_a_client_supplied_edge_header(self):
         # A caller may send any header it likes. Forwarding their own
         # X-HideVideo-Edge-Auth would let a guess at the secret be tested through
@@ -211,7 +225,7 @@ class EdgeHeaderTests(unittest.TestCase):
         self.assertLess(deleted, was_set, "worker.js deletes the edge header after setting it")
         # Unconditional: a delete nested under `if (env.EDGE_AUTH_TOKEN)` would
         # leave the client's header in place on an edge with no token.
-        guard = self.worker.find("if (env.EDGE_AUTH_TOKEN)")
+        guard = self.worker.find('if (origin.name === "go" && env.EDGE_AUTH_TOKEN)')
         self.assertTrue(
             guard == -1 or deleted < guard,
             "the edge header is only deleted when a token is configured",

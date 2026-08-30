@@ -229,6 +229,15 @@ jobs:
             *'"direct_r2_upload":true'*) ;;
             *) echo "direct upload is not mounted: check the R2_* secrets"; exit 1 ;;
           esac
+          # This request bypasses Cloudflare. A 403 proves the Fly secret is
+          # present and the edge-auth middleware is active; without this check
+          # the fail-open configuration could silently publish the API origin.
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 \
+            "https://$app.fly.dev/api/config-schema")
+          test "$code" = "403" || {
+            echo "the Fly hostname did not refuse a direct API request ($code)"
+            exit 1
+          }
 
   edge:
     name: Roll out the Cloudflare edge

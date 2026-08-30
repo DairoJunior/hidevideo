@@ -84,7 +84,7 @@ PYTHON_ORIGIN = ""
 #     wrangler secret put EDGE_AUTH_TOKEN
 #     fly secrets set HIDEVIDEO_EDGE_AUTH_TOKEN=<the same value>
 #
-# The Worker injects it on every request it forwards and the Go app refuses
+# The Worker injects it on every request it forwards to Go and the Go app refuses
 # anything on /api/ or /ws/ that arrives without it, which is what makes
 # addressing hidevideo-api.fly.dev directly cost a secret. Set neither and the
 # check is simply off, which is what the local stack relies on. Set the Fly one

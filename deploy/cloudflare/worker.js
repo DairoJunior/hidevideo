@@ -118,7 +118,8 @@ export default {
     // configured-origin comparison means it does not need one.
     const outbound = new Request(target, request);
 
-    // The one header this Worker does add, and the reason it is deleted first.
+    // The one header this Worker adds for the Go origin, and the reason it is
+    // deleted first.
     //
     // `hidevideo-api.fly.dev` answers the internet, so everything configured
     // here — the rate limit on the login POST, the Managed Ruleset, the custom
@@ -132,8 +133,11 @@ export default {
     // X-HideVideo-Edge-Auth would let a guess at the secret be tested through
     // the edge, and leaving it in place when this Worker has no token
     // configured would let a client assert the one thing the header means.
+    // Deleting it for every origin also keeps a caller from sending the Go
+    // control-plane credential to Python through this proxy. The replacement
+    // is scoped to Go: the Python origin neither validates nor needs it.
     outbound.headers.delete(EDGE_AUTH_HEADER);
-    if (env.EDGE_AUTH_TOKEN) {
+    if (origin.name === "go" && env.EDGE_AUTH_TOKEN) {
       outbound.headers.set(EDGE_AUTH_HEADER, env.EDGE_AUTH_TOKEN);
     }
 

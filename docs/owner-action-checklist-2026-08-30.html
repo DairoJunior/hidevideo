@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HideVideo — Owner Action Checklist</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #08111b; --panel: #101c2a; --panel2: #142337;
+    --text: #e9f0f7; --muted: #9eb0c3; --line: #29405a;
+    --cyan: #55d6d0; --green: #7ee29a; --amber: #ffc66d; --red: #ff8a8a;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: radial-gradient(circle at 80% 0, #17304a 0, var(--bg) 34rem); color: var(--text); font: 16px/1.62 ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  main { width: min(1120px, calc(100% - 32px)); margin: auto; padding: 52px 0 80px; }
+  header { max-width: 900px; margin-bottom: 34px; }
+  .eyebrow { color: var(--cyan); font-size: .78rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+  h1 { margin: 8px 0 12px; font-size: clamp(2.25rem, 6vw, 4.7rem); line-height: 1.02; letter-spacing: -.045em; }
+  h2 { margin: 0 0 16px; font-size: 1.5rem; letter-spacing: -.02em; }
+  h3 { margin: 20px 0 8px; font-size: 1.05rem; }
+  p { margin: 0 0 15px; }
+  a { color: var(--cyan); }
+  code { color: #c9e4ff; background: #091520; padding: .12em .34em; border-radius: 4px; }
+  pre { margin: 14px 0; padding: 16px; overflow: auto; background: #07111a; border: 1px solid var(--line); border-radius: 10px; color: #c9e4ff; }
+  pre code { padding: 0; background: none; }
+  .lede { color: #c9d6e3; font-size: 1.17rem; max-width: 790px; }
+  .notice { margin: 24px 0; padding: 20px; border: 1px solid #35617a; border-left: 5px solid var(--cyan); border-radius: 13px; background: linear-gradient(135deg, #10283a, var(--panel)); }
+  .warning { border-left-color: var(--amber); }
+  .danger { border-left-color: var(--red); }
+  .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 14px; margin: 20px 0 34px; }
+  .card { grid-column: span 4; padding: 19px; background: rgba(16, 28, 42, .94); border: 1px solid var(--line); border-radius: 13px; }
+  .card b { display: block; color: var(--cyan); font-size: 1.08rem; }
+  .card p { color: var(--muted); margin: 6px 0 0; }
+  section { margin-top: 38px; padding: 24px; background: rgba(16, 28, 42, .88); border: 1px solid var(--line); border-radius: 14px; }
+  ol, ul { margin: 8px 0 0; padding-left: 1.35rem; }
+  li { margin: 8px 0; }
+  .checks { list-style: none; padding: 0; }
+  .checks li { position: relative; padding-left: 30px; }
+  .checks li::before { content: ""; position: absolute; left: 0; top: .34em; width: 16px; height: 16px; border: 2px solid #66829d; border-radius: 4px; background: #0b1723; }
+  .step { display: inline-grid; place-items: center; width: 2rem; height: 2rem; margin-right: 8px; border-radius: 50%; color: #07111a; background: var(--cyan); font-weight: 900; }
+  table { width: 100%; border-collapse: collapse; margin: 16px 0; background: #0d1825; border: 1px solid var(--line); }
+  th, td { padding: 12px 13px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  th { color: #c7d8e8; background: var(--panel2); font-size: .8rem; letter-spacing: .05em; text-transform: uppercase; }
+  tr:last-child td { border-bottom: 0; }
+  .expected { color: var(--green); }
+  .muted { color: var(--muted); }
+  footer { margin-top: 42px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); }
+  @media (max-width: 760px) { .card { grid-column: 1 / -1; } section { padding: 18px; } th, td { padding: 9px; } }
+  @media print { body { background: white; color: #15202b; } section, .card, table, .notice { background: white; break-inside: avoid; } code, pre { color: #123; background: #f2f5f7; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">Owner runbook · 30 August 2026</p>
+    <h1>What you need to do next</h1>
+    <p class="lede">The remaining HideVideo work that requires your accounts, credentials,
+      decisions, or production approval—ordered from landing the code through staging evidence
+      and launch.</p>
+    <div class="notice">
+      <b>Work top to bottom.</b> A successful deployment is not production validation. The work is
+      complete only when a dated staging record supports an explicit go/no-go decision.
+    </div>
+  </header>
+
+  <div class="grid">
+    <div class="card"><b>First</b><p>Land the edge-auth fixes and resolve the branch/PR backlog.</p></div>
+    <div class="card"><b>Critical path</b><p>Provision Supabase, R2, Fly, Cloudflare, and Beam.</p></div>
+    <div class="card"><b>Finish line</b><p>Run acceptance, resilience, load, and cost checks; write the record.</p></div>
+  </div>
+
+  <section>
+    <h2>Release scope already decided</h2>
+    <ul>
+      <li>The first release includes all seven processing modules through the new SPA, Go control plane, Cloudflare edge, R2, Supabase, and Beam.</li>
+      <li>Desktop pairing is excluded. Keep <code>HIDEVIDEO_DESKTOP_PAIRING=0</code>.</li>
+      <li>Hubla billing cutover is excluded. Keep <code>HIDEVIDEO_BILLING_SHADOW=1</code> and <code>PYTHON_ORIGIN</code> empty.</li>
+      <li><code>/internal/*</code> remains protected only by <code>HIDEVIDEO_INTERNAL_API_TOKEN</code> on the public Fly hostname. Private networking is later design work.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2><span class="step">1</span>Land the repository work</h2>
+    <ul class="checks">
+      <li>Review the committed edge-auth changes and push the rebuild branch.</li>
+      <li>Confirm CI passes, including all 51 Playwright cases.</li>
+      <li>Merge or otherwise resolve PR #14; do not leave the rebuild only on a branch more than 100 commits ahead of <code>main</code>.</li>
+      <li>Clear the routine dependency-update pull requests.</li>
+      <li>Treat Python 3.12 → 3.14 and <code>websockets</code> 15 → 17 as major upgrades. Run local acceptance for each.</li>
+    </ul>
+    <pre><code>make dev
+python3 scripts/local_acceptance.py</code></pre>
+    <p class="expected">Expected: seven modules pass, exports download, progress terminates, and non-admin results contain no model labels.</p>
+  </section>
+
+  <section>
+    <h2><span class="step">2</span>Prepare accounts and credentials</h2>
+    <ul class="checks">
+      <li>Install and authenticate <code>flyctl</code>, <code>wrangler</code>, <code>beam</code>, <code>gh</code>, and your chosen Supabase tooling.</li>
+      <li>Create or select a Supabase project in <code>sa-east-1</code>.</li>
+      <li>Create the production R2 bucket and scoped API credentials.</li>
+      <li>Create or select a Beam workspace and token.</li>
+      <li>Create the Fly app without deploying it.</li>
+      <li>Confirm the Cloudflare zone for <code>hidevideo.pro</code> is active and enable WebSockets.</li>
+    </ul>
+    <pre><code>fly apps create hidevideo-api</code></pre>
+    <div class="notice danger"><b>Never paste secret values into this page, an issue, CI output, or a commit.</b> Keep them in provider secret stores and your password manager.</div>
+  </section>
+
+  <section>
+    <h2><span class="step">3</span>Build the secret inventory</h2>
+    <table>
+      <tr><th>Value</th><th>Set in</th><th>Source or rule</th></tr>
+      <tr><td><code>DATABASE_URL</code></td><td>Fly; GitHub as <code>MIGRATION_DATABASE_URL</code></td><td>Supabase session pooler, port 5432, SSL enabled</td></tr>
+      <tr><td><code>AUTH_SECRET_KEY</code></td><td>Fly</td><td>Copy the existing value; a fresh value logs everyone out</td></tr>
+      <tr><td><code>TOTP_ENCRYPTION_KEY</code></td><td>Fly</td><td>Copy the existing value; a wrong value locks out 2FA users</td></tr>
+      <tr><td><code>HIDEVIDEO_INTERNAL_API_TOKEN</code></td><td>Fly + Beam</td><td>New long random value, identical on both</td></tr>
+      <tr><td><code>EDGE_AUTH_TOKEN</code></td><td>Cloudflare Worker</td><td>New long random value</td></tr>
+      <tr><td><code>HIDEVIDEO_EDGE_AUTH_TOKEN</code></td><td>Fly</td><td>Exactly the Worker edge-token value</td></tr>
+      <tr><td><code>R2_ENDPOINT_URL</code>, bucket, key, secret</td><td>Fly + Beam</td><td>Same scoped bucket credentials on both</td></tr>
+      <tr><td><code>HIDEVIDEO_API_BASE_URL</code></td><td>Beam</td><td><code>https://hidevideo-api.fly.dev</code>, never the Cloudflare hostname</td></tr>
+      <tr><td><code>BEAM_TOKEN</code> / <code>HIDEVIDEO_BEAM_TOKEN</code></td><td>GitHub / Fly</td><td>Same Beam workspace token</td></tr>
+      <tr><td>Six <code>HIDEVIDEO_BEAM_URL_*</code></td><td>Fly</td><td>Unversioned root URLs printed by the deploy script</td></tr>
+      <tr><td><code>FLY_API_TOKEN</code></td><td>GitHub production environment</td><td>Fly deployment token</td></tr>
+      <tr><td><code>CLOUDFLARE_API_TOKEN</code></td><td>GitHub production environment</td><td>Workers Scripts and Routes edit access</td></tr>
+      <tr><td><code>CLOUDFLARE_ACCOUNT_ID</code></td><td>GitHub production environment</td><td>Account owning the Worker and R2 bucket</td></tr>
+    </table>
+    <h3>Required GitHub production secrets</h3>
+    <ul class="checks"><li><code>MIGRATION_DATABASE_URL</code></li><li><code>BEAM_TOKEN</code></li><li><code>FLY_API_TOKEN</code></li><li><code>CLOUDFLARE_API_TOKEN</code></li><li><code>CLOUDFLARE_ACCOUNT_ID</code></li></ul>
+    <div class="notice warning"><b>Ordering rule:</b> set Cloudflare's <code>EDGE_AUTH_TOKEN</code> before Fly's <code>HIDEVIDEO_EDGE_AUTH_TOKEN</code>. Reversing them makes the public API return 403 until the Worker secret exists.</div>
+  </section>
+
+  <section>
+    <h2><span class="step">4</span>Provision the stateful services</h2>
+    <ul class="checks">
+      <li>Apply <code>deploy/r2-cors-production.json</code> to the R2 bucket.</li>
+      <li>Verify the R2 token is limited to object read/write on the intended bucket.</li>
+      <li>Back up the database and record the backup identifier and restore procedure.</li>
+      <li>Apply Alembic migrations through revision <code>0011</code> before code deployment.</li>
+      <li>Keep migrations additive; application rollback must not depend on schema rollback.</li>
+    </ul>
+    <p>Use <a href="../deploy/fly/README.md">deploy/fly/README.md</a> for the DSN and migration rules.</p>
+  </section>
+
+  <section>
+    <h2><span class="step">5</span>Deploy staging in order</h2>
+    <p>Use one immutable commit and record its full SHA.</p>
+    <ol>
+      <li>Migrate Supabase.</li>
+      <li>Deploy all Beam workers: <code>deploy/beam/deploy.sh</code>.</li>
+      <li>Save the six unversioned Beam invoke URLs.</li>
+      <li>Set Beam's callback, R2, model-release, and Fly API-base values.</li>
+      <li>Set the Cloudflare Worker edge secret first.</li>
+      <li>Import all Fly secrets in one operation, including all Beam URLs and the matching edge token.</li>
+      <li>Deploy the Go control plane.</li>
+      <li>Build and publish the Cloudflare edge last.</li>
+      <li>Record every provider plan, region, deployment ID, model release, and commit SHA.</li>
+    </ol>
+    <pre><code>wrangler secret put EDGE_AUTH_TOKEN --config deploy/cloudflare/wrangler.toml
+flyctl deploy ./go --config ../fly.toml --remote-only</code></pre>
+    <p>After the manual deployment is understood, routine releases may use <code>.github/workflows/deploy.yml</code>. For the first full rollout, use <code>workers=all</code> and do not skip unverified migrations.</p>
+  </section>
+
+  <section>
+    <h2><span class="step">6</span>Run smoke checks</h2>
+    <pre><code>curl -s https://hidevideo-api.fly.dev/health/ready
+curl -s -o /dev/null -w '%{http_code}\n' \
+  https://hidevideo-api.fly.dev/api/config-schema
+
+curl -sI https://hidevideo.pro/ | head -1
+curl -s -o /dev/null -w '%{http_code}\n' \
+  https://hidevideo.pro/api/config-schema
+curl -s -o /dev/null -w '%{http_code}\n' -X POST \
+  https://hidevideo.pro/internal/workers/probe/models</code></pre>
+    <ul class="checks">
+      <li>Readiness contains <code>"ready":true</code>, <code>"direct_r2_upload":true</code>, and <code>"desktop_pairing":false</code>.</li>
+      <li>Direct Fly API returns <b>403</b>.</li>
+      <li>Public root returns <b>200</b>; signed-out public API returns <b>401</b>.</li>
+      <li>Public <code>/internal/*</code> probe returns <b>404</b>.</li>
+      <li>Fly logs list <code>cpu</code>, <code>cuda</code>, <code>whisper</code>, <code>validate</code>, <code>media-cpu</code>, and <code>media-cuda</code>.</li>
+    </ul>
+    <div class="notice danger"><b>Stop on any mismatch.</b> Do not run acceptance against a partially configured deployment.</div>
+  </section>
+
+  <section>
+    <h2><span class="step">7</span>Run staging acceptance</h2>
+    <ul class="checks">
+      <li>Process one successful job for every one of the seven modules.</li>
+      <li>Exercise direct multipart upload, completion, validation, rejection, and cleanup.</li>
+      <li>Confirm SSE and WebSocket progress move and recover after reconnection.</li>
+      <li>Exercise compress, rescale, and reference-face media tasks.</li>
+      <li>Follow a presigned export and verify the downloaded bytes.</li>
+      <li>Confirm non-admin model labels are masked and admin details remain available.</li>
+      <li>Confirm callbacks with missing or wrong tokens are denied.</li>
+      <li>Confirm direct Fly access to <code>/api/*</code> remains 403.</li>
+      <li>Confirm desktop pairing and Hubla remain intentionally unavailable.</li>
+    </ul>
+    <p class="muted">Start with small known media, then representative and maximum-size samples. Record hashes for every input.</p>
+  </section>
+
+  <section>
+    <h2><span class="step">8</span>Prove resilience, capacity, and cost</h2>
+    <ul class="checks">
+      <li>Kill a worker mid-job and confirm reconciliation re-dispatches it.</li>
+      <li>Send duplicate progress and completion callbacks and confirm idempotency.</li>
+      <li>Measure cold-start time for each pool.</li>
+      <li>Adapt and run <code>scripts/load_test_30_users.py</code> against staging.</li>
+      <li>Test large uploads and long media near supported limits.</li>
+      <li>Record GPU/CPU seconds, retries, result size, and estimated cost by module.</li>
+      <li>Confirm Supabase connection use and R2 costs fit the selected plans.</li>
+    </ul>
+    <p>Before reading results, define maximum acceptable failure rate, queue wait, cold start, end-to-end latency, and cost per job.</p>
+  </section>
+
+  <section>
+    <h2><span class="step">9</span>Write the staging validation record</h2>
+    <p>Create a dated file under <code>docs/</code>, using <a href="validation-2026-08-29.md">validation-2026-08-29.md</a> as the model.</p>
+    <ul class="checks">
+      <li>Commit SHA, deployment IDs, provider regions/plans, and worker hardware.</li>
+      <li>Database revision, model release, and input hashes/sizes.</li>
+      <li>All acceptance, resilience, load, timing, and cost results.</li>
+      <li>Failures, fixes, reruns, unresolved risks, and explicit launch exclusions.</li>
+      <li>An explicit recommendation: go, no-go, or go with named conditions.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2><span class="step">10</span>Launch and decommission only after evidence</h2>
+    <ul class="checks">
+      <li>Obtain approval for the validation record.</li>
+      <li>Capture rollback targets for Fly, Beam, and Cloudflare.</li>
+      <li>Monitor auth failures, callback denials, stuck jobs, retries, export failures, and spend.</li>
+      <li>Keep the legacy system available until telemetry shows no remaining callers.</li>
+      <li>Decommission only after the observation window and rollback requirement end.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Completion definition</h2>
+    <p><b>This checklist is complete only when the staging validation record exists and supports a launch decision.</b> Provider resources and a green deployment workflow are not sufficient by themselves.</p>
+  </section>
+
+  <footer>
+    <p>Detailed references: <a href="deployment.md">deployment.md</a> ·
+      <a href="deployment-guide.html">deployment-guide.html</a> ·
+      <a href="../deploy/fly/README.md">Fly runbook</a> ·
+      <a href="../deploy/beam/README.md">Beam runbook</a> ·
+      <a href="../deploy/cloudflare/README.md">Cloudflare runbook</a> ·
+      <a href="project-plan-review-2026-08-30.html">project review</a></p>
+  </footer>
+</main>
+</body>
+</html>

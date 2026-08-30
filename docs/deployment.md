@@ -134,10 +134,11 @@ Two inputs:
 Each job asserts something the one before it does not. `deploy` gates on
 `needs.workers.result != 'failure'` rather than on success, because a skipped
 dependency would otherwise skip the rollout with it. The Fly job then checks the
-public hostname answers `ready: true` **and** `direct_r2_upload: true`; the edge
-job checks that `/api/config-schema` answers 401 (the proxy ran) and that
-`/internal/workers/...` answers 404 (the asset layer did, and the callbacks did
-not become public).
+public hostname answers `ready: true` **and** `direct_r2_upload: true`, then that
+`/api/config-schema` answers 403 at the direct Fly hostname (the edge-auth
+middleware is active). The edge job checks that the same path answers 401
+through Cloudflare (the proxy ran) and that `/internal/workers/...` answers 404
+(the asset layer did, and the callbacks did not become public).
 
 The repository secrets it needs: `MIGRATION_DATABASE_URL`, `BEAM_TOKEN`,
 `FLY_API_TOKEN`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`. All five live
@@ -153,6 +154,8 @@ curl -s https://hidevideo-api.fly.dev/health/ready
 #    ready:true            — the schema is accepted
 #    direct_r2_upload:true — the R2 secrets landed and /api/multipart/* is mounted
 #    desktop_pairing:false — expected while HIDEVIDEO_DESKTOP_PAIRING=0
+curl -s -o /dev/null -w '%{http_code}\n' \
+  https://hidevideo-api.fly.dev/api/config-schema                # 403
 
 # 2. It knows where the workers are. There is no health field for this — an
 #    unreachable pool is a job that stays pending, not an unready app.
