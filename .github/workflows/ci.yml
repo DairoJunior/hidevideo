@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, "codex/**"]
+    branches: [master, "codex/**"]
 
 permissions:
   contents: read
