@@ -1,16 +1,22 @@
 'use strict'
 
-const CACHE_NAME = 'hidevideo-shell-v9'
+const CACHE_NAME = 'hidevideo-shell-v14'
 const PUBLIC_ASSETS = Object.freeze([
-  '/css/styles.css?v=3546b13cf090',
-  '/js/app.js?v=a9d5b26d6b04',
+  '/css/styles.css?v=210fb5cf69b0',
+  '/js/app.js?v=8ed462b2e1ff',
+  '/js/audio-profiles.js?v=a23105ed5ba2',
   '/js/comparison.js?v=72f800521e77',
   '/js/execution-routing.js?v=9f0474c84aaf',
-  '/js/hv4.js?v=05459e258e74',
+  '/js/hv4.js?v=d8ac3845cada',
+  '/js/language-combobox.js?v=26c5abdeabea',
   '/js/hv5.js?v=b00f6336c981',
-  '/js/metadata-controls.js?v=8b41cbb19bc2',
+  '/js/hv6.js?v=d5c1d3e997ef',
+  '/js/hv7.js?v=b9a23b09c5ae',
+  '/js/media-result-report.js?v=a80da57048f1',
+  '/js/metadata-controls.js?v=78efb288e5ce',
   '/js/multipart-upload.js?v=b9604710c46d',
-  '/js/upload.js?v=2d52f4a8138d',
+  '/js/upload-validation.js?v=e2e45f3c7788',
+  '/js/upload.js?v=0e5438c783bb',
   '/js/visual-noise.js?v=d0a1005eae83',
   '/js/websocket.js?v=2be410c67a59',
 ])

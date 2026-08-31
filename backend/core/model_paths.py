@@ -1,5 +1,7 @@
 """Paths for model assets in development and fully offline packages."""
 
+from __future__ import annotations
+
 import os
 from pathlib import Path
 

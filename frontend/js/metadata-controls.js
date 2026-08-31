@@ -4,17 +4,40 @@
     if (root) root.MetadataControls = api;
 })(typeof window !== 'undefined' ? window : globalThis, function () {
     function isMetadataAvailableForMode(mode) {
-        return /^hide_(video_[1-4]|image_[12])$/.test(String(mode || ''));
+        return /^hide_(video_[1-7]|image_[12])$/.test(String(mode || ''));
+    }
+
+    function normalizeMetadataMode(mode) {
+        const normalized = String(mode || 'strip');
+        if (normalized === 'spoof') return 'simulate_mobile';
+        if (!['preserve', 'strip', 'simulate_iphone', 'simulate_mobile'].includes(normalized)) {
+            throw new Error('unsupported_metadata_mode');
+        }
+        return normalized;
     }
 
     function buildMetadataPresentation(mode, metadataMode) {
         const noun = String(mode || '').startsWith('hide_image_') ? 'imagem' : 'vídeo';
         const subject = noun === 'imagem' ? 'da imagem' : 'do vídeo';
-        const hint = metadataMode === 'spoof'
-            ? `Substitui os metadados ${subject} por dados falsos de dispositivo, localização e data.`
-            : `Remove todos os metadados ${subject} (GPS, câmera, data e software).`;
+        const normalized = normalizeMetadataMode(metadataMode);
+        const hints = {
+            preserve: `Preserva as informações existentes ${subject}.`,
+            strip: `Remove os metadados ${subject} (GPS, câmera, data e software).`,
+            simulate_iphone: `Remove primeiro os metadados originais e insere um perfil iPhone simulado atual, coerente e explicitamente sintético.`,
+            simulate_mobile: `Remove primeiro os metadados originais e insere um perfil de celular simulado atual, coerente e explicitamente sintético.`,
+        };
+        const hint = hints[normalized];
         return { noun, hint };
     }
 
-    return { buildMetadataPresentation, isMetadataAvailableForMode };
+    function buildMetadataFields({ enabled = true, mode = 'strip', seed = null, includeLocation = false } = {}) {
+        return {
+            metadata_clean: Boolean(enabled),
+            metadata_mode: normalizeMetadataMode(mode),
+            metadata_seed: seed == null || seed === '' ? null : Number.parseInt(seed, 10),
+            metadata_include_location: Boolean(includeLocation),
+        };
+    }
+
+    return { buildMetadataFields, buildMetadataPresentation, isMetadataAvailableForMode, normalizeMetadataMode };
 });

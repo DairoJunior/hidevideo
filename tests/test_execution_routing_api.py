@@ -11,6 +11,18 @@ class ExecutionRoutingApiTests(unittest.TestCase):
         request = RecommendationRequest(module_id="hide_video_5")
         self.assertEqual(request.module_id, "hide_video_5")
 
+    def test_recommendation_contract_accepts_hv6(self):
+        from backend.api.routes_runtime import RecommendationRequest
+
+        request = RecommendationRequest(module_id="hide_video_6")
+        self.assertEqual(request.module_id, "hide_video_6")
+
+    def test_recommendation_contract_accepts_hv7(self):
+        from backend.api.routes_runtime import RecommendationRequest
+
+        request = RecommendationRequest(module_id="hide_video_7")
+        self.assertEqual(request.module_id, "hide_video_7")
+
     def test_runtime_router_exposes_authenticated_capabilities_and_recommendation(self):
         from backend.api import routes_runtime
 

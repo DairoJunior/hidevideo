@@ -40,7 +40,7 @@ class HV5IntegrationTests(unittest.TestCase):
                 workspace_root=root,
             )
             identity_attack = Mock()
-            identity_attack.perturb_frames.side_effect = lambda frames: frames
+            identity_attack.perturb_frames.side_effect = lambda frames, **_kwargs: frames
 
             with patch(
                 "backend.pipeline.hv5_pipeline.screen_video_content",

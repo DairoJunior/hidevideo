@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "models": [
+    {
+      "artifact_id": "xlsr-pt-br",
+      "public_model_id": "xlsr",
+      "language": "pt",
+      "repository": "jonatasgrosman/wav2vec2-large-xlsr-53-portuguese",
+      "revision": "c01a4786e7a9d5436f1a8505e0fb8fad89571b06",
+      "license": "apache-2.0",
+      "sample_rate": 16000,
+      "destination": "xlsr/pt"
+    }
+  ]
+}

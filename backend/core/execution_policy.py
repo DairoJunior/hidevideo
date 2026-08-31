@@ -1,7 +1,7 @@
 """Versioned and explainable local/cloud routing policy."""
 
 
-POLICY_VERSION = 1
+POLICY_VERSION = 2
 _PROFILES = {
     "hide_image_1": {"memory": 2, "disk": 1},
     "hide_image_2": {"memory": 2, "disk": 1},
@@ -26,6 +26,12 @@ _PROFILES = {
         "vram": 8,
         "models": {"yolo:v8n", "clip:vit-b-32", "nsfw:open-nsfw"},
     },
+    "hide_video_6": {
+        "memory": 8,
+        "disk": 8,
+        "ffmpeg": True,
+    },
+    "hide_video_7": {"memory": 4, "disk": 4, "ffmpeg": True},
 }
 
 

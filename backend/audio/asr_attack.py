@@ -181,13 +181,17 @@ def attack_video_audio(
     video_path: str,
     output_path: str,
     target_text: str,
-    model_name: str = "tiny",
+    model_name: str = "base",
     epsilon: float = 0.01,
     steps: int = 150,
     lr: float = 0.002,
     language: str = "pt",
     progress_callback: Optional[Callable[[float, str], None]] = None,
     verify: bool = False,
+    audio_perturb: bool = False,
+    audio_mode: str = "combined",
+    audio_intensity: float = 0.5,
+    audio_seed: int = None,
 ) -> dict:
     """End-to-end HV4: perturb a video's audio so Whisper transcribes target_text.
 
@@ -218,7 +222,11 @@ def attack_video_audio(
     from whisper.tokenizer import get_tokenizer
     from backend.core.model_paths import whisper_download_root
 
-    from backend.audio.audio_perturb import _read_wav_pcm, _write_wav_pcm
+    from backend.audio.audio_perturb import AudioPerturber, _read_wav_pcm, _write_wav_pcm
+    from backend.audio.asr_target_plan import AudioWindow, evaluate_target, plan_target
+    from backend.audio.asr_registry import resolve_asr_readiness
+    from backend.audio.asr_adapters import XLSRAdapter
+    from backend.core.device import empty_cache
     from backend.core.ffmpeg_path import get_ffmpeg
     from backend.core.video_io import mux_audio_video, get_video_sar
 
@@ -226,7 +234,9 @@ def attack_video_audio(
         if progress_callback:
             progress_callback(pct, msg)
 
-    _progress(2, "Loading ASR model...")
+    if model_name != "base":
+        raise ValueError("hv4_requires_whisper_base")
+    _progress(2, "Carregando Whisper Base local...")
     model = whisper.load_model(
         model_name, device="cpu", download_root=str(whisper_download_root())
     )
@@ -246,19 +256,42 @@ def attack_video_audio(
         if r.returncode != 0:
             raise RuntimeError("Could not extract audio from video (has audio track?)")
 
-        audio, sr, _ = _read_wav_pcm(a_wav)
-        audio = audio.astype(np.float32)
-        total = len(audio)
+        original_audio, sr, _ = _read_wav_pcm(a_wav)
+        original_audio = original_audio.astype(np.float32)
+        optimizer_audio = original_audio
+        transform_evidence = {"enabled": False, "modes": [], "intensity": 0.0, "seed": audio_seed}
+        if audio_perturb:
+            shared_wav = f"{tmp}/shared16.wav"
+            perturber = AudioPerturber(intensity=audio_intensity, mode=audio_mode, seed=audio_seed)
+            if not perturber.perturb_audio_file(a_wav, shared_wav):
+                raise RuntimeError("hv4_shared_audio_transform_failed")
+            optimizer_audio, _, _ = _read_wav_pcm(shared_wav)
+            optimizer_audio = optimizer_audio.astype(np.float32)
+            transform_evidence = {"enabled": True, "modes": list(perturber.modes), "intensity": float(audio_intensity), "seed": audio_seed}
+        total = len(optimizer_audio)
         win = SAMPLE_RATE * WINDOW_SEC
         n_windows = max(1, int(np.ceil(total / win)))
         logger.info("HV4: audio %.1fs -> %d window(s)", total / sr, n_windows)
 
-        adv_full = audio.copy()
+        windows = []
         for i in range(n_windows):
             start = i * win
             end = min(start + win, total)
-            chunk = audio[start:end]
-            if len(chunk) < SAMPLE_RATE:
+            chunk = optimizer_audio[start:end]
+            speech_seconds = (len(chunk) / sr) if chunk.size and float(np.sqrt(np.mean(chunk.astype(np.float64) ** 2))) >= 1e-4 else 0.0
+            windows.append(AudioWindow(i, start, end, speech_seconds))
+        assignments = plan_target(target_text, windows, tokenizer)
+        assignment_by_window = {item.window_index: item for item in assignments}
+        if not assignments:
+            raise RuntimeError("hv4_no_speech_window_for_target")
+
+        adv_full = optimizer_audio.copy()
+        for i in range(n_windows):
+            start = i * win
+            end = min(start + win, total)
+            chunk = optimizer_audio[start:end]
+            assignment = assignment_by_window.get(i)
+            if len(chunk) < SAMPLE_RATE or assignment is None:
                 continue
 
             def _win_cb(step, tot, loss, _i=i):
@@ -268,7 +301,7 @@ def attack_video_audio(
                           f"Attacking audio window {_i + 1}/{n_windows} (loss={loss:.3f})")
 
             adv_chunk = run_asr_attack(
-                chunk, target_text, model, tokenizer,
+                chunk, assignment.target_text, model, tokenizer,
                 epsilon=epsilon, steps=steps, lr=lr, language=language,
                 progress_callback=_win_cb,
             )
@@ -281,22 +314,67 @@ def attack_video_audio(
             "output_video": output_path,
             "target_text": target_text,
             "windows": n_windows,
+            "target_plan": [{"window_index": item.window_index, "target_text": item.target_text} for item in assignments],
             "epsilon": epsilon,
+            "audio_transform": transform_evidence,
         }
-
-        if verify:
-            _progress(92, "Verifying with ASR...")
-            orig_t = transcribe(audio, model, language)
-            adv_t = transcribe(adv_full, model, language)
-            metrics = perturbation_metrics(audio, adv_full)
-            result["original_transcript"] = orig_t
-            result["adversarial_transcript"] = adv_t
-            result.update(metrics)
-            result["target_matched"] = target_match(adv_t, target_text)
 
         _progress(95, "Muxing adversarial audio onto video...")
         sar = get_video_sar(video_path)
         mux_audio_video(video_path, adv_wav, output_path, sar=sar)
+
+        if verify:
+            _progress(97, "Validando o MP4 final com Whisper Base...")
+            final_wav = f"{tmp}/final16.wav"
+            encoded = subprocess.run(
+                [get_ffmpeg(), "-i", output_path, "-vn", "-acodec", "pcm_s16le", "-ar", str(SAMPLE_RATE), "-ac", "1", "-y", final_wav],
+                capture_output=True, text=True, timeout=120,
+            )
+            if encoded.returncode != 0:
+                raise RuntimeError("hv4_final_audio_extract_failed")
+            final_audio, _, _ = _read_wav_pcm(final_wav)
+            final_audio = final_audio.astype(np.float32)
+            orig_t = transcribe(original_audio, model, language)
+            final_t = transcribe(final_audio, model, language)
+            window_transcripts = {}
+            for assignment in assignments:
+                window = windows[assignment.window_index]
+                window_transcripts[assignment.window_index] = transcribe(final_audio[window.start_sample:window.end_sample], model, language)
+            evaluation = evaluate_target(assignments, window_transcripts)
+            metrics = perturbation_metrics(original_audio[:len(final_audio)], final_audio[:len(original_audio)])
+            xlsr_readiness = resolve_asr_readiness("xlsr", language, whisper_download_root().parent)
+            result.update({
+                "schema_version": 2,
+                "original_transcript": orig_t,
+                "adversarial_transcript": final_t,
+                "target_matched": evaluation.exact,
+                "target_similarity": evaluation.similarity,
+                "asr_evaluations": {
+                    "whisper": {"model": "Whisper Base", "status": "validated", "exact": evaluation.exact, "similarity": evaluation.similarity, "transcript": evaluation.normalized_transcript, "windows": list(evaluation.windows)},
+                    "xlsr": {"model": "Wav2Vec2/XLS-R CTC", **xlsr_readiness.public_dict()},
+                },
+            })
+            result.update(metrics)
+            if xlsr_readiness.status == "installed":
+                model = None
+                empty_cache()
+                xlsr = XLSRAdapter(whisper_download_root().parent, language)
+                try:
+                    xlsr_windows = {}
+                    for assignment in assignments:
+                        window = windows[assignment.window_index]
+                        xlsr_windows[assignment.window_index] = xlsr.transcribe(final_audio[window.start_sample:window.end_sample], SAMPLE_RATE)
+                    xlsr_evaluation = evaluate_target(assignments, xlsr_windows)
+                    result["asr_evaluations"]["xlsr"] = {
+                        "model": "Wav2Vec2/XLS-R CTC",
+                        "status": "validated",
+                        "exact": xlsr_evaluation.exact,
+                        "similarity": xlsr_evaluation.similarity,
+                        "transcript": xlsr_evaluation.normalized_transcript,
+                        "windows": list(xlsr_evaluation.windows),
+                    }
+                finally:
+                    xlsr.close()
 
     _progress(100, "HV4 complete")
     return result

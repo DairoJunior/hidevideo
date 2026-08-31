@@ -12,12 +12,18 @@ from backend.config import QUALITY_PRESETS, DEFAULT_CLIP_PROMPTS, PROCESSING_MAX
 from backend.core.video_io import extract_frames, get_video_info
 from backend.core.visual_noise import visual_noise_from_config
 from backend.core.image_metadata import process_image_metadata
-from backend.core.metadata_cleaner import process_metadata
+from backend.core.metadata_cleaner import (
+    metadata_processing_report,
+    metadata_processing_succeeded,
+    process_metadata,
+)
 from backend.core.job_manager import job_manager, Job
 from backend.pipeline.classifier import classify_frames, format_classification_summary
 from backend.pipeline.perturbation_engine import create_attack, perturb_frames_batch
 from backend.pipeline.video_reconstructor import reconstruct_from_frames, reconstruct_streaming
 from backend.pipeline.hv5_pipeline import run_hv5_pipeline as _run_hv5_pipeline
+from backend.pipeline.hv6_pipeline import run_hv6_pipeline as _run_hv6_pipeline
+from backend.pipeline.hv7_pipeline import run_hv7_pipeline as _run_hv7_pipeline
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +107,16 @@ def run_pipeline(
         # legacy pipeline that retains every decoded frame in memory.
         if hide_mode == "hide_video_5":
             return _run_hv5_pipeline(
+                job, video_path, progress, manage_job_lifecycle
+            )
+
+        if hide_mode == "hide_video_6":
+            return _run_hv6_pipeline(
+                job, video_path, progress, manage_job_lifecycle
+            )
+
+        if hide_mode == "hide_video_7":
+            return _run_hv7_pipeline(
                 job, video_path, progress, manage_job_lifecycle
             )
 
@@ -495,19 +511,25 @@ def run_pipeline(
             progress(98, f"Processing metadata ({metadata_mode})...")
             import tempfile
             temp_meta = output_path + ".meta_tmp.mp4"
-            success = process_metadata(output_path, temp_meta, mode=metadata_mode)
-            if success:
+            evidence = process_metadata(output_path, temp_meta, mode=metadata_mode)
+            if metadata_processing_succeeded(evidence):
                 import shutil
                 shutil.move(temp_meta, output_path)
                 logger.info(f"Metadata {metadata_mode} applied to {output_path}")
-                metadata_result = {"enabled": True, "mode": metadata_mode, "success": True}
+                metadata_result = {
+                    "enabled": True,
+                    **metadata_processing_report(evidence, metadata_mode),
+                }
             else:
                 # Clean up temp file if it exists
                 import os
                 if os.path.exists(temp_meta):
                     os.remove(temp_meta)
                 logger.warning("Metadata processing failed, keeping original")
-                metadata_result = {"enabled": True, "mode": metadata_mode, "success": False}
+                metadata_result = {
+                    "enabled": True,
+                    **metadata_processing_report(evidence, metadata_mode),
+                }
 
         progress(100, "Complete!")
 
@@ -606,16 +628,15 @@ def _run_hv2_streaming_pipeline(
         metadata_mode = config.get("metadata_mode", "strip")
         progress(96, f"Processing metadata ({metadata_mode})...")
         temp_meta = output_path + ".meta_tmp.mp4"
-        success = process_metadata(output_path, temp_meta, mode=metadata_mode)
-        if success:
+        evidence = process_metadata(output_path, temp_meta, mode=metadata_mode)
+        if metadata_processing_succeeded(evidence):
             shutil.move(temp_meta, output_path)
         else:
             from pathlib import Path
             Path(temp_meta).unlink(missing_ok=True)
         metadata_result = {
             "enabled": True,
-            "mode": metadata_mode,
-            "success": bool(success),
+            **metadata_processing_report(evidence, metadata_mode),
         }
 
     progress(100, "Complete!")
@@ -834,13 +855,17 @@ def _run_hv4_pipeline(
         video_path=video_path,
         output_path=output_path,
         target_text=target_text,
-        model_name=config.get("hv4_model", "tiny"),
+        model_name="base",
         epsilon=config.get("hv4_epsilon", 0.01),
         steps=config.get("hv4_steps", 150),
         lr=config.get("hv4_lr", 0.002),
         language=config.get("hv4_language", "pt"),
         progress_callback=progress,
         verify=True,
+        audio_perturb=bool(config.get("audio_perturb", False)),
+        audio_mode=config.get("audio_mode", "combined"),
+        audio_intensity=float(config.get("audio_intensity", 0.5)),
+        audio_seed=config.get("audio_seed"),
     )
 
     if config.get("visual_noise_enabled", False):
@@ -857,14 +882,21 @@ def _run_hv4_pipeline(
         metadata_mode = config.get("metadata_mode", "strip")
         import os
         temp_meta = output_path + ".meta_tmp.mp4"
-        if process_metadata(output_path, temp_meta, mode=metadata_mode):
+        evidence = process_metadata(output_path, temp_meta, mode=metadata_mode)
+        if metadata_processing_succeeded(evidence):
             import shutil
             shutil.move(temp_meta, output_path)
-            metadata_result = {"enabled": True, "mode": metadata_mode, "success": True}
+            metadata_result = {
+                "enabled": True,
+                **metadata_processing_report(evidence, metadata_mode),
+            }
         else:
             if os.path.exists(temp_meta):
                 os.remove(temp_meta)
-            metadata_result = {"enabled": True, "mode": metadata_mode, "success": False}
+            metadata_result = {
+                "enabled": True,
+                **metadata_processing_report(evidence, metadata_mode),
+            }
 
     video_info = get_video_info(video_path)
     results = {
@@ -1023,16 +1055,22 @@ def _run_uap_pipeline(
         progress(99, f"Processing metadata ({metadata_mode})...")
         import tempfile, shutil, os
         temp_meta = output_path + ".meta_tmp.mp4"
-        success = process_metadata(output_path, temp_meta, mode=metadata_mode)
-        if success:
+        evidence = process_metadata(output_path, temp_meta, mode=metadata_mode)
+        if metadata_processing_succeeded(evidence):
             shutil.move(temp_meta, output_path)
             logger.info(f"Metadata {metadata_mode} applied to {output_path}")
-            metadata_result = {"enabled": True, "mode": metadata_mode, "success": True}
+            metadata_result = {
+                "enabled": True,
+                **metadata_processing_report(evidence, metadata_mode),
+            }
         else:
             if os.path.exists(temp_meta):
                 os.remove(temp_meta)
             logger.warning("Metadata processing failed, keeping original")
-            metadata_result = {"enabled": True, "mode": metadata_mode, "success": False}
+            metadata_result = {
+                "enabled": True,
+                **metadata_processing_report(evidence, metadata_mode),
+            }
 
     progress(100, "Complete!")
 

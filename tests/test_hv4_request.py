@@ -49,7 +49,7 @@ class HV4RequestTests(unittest.TestCase):
             hide_mode="hide_video_4",
             hv4_target_text="receitas",
             hv4_language="pt",
-            hv4_model="tiny",
+            hv4_model="base",
             hv4_epsilon=0.01,
             hv4_steps=150,
         )

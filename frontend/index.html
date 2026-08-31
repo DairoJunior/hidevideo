@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Hide Video &amp; Image</title>
-    <link rel="stylesheet" href="/css/styles.css?v=3546b13cf090">
+    <link rel="stylesheet" href="/css/styles.css?v=210fb5cf69b0">
 </head>
 <body>
     <header>
@@ -32,7 +32,7 @@
 
         <!-- Upload Section -->
         <section id="upload-section" class="card">
-            <h2>1. Upload de Vídeos</h2>
+            <h2>1. Envie sua mídia</h2>
             <div id="drop-zone" class="drop-zone">
                 <div class="drop-zone-content">
                     <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -40,10 +40,10 @@
                         <polyline points="17 8 12 3 7 8"/>
                         <line x1="12" y1="3" x2="12" y2="15"/>
                     </svg>
-                    <p>Arraste vídeos aqui ou <span class="link">clique para selecionar</span> <span class="info-icon" data-tooltip="Arraste ou clique para enviar vídeos. Suporta até 20 vídeos simultâneos. Formatos: MP4, AVI, MOV, MKV até 300 MB e 10 minutos cada.">i</span></p>
-                    <p class="small">Até 20 vídeos | MP4, AVI, MOV, MKV | Máx: 300 MB cada | Máx: 10 minutos cada</p>
+                    <p>Arraste vídeos ou áudios aqui ou <span class="link">clique para selecionar</span> <span class="info-icon" data-tooltip="Vídeos, imagens e arquivos de áudio compatíveis. O tipo de mídia define os módulos disponíveis.">i</span></p>
+                    <p class="small">Suporta até 20 vídeos simultâneos ou arquivos de áudio. Até 20 vídeos | Máx: 300 MB cada | Máx: 10 minutos cada</p>
                 </div>
-                <input type="file" id="file-input" accept="video/*,image/jpeg,image/png" multiple hidden>
+                <input type="file" id="file-input" accept="video/*,audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,image/jpeg,image/png" multiple hidden>
             </div>
             <!-- Single upload info (used when 1 file) -->
             <div id="upload-info" class="upload-info hidden">
@@ -84,9 +84,8 @@
                     <!--A--><p class="mode-desc">Perturbação baseada nos gradientes dos modelos YOLO e CLIP. Muda diretamente como a IA classifica o conteúdo, permanecendo imperceptível ao olho humano.</p><!--/A--><!--U--><p class="mode-desc">Modo mais completo. Ajusta o vídeo de forma invisível para dificultar a análise automática, mantendo a qualidade original. Use quando quiser a proteção mais forte.</p><!--/U-->
                     <div class="mode-tags">
                         <span class="tag tag-warn">Em Teste</span>
-                        <!--A--><span class="tag">Meta</span>
-                        <span class="tag">TikTok</span>
-                        <span class="tag">Google</span><!--/A--><!--U--><span class="tag">Mais forte</span><!--/U-->
+                        <!--A--><span class="tag">Multimodelo</span>
+                        <span class="tag">Laboratório local</span><!--/A--><!--U--><span class="tag">Mais forte</span><!--/U-->
                     </div>
                 </div>
                 <div class="mode-card" data-mode="hide_video_2" id="mode-hv2">
@@ -98,10 +97,10 @@
                     </div>
                     <h3>Hide Video 2 <!--A--><span class="info-icon" data-tooltip="Altera os bits menos significativos dos pixels (LSB). Muda a assinatura estatística do vídeo de forma muito rápida e sem uso de GPU.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Faz um ajuste leve e rápido no vídeo para mudar sua assinatura, sem afetar o que você vê. Não exige placa de vídeo.">i</span><!--/U--></h3>
                     <!--A--><p class="mode-subtitle">LSB Steganography</p><!--/A--><!--U--><p class="mode-subtitle">Rápido e Leve</p><!--/U-->
-                    <!--A--><p class="mode-desc">Altera os bits menos significativos dos pixels. Muda o fingerprint estatístico do vídeo. Rápido, sem GPU. Testado e aprovado no Meta Ads.</p><!--/A--><!--U--><p class="mode-desc">Opção mais rápida e leve. Faz um ajuste sutil no vídeo, sem perda visível de qualidade e sem exigir placa de vídeo. Boa escolha quando você quer velocidade.</p><!--/U-->
+                    <!--A--><p class="mode-desc">Altera os bits menos significativos dos pixels para um experimento estatístico local. Rápido e sem GPU.</p><!--/A--><!--U--><p class="mode-desc">Opção mais rápida e leve. Faz um ajuste sutil no vídeo, sem perda visível de qualidade e sem exigir placa de vídeo. Boa escolha quando você quer velocidade.</p><!--/U-->
                     <div class="mode-tags">
                         <span class="tag">Ultra Rápido</span>
-                        <!--A--><span class="tag tag-pass">Meta Aprovado</span><!--/A-->
+                        <!--A--><span class="tag tag-pass">Validado localmente</span><!--/A-->
                     </div>
                 </div>
                 <div class="mode-card" data-mode="hide_video_3" id="mode-hv3">
@@ -143,6 +142,20 @@
                         <span class="tag">Híbrido</span>
                         <span class="tag tag-warn">Experimental</span>
                     </div>
+                </div>
+                <div class="mode-card" data-mode="hide_video_6" id="mode-hv6">
+                    <div class="mode-icon" aria-hidden="true">HV6</div>
+                    <h3><!--A-->Hide Video 6<!--/A--><!--U-->Proteção por cobertura<!--/U--></h3>
+                    <!--A--><p class="mode-subtitle">Face · OCR · Classifier · pHash</p><!--/A--><!--U--><p class="mode-subtitle">Direcionada, integral ou híbrida</p><!--/U-->
+                    <p class="mode-desc">Escolha onde concentrar a proteção e combine imagem, áudio e informações do arquivo sem perder o controle.</p>
+                    <div class="mode-tags"><span class="tag">Streaming</span><span class="tag">3 estratégias</span><span class="tag tag-warn">Experimental</span></div>
+                </div>
+                <div class="mode-card" data-mode="hide_video_7" id="mode-hv7">
+                    <div class="mode-icon" aria-hidden="true">HV7</div>
+                    <h3><!--A-->Hide Video 7<!--/A--><!--U-->Laboratório de áudio<!--/U--> <span class="info-icon" data-tooltip="Processa somente o áudio em CPU. Em vídeos, a imagem é copiada sem ser decodificada.">i</span></h3>
+                    <!--A--><p class="mode-subtitle">CPU audio-only · A/B explícito</p><!--/A--><!--U--><p class="mode-subtitle">Somente áudio em CPU</p><!--/U-->
+                    <p class="mode-desc">Ajusta a camada sonora, preserva a imagem e permite gerar comparações A/B claramente identificadas para testes locais.</p>
+                    <div class="mode-tags"><span class="tag tag-pass">CPU</span><span class="tag">Áudio</span><span class="tag">Comparação A/B</span></div>
                 </div>
                 <div class="mode-card" data-mode="hide_image_1" id="mode-himg1">
                     <div class="mode-icon">
@@ -204,36 +217,50 @@
 
         <!-- Config Section - Hide Video 1 -->
         <section id="config-hv1" class="card hidden">
-            <h2>3. Onde vai publicar o vídeo?</h2>
-            <p class="hint" style="margin-bottom: 1rem;">Selecione a plataforma e configuramos tudo automaticamente para ter o melhor resultado.</p>
+            <!--A--><h2>3. Selecione o perfil técnico</h2>
+            <p class="hint" style="margin-bottom: 1rem;">Os nomes abaixo correspondem às técnicas realmente executadas. A explicação curta aparece entre parênteses.</p><!--/A-->
+            <!--U--><h2>3. Qual perfil de laboratório deseja usar?</h2>
+            <p class="hint" style="margin-bottom: 1rem;">Escolha um perfil de teste local ou configure as opções manualmente.</p><!--/U-->
 
-            <!-- Seletor de Plataforma -->
+            <!-- Seletor de perfil de laboratório -->
             <div class="platform-selector">
-                <div class="platform-card active" data-platform="meta">
-                    <div class="platform-card-icon">META</div>
-                    <div class="platform-card-name">Meta Ads</div>
-                    <!--A--><div class="platform-card-desc">Facebook e Instagram Ads. Use HV1 + HV2 para melhor resultado.</div><!--/A--><!--U--><div class="platform-card-desc">Facebook e Instagram Ads.</div><!--/U-->
+                <div class="platform-card active" data-lab-preset="balanced">
+                    <!--A--><div class="platform-card-icon">PGD/UAP</div>
+                    <div class="platform-card-name">PGD + UAP multimodelo</div>
+                    <div class="platform-card-desc">(perturbação visual combinada para YOLO, CLIP, hash e ensemble)</div><!--/A-->
+                    <!--U--><div class="platform-card-icon">EQ</div>
+                    <div class="platform-card-name">Equilibrado</div>
+                    <div class="platform-card-desc">Combinação moderada para comparar qualidade e custo no computador.</div><!--/U-->
                 </div>
-                <div class="platform-card" data-platform="tiktok">
-                    <div class="platform-card-icon">TT</div>
-                    <div class="platform-card-name">TikTok Ads <span class="platform-badge-beta">Em teste</span></div>
-                    <div class="platform-card-desc">TikTok Ads Manager.</div>
+                <div class="platform-card" data-lab-preset="audio_text">
+                    <!--A--><div class="platform-card-icon">CLIP+</div>
+                    <div class="platform-card-name">CLIP/NSFW + áudio</div>
+                    <div class="platform-card-desc">(ênfase em análise semântica, conteúdo sensível e transformações sonoras)</div><!--/A-->
+                    <!--U--><div class="platform-card-icon">AT</div>
+                    <div class="platform-card-name">Áudio e texto</div>
+                    <div class="platform-card-desc">Prioriza testes locais de áudio, texto e recodificação.</div><!--/U-->
                 </div>
-                <div class="platform-card" data-platform="google">
-                    <div class="platform-card-icon">G</div>
-                    <div class="platform-card-name">Google / YouTube <span class="platform-badge-beta">Beta</span></div>
-                    <!--A--><div class="platform-card-desc">Google Ads e YouTube. Ainda sem teste em produção.</div><!--/A--><!--U--><div class="platform-card-desc">Google Ads e YouTube.</div><!--/U-->
+                <div class="platform-card" data-lab-preset="reencode">
+                    <!--A--><div class="platform-card-icon">H.264</div>
+                    <div class="platform-card-name">Robustez H.264</div>
+                    <div class="platform-card-desc">(teste de persistência após recodificação do vídeo)</div><!--/A-->
+                    <!--U--><div class="platform-card-icon">RC</div>
+                    <div class="platform-card-name">Recodificação</div>
+                    <div class="platform-card-desc">Mede como o arquivo se comporta após nova codificação.</div><!--/U-->
                 </div>
-                <div class="platform-card" data-platform="custom">
-                    <div class="platform-card-icon">+</div>
+                <div class="platform-card" data-lab-preset="custom">
+                    <!--A--><div class="platform-card-icon">CFG</div>
+                    <div class="platform-card-name">Configuração manual</div>
+                    <div class="platform-card-desc">(controle individual dos parâmetros técnicos)</div><!--/A-->
+                    <!--U--><div class="platform-card-icon">+</div>
                     <div class="platform-card-name">Personalizado</div>
-                    <div class="platform-card-desc">Configure manualmente cada opção.</div>
+                    <div class="platform-card-desc">Configure manualmente cada opção.</div><!--/U-->
                 </div>
             </div>
 
-            <!-- Resumo da configuração ativa -->
+            <!-- Resumo do perfil ativo -->
             <div id="platform-summary" class="platform-summary">
-                <div class="platform-summary-title">Configuração para <span id="platform-name-display">Meta Ads</span>:</div>
+                <div class="platform-summary-title">Perfil <span id="platform-name-display">Equilibrado</span>:</div>
                 <div id="platform-summary-items" class="platform-summary-items">
                     <!-- Preenchido por JS -->
                 </div>
@@ -308,19 +335,19 @@
                     </div>
 
                     <div class="config-group">
-                        <label class="section-label">Proteções contra a plataforma</label>
+                        <label class="section-label">Camadas de robustez do arquivo</label>
                     </div>
 
                     <div class="config-group">
                         <label>
-                            <input type="checkbox" id="compression-robust-toggle"> Anti-Compressão <!--A--><span class="info-icon" data-tooltip="Faz a perturbação sobreviver quando a plataforma recomprime o vídeo no upload. Essencial para uso real.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Mantém a proteção mesmo depois que a plataforma reprocessa o vídeo no envio. Recomendado deixar ligado.">i</span><!--/U-->
+                            <input type="checkbox" id="compression-robust-toggle"> Robustez à recodificação <!--A--><span class="info-icon" data-tooltip="Mede se o ajuste resiste a uma nova codificação local do arquivo.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Mantém o ajuste após uma nova codificação local do vídeo.">i</span><!--/U-->
                         </label>
                         <p class="hint">Essencial: protege contra recompressão no upload</p>
                     </div>
 
                     <div class="config-group">
                         <label>
-                            <input type="checkbox" id="hash-attack-toggle"> Anti-Hash <span class="info-icon" data-tooltip="Evita que a plataforma reconheça seu vídeo por comparação de hash (fingerprint). Útil se o vídeo original já foi bloqueado.">i</span>
+                            <input type="checkbox" id="hash-attack-toggle"> Variação de assinatura <span class="info-icon" data-tooltip="Permite comparar localmente a assinatura perceptual do original e do resultado.">i</span>
                         </label>
                         <p class="hint">Útil se o vídeo original já foi bloqueado antes</p>
                         <div id="hash-attack-config" class="sub-config hidden">
@@ -333,7 +360,7 @@
 
                     <div class="config-group">
                         <label>
-                            <input type="checkbox" id="embedding-diversity-toggle"> Anti-Similaridade <span class="info-icon" data-tooltip="Impede que a plataforma agrupe o seu vídeo com outros parecidos que já foram sinalizados.">i</span>
+                            <input type="checkbox" id="embedding-diversity-toggle"> Diversidade de representação <span class="info-icon" data-tooltip="Varia a representação estatística para comparação entre modelos executados no laboratório.">i</span>
                         </label>
                         <p class="hint">Impede agrupamento com vídeos similares já flaggados</p>
                         <div id="embedding-diversity-config" class="sub-config hidden">
@@ -346,9 +373,9 @@
 
                     <div class="config-group">
                         <label>
-                            <input type="checkbox" id="nsfw-attack-toggle"> Anti-NSFW <!--A--><span class="info-icon" data-tooltip="Ataque dedicado contra classificadores de conteúdo adulto/NSFW. Usa o MobileNetV2 para gerar gradientes que empurram a classificação para 'safe'. Essencial para TikTok e plataformas com moderação de conteúdo.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Ajuda a evitar que o vídeo seja marcado, por engano, como conteúdo sensível pela moderação automática.">i</span><!--/U-->
+                            <input type="checkbox" id="nsfw-attack-toggle"> Teste de classificador sensível <!--A--><span class="info-icon" data-tooltip="Experimento local contra um classificador MobileNetV2 de conteúdo sensível.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Compara como um classificador local interpreta conteúdo sensível antes e depois.">i</span><!--/U-->
                         </label>
-                        <!--A--><p class="hint">Engana classificadores de conteúdo adulto/NSFW. Essencial para TikTok.</p><!--/A--><!--U--><p class="hint">Reduz a chance de o vídeo ser marcado por engano como conteúdo sensível.</p><!--/U-->
+                        <!--A--><p class="hint">Teste controlado contra o classificador local de conteúdo sensível.</p><!--/A--><!--U--><p class="hint">Compara localmente a leitura automática de conteúdo sensível.</p><!--/U-->
                         <div id="nsfw-attack-config" class="sub-config hidden">
                             <div class="config-group">
                                 <label>Peso NSFW: <span id="nsfw-weight-value">40%</span></label>
@@ -412,7 +439,7 @@
                                 <div class="checkbox-grid face-advanced-grid">
                                     <label>
                                         <input type="checkbox" id="face-ensemble-toggle"> Reforço Multi-Modelo
-                                        <!--A--><span class="info-icon" data-tooltip="Ataca 3 modelos de reconhecimento facial ao mesmo tempo (ArcFace + CosFace + AdaFace). Perturbações que enganam vários modelos costumam funcionar melhor contra modelos desconhecidos da plataforma.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Reforça a proteção do rosto para funcionar melhor em diferentes plataformas.">i</span><!--/U-->
+                                        <!--A--><span class="info-icon" data-tooltip="Executa ArcFace, CosFace e AdaFace para comparar transferência entre modelos no laboratório.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Compara a proteção do rosto em diferentes modelos locais.">i</span><!--/U-->
                                     </label>
                                     <label>
                                         <input type="checkbox" id="face-freq-toggle"> Reforço Extra
@@ -423,16 +450,16 @@
                                         <!--A--><span class="info-icon" data-tooltip="Aplica perturbação estilo maquiagem que foca em regiões-chave do rosto (olhos, nariz, boca). Mais natural e difícil de detectar que ruído aleatório.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Aplica a proteção nas áreas principais do rosto de forma mais natural e discreta.">i</span><!--/U-->
                                     </label>
                                 </div>
-                                <p class="hint">Ative para melhorar as chances em diferentes plataformas.</p>
+                                <p class="hint">Ative para comparar o resultado em diferentes modelos locais.</p>
                             </div>
                         </div>
                     </div>
 
                     <div class="config-group">
                         <label>
-                            <input type="checkbox" id="ensemble-toggle"> Multi-Modelo <!--A--><span class="info-icon" data-tooltip="Ataca vários modelos de IA ao mesmo tempo. Mais chances de funcionar em plataformas que usam modelos diferentes dos nossos. Mais lento.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Aplica a proteção pensando em vários sistemas ao mesmo tempo, para funcionar melhor em diferentes plataformas. Fica um pouco mais lento.">i</span><!--/U-->
+                            <input type="checkbox" id="ensemble-toggle"> Multi-Modelo <!--A--><span class="info-icon" data-tooltip="Executa vários modelos locais na mesma experiência. Mais lento.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Compara vários analisadores locais ao mesmo tempo. Fica um pouco mais lento.">i</span><!--/U-->
                         </label>
-                        <!--A--><p class="hint">Ataca múltiplos modelos para melhor compatibilidade. Mais lento.</p><!--/A--><!--U--><p class="hint">Reforça a proteção para diferentes plataformas. Fica um pouco mais lento.</p><!--/U-->
+                        <!--A--><p class="hint">Experimento multimodelo local. Mais lento.</p><!--/A--><!--U--><p class="hint">Compara diferentes analisadores locais. Fica um pouco mais lento.</p><!--/U-->
                         <div id="ensemble-models-config" class="sub-config hidden">
                             <!--A--><div class="checkbox-grid">
                                 <label><input type="checkbox" class="ensemble-model-cb" value="yolov8n" checked> YOLOv8n</label>
@@ -562,7 +589,7 @@
                                 <div class="checkbox-grid face-advanced-grid">
                                     <label>
                                         <input type="checkbox" id="hv2-face-ensemble-toggle"> Reforço Multi-Modelo
-                                        <!--A--><span class="info-icon" data-tooltip="Ataca 3 modelos de reconhecimento facial ao mesmo tempo (ArcFace + CosFace + AdaFace).">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Reforça a proteção do rosto para funcionar melhor em diferentes plataformas.">i</span><!--/U-->
+                                        <!--A--><span class="info-icon" data-tooltip="Executa ArcFace, CosFace e AdaFace no laboratório local.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Compara a proteção do rosto em diferentes modelos locais.">i</span><!--/U-->
                                     </label>
                                     <label>
                                         <input type="checkbox" id="hv2-face-freq-toggle"> Reforço Extra
@@ -573,7 +600,7 @@
                                         <!--A--><span class="info-icon" data-tooltip="Perturbação estilo maquiagem focada em regiões-chave do rosto.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Aplica a proteção nas áreas principais do rosto de forma mais natural e discreta.">i</span><!--/U-->
                                     </label>
                                 </div>
-                                <p class="hint">Ative para melhorar as chances em diferentes plataformas.</p>
+                                <p class="hint">Ative para comparar diferentes modelos locais.</p>
                             </div>
                         </div>
                     </div>
@@ -694,21 +721,18 @@
                     <span class="details-marker" aria-hidden="true">+</span>
                 </summary>
                 <div class="details-content config-grid">
-                    <div class="config-group">
-                        <label for="hv4-language">Idioma</label>
-                        <select id="hv4-language">
-                            <option value="pt" selected>Português</option>
-                            <option value="en">Inglês</option>
-                            <option value="es">Espanhol</option>
-                        </select>
+                    <div id="hv4-language-combobox" class="config-group language-combobox">
+                        <label for="hv4-language-search">Idioma</label>
+                        <input id="hv4-language-search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="hv4-language-options" autocomplete="off">
+                        <input id="hv4-language" type="hidden" value="pt">
+                        <ul id="hv4-language-options" role="listbox" hidden></ul>
+                        <p id="hv4-language-status" class="hint" aria-live="polite"></p>
                     </div>
 
                     <div class="config-group">
                         <!--A--><label for="hv4-model">Modelo Whisper local</label><!--/A--><!--U--><label for="hv4-model">Modelo de análise local</label><!--/U-->
                         <select id="hv4-model">
-                            <option value="tiny" selected>Tiny — mais rápido</option>
-                            <option value="base">Base — equilibrado</option>
-                            <option value="small">Small — mais lento</option>
+                            <option value="base" selected>Whisper Base — principal</option>
                         </select>
                     </div>
 
@@ -851,6 +875,61 @@
             </div>
         </section>
 
+        <section id="config-hv6" class="card hidden hv6-panel">
+            <!--A--><h2>3. Hide Video 6 — Configuração independente</h2><!--/A--><!--U--><h2>3. Escolha a cobertura</h2><!--/U-->
+            <p class="hint">Selecione onde a proteção deve se concentrar. Se não houver uma região focal, o sistema usa automaticamente uma camada global leve.</p>
+            <div class="hv6-strategy-grid" role="group" aria-label="Estratégia de proteção">
+                <button type="button" id="hv6-strategy-face-track" class="hv6-strategy" data-hv6-strategy="face_track" aria-pressed="false"><span class="hv6-coverage coverage-focus" aria-hidden="true"><i></i></span><strong>Proteção direcionada</strong><small>Concentra a proteção nas regiões principais. É a opção mais rápida.</small><!--A--><code>face_track</code><!--/A--></button>
+                <button type="button" id="hv6-strategy-full-frame" class="hv6-strategy" data-hv6-strategy="full_frame" aria-pressed="false"><span class="hv6-coverage coverage-full" aria-hidden="true"><i></i></span><strong>Proteção integral</strong><small>Distribui a proteção pelo quadro inteiro. Exige mais processamento.</small><!--A--><code>full_frame</code><!--/A--></button>
+                <button type="button" id="hv6-strategy-hybrid" class="hv6-strategy active" data-hv6-strategy="hybrid" aria-pressed="true"><span class="hv6-coverage coverage-hybrid" aria-hidden="true"><i></i></span><strong>Proteção híbrida</strong><span class="tag tag-pass">Recomendada</span><small>Combina foco nas regiões principais com uma camada leve no restante.</small><!--A--><code>hybrid</code><!--/A--></button>
+            </div>
+            <div class="config-grid hv6-primary-controls">
+                <div class="config-group"><label for="hv6-strength">Intensidade</label><select id="hv6-strength"><option value="light">Leve</option><option value="balanced" selected>Equilibrada</option><option value="intense">Intensa</option></select></div>
+                <div class="config-group"><label><input type="checkbox" id="hv6-visual-toggle"> Camada visual opcional</label><select id="hv6-visual-type"><option value="gaussian">Suave</option><option value="uniform">Uniforme</option><option value="salt_pepper">Pontual</option></select><input aria-label="Intensidade da camada visual" type="range" id="hv6-visual-intensity" min="0" max="100" value="25"></div>
+                <div class="config-group"><label><input type="checkbox" id="hv6-audio-toggle"> Proteção de áudio</label><select id="hv6-audio-mode"><option value="combined">Equilibrada</option><option value="psycho">Suave</option><option value="all">Completa</option></select><input aria-label="Intensidade da proteção de áudio" type="range" id="hv6-audio-intensity" min="10" max="100" value="35"></div>
+                <div class="config-group"><label><input type="checkbox" id="hv6-metadata-toggle" checked> Processar informações do arquivo</label><select id="hv6-metadata-mode"><option value="preserve">Preservar informações</option><option value="strip">Remover informações</option><option value="simulate_iphone">Perfil iPhone simulado</option><option value="simulate_mobile">Perfil de celular simulado</option></select></div>
+            </div>
+            <!--A--><details class="info-details"><summary><span><strong>Controles técnicos</strong><small>Objetivos internos do HV6</small></span></summary><div class="details-content config-grid hv6-targets"><div class="config-group"><label for="hv6-face-policy">Política facial</label><select id="hv6-face-policy"><option value="continuous" selected>Contínua — fallback global</option><option value="strict">Estrita — interromper sem região confirmada</option></select><small>Contínua preserva o processamento com uma camada global; estrita falha se a região facial não puder ser confirmada.</small></div><label><input id="hv6-face-toggle" type="checkbox" checked> <span>Face</span></label><label><input id="hv6-ocr-toggle" type="checkbox" checked> OCR</label><label><input id="hv6-content-toggle" type="checkbox" checked> Classifier</label><label><input id="hv6-hash-toggle" type="checkbox" checked> pHash</label></div></details><!--/A-->
+            <div id="time-estimate-hv6" class="time-estimate-panel hidden">
+                <div class="time-estimate-header">
+                    <span class="time-estimate-icon">&#9201;</span>
+                    <span class="time-estimate-title">Estimativa de Tempo</span>
+                </div>
+                <div class="time-estimate-value" id="time-estimate-value-hv6">--</div>
+                <div class="time-estimate-breakdown" id="time-estimate-breakdown-hv6"></div>
+            </div>
+            <div class="process-buttons-row"><button id="btn-process-hv6" class="btn-primary">Aplicar proteção por cobertura</button></div>
+        </section>
+
+        <section id="config-hv7" class="card hidden hv7-panel">
+            <!--A--><h2>3. Hide Video 7 — Laboratório de áudio em CPU</h2><!--/A--><!--U--><h2>3. Configure o áudio</h2><!--/U-->
+            <p class="hint">Escolha um perfil sonoro. Em arquivos de vídeo, a imagem permanece intacta e somente o áudio é processado.</p>
+            <div class="hv7-route" aria-label="Rota de sinais da comparação">
+                <span class="hv7-route__source">Mídia original</span><i aria-hidden="true"></i>
+                <span class="hv7-route__branch">A · original</span><i aria-hidden="true"></i>
+                <span class="hv7-route__branch hv7-route__branch--accent">B · processado</span>
+            </div>
+            <div class="config-grid">
+                <div class="config-group">
+                    <label for="hv7-audio-profile">Proteção de áudio</label>
+                    <select id="hv7-audio-profile"><option value="gentle">Suave</option><option value="balanced" selected>Equilibrado</option><option value="complete">Completo</option><!--A--><option value="custom">Personalizado</option><!--/A--></select>
+                    <small id="hv7-profile-description">Combina estabilidade, cobertura e fidelidade para uso geral.</small>
+                </div>
+                <div class="config-group"><label for="hv7-audio-intensity">Intensidade: <span id="hv7-audio-intensity-value">35%</span></label><input type="range" id="hv7-audio-intensity" min="10" max="100" value="35" step="5"></div>
+                <div class="config-group"><label for="hv7-metadata-mode">Informações do arquivo</label><select id="hv7-metadata-mode"><option value="preserve">Preservar</option><option value="strip">Remover</option><option value="simulate_iphone">iPhone simulado</option><option value="simulate_mobile">Celular simulado</option></select></div>
+            </div>
+            <div class="hv7-ab-panel">
+                <label><input type="checkbox" id="hv7-ab-enabled"> Gerar comparação A/B no arquivo</label>
+                <p class="hint">A comparação é explícita: A é o áudio original e B é o áudio processado. Alguns reprodutores podem reduzir múltiplas faixas para estéreo.</p>
+                <div id="hv7-ab-layouts" class="config-grid hidden">
+                    <div class="config-group"><label for="hv7-ab-layout">Organização das faixas</label><select id="hv7-ab-layout"><option value="dual_track">Duas faixas separadas</option><option value="stereo_split">A à esquerda, B à direita</option><option value="discrete_4ch">Quatro canais discretos</option></select></div>
+                </div>
+            </div>
+            <!--A--><details class="info-details"><summary><span><strong>Controles técnicos</strong><small>Reprodutibilidade e transformações</small></span></summary><div class="details-content config-grid"><div class="config-group"><label for="hv7-audio-modes">Transformações customizadas</label><input id="hv7-audio-modes" value="noise,jitter,psycho"><small>IDs separados por vírgula.</small></div><div class="config-group"><label for="hv7-seed">Seed</label><input id="hv7-seed" type="number" value="7"></div></div></details><!--/A-->
+            <div id="time-estimate-hv7" class="time-estimate-panel hidden"><div class="time-estimate-header"><span class="time-estimate-icon">&#9201;</span><span class="time-estimate-title">Estimativa de CPU local (faixa aproximada)</span></div><div class="time-estimate-value" id="time-estimate-value-hv7">--</div><div class="time-estimate-breakdown" id="time-estimate-breakdown-hv7"></div></div>
+            <div class="process-buttons-row"><button id="btn-process-hv7" class="btn-primary">Processar áudio em CPU</button></div>
+        </section>
+
         <!-- Config Section - Hide Image 1 (single-image adversarial perturbation) -->
         <section id="config-himg1" class="card hidden">
             <!--A--><h2>3. Hide Image 1 — Perturbação Adversarial</h2><!--/A--><!--U--><h2>3. Proteger Imagem</h2><!--/U-->
@@ -958,7 +1037,7 @@
 
         <!-- Audio Perturbation (independent of mode) -->
         <section id="audio-section" class="card hidden">
-            <h2>Perturbação de Áudio <!--A--><span class="info-icon" data-tooltip="Aplica perturbações imperceptíveis ao áudio para confundir modelos de análise de áudio/fala (Whisper, Google Speech-to-Text). Funciona com ambos os modos.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Adiciona ajustes imperceptíveis ao áudio para dificultar a transcrição automática da fala. Funciona com ambos os modos.">i</span><!--/U--></h2>
+            <h2>Perturbação de Áudio <!--A--><span class="info-icon" data-tooltip="Aplica transformações ao áudio para medir modelos locais de análise e transcrição, como Whisper.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Adiciona ajustes ao áudio para comparar a transcrição automática local.">i</span><!--/U--></h2>
             <details id="audio-details" class="info-details">
                 <summary>
                     <span><strong>Configurações de áudio</strong><small>Ativação, técnica e intensidade</small></span>
@@ -1021,8 +1100,10 @@
                     <div class="config-group">
                         <label>Modo <span class="info-icon" data-tooltip="Limpar: remove todos os metadados. Falsificar: substitui por dados realistas de dispositivos comuns e cidades movimentadas (NY, SP, Londres, Tokyo...).">i</span></label>
                         <div class="button-group">
-                            <button class="btn-toggle active" data-field="metadata_mode" data-value="strip">Limpar Tudo</button>
-                            <button class="btn-toggle" data-field="metadata_mode" data-value="spoof">Falsificar</button>
+                            <button class="btn-toggle" data-field="metadata_mode" data-value="preserve">Preservar informações</button>
+                            <button class="btn-toggle active" data-field="metadata_mode" data-value="strip">Remover informações</button>
+                            <button class="btn-toggle" data-field="metadata_mode" data-value="simulate_iphone">Perfil iPhone simulado</button>
+                            <button class="btn-toggle" data-field="metadata_mode" data-value="simulate_mobile">Perfil de celular simulado</button>
                         </div>
                         <p class="hint" id="metadata-mode-hint">Remove todos os metadados do vídeo (GPS, câmera, data e software).</p>
                     </div>
@@ -1110,6 +1191,7 @@
         <section id="results-section" class="card hidden">
             <h2>5. Comparação: Humano vs. IA</h2>
             <div id="results-mode-badge" class="mode-badge"></div>
+            <div id="media-result-report"></div>
 
             <!-- Processing time info -->
             <div id="processing-time-info" class="processing-time-info hidden"></div>
@@ -1214,19 +1296,19 @@
                 <div class="guide-step">
                     <div class="guide-step-number">2</div>
                     <div class="guide-step-content">
-                        <strong>Escolha a plataforma</strong> — Selecione onde vai publicar (Meta, TikTok, Google). A ferramenta configura as melhores opções automaticamente.
+                        <strong>Escolha o perfil</strong> — Selecione um experimento local ou configure as opções manualmente.
                     </div>
                 </div>
                 <div class="guide-step">
                     <div class="guide-step-number">3</div>
                     <div class="guide-step-content">
-                        <strong>Processe</strong> — O sistema aplica perturbações invisíveis ao olho humano que confundem a IA de moderação da plataforma.
+                        <strong>Processe</strong> — O sistema aplica as transformações selecionadas e registra o que foi executado.
                     </div>
                 </div>
                 <div class="guide-step">
                     <div class="guide-step-number">4</div>
                     <div class="guide-step-content">
-                        <strong>Baixe e publique</strong> — O vídeo processado parece idêntico ao original para qualquer pessoa, mas a IA da plataforma o classifica de forma diferente.
+                        <strong>Baixe e compare</strong> — Reproduza o resultado neste computador ou em outro dispositivo e registre o comportamento observado.
                     </div>
                 </div>
             </div>
@@ -1234,12 +1316,12 @@
             <div class="guide-modes-summary">
                 <div class="guide-mode-box" data-mode="hide_video_1">
                     <!--A--><strong>Hide Video 1 — Adversarial</strong>
-                    <p>Engana diretamente os modelos de IA. Para melhor resultado, use junto com HV2 em todas as plataformas.</p><!--/A--><!--U--><strong>Hide Video 1 — Proteção Completa</strong>
+                    <p>Executa um experimento adversarial local com os modelos instalados neste laboratório.</p><!--/A--><!--U--><strong>Hide Video 1 — Proteção Completa</strong>
                     <p>Modo mais completo. Ajusta o vídeo de forma invisível para dificultar a análise automática. Use quando quiser a proteção mais forte.</p><!--/U-->
                 </div>
                 <div class="guide-mode-box" data-mode="hide_video_2">
                     <!--A--><strong>Hide Video 2 — LSB</strong>
-                    <p>Altera o fingerprint do arquivo. Testado e aprovado no Meta Ads (Facebook/Instagram). Rápido e sem GPU.</p><!--/A--><!--U--><strong>Hide Video 2 — Rápido e Leve</strong>
+                    <p>Altera características estatísticas do arquivo para comparação local. Rápido e sem GPU.</p><!--/A--><!--U--><strong>Hide Video 2 — Rápido e Leve</strong>
                     <p>Faz um ajuste sutil e rápido no vídeo, sem perda visível de qualidade e sem exigir placa de vídeo.</p><!--/U-->
                 </div>
                 <div class="guide-mode-box" data-mode="hide_video_3">
@@ -1254,12 +1336,12 @@
                 </div>
             </div>
             <!--ADMIN-ONLY:START--><div class="guide-test-results">
-                <strong>Resultados de testes reais:</strong>
+                <strong>Escopo dos testes:</strong>
                 <div class="guide-test-grid">
-                    <div class="guide-test-item test-warn">TikTok Ads — HV1 detectado por NSFW (Anti-NSFW adicionado, testar)</div>
-                    <div class="guide-test-item test-pass">Meta Ads — HV2 aprovado</div>
-                    <div class="guide-test-item test-warn">Meta Ads — HV1 sozinho detectado (use HV1+HV2)</div>
-                    <div class="guide-test-item test-beta">Google Ads — Ainda sem teste</div>
+                    <div class="guide-test-item test-pass">macOS — validar reprodução e streams</div>
+                    <div class="guide-test-item test-pass">Windows — validar reprodução e streams</div>
+                    <div class="guide-test-item test-beta">iPhone — registrar resultado observado</div>
+                    <div class="guide-test-item test-beta">Outro dispositivo — registrar resultado observado</div>
                 </div>
             </div><!--ADMIN-ONLY:END-->
                 </div>
@@ -1304,6 +1386,14 @@
                     }
                 };
                 applyModules();
+                const refreshRolePresentation = () => {
+                    if (typeof window.refreshLabPresetPresentation === 'function') {
+                        window.refreshLabPresetPresentation();
+                    } else {
+                        setTimeout(refreshRolePresentation, 50);
+                    }
+                };
+                refreshRolePresentation();
             } catch (e) {
                 window.location.href = '/login';
             }
@@ -1327,14 +1417,20 @@
             });
         }
     </script>
-    <script src="/js/hv4.js?v=05459e258e74"></script>
+    <script src="/js/audio-profiles.js?v=a23105ed5ba2"></script>
+    <script src="/js/language-combobox.js?v=26c5abdeabea"></script>
+    <script src="/js/hv4.js?v=d8ac3845cada"></script>
     <script src="/js/hv5.js?v=b00f6336c981"></script>
-    <script src="/js/metadata-controls.js?v=8b41cbb19bc2"></script>
+    <script src="/js/hv6.js?v=d5c1d3e997ef"></script>
+    <script src="/js/hv7.js?v=b9a23b09c5ae"></script>
+    <script src="/js/media-result-report.js?v=a80da57048f1"></script>
+    <script src="/js/metadata-controls.js?v=78efb288e5ce"></script>
     <script src="/js/visual-noise.js?v=d0a1005eae83"></script>
     <script src="/js/execution-routing.js?v=9f0474c84aaf"></script>
-    <script src="/js/app.js?v=a9d5b26d6b04"></script>
+    <script src="/js/app.js?v=8ed462b2e1ff"></script>
     <script src="/js/multipart-upload.js?v=b9604710c46d"></script>
-    <script src="/js/upload.js?v=2d52f4a8138d"></script>
+    <script src="/js/upload-validation.js?v=e2e45f3c7788"></script>
+    <script src="/js/upload.js?v=0e5438c783bb"></script>
     <script src="/js/websocket.js?v=2be410c67a59"></script>
     <script src="/js/comparison.js?v=72f800521e77"></script>
 </body>

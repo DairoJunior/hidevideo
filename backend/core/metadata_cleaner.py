@@ -1,4 +1,4 @@
-"""Metadata cleaner: strip or spoof video metadata to avoid detection."""
+"""Remove, preserve, or explicitly simulate metadata for local media tests."""
 
 import json
 import logging
@@ -13,8 +13,38 @@ from backend.core.metadata_profile import (
     COMMON_LOCATIONS,
     generate_spoof_profile,
 )
+from backend.core.metadata_profiles import (
+    normalize_metadata_mode,
+    resolve_metadata_profile,
+)
 
 logger = logging.getLogger(__name__)
+
+
+def metadata_processing_succeeded(result) -> bool:
+    """Read structured evidence while accepting legacy boolean test doubles."""
+    if isinstance(result, dict):
+        return bool(result.get("success"))
+    return bool(result)
+
+
+def metadata_processing_report(result, mode: str) -> Dict:
+    """Normalize structured and legacy results for persisted job evidence."""
+    if isinstance(result, dict):
+        return dict(result)
+    normalized = normalize_metadata_mode(mode)
+    origins = {
+        "preserve": "original",
+        "strip": "removed",
+        "simulate_iphone": "simulated",
+        "simulate_mobile": "simulated",
+    }
+    return {
+        "success": bool(result),
+        "mode": normalized,
+        "profile_origin": origins[normalized],
+        "profile": {},
+    }
 
 def strip_metadata(video_path: str, output_path: str) -> bool:
     """Strip ALL metadata from video file.
@@ -132,28 +162,129 @@ def spoof_metadata(
         return False
 
 
+def preserve_metadata(video_path: str, output_path: str) -> bool:
+    """Copy streams and their existing metadata without re-encoding."""
+    try:
+        result = subprocess.run(
+            [get_ffmpeg(), "-i", video_path, "-map", "0", "-c", "copy", "-y", output_path],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        return result.returncode == 0
+    except (subprocess.TimeoutExpired, FileNotFoundError) as exc:
+        logger.warning("Metadata preserve error: %s", exc)
+        return False
+
+
+def simulate_metadata(
+    video_path: str,
+    output_path: str,
+    mode: str,
+    seed: Optional[int] = None,
+    include_location: bool = False,
+) -> Dict:
+    """Apply a profile whose synthetic origin is retained in the report."""
+    profile = resolve_metadata_profile(
+        mode, seed=seed, include_location=include_location
+    )
+    metadata_args = [
+        "-metadata", f"creation_time={profile['creation_time']}",
+        "-metadata", f"make={profile['make']}",
+        "-metadata", f"model={profile['model']}",
+        "-metadata", f"software={profile['software']}",
+        "-metadata", f"encoder={profile['encoder']}",
+        "-metadata", "hidevideo_profile_origin=simulated",
+        "-metadata:s:v", f"creation_time={profile['creation_time']}",
+        "-metadata:s:v", "handler_name=VideoHandler",
+    ]
+    if include_location:
+        lat = profile["latitude"]
+        lon = profile["longitude"]
+        metadata_args.extend([
+            "-metadata", f"location={lat:+.4f}{lon:+.4f}/",
+            "-metadata", f"location-eng={profile['city']}",
+            "-metadata",
+            f"com.apple.quicktime.location.ISO6709={lat:+.4f}{lon:+.4f}+000.000/",
+        ])
+    try:
+        result = subprocess.run(
+            [
+                get_ffmpeg(), "-i", video_path, "-map", "0",
+                "-map_metadata", "-1", *metadata_args,
+                "-c", "copy", "-y", output_path,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        success = result.returncode == 0
+    except (subprocess.TimeoutExpired, FileNotFoundError) as exc:
+        logger.warning("Simulated metadata error: %s", exc)
+        success = False
+    return {
+        "success": success,
+        "mode": normalize_metadata_mode(mode),
+        "profile_origin": "simulated",
+        "profile_version": profile.get("profile_version", "2026.08"),
+        "verification": {
+            "strip_first": True,
+            "expected_fields_written": success,
+        },
+        "profile": {
+            "make": profile["make"],
+            "model": profile["model"],
+            "location_included": include_location,
+        },
+    }
+
+
 def process_metadata(
     video_path: str,
     output_path: str,
     mode: str = "strip",
-) -> bool:
+    seed: Optional[int] = None,
+    include_location: bool = False,
+) -> Dict:
     """Process video metadata based on mode.
 
     Args:
         video_path: Input video path.
         output_path: Output video path.
-        mode: "strip" to remove all metadata, "spoof" to replace with fake data.
+        mode: preserve, strip, simulate_iphone, or simulate_mobile. The old
+            spoof value is accepted as an alias for simulate_mobile.
 
     Returns:
-        True if successful.
+        Structured evidence including success, normalized mode, and origin.
     """
-    if mode == "strip":
-        return strip_metadata(video_path, output_path)
-    elif mode == "spoof":
-        return spoof_metadata(video_path, output_path)
-    else:
-        logger.warning(f"Unknown metadata mode: {mode}")
-        return False
+    normalized = normalize_metadata_mode(mode)
+    if normalized == "preserve":
+        success = preserve_metadata(video_path, output_path)
+        return {
+            "success": success,
+            "mode": normalized,
+            "profile_origin": "original",
+            "profile_version": None,
+            "verification": {"stream_copy_completed": success},
+            "profile": {},
+        }
+    if normalized == "strip":
+        success = strip_metadata(video_path, output_path)
+        return {
+            "success": success,
+            "mode": normalized,
+            "profile_origin": "removed",
+            "profile_version": None,
+            "verification": {"metadata_map_removed": success},
+            "profile": {},
+        }
+    return simulate_metadata(
+        video_path,
+        output_path,
+        normalized,
+        seed=seed,
+        include_location=include_location,
+    )
 
 
 def get_current_metadata(video_path: str) -> Dict:

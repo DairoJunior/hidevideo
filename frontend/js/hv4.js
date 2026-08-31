@@ -9,9 +9,32 @@
         return {
             hv4_target_text: String(values.targetText || '').trim(),
             hv4_language: String(values.language || 'pt').trim().toLowerCase(),
-            hv4_model: String(values.model || 'tiny'),
+            hv4_model: 'base',
+            hv4_primary_asr: 'whisper',
+            hv4_validation_asr: ['whisper', 'xlsr'],
             hv4_epsilon: Number(values.epsilon),
             hv4_steps: Number.parseInt(values.steps, 10),
+        };
+    }
+
+    function buildHV4Request(videoId, executionRoute, config) {
+        const sharedKeys = new Set([
+            'visual_noise_enabled',
+            'visual_noise_type',
+            'visual_noise_intensity',
+            'metadata_clean',
+            'metadata_mode',
+        ]);
+        const fields = Object.fromEntries(
+            Object.entries(config || {}).filter(([key]) => (
+                key.startsWith('hv4_') || sharedKeys.has(key)
+            )),
+        );
+        return {
+            ...fields,
+            video_id: String(videoId),
+            hide_mode: 'hide_video_4',
+            execution_route: String(executionRoute || 'auto'),
         };
     }
 
@@ -19,11 +42,11 @@
         if (!String(config.hv4_target_text || '').trim()) {
             return 'Informe o Texto B para executar o experimento local.';
         }
-        if (!/^[a-z]{2}$/.test(config.hv4_language || '')) {
-            return 'O idioma deve usar um código de duas letras.';
+        if (!/^[a-z]{2,3}$/.test(config.hv4_language || '')) {
+            return 'Selecione um idioma disponível no catálogo.';
         }
-        if (!['tiny', 'base', 'small'].includes(config.hv4_model)) {
-            return 'Selecione um modelo Whisper local válido.';
+        if (config.hv4_model !== 'base') {
+            return 'O HV4 usa Whisper Base como modelo principal.';
         }
         if (!Number.isFinite(config.hv4_epsilon) || config.hv4_epsilon < 0.003 || config.hv4_epsilon > 0.05) {
             return 'A intensidade HV4 deve ficar entre 0.003 e 0.05.';
@@ -46,5 +69,29 @@
         ];
     }
 
-    return { buildHV4Fields, buildHV4Summary, validateHV4Config };
+    function buildHV4Rows(result, isAdmin = false) {
+        const evaluations = result?.asr_evaluations || {};
+        const rows = ['whisper', 'xlsr'].map(id => {
+            const item = evaluations[id] || {};
+            const available = item.status === 'validated';
+            return {
+                id,
+                model: id === 'whisper' ? 'Whisper Base' : 'Wav2Vec2/XLS-R CTC',
+                exact: available ? Boolean(item.exact) : null,
+                similarity: available && Number.isFinite(Number(item.similarity)) ? Math.round(Number(item.similarity) * 100) : null,
+                status: item.status || 'unavailable',
+            };
+        });
+        const technicalDetails = isAdmin ? {
+            target: result?.target_text || '',
+            original_transcript: result?.original_transcript || '',
+            final_transcript: result?.adversarial_transcript || '',
+            snr_db: result?.snr_db,
+            linf: result?.linf,
+            windows: result?.target_plan || [],
+        } : null;
+        return { rows, technicalDetails };
+    }
+
+    return { buildHV4Fields, buildHV4Request, buildHV4Rows, buildHV4Summary, validateHV4Config };
 }));

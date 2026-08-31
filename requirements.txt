@@ -50,6 +50,12 @@ wcwidth==0.6.0
 
 # --- Áudio / ASR ---
 openai-whisper==20250625
+Babel==2.17.0
+transformers==5.16.1
+huggingface-hub==1.29.0
+safetensors==0.8.0
+tokenizers==0.23.1
+sentencepiece==0.2.2
 tiktoken==0.13.0
 numba==0.60.0
 llvmlite==0.43.0

@@ -3,7 +3,9 @@
 import logging
 import threading
 import hashlib
+import os
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 from backend.workers.workspace import job_workspace
@@ -13,6 +15,36 @@ logger = logging.getLogger(__name__)
 
 class LeaseLost(RuntimeError):
     pass
+
+
+@dataclass(frozen=True)
+class WorkerCapabilities:
+    worker_class: str
+    allowed_modules: tuple[str, ...]
+    requires_gpu: bool
+
+
+_WORKER_CLASSES = {
+    "cpu-video": WorkerCapabilities(
+        "cpu-video", ("hide_video_2", "hide_video_6"), False
+    ),
+    "cpu-audio": WorkerCapabilities("cpu-audio", ("hide_video_7",), False),
+    "model-lab": WorkerCapabilities(
+        "model-lab",
+        (
+            "hide_video_1", "hide_video_3", "hide_video_4", "hide_video_5",
+            "hide_image_1", "hide_image_2",
+        ),
+        True,
+    ),
+}
+
+
+def resolve_worker_capabilities(worker_class: str) -> WorkerCapabilities:
+    try:
+        return _WORKER_CLASSES[str(worker_class)]
+    except KeyError as exc:
+        raise ValueError("unsupported_worker_class") from exc
 
 
 @contextmanager
@@ -40,7 +72,7 @@ class WorkerRunner:
         self, *, worker_id, job_repository, upload_repository, object_store,
         pipeline, workspace_root=Path("/var/lib/hidevideo/work"),
         empty_device_cache=None, lease_seconds=300, heartbeat_seconds=None,
-        readiness=None,
+        readiness=None, worker_class=None, allowed_modules=None,
     ):
         if not worker_id.strip():
             raise ValueError("worker_id is required")
@@ -54,11 +86,23 @@ class WorkerRunner:
         self.lease_seconds = lease_seconds
         self.heartbeat_seconds = heartbeat_seconds or max(1.0, lease_seconds / 3)
         self.readiness = readiness
+        self.worker_class = worker_class
+        self.allowed_modules = (
+            tuple(allowed_modules) if allowed_modules is not None else None
+        )
 
     def run_once(self) -> bool:
         if self.readiness is not None and not self.readiness.ready:
             return False
-        job = self.jobs.claim_next(self.worker_id, self.lease_seconds)
+        if self.allowed_modules is None and self.worker_class is None:
+            job = self.jobs.claim_next(self.worker_id, self.lease_seconds)
+        else:
+            job = self.jobs.claim_next(
+                self.worker_id,
+                self.lease_seconds,
+                allowed_modules=self.allowed_modules,
+                worker_class=self.worker_class,
+            )
         if job is None:
             return False
         try:
@@ -97,6 +141,7 @@ class WorkerRunner:
                     output = Path(pipeline_result)
                     payload = {}
                 payload.setdefault("schema_version", 1)
+                payload.setdefault("worker_class", self.worker_class or "legacy")
                 if not output.is_file():
                     raise FileNotFoundError(output)
                 suffix = output.suffix or ".bin"
@@ -121,11 +166,14 @@ class WorkerRunner:
             self.empty_device_cache()
 
 
-def _configure_worker_environment(device_index):
-    import os
-    os.environ["CUDA_VISIBLE_DEVICES"] = str(device_index)
-    from backend.core.model_paths import configure_model_environment
-    configure_model_environment()
+def _configure_worker_environment(device_index, worker_class="model-lab"):
+    capabilities = resolve_worker_capabilities(worker_class)
+    if capabilities.requires_gpu and device_index is not None:
+        os.environ["CUDA_VISIBLE_DEVICES"] = str(device_index)
+        from backend.core.model_paths import configure_model_environment
+        configure_model_environment()
+    else:
+        os.environ.pop("CUDA_VISIBLE_DEVICES", None)
 
 
 def _run_job_pipeline(job, source, workspace, pipeline_runner=None):
@@ -145,17 +193,15 @@ def _run_job_pipeline(job, source, workspace, pipeline_runner=None):
     return result
 
 
-def run_worker(worker_id, device_index, stop_event):
+def run_worker(worker_id, device_index, stop_event, worker_class="model-lab"):
     """Run one bounded job at a time until systemd requests shutdown."""
-    _configure_worker_environment(device_index)
+    capabilities = resolve_worker_capabilities(worker_class)
+    _configure_worker_environment(device_index, worker_class)
 
-    from backend.core.device import empty_cache
     from backend.persistence.database import get_database
     from backend.storage.job_repository import PostgresJobRepository
     from backend.storage.object_store import ObjectStore
     from backend.storage.upload_repository import UploadRepository
-    from backend.models.artifact_repository import PostgresModelRepository
-    from backend.models.worker_readiness import prepare_worker_models
 
     database = get_database()
 
@@ -163,14 +209,21 @@ def run_worker(worker_id, device_index, stop_event):
         return _run_job_pipeline(job, source, workspace)
 
     store = ObjectStore.from_environment()
-    readiness = prepare_worker_models(
-        worker_id=worker_id,
-        object_store=store,
-        model_repository=PostgresModelRepository(database),
-    )
-    if not readiness.ready:
-        logger.error("Worker model preparation blocked: %s", readiness.errors)
-        return
+    readiness = None
+    if capabilities.requires_gpu:
+        from backend.core.device import empty_cache
+        from backend.models.artifact_repository import PostgresModelRepository
+        from backend.models.worker_readiness import prepare_worker_models
+        readiness = prepare_worker_models(
+            worker_id=worker_id,
+            object_store=store,
+            model_repository=PostgresModelRepository(database),
+        )
+        if not readiness.ready:
+            logger.error("Worker model preparation blocked: %s", readiness.errors)
+            return
+    else:
+        empty_cache = lambda: None
     runner = WorkerRunner(
         worker_id=worker_id,
         job_repository=PostgresJobRepository(database),
@@ -179,6 +232,8 @@ def run_worker(worker_id, device_index, stop_event):
         pipeline=pipeline,
         empty_device_cache=empty_cache,
         readiness=readiness,
+        worker_class=capabilities.worker_class,
+        allowed_modules=capabilities.allowed_modules,
     )
     while not stop_event.is_set():
         try:
