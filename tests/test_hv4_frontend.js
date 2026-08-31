@@ -54,6 +54,12 @@ assert.deepStrictEqual(buildHV4Request('video-current', 'local', {
     visual_noise_intensity: 0.2,
     metadata_clean: true,
     metadata_mode: 'strip',
+    metadata_seed: 23,
+    metadata_include_location: false,
+    hv4_audio_enabled: true,
+    hv4_audio_mode: 'noise,jitter',
+    hv4_audio_intensity: 0.4,
+    hv4_audio_seed: 17,
 }), {
     video_id: 'video-current',
     hide_mode: 'hide_video_4',
@@ -70,6 +76,30 @@ assert.deepStrictEqual(buildHV4Request('video-current', 'local', {
     visual_noise_intensity: 0.2,
     metadata_clean: true,
     metadata_mode: 'strip',
+    metadata_seed: 23,
+    metadata_include_location: false,
+    hv4_audio_enabled: true,
+    hv4_audio_mode: 'noise,jitter',
+    hv4_audio_intensity: 0.4,
+    hv4_audio_seed: 17,
+});
+
+assert.deepStrictEqual(HV4.estimateHV4Time({
+    durationSec: 45,
+    steps: 150,
+    audioEnabled: true,
+    audioMode: 'noise,jitter',
+    validatorCount: 2,
+    batchCount: 1,
+}), {
+    minSec: 146,
+    maxSec: 275,
+    perturbTime: 90,
+    audioTime: 7,
+    reconstructTime: 54,
+    validationTime: 24,
+    overheadTime: 8,
+    batchCount: 1,
 });
 
 assert.deepStrictEqual(buildHV4Summary({

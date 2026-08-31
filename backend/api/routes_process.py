@@ -36,6 +36,8 @@ _HV5_ALLOWED_FIELDS = frozenset({
     "lsb_affect_bits",
     "metadata_clean",
     "metadata_mode",
+    "metadata_seed",
+    "metadata_include_location",
     "hv5_diversity_intensity",
     "hv5_compression_robust",
     "hv5_compression_quality_min",
@@ -159,7 +161,7 @@ class ProcessRequest(BaseModel):
         pattern="^(preserve|strip|spoof|simulate_iphone|simulate_mobile)$",
     )
     metadata_seed: Optional[int] = None
-    metadata_include_location: bool = False
+    metadata_include_location: Optional[bool] = None
     # Hide Video 4 (adversarial ASR attack) settings
     hv4_target_text: str = Field(default="")
     hv4_language: str = Field(default="pt", pattern="^[a-z]{2,3}$")
@@ -168,6 +170,12 @@ class ProcessRequest(BaseModel):
     hv4_validation_asr: List[str] = Field(default=["whisper", "xlsr"])
     hv4_epsilon: float = Field(default=0.01, ge=0.003, le=0.05)
     hv4_steps: int = Field(default=150, ge=20, le=500)
+    # HV4 owns an independent audio configuration boundary.  These fields do
+    # not inherit the legacy shared audio state used by HV1-HV3.
+    hv4_audio_enabled: bool = Field(default=False)
+    hv4_audio_mode: str = Field(default="combined")
+    hv4_audio_intensity: float = Field(default=0.5, ge=0.1, le=1.0)
+    hv4_audio_seed: Optional[int] = None
     # Hide Video 5 (defensive composed pipeline) settings. Model membership
     # remains server-owned; the client can select only a closed profile.
     hv5_diversity_intensity: float = Field(default=0.3, ge=0, le=0.6)
@@ -221,7 +229,7 @@ class ProcessRequest(BaseModel):
         pattern="^(preserve|strip|spoof|simulate_iphone|simulate_mobile)$",
     )
     hv6_metadata_seed: Optional[int] = None
-    hv6_metadata_include_location: bool = False
+    hv6_metadata_include_location: Optional[bool] = None
     # Hide Video 7 processes audio only and never accepts visual controls.
     hv7_audio_profile: str = Field(
         default="balanced", pattern="^(gentle|balanced|complete|custom)$"
@@ -238,7 +246,7 @@ class ProcessRequest(BaseModel):
         pattern="^(preserve|strip|spoof|simulate_iphone|simulate_mobile)$",
     )
     hv7_metadata_seed: Optional[int] = None
-    hv7_metadata_include_location: bool = False
+    hv7_metadata_include_location: Optional[bool] = None
 
     @field_validator("metadata_mode", "hv6_metadata_mode", "hv7_metadata_mode")
     @classmethod

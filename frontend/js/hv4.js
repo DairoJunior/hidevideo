@@ -24,6 +24,8 @@
             'visual_noise_intensity',
             'metadata_clean',
             'metadata_mode',
+            'metadata_seed',
+            'metadata_include_location',
         ]);
         const fields = Object.fromEntries(
             Object.entries(config || {}).filter(([key]) => (
@@ -69,6 +71,37 @@
         ];
     }
 
+    function estimateHV4Time({
+        durationSec = 1,
+        steps = 150,
+        audioEnabled = false,
+        audioMode = 'combined',
+        validatorCount = 1,
+        batchCount = 1,
+    } = {}) {
+        const duration = Math.max(1, Number(durationSec) || 1);
+        const windows = Math.max(1, Math.ceil(duration / 30));
+        const boundedSteps = Math.min(500, Math.max(20, Number.parseInt(steps, 10) || 150));
+        const perturbTime = Math.round(windows * boundedSteps * 0.30);
+        const modeCount = String(audioMode || 'combined').split(',').filter(Boolean).length;
+        const audioTime = audioEnabled ? 3 + (2 * modeCount) : 0;
+        const reconstructTime = Math.max(12, Math.round(duration * 1.2));
+        const validationTime = Math.max(1, Number.parseInt(validatorCount, 10) || 1) * 12;
+        const overheadTime = 8;
+        const count = Math.max(1, Number.parseInt(batchCount, 10) || 1);
+        const total = (perturbTime + audioTime + reconstructTime + validationTime + overheadTime) * count;
+        return {
+            minSec: Math.max(5, Math.round(total * 0.8)),
+            maxSec: Math.max(10, Math.round(total * 1.5)),
+            perturbTime,
+            audioTime,
+            reconstructTime,
+            validationTime,
+            overheadTime,
+            batchCount: count,
+        };
+    }
+
     function buildHV4Rows(result, isAdmin = false) {
         const evaluations = result?.asr_evaluations || {};
         const rows = ['whisper', 'xlsr'].map(id => {
@@ -93,5 +126,5 @@
         return { rows, technicalDetails };
     }
 
-    return { buildHV4Fields, buildHV4Request, buildHV4Rows, buildHV4Summary, validateHV4Config };
+    return { buildHV4Fields, buildHV4Request, buildHV4Rows, buildHV4Summary, estimateHV4Time, validateHV4Config };
 }));

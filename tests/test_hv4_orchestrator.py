@@ -69,6 +69,28 @@ class HV4DispatchTests(unittest.TestCase):
             progress_callback=unittest.mock.ANY,
         )
 
+    def test_hv4_passes_its_owned_audio_contract_to_the_attack(self):
+        job = FakeJob("/tmp")
+        job.config.update({
+            "hv4_audio_enabled": True,
+            "hv4_audio_mode": "combined,psycho",
+            "hv4_audio_intensity": 0.45,
+            "hv4_audio_seed": 13,
+        })
+        with patch(
+            "backend.audio.asr_attack.attack_video_audio",
+            return_value={"target_text": "receitas", "target_matched": False},
+        ) as attack, patch(
+            "backend.pipeline.orchestrator.get_video_info",
+            return_value={"total_frames": 12},
+        ), patch("backend.pipeline.orchestrator.job_manager"):
+            run_pipeline(job, "/tmp/input.mp4")
+
+        self.assertTrue(attack.call_args.kwargs["audio_perturb"])
+        self.assertEqual(attack.call_args.kwargs["audio_mode"], "noise,jitter,psycho")
+        self.assertEqual(attack.call_args.kwargs["audio_intensity"], 0.45)
+        self.assertEqual(attack.call_args.kwargs["audio_seed"], 13)
+
 
 if __name__ == "__main__":
     unittest.main()

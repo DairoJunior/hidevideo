@@ -30,12 +30,14 @@
         return { noun, hint };
     }
 
-    function buildMetadataFields({ enabled = true, mode = 'strip', seed = null, includeLocation = false } = {}) {
+    function buildMetadataFields({ enabled = true, mode = 'strip', seed = null, includeLocation = null } = {}) {
+        const normalizedMode = normalizeMetadataMode(mode);
+        const simulated = normalizedMode === 'simulate_iphone' || normalizedMode === 'simulate_mobile';
         return {
             metadata_clean: Boolean(enabled),
-            metadata_mode: normalizeMetadataMode(mode),
+            metadata_mode: normalizedMode,
             metadata_seed: seed == null || seed === '' ? null : Number.parseInt(seed, 10),
-            metadata_include_location: Boolean(includeLocation),
+            metadata_include_location: includeLocation == null ? simulated : Boolean(includeLocation),
         };
     }
 

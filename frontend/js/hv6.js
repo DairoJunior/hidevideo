@@ -26,6 +26,8 @@
             hv6_audio_intensity: Number(values.audioIntensity ?? 35) / 100,
             hv6_audio_seed: values.audioSeed == null ? null : Number.parseInt(values.audioSeed, 10),
         };
+        const metadataMode = String(values.metadataMode || 'strip');
+        const simulatedMetadata = metadataMode === 'simulate_iphone' || metadataMode === 'simulate_mobile';
         return {
             hv6_strategy: String(values.strategy || 'hybrid'),
             hv6_strength: String(values.strength || 'balanced'),
@@ -39,7 +41,11 @@
             hv6_visual_intensity: Number(values.visualIntensity ?? 25) / 100,
             ...audioFields,
             hv6_metadata_enabled: values.metadataEnabled !== false,
-            hv6_metadata_mode: String(values.metadataMode || 'strip'),
+            hv6_metadata_mode: metadataMode,
+            hv6_metadata_seed: values.metadataSeed == null || values.metadataSeed === '' ? null : Number.parseInt(values.metadataSeed, 10),
+            hv6_metadata_include_location: values.metadataIncludeLocation == null
+                ? simulatedMetadata
+                : Boolean(values.metadataIncludeLocation),
         };
     }
 

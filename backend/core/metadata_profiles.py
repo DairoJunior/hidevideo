@@ -9,16 +9,16 @@ from typing import Any, Dict, Optional
 
 
 IPHONE_DEVICES = (
-    {"make": "Apple", "model": "iPhone 17", "os_name": "iOS", "software": "26.0", "encoder": "Apple HEVC"},
-    {"make": "Apple", "model": "iPhone 17 Pro", "os_name": "iOS", "software": "26.0", "encoder": "Apple HEVC"},
-    {"make": "Apple", "model": "iPhone 17 Pro Max", "os_name": "iOS", "software": "26.0", "encoder": "Apple HEVC"},
-    {"make": "Apple", "model": "iPhone Air", "os_name": "iOS", "software": "26.0", "encoder": "Apple HEVC"},
+    {"make": "Apple", "model": "iPhone 17", "os_name": "iOS", "software": "26.0", "encoder": "Apple QuickTime"},
+    {"make": "Apple", "model": "iPhone 17 Pro", "os_name": "iOS", "software": "26.0", "encoder": "Apple QuickTime"},
+    {"make": "Apple", "model": "iPhone 17 Pro Max", "os_name": "iOS", "software": "26.0", "encoder": "Apple QuickTime"},
+    {"make": "Apple", "model": "iPhone Air", "os_name": "iOS", "software": "26.0", "encoder": "Apple QuickTime"},
 )
 
 MOBILE_DEVICES = IPHONE_DEVICES + (
-    {"make": "Samsung", "model": "SM-S938B", "os_name": "Android", "software": "One UI 8", "encoder": "Android HEVC"},
-    {"make": "Google", "model": "Pixel 10 Pro", "os_name": "Android", "software": "Android 16", "encoder": "Android HEVC"},
-    {"make": "Xiaomi", "model": "Xiaomi 15 Ultra", "os_name": "Android", "software": "HyperOS 2", "encoder": "Android HEVC"},
+    {"make": "Samsung", "model": "SM-S938B", "os_name": "Android", "software": "One UI 8", "encoder": "Samsung Camera"},
+    {"make": "Google", "model": "Pixel 10 Pro", "os_name": "Android", "software": "Android 16", "encoder": "Google Camera"},
+    {"make": "Xiaomi", "model": "Xiaomi 15 Ultra", "os_name": "Android", "software": "HyperOS 2", "encoder": "Xiaomi Camera"},
 )
 
 SIMULATED_LOCATIONS = (
@@ -95,3 +95,22 @@ def resolve_metadata_profile(
             longitude=location["lon"] + rng.uniform(-0.005, 0.005),
         )
     return profile
+
+
+def metadata_options_from_config(
+    config: Dict[str, Any], prefix: str = "", default_mode: str = "strip"
+) -> Dict[str, Any]:
+    """Return the normalized metadata contract for any module adapter."""
+    mode = normalize_metadata_mode(config.get(f"{prefix}metadata_mode", default_mode))
+    location_key = f"{prefix}metadata_include_location"
+    configured_location = config.get(location_key)
+    include_location = (
+        bool(configured_location)
+        if configured_location is not None
+        else mode in {"simulate_iphone", "simulate_mobile"}
+    )
+    return {
+        "mode": mode,
+        "seed": config.get(f"{prefix}metadata_seed"),
+        "include_location": include_location,
+    }

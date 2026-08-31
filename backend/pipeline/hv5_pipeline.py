@@ -13,6 +13,7 @@ from backend.core.metadata_cleaner import (
     metadata_processing_succeeded,
     process_metadata,
 )
+from backend.core.metadata_profiles import metadata_options_from_config
 from backend.core.hv5_visual_noise import hv5_visual_noise_from_config
 from backend.core.video_io import get_video_info, has_audio_stream
 from backend.pipeline.video_reconstructor import reconstruct_streaming
@@ -103,14 +104,16 @@ def run_hv5_pipeline(
         metadata_result = {"enabled": False}
         if config.get("metadata_clean", True):
             progress(92, "Removendo informações sensíveis")
-            metadata_mode = config.get("metadata_mode", "strip")
+            metadata_options = metadata_options_from_config(config)
+            metadata_mode = metadata_options["mode"]
             metadata_temp = output_path + ".metadata.mp4"
             try:
                 evidence = process_metadata(
-                    output_path, metadata_temp, mode=metadata_mode
+                    output_path, metadata_temp, **metadata_options
                 )
-                if metadata_processing_succeeded(evidence):
-                    Path(metadata_temp).replace(output_path)
+                if not metadata_processing_succeeded(evidence):
+                    raise ValueError("metadata_processing_failed")
+                Path(metadata_temp).replace(output_path)
                 metadata_result = {
                     "enabled": True,
                     **metadata_processing_report(evidence, metadata_mode),

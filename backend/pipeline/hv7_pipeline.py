@@ -18,6 +18,7 @@ from backend.core.metadata_cleaner import (
     metadata_processing_succeeded,
     process_metadata,
 )
+from backend.core.metadata_profiles import metadata_options_from_config
 
 
 def run_hv7_pipeline(
@@ -70,7 +71,10 @@ def run_hv7_pipeline(
             mux_transformed_audio(Path(media_path), encoded_audio, output_path)
 
         metadata_result = {"enabled": False}
-        mode = str(config.get("hv7_metadata_mode", "preserve"))
+        metadata_options = metadata_options_from_config(
+            config, prefix="hv7_", default_mode="preserve"
+        )
+        mode = metadata_options["mode"]
         if mode != "preserve":
             progress(90, "Processando informações do arquivo")
             temporary = output_path.with_suffix(".metadata.mp4")
@@ -78,9 +82,7 @@ def run_hv7_pipeline(
                 metadata_evidence = process_metadata(
                     str(output_path),
                     str(temporary),
-                    mode=mode,
-                    seed=config.get("hv7_metadata_seed"),
-                    include_location=bool(config.get("hv7_metadata_include_location", False)),
+                    **metadata_options,
                 )
                 if not metadata_processing_succeeded(metadata_evidence):
                     raise ValueError("metadata_processing_failed")

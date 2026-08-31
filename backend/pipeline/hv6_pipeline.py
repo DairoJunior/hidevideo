@@ -12,6 +12,7 @@ from backend.core.metadata_cleaner import (
     metadata_processing_succeeded,
     process_metadata,
 )
+from backend.core.metadata_profiles import metadata_options_from_config
 from backend.core.video_io import get_video_info, has_audio_stream
 from backend.pipeline.video_reconstructor import reconstruct_streaming
 
@@ -66,17 +67,14 @@ def run_hv6_pipeline(
         metadata_result = {"enabled": False}
         if config.get("hv6_metadata_enabled", True):
             progress(92, "Protegendo informações do arquivo")
-            mode = config.get("hv6_metadata_mode", "strip")
+            metadata_options = metadata_options_from_config(config, prefix="hv6_")
+            mode = metadata_options["mode"]
             temporary = output_path + ".metadata.mp4"
             try:
                 evidence = process_metadata(
                     output_path,
                     temporary,
-                    mode=mode,
-                    seed=config.get("hv6_metadata_seed"),
-                    include_location=bool(
-                        config.get("hv6_metadata_include_location", False)
-                    ),
+                    **metadata_options,
                 )
                 if not metadata_processing_succeeded(evidence):
                     raise ValueError("metadata_processing_failed")

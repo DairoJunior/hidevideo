@@ -20,6 +20,27 @@ from backend.core.metadata_profiles import (
 
 logger = logging.getLogger(__name__)
 
+_SENSITIVE_METADATA_FIELDS = frozenset({
+    "creation_time", "date", "gps", "location", "location-eng",
+    "com.apple.quicktime.location.iso6709", "make", "model", "software",
+    "comment", "copyright", "artist", "description",
+})
+
+
+def _flatten_metadata_fields(metadata: Dict) -> Dict[str, str]:
+    flattened: Dict[str, str] = {}
+    for key, value in metadata.items():
+        if isinstance(value, dict):
+            flattened.update(_flatten_metadata_fields(value))
+        elif value is not None:
+            flattened[str(key).strip().lower()] = str(value)
+    return flattened
+
+
+def _residual_sensitive_fields(path: str) -> List[str]:
+    fields = _flatten_metadata_fields(get_current_metadata(path))
+    return sorted(key for key in fields if key in _SENSITIVE_METADATA_FIELDS)
+
 
 def metadata_processing_succeeded(result) -> bool:
     """Read structured evidence while accepting legacy boolean test doubles."""
@@ -193,6 +214,7 @@ def simulate_metadata(
         "-metadata", f"make={profile['make']}",
         "-metadata", f"model={profile['model']}",
         "-metadata", f"software={profile['software']}",
+        "-metadata", f"os_name={profile['os_name']}",
         "-metadata", f"encoder={profile['encoder']}",
         "-metadata", "hidevideo_profile_origin=simulated",
         "-metadata:s:v", f"creation_time={profile['creation_time']}",
@@ -211,17 +233,31 @@ def simulate_metadata(
         result = subprocess.run(
             [
                 get_ffmpeg(), "-i", video_path, "-map", "0",
-                "-map_metadata", "-1", *metadata_args,
+                "-map_metadata", "-1", "-movflags", "use_metadata_tags", *metadata_args,
                 "-c", "copy", "-y", output_path,
             ],
             capture_output=True,
             text=True,
             timeout=120,
         )
-        success = result.returncode == 0
+        command_succeeded = result.returncode == 0
     except (subprocess.TimeoutExpired, FileNotFoundError) as exc:
         logger.warning("Simulated metadata error: %s", exc)
-        success = False
+        command_succeeded = False
+    written_fields = (
+        _flatten_metadata_fields(get_current_metadata(output_path))
+        if command_succeeded else {}
+    )
+    expected = {
+        "make": str(profile["make"]),
+        "model": str(profile["model"]),
+        "software": str(profile["software"]),
+        "hidevideo_profile_origin": "simulated",
+    }
+    post_write_verified = command_succeeded and all(
+        written_fields.get(key) == value for key, value in expected.items()
+    )
+    success = bool(command_succeeded and post_write_verified)
     return {
         "success": success,
         "mode": normalize_metadata_mode(mode),
@@ -229,7 +265,8 @@ def simulate_metadata(
         "profile_version": profile.get("profile_version", "2026.08"),
         "verification": {
             "strip_first": True,
-            "expected_fields_written": success,
+            "expected_fields_written": post_write_verified,
+            "post_write_verified": post_write_verified,
         },
         "profile": {
             "make": profile["make"],
@@ -269,13 +306,18 @@ def process_metadata(
             "profile": {},
         }
     if normalized == "strip":
-        success = strip_metadata(video_path, output_path)
+        command_succeeded = strip_metadata(video_path, output_path)
+        residual = _residual_sensitive_fields(output_path) if command_succeeded else []
+        success = bool(command_succeeded and not residual)
         return {
             "success": success,
             "mode": normalized,
             "profile_origin": "removed",
             "profile_version": None,
-            "verification": {"metadata_map_removed": success},
+            "verification": {
+                "metadata_map_removed": success,
+                "residual_sensitive_fields": residual,
+            },
             "profile": {},
         }
     return simulate_metadata(

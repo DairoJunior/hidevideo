@@ -27,6 +27,7 @@ test('HV7 request contains only its closed backend contract', () => {
   assert.equal(request.video_id, 'audio-1');
   assert.equal(request.execution_route, 'local');
   assert.equal(request.hv7_ab_layout, 'stereo_split');
+  assert.equal(request.hv7_metadata_include_location, true);
   assert.equal('execution_device' in request, false);
 });
 

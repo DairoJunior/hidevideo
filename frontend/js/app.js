@@ -56,6 +56,7 @@ const PREVIOUS_CONFIG = {
     // Metadata
     metadata_clean: true,
     metadata_mode: 'strip',
+    metadata_include_location: false,
 };
 
 const APP_STATE = {
@@ -118,12 +119,17 @@ const APP_STATE = {
         // Metadata
         metadata_clean: true,
         metadata_mode: 'strip',
+        metadata_include_location: false,
         // Hide Video 4 — local ASR lab
         hv4_target_text: '',
         hv4_language: 'pt',
         hv4_model: 'base',
         hv4_epsilon: 0.01,
         hv4_steps: 150,
+        hv4_audio_enabled: false,
+        hv4_audio_mode: 'noise,jitter',
+        hv4_audio_intensity: 0.5,
+        hv4_audio_seed: 7,
         // Hide Video 5 — defensive combined pipeline
         hv5_diversity_intensity: 0.3,
         hv5_compression_robust: true,
@@ -168,6 +174,20 @@ function estimateProcessingTime() {
             modes: APP_STATE.config.hv7_audio_modes,
             abEnabled: APP_STATE.config.hv7_ab_enabled,
             metadataMode: APP_STATE.config.hv7_metadata_mode,
+        });
+    }
+    if (APP_STATE.hideMode === 'hide_video_4') {
+        let batchCount = 1;
+        if (typeof BATCH_STATE !== 'undefined' && BATCH_STATE.isBatch) {
+            batchCount = BATCH_STATE.files.filter(file => file.status === 'uploaded').length || 1;
+        }
+        return HV4.estimateHV4Time({
+            durationSec: info.duration_sec || info.duration || 1,
+            steps: APP_STATE.config.hv4_steps,
+            audioEnabled: APP_STATE.config.hv4_audio_enabled,
+            audioMode: APP_STATE.config.hv4_audio_mode,
+            validatorCount: (APP_STATE.config.hv4_validation_asr || ['whisper', 'xlsr']).length,
+            batchCount,
         });
     }
     if (!info.total_frames) return null;
@@ -386,18 +406,21 @@ function updateTimeEstimate() {
     const panelHV1 = document.getElementById('time-estimate-hv1');
     const panelHV2 = document.getElementById('time-estimate-hv2');
     const panelHV3 = document.getElementById('time-estimate-hv3');
+    const panelHV4 = document.getElementById('time-estimate-hv4');
     const panelHV5 = document.getElementById('time-estimate-hv5');
     const panelHV6 = document.getElementById('time-estimate-hv6');
     const panelHV7 = document.getElementById('time-estimate-hv7');
     const valueHV1 = document.getElementById('time-estimate-value-hv1');
     const valueHV2 = document.getElementById('time-estimate-value-hv2');
     const valueHV3 = document.getElementById('time-estimate-value-hv3');
+    const valueHV4 = document.getElementById('time-estimate-value-hv4');
     const valueHV5 = document.getElementById('time-estimate-value-hv5');
     const valueHV6 = document.getElementById('time-estimate-value-hv6');
     const valueHV7 = document.getElementById('time-estimate-value-hv7');
     const breakdownHV1 = document.getElementById('time-estimate-breakdown-hv1');
     const breakdownHV2 = document.getElementById('time-estimate-breakdown-hv2');
     const breakdownHV3 = document.getElementById('time-estimate-breakdown-hv3');
+    const breakdownHV4 = document.getElementById('time-estimate-breakdown-hv4');
     const breakdownHV5 = document.getElementById('time-estimate-breakdown-hv5');
     const breakdownHV6 = document.getElementById('time-estimate-breakdown-hv6');
     const breakdownHV7 = document.getElementById('time-estimate-breakdown-hv7');
@@ -406,6 +429,7 @@ function updateTimeEstimate() {
         if (panelHV1) panelHV1.classList.add('hidden');
         if (panelHV2) panelHV2.classList.add('hidden');
         if (panelHV3) panelHV3.classList.add('hidden');
+        if (panelHV4) panelHV4.classList.add('hidden');
         if (panelHV5) panelHV5.classList.add('hidden');
         if (panelHV6) panelHV6.classList.add('hidden');
         if (panelHV7) panelHV7.classList.add('hidden');
@@ -442,6 +466,11 @@ function updateTimeEstimate() {
         panelHV3.classList.toggle('hidden', mode !== 'hide_video_3');
         if (valueHV3) valueHV3.textContent = timeStr;
         if (breakdownHV3) breakdownHV3.innerHTML = breakdownHTML;
+    }
+    if (panelHV4) {
+        panelHV4.classList.toggle('hidden', mode !== 'hide_video_4');
+        if (valueHV4) valueHV4.textContent = timeStr;
+        if (breakdownHV4) breakdownHV4.innerHTML = breakdownHTML;
     }
     if (panelHV5) {
         panelHV5.classList.toggle('hidden', mode !== 'hide_video_5');
@@ -878,6 +907,7 @@ function applyLabPreset(presetId) {
         if (preset.audio_mode !== undefined) cfg.audio_mode = preset.audio_mode;
         cfg.metadata_clean = preset.metadata_clean !== undefined ? preset.metadata_clean : true;
         cfg.metadata_mode = preset.metadata_mode || 'strip';
+        cfg.metadata_include_location = ['simulate_iphone', 'simulate_mobile'].includes(cfg.metadata_mode);
 
         syncUIFromConfig();
         updateTimeEstimate();
@@ -991,6 +1021,7 @@ function initHV4Controls() {
             const value = parseInt(epsilonSlider.value, 10) / 1000;
             if (epsilonValue) epsilonValue.textContent = value.toFixed(3);
             APP_STATE.config.hv4_epsilon = value;
+            updateTimeEstimate();
         };
         epsilonSlider.addEventListener('input', updateEpsilon);
         updateEpsilon();
@@ -1003,10 +1034,39 @@ function initHV4Controls() {
             const value = parseInt(stepsSlider.value, 10);
             if (stepsValue) stepsValue.textContent = String(value);
             APP_STATE.config.hv4_steps = value;
+            updateTimeEstimate();
         };
         stepsSlider.addEventListener('input', updateSteps);
         updateSteps();
     }
+}
+
+function initHV4AudioControls() {
+    const toggle = document.getElementById('hv4-audio-toggle');
+    const config = document.getElementById('hv4-audio-config');
+    const modes = document.getElementById('hv4-audio-modes');
+    const slider = document.getElementById('hv4-audio-intensity');
+    const value = document.getElementById('hv4-audio-intensity-value');
+    const seed = document.getElementById('hv4-audio-seed');
+    if (!toggle || !config || !modes || typeof HV4Audio === 'undefined') return;
+
+    const sync = () => {
+        config.classList.toggle('hidden', !toggle.checked);
+        const fields = HV4Audio.buildHV4AudioFields({
+            enabled: toggle.checked,
+            mode: APP_STATE.config.hv4_audio_mode || 'combined',
+            intensity: slider?.value || '50',
+            seed: seed?.value || '',
+        });
+        Object.assign(APP_STATE.config, fields);
+        if (value) value.textContent = `${Math.round(fields.hv4_audio_intensity * 100)}%`;
+        updateTimeEstimate();
+    };
+
+    toggle.addEventListener('change', sync);
+    slider?.addEventListener('input', sync);
+    seed?.addEventListener('input', sync);
+    sync();
 }
 
 function initVisualNoiseControls() {
@@ -1184,6 +1244,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initMetadataControls();
     initHV3Controls();
     initHV4Controls();
+    initHV4AudioControls();
     initHV4LanguageCatalog();
     initHV5LayerControls();
     initHV6Controls();
@@ -1236,7 +1297,7 @@ function initModeSelector() {
             // HV4 owns its own audio path; the shared perturbation panel is HV1-3.
             const isImage = mode === 'hide_image_1' || mode === 'hide_image_2';
             if (APP_STATE.videoId) {
-                if (mode === 'hide_video_5' || mode === 'hide_video_6' || mode === 'hide_video_7' || isImage) hideSection('audio-section');
+                if (mode === 'hide_video_4' || mode === 'hide_video_5' || mode === 'hide_video_6' || mode === 'hide_video_7' || isImage) hideSection('audio-section');
                 else showSection('audio-section');
                 if (MetadataControls.isMetadataAvailableForMode(mode)) {
                     showSection('metadata-section');
@@ -1363,6 +1424,11 @@ function initToggleButtons() {
                 updateTimeEstimate();
                 return;
             }
+            if (field === 'hv4_audio_mode') {
+                _handleHV4AudioModeClick(btn, value);
+                updateTimeEstimate();
+                return;
+            }
 
             // All other fields: single-select (deactivate siblings)
             btn.parentElement.querySelectorAll('.btn-toggle').forEach(b => b.classList.remove('active'));
@@ -1387,6 +1453,20 @@ function initToggleButtons() {
 
 // Individual modes that can be multi-selected
 const _AUDIO_INDIVIDUAL_MODES = ['noise', 'jitter', 'psycho', 'pitch', 'formant', 'notch', 'room'];
+
+function _handleHV4AudioModeClick(button, value) {
+    const container = document.getElementById('hv4-audio-modes');
+    if (!container || typeof HV4Audio === 'undefined') return;
+    APP_STATE.config.hv4_audio_mode = HV4Audio.nextHV4AudioMode(
+        APP_STATE.config.hv4_audio_mode,
+        value,
+    );
+    const active = APP_STATE.config.hv4_audio_mode.split(',');
+    container.querySelectorAll('[data-field="hv4_audio_mode"]').forEach(candidate => {
+        candidate.classList.toggle('active', active.includes(candidate.dataset.value));
+    });
+    if (value === 'combined' || value === 'all') button.classList.add('active');
+}
 
 function _handleAudioModeClick(btn, value) {
     const container = btn.parentElement;
@@ -1829,7 +1909,11 @@ function initMetadataControls() {
     // Listen to metadata mode button group
     document.querySelectorAll('[data-field="metadata_mode"]').forEach(btn => {
         btn.addEventListener('click', () => {
-            APP_STATE.config.metadata_mode = btn.dataset.value;
+            Object.assign(APP_STATE.config, MetadataControls.buildMetadataFields({
+                enabled: toggle.checked,
+                mode: btn.dataset.value,
+                seed: null,
+            }));
             syncMetadataPresentation();
         });
     });
@@ -2052,6 +2136,12 @@ function _syncModeConfig(hideMode) {
             steps: document.getElementById('hv4-steps-slider')?.value,
         });
         Object.assign(APP_STATE.config, fields);
+        Object.assign(APP_STATE.config, HV4Audio.buildHV4AudioFields({
+            enabled: document.getElementById('hv4-audio-toggle')?.checked,
+            mode: APP_STATE.config.hv4_audio_mode || 'combined',
+            intensity: document.getElementById('hv4-audio-intensity')?.value || '50',
+            seed: document.getElementById('hv4-audio-seed')?.value || '',
+        }));
     }
 
     if (hideMode === 'hide_video_5') {
@@ -2839,7 +2929,7 @@ function onUploadComplete(videoId, videoInfo) {
 
     // HV4 has a dedicated audio path; other modes keep the existing shared panel.
     const isImage = mode === 'hide_image_1' || mode === 'hide_image_2';
-    if (mode === 'hide_video_5' || mode === 'hide_video_6' || mode === 'hide_video_7' || isImage) hideSection('audio-section');
+    if (mode === 'hide_video_4' || mode === 'hide_video_5' || mode === 'hide_video_6' || mode === 'hide_video_7' || isImage) hideSection('audio-section');
     else showSection('audio-section');
     if (MetadataControls.isMetadataAvailableForMode(mode)) {
         showSection('metadata-section');

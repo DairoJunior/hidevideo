@@ -52,8 +52,16 @@ class HV4RequestTests(unittest.TestCase):
             hv4_model="base",
             hv4_epsilon=0.01,
             hv4_steps=150,
+            hv4_audio_enabled=True,
+            hv4_audio_mode="noise,jitter",
+            hv4_audio_intensity=0.4,
+            hv4_audio_seed=7,
         )
         self.assertEqual(request.hv4_target_text, "receitas")
+        self.assertTrue(request.hv4_audio_enabled)
+        self.assertEqual(request.hv4_audio_mode, "noise,jitter")
+        self.assertEqual(request.hv4_audio_intensity, 0.4)
+        self.assertEqual(request.hv4_audio_seed, 7)
 
     def test_hv4_rejects_out_of_range_settings(self):
         with self.assertRaises(ValidationError):
@@ -64,6 +72,10 @@ class HV4RequestTests(unittest.TestCase):
                 hv4_epsilon=0.5,
                 hv4_steps=2,
             )
+
+    def test_metadata_location_default_is_deferred_to_the_selected_profile(self):
+        request = ProcessRequest(video_id="v", metadata_mode="simulate_iphone")
+        self.assertIsNone(request.metadata_include_location)
 
 
 if __name__ == "__main__":

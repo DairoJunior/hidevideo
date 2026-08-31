@@ -16,9 +16,28 @@ class HV4FrontendMarkupTests(unittest.TestCase):
             "hv4-model",
             "hv4-epsilon-slider",
             "hv4-steps-slider",
+            "hv4-audio-toggle",
+            "hv4-audio-config",
+            "hv4-audio-modes",
+            "hv4-audio-intensity",
+            "hv4-audio-seed",
+            "time-estimate-hv4",
+            "time-estimate-value-hv4",
+            "time-estimate-breakdown-hv4",
             "btn-process-hv4",
         ):
             self.assertIn(f'id="{element_id}"', html)
+
+    def test_hv4_has_its_own_complete_audio_mode_controls(self):
+        html = (ROOT / "frontend/index.html").read_text()
+        for mode in (
+            "noise", "jitter", "combined", "psycho", "pitch",
+            "formant", "notch", "room", "all",
+        ):
+            self.assertIn(
+                f'data-field="hv4_audio_mode" data-value="{mode}"',
+                html,
+            )
 
     def test_hv4_is_listed_in_the_how_it_works_guide(self):
         html = (ROOT / "frontend/index.html").read_text()

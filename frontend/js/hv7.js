@@ -14,6 +14,7 @@
         const modes = AudioProfiles.normalizeModes(values.modes, profile);
         const layout = LAYOUTS.has(values.abLayout) ? values.abLayout : 'dual_track';
         const metadataMode = METADATA_MODES.has(values.metadataMode) ? values.metadataMode : 'preserve';
+        const simulatedMetadata = metadataMode === 'simulate_iphone' || metadataMode === 'simulate_mobile';
         return {
             hide_mode: 'hide_video_7',
             execution_device: 'cpu',
@@ -25,7 +26,9 @@
             hv7_ab_layout: layout,
             hv7_metadata_mode: metadataMode,
             hv7_metadata_seed: values.metadataSeed == null || values.metadataSeed === '' ? null : Number.parseInt(values.metadataSeed, 10),
-            hv7_metadata_include_location: Boolean(values.metadataIncludeLocation),
+            hv7_metadata_include_location: values.metadataIncludeLocation == null
+                ? simulatedMetadata
+                : Boolean(values.metadataIncludeLocation),
         };
     }
 

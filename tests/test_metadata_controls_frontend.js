@@ -19,8 +19,10 @@ assert.deepEqual(buildMetadataFields({ enabled: true, mode: 'simulate_iphone', s
   metadata_clean: true,
   metadata_mode: 'simulate_iphone',
   metadata_seed: 7,
-  metadata_include_location: false,
+  metadata_include_location: true,
 });
+assert.equal(buildMetadataFields({ mode: 'simulate_mobile', includeLocation: false }).metadata_include_location, false);
+assert.equal(buildMetadataFields({ mode: 'strip' }).metadata_include_location, false);
 assert.match(iphone.hint, /remove primeiro/i);
 
 console.log('Metadata controls frontend behavior: OK');

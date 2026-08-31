@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict')
+const crypto = require('node:crypto')
 const fs = require('node:fs')
 const test = require('node:test')
 const vm = require('node:vm')
@@ -54,6 +55,21 @@ test('install precaches only versioned public application assets', async () => {
   for (const url of worker.opened) {
     assert.match(url, /^\/(?:css|js)\/.+\?v=[a-f0-9]{12}$/)
     assert.doesNotMatch(url, /^\/(?:api|login|admin|desktop|upload|download)(?:\/|\?|$)/i)
+  }
+})
+
+test('precache versions match the exact asset content and the HTML entrypoints', async () => {
+  const worker = loadWorker()
+  await dispatch(worker.listeners.install, {})
+  const html = fs.readFileSync('frontend/index.html', 'utf8')
+
+  for (const url of worker.opened) {
+    const [assetPath, query] = url.split('?')
+    const version = new URLSearchParams(query).get('v')
+    const bytes = fs.readFileSync(`frontend${assetPath}`)
+    const digest = crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 12)
+    assert.equal(version, digest, `stale cache version for ${assetPath}`)
+    assert.match(html, new RegExp(`${assetPath.replaceAll('/', '\\/')}\\?v=${digest}`))
   }
 })
 
