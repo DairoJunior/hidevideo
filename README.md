@@ -6,7 +6,7 @@ serve o resto. As duas pilhas rodam contra o mesmo Postgres e o mesmo bucket, e
 quem decide qual delas responde cada caminho é a borda — o Cloudflare em
 produção, `deploy/local-edge/nginx.conf` na máquina de quem desenvolve. O estado
 final pretendido e o registro de progresso estão em
-`docs/plans/rebuild-spa-go-beam.md`.
+`docs/plans/rebuild-spa-go-beam.md` (historical plan; Runpod supersedes its worker provider).
 
 ## O que há aqui
 
@@ -28,7 +28,7 @@ final pretendido e o registro de progresso estão em
   `webapp/e2e/` é a suíte Playwright que abre o export num navegador de verdade,
   servido com o CSP que vai para produção; ela ainda não roda na CI.
 - `engine/` — a metade de computação em Python (pipeline, modelos, object store)
-  e `engine/beam_app.py`, os handlers `@task_queue` do Beam separados em três
+  e `engine/runpod_handler.py`, os handlers `@task_queue` do Runpod separados em três
   apps por perfil de recurso: `hidevideo-cpu`, `hidevideo-cuda` e
   `hidevideo-whisper`. Os workers não têm credencial de banco; reportam
   progresso, conclusão e falha por HTTP nas rotas `/internal/*` do Go.
@@ -36,7 +36,7 @@ final pretendido e o registro de progresso estão em
   Some depois do corte da SPA.
 - `deploy/` — `fly/` (o runbook e o certificado raiz do Supabase),
   `cloudflare/` (o Worker, o `wrangler.toml` e a lista de rotas que ele admite),
-  `beam/` (o runbook dos workers, o manifesto das seis implantações e o script
+  `runpod/` (o runbook dos workers, o manifesto das seis implantações e o script
   que as publica), `local-edge/`, o nginx que imita a borda, mais os scripts e
   units systemd dos contêineres atuais.
 - `desktop/` e `packaging/` — o aplicativo nativo em Python, que pareia pelas

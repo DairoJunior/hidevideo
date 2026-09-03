@@ -26,7 +26,7 @@ type JobWriter interface {
 // attack, and reading it unbounded would be a cheap way to exhaust memory.
 const maxCallbackBody = 512 << 10 // 512 KiB
 
-// registerInternalRoutes mounts the endpoints engine/beam_app.py posts to.
+// registerInternalRoutes mounts the endpoints engine/worker_tasks.py posts to.
 //
 // These are the counterpart to HttpCallbackProgressSink: workers hold no
 // database credentials, so this is how job state actually gets written. They

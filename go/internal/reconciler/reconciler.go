@@ -1,6 +1,6 @@
 // Package reconciler is the backstop for work that stops moving.
 //
-// Beam owns worker liveness: a container that dies is its problem, and its
+// Runpod owns worker liveness: a container that dies is its problem, and its
 // retries are its own. What it cannot cover is the gap between the two
 // systems — a dispatch that never landed, a task that was accepted and never
 // started, a worker that ran and whose completion callback was lost. Those
@@ -9,7 +9,7 @@
 //
 // This sweeps for them on a ticker, gives them another attempt, and fails them
 // when the attempts run out. It replaces the Postgres lease reaper, which
-// worked from a lease that Beam workers do not hold.
+// worked from a lease that Runpod workers do not hold.
 package reconciler
 
 import (

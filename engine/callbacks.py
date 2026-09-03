@@ -18,9 +18,9 @@ into a slow one, so they fail immediately and loudly.
 one HTTP request each. A platform-level retry re-runs the whole task, which for
 a pipeline job means minutes of GPU. So the ladder is: try to deliver a few
 times over about fifteen seconds; if that fails, raise `CallbackDeliveryError`,
-which is the *only* exception this system asks Beam to retry a task for. Every
-`@task_queue` in `engine/beam_app.py` lists exactly that type in `retry_for`,
-and it has to be exactly that type — Beam's runner compares with
+which is the *only* exception this system asks Runpod to retry a task for. Every
+`@task_queue` in `engine/runpod_handler.py` lists exactly that type in `retry_for`,
+and it has to be exactly that type — Runpod's runner compares with
 `type(error) is listed`, not `isinstance`, so a base class in that list catches
 nothing and `Exception` in that list catches nothing at all.
 

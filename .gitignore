@@ -78,3 +78,9 @@ webapp/tsconfig.tsbuildinfo
 webapp/test-results/
 webapp/playwright-report/
 webapp/blob-report/
+
+# Regenerable repository graph cache
+.repo-graph/graph.db
+.repo-graph/graph.db-wal
+.repo-graph/graph.db-shm
+.repo-graph/*.tmp

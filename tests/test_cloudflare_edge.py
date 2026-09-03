@@ -131,8 +131,8 @@ class EdgeConfigTests(unittest.TestCase):
         )
 
     def test_the_go_origin_is_the_fly_hostname(self):
-        # A Worker attached to the zone as a Custom Domain that fetched its own
-        # public hostname would loop.
+        # A Worker attached to the zone that fetched its own public hostname
+        # would loop.
         go_origin = self.config["vars"]["GO_ORIGIN"]
         self.assertTrue(go_origin.startswith("https://"), go_origin)
         for route in self.config.get("routes", []):
@@ -233,7 +233,7 @@ class EdgeHeaderTests(unittest.TestCase):
 
     def test_the_edge_header_is_not_a_control_on_the_withheld_routes(self):
         # The Go middleware must exempt exactly the prefixes the edge does not
-        # publish. Requiring the header on /internal/* would break every Beam
+        # publish. Requiring the header on /internal/* would break every Runpod
         # callback, since the workers reach the Fly hostname directly; requiring
         # it on /health/* would take the app out of Fly's load balancer the
         # moment the Worker was misconfigured.

@@ -77,7 +77,7 @@ class DeliveryTests(unittest.TestCase):
         kwargs.setdefault("token", "secret-abc")
         kwargs.setdefault("timeout", 5.0)
         kwargs.setdefault("sleep", self.slept.append)
-        return deliver(self.url(), {"worker_id": "beam-cpu-1"}, **kwargs)
+        return deliver(self.url(), {"worker_id": "runpod-cpu-1"}, **kwargs)
 
     def test_a_verdict_that_lands_is_sent_once_and_carries_its_credentials(self):
         self.deliver()
@@ -86,7 +86,7 @@ class DeliveryTests(unittest.TestCase):
         sent = _ProgrammedHandler.received[0]
         self.assertEqual(sent["authorization"], "Bearer secret-abc")
         self.assertEqual(sent["content_type"], "application/json")
-        self.assertEqual(sent["body"], {"worker_id": "beam-cpu-1"})
+        self.assertEqual(sent["body"], {"worker_id": "runpod-cpu-1"})
         self.assertEqual(self.slept, [], "a first-attempt success should not wait for anything")
 
     def test_a_control_plane_that_comes_back_is_waited_for(self):
@@ -131,7 +131,7 @@ class DeliveryTests(unittest.TestCase):
 
     def test_the_two_failures_are_different_types(self):
         # The whole point of the module: exactly one of these is what
-        # `retry_for` names in engine/beam_app.py, and Beam matches it by exact
+        # `retry_for` names in engine/runpod_handler.py, and Runpod matches it by exact
         # type. If CallbackRefused were a subclass of CallbackDeliveryError, a
         # 401 would still be terminal — but nothing would say so here.
         self.assertFalse(issubclass(CallbackRefused, CallbackDeliveryError))
@@ -162,7 +162,7 @@ class UnreachableTests(unittest.TestCase):
         with self.assertRaises(CallbackDeliveryError) as failure:
             deliver(
                 f"http://127.0.0.1:{self.port}/internal/uploads/u-1/validated",
-                {"worker_id": "beam-cpu-1"},
+                {"worker_id": "runpod-cpu-1"},
                 token="secret-abc",
                 timeout=1.0,
                 attempts=2,

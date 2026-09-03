@@ -175,7 +175,7 @@ class VerdictTests(unittest.TestCase):
                  }):
                 try:
                     media_tasks.run_media_task(
-                        task_id="task-1", kind=kind, params={}, worker_id="beam-cpu",
+                        task_id="task-1", kind=kind, params={}, worker_id="runpod-cpu",
                         object_store=_FakeStore(), workspace=Path(workspace),
                     )
                 except Exception as error:  # noqa: BLE001 - the point of the test
@@ -190,7 +190,7 @@ class VerdictTests(unittest.TestCase):
 
     def test_a_failure_is_reported_before_it_is_raised(self):
         # Reporting first is what the user needs: the task stops being queued
-        # and says why. Re-raising is what Beam needs, so a transient fault is
+        # and says why. Re-raising is what Runpod needs, so a transient fault is
         # retried instead of being recorded as a permanent verdict.
         def boom(**_):
             raise RuntimeError("compress_failed")
@@ -213,7 +213,7 @@ class VerdictTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     media_tasks.run_media_task(
                         task_id="task-2", kind="not_a_kind", params={},
-                        worker_id="beam-cpu", object_store=_FakeStore(),
+                        worker_id="runpod-cpu", object_store=_FakeStore(),
                         workspace=Path(workspace),
                     )
 

@@ -11,14 +11,14 @@ from engine.jobs import Job
 
 # KNOWN GAP (tracked, not accidental), the same one flagged in
 # engine/attacks/combined_attack.py: `job_manager` is the web half's singleton
-# and this package is meant to hold no database-bound imports — a Beam worker
+# and this package is meant to hold no database-bound imports — a Runpod worker
 # runs it with no credentials at all. HV5 arrived on `main` calling it directly,
 # which is the coupling the engine extraction removed from `orchestrator.py` in
 # favour of an injectable progress sink.
 #
 # Imported lazily inside the two call sites below so the module still imports in
 # a DB-less container, and so the boundary violation is visible rather than
-# spread across the file. Fix this when HV5 gets a Beam handler: it needs the
+# spread across the file. Fix this when HV5 gets a Runpod handler: it needs the
 # same `progress_sink` parameter `run_pipeline` takes, plus a `blocked`
 # operation on the sink.
 from engine.core.metadata_cleaner import process_metadata

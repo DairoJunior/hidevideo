@@ -38,7 +38,7 @@ type UploadReader interface {
 }
 
 // poolByModule routes a module to a worker profile, mirroring POOL_MODULES in
-// engine/beam_app.py and the backfill in migration 0009. Recorded on the job
+// engine/worker_tasks.py and the backfill in migration 0009. Recorded on the job
 // now so dispatch has nothing left to decide.
 var poolByModule = map[string]string{
 	"hide_video_2": "cpu", "hide_image_1": "cpu", "hide_image_2": "cpu",

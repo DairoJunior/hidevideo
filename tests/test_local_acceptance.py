@@ -25,7 +25,7 @@ from scripts.local_acceptance import DEFAULT_ORDER, EXPECTED_POOL, MODULE_CONFIG
 
 PROCESS_GO = Path("go/internal/httpapi/process.go")
 JOBCONFIG_GO = Path("go/internal/jobconfig/table.go")
-BEAM_APP = Path("engine/beam_app.py")
+WORKER_TASKS = Path("engine/worker_tasks.py")
 
 
 def go_pool_map() -> dict:
@@ -36,14 +36,14 @@ def go_pool_map() -> dict:
     return dict(re.findall(r'"(\w+)":\s*"(\w+)"', body))
 
 
-def beam_pool_map() -> dict:
-    """`POOL_MODULES` out of engine/beam_app.py, inverted to module -> pool.
+def worker_pool_map() -> dict:
+    """`POOL_MODULES` out of engine/worker_tasks.py, inverted to module -> pool.
 
-    Read with `ast` rather than imported: importing that module needs the beam
+    Read with `ast` rather than imported: importing that module needs the runpod
     SDK, which is installed on no machine this test runs on — the same reason
     `tests/test_beam_deployment.py` reads it this way.
     """
-    tree = ast.parse(BEAM_APP.read_text(encoding="utf-8"))
+    tree = ast.parse(WORKER_TASKS.read_text(encoding="utf-8"))
     for node in tree.body:
         if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "POOL_MODULES":
             mapping = ast.literal_eval(node.value)
@@ -54,7 +54,7 @@ def beam_pool_map() -> dict:
                 # `compress` is a media task, not a module a job can name.
                 if module.startswith("hide_")
             }
-    raise AssertionError("POOL_MODULES is no longer a literal in engine/beam_app.py")
+    raise AssertionError("POOL_MODULES is no longer a literal in engine/worker_tasks.py")
 
 
 def jobconfig_fields() -> dict:
@@ -101,11 +101,11 @@ class AcceptanceTableTests(unittest.TestCase):
         self.assertEqual(EXPECTED_POOL, self.pools)
 
     def test_the_two_pool_maps_still_agree_with_each_other(self):
-        # go/internal/httpapi/process.go records the pool on the job; the Beam
-        # queues in engine/beam_app.py are what a pool name resolves to. A
+        # go/internal/httpapi/process.go records the pool on the job; the Runpod
+        # queues in engine/runpod_handler.py are what a pool name resolves to. A
         # disagreement sends a job to a queue no container serves, and the only
         # symptom is a job that stays pending.
-        self.assertEqual(self.pools, beam_pool_map())
+        self.assertEqual(self.pools, worker_pool_map())
 
     def test_every_parameter_it_sends_is_one_the_route_accepts(self):
         for module, entry in MODULE_CONFIGS.items():

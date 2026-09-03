@@ -4,7 +4,7 @@
 the embedding, and — for the ensemble path — the image itself. Resolving them
 used to mean importing `backend.storage.file_store` from inside an attack,
 which is the one place the DB-less engine reached into the control plane. A
-Beam worker holds no database credentials and has no local upload directory,
+Runpod worker holds no database credentials and has no local upload directory,
 so on that path the lookup could only ever have returned nothing.
 
 Both are resolved from paths the caller supplies instead. The control plane

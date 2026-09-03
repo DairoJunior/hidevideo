@@ -31,7 +31,7 @@ Three things live elsewhere and are assumed here:
   session mode on port **5432**. Not 6543. See "The DSN" below; this is the one
   configuration mistake in the whole deployment that produces a wrong answer
   instead of an error.
-- **The workers.** Beam, holding no database credential at all. They report
+- **The workers.** Runpod, holding no database credential at all. They report
   state back to `/internal/*` on this app with `HIDEVIDEO_INTERNAL_API_TOKEN`.
   That path must never be published through Cloudflare.
 
@@ -50,7 +50,7 @@ non-TLS protocol). Nothing needs allocating by hand.
 ### 2. Set the secrets
 
 Everything account-specific is a secret, including a few values that are not
-strictly confidential — the R2 account id, the bucket name, the Beam deployment
+strictly confidential — the R2 account id, the bucket name, the Runpod deployment
 URLs. The dividing line is not secrecy: `fly.toml` holds what is true for every
 deployment of this repository, and secrets hold what is true for one account.
 A placeholder committed to git is a value that is wrong in every checkout.
@@ -72,13 +72,13 @@ R2_ENDPOINT_URL=https://ACCOUNTID.r2.cloudflarestorage.com
 R2_BUCKET=hidevideo-prod
 R2_ACCESS_KEY_ID=...
 R2_SECRET_ACCESS_KEY=...
-HIDEVIDEO_BEAM_TOKEN=...
-HIDEVIDEO_BEAM_URL_CPU=https://hidevideo-process-cpu-XXXXXXX.app.beam.cloud
-HIDEVIDEO_BEAM_URL_CUDA=https://hidevideo-process-cuda-XXXXXXX.app.beam.cloud
-HIDEVIDEO_BEAM_URL_WHISPER=https://hidevideo-process-whisper-XXXXXXX.app.beam.cloud
-HIDEVIDEO_BEAM_URL_VALIDATE=https://hidevideo-validate-upload-XXXXXXX.app.beam.cloud
-HIDEVIDEO_BEAM_URL_MEDIA_CPU=https://hidevideo-media-cpu-XXXXXXX.app.beam.cloud
-HIDEVIDEO_BEAM_URL_MEDIA_CUDA=https://hidevideo-media-cuda-XXXXXXX.app.beam.cloud
+HIDEVIDEO_WORKER_API_TOKEN=...
+HIDEVIDEO_WORKER_URL_CPU=https://api.runpod.ai/v2/ENDPOINT_ID/run
+HIDEVIDEO_WORKER_URL_CUDA=https://api.runpod.ai/v2/ENDPOINT_ID/run
+HIDEVIDEO_WORKER_URL_WHISPER=https://api.runpod.ai/v2/ENDPOINT_ID/run
+HIDEVIDEO_WORKER_URL_VALIDATE=https://api.runpod.ai/v2/ENDPOINT_ID/run
+HIDEVIDEO_WORKER_URL_MEDIA_CPU=https://api.runpod.ai/v2/ENDPOINT_ID/run
+HIDEVIDEO_WORKER_URL_MEDIA_CUDA=https://api.runpod.ai/v2/ENDPOINT_ID/run
 EOF
 ```
 
@@ -89,17 +89,17 @@ Where each value comes from:
 | `DATABASE_URL` | Supabase → Project Settings → Database → **Connection pooling**, *session* mode. See "The DSN". |
 | `AUTH_SECRET_KEY` | The existing deployment's value. **Not a fresh one.** Both stacks sign session tokens with it and Go reimplements Python's HS256 byte-for-byte; a new secret logs every user out. |
 | `TOTP_ENCRYPTION_KEY` | The existing deployment's Fernet key. It opens `users.totp_secret_encrypted`; without the right one, every account with 2FA enrolled is locked out. The app warns at boot when it is absent rather than refusing to start, because a deployment with nobody enrolled has nothing to open. |
-| `HIDEVIDEO_INTERNAL_API_TOKEN` | Invent one; any long random string. It is the only thing between a stranger and a job-state write, and the same value must be given to the Beam deployments. With it unset the `/internal/*` routes refuse every request — which is a refusal, not a failure, and is what you want until the workers exist. |
+| `HIDEVIDEO_INTERNAL_API_TOKEN` | Invent one; any long random string. It is the only thing between a stranger and a job-state write, and the same value must be given to the Runpod deployments. With it unset the `/internal/*` routes refuse every request — which is a refusal, not a failure, and is what you want until the workers exist. |
 | `HIDEVIDEO_EDGE_AUTH_TOKEN` | Invent one; any long random string, different from the one above. The Cloudflare Worker injects it on every request it forwards to this Go app and this app refuses anything on `/api/` or `/ws/` that arrives without it, which is what stops the public `*.fly.dev` hostname from being a way around the WAF and the login rate limit. **Set `wrangler secret put EDGE_AUTH_TOKEN` to the same value first** — with this set and the Worker's missing, every request 403s. Unset here, the check is off, which is the local stack's arrangement and the behaviour of every deploy before it existed. It is deliberately not sent to the Python origin and is not a control on `/internal/*`: see `deploy/cloudflare/README.md`. |
 | `R2_ENDPOINT_URL` | `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`. The S3 endpoint, never a custom domain: presigned URLs only validate against this host. |
 | `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | Cloudflare → R2 → Manage API tokens. Object Read & Write, scoped to this bucket. On creation the Access Key ID is the token id and the Secret is shown once. |
-| `HIDEVIDEO_BEAM_TOKEN` | platform.beam.cloud → Settings → API keys. One workspace token invokes every deployment in the workspace. |
-| `HIDEVIDEO_BEAM_URL_*` | `deploy/beam/deploy.sh` prints the whole `fly secrets set` line, having read each deployment's `invoke_url` out of `beam deploy --json`. The host contains the deployment's name, which is why the names above are the ones in `deploy/beam/deployments.py` and not something shorter. Store the **root** URL with no `-vN` suffix: the root always resolves to the latest version, so redeploying a worker needs no secret change here. |
+| `HIDEVIDEO_WORKER_API_TOKEN` | Runpod → Settings → API keys. Prefer a key limited to endpoint invocation when available. |
+| `HIDEVIDEO_WORKER_URL_*` | Each Serverless endpoint's asynchronous URL: `https://api.runpod.ai/v2/<endpoint-id>/run`. See `deploy/runpod/README.md`. |
 
 Two things to know about the shape of that list:
 
-- `config.Load` refuses to boot if any `HIDEVIDEO_BEAM_URL_*` is set while
-  `HIDEVIDEO_BEAM_TOKEN` is empty. A URL with no token would dispatch every job
+- `config.Load` refuses to boot if any `HIDEVIDEO_WORKER_URL_*` is set while
+  `HIDEVIDEO_WORKER_API_TOKEN` is empty. A URL with no token would dispatch every job
   into a 401, and it is louder to refuse at boot than to fail one job at a time.
 - A **missing** `R2_*` secret does not refuse to boot. `main.go` logs an error
   and simply does not register `/api/multipart/*`, and `/health/ready` reports
@@ -318,7 +318,7 @@ The ones worth knowing by sight:
 - `direct bucket upload enabled` / `HIDEVIDEO_DIRECT_R2_UPLOAD is set but the
   R2_* configuration is incomplete` — which of the two the multipart routes did.
 - `no worker platform configured; jobs stay pending for a lease worker` — the
-  Beam secrets did not arrive. Jobs will be admitted and never dispatched.
+  Runpod secrets did not arrive. Jobs will be admitted and never dispatched.
 - `billing webhook is APPLYING` — a `Warn` on the happy path, on purpose. If you
   see this and did not mean it, `HIDEVIDEO_BILLING_SHADOW` is `0`.
 
@@ -503,8 +503,8 @@ Stopped machines still cost $0.15 per GB of rootfs per 30 days, which for a
 
 ## GitHub Actions
 
-`.github/workflows/deploy.yml`, `workflow_dispatch` only. A merge to `main`
-should not migrate a production database as a side effect.
+`.github/workflows/deploy.yml` runs only for a signed annotated `deploy-*` tag
+whose commit is already in `master`. Neither `main` nor a branch push deploys.
 
 The token is app-scoped:
 

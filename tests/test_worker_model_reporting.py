@@ -1,7 +1,7 @@
 """What a DB-less worker reports about its models, and when it refuses to run.
 
 Deliberately not in tests/test_beam_app.py: that file skips whenever
-beam-client is absent, which is everywhere except a deploy box, and a
+runpod-client is absent, which is everywhere except a deploy box, and a
 fail-closed readiness gate is not something to leave untested outside one
 machine. `engine.models.readiness_reporter` imports nothing but the standard
 library for exactly that reason, so this runs where the rest of the suite runs.
@@ -10,7 +10,7 @@ The second class compares the vocabulary with the Go route's, the way
 tests/test_hubla_webhook_go_contract.py does for the webhook. Both stacks write
 `worker_model_inventory` and the operator panel reads it without knowing which
 one produced a row, so a state or a column bound that drifts is not a test
-failure anywhere else: it is a Beam container whose report Go refuses while
+failure anywhere else: it is a Runpod container whose report Go refuses while
 Python would have recorded it, discovered as an empty inventory.
 """
 
@@ -71,7 +71,7 @@ class HttpModelRepositoryTests(unittest.TestCase):
 
     def _record(self, **overrides):
         arguments = {
-            "worker_id": "beam-cuda-1",
+            "worker_id": "runpod-cuda-1",
             "release_id": "2026.08.22.1",
             "model_key": "open-nsfw-weights",
             "version": "2026.08.22.1",
@@ -87,7 +87,7 @@ class HttpModelRepositoryTests(unittest.TestCase):
         self._record()
 
         path, headers, body = _ReportHandler.received[0]
-        self.assertEqual(path, "/internal/workers/beam-cuda-1/models")
+        self.assertEqual(path, "/internal/workers/runpod-cuda-1/models")
         self.assertEqual(headers["Authorization"], "Bearer secret-abc")
         self.assertEqual(body["release"], "2026.08.22.1")
         self.assertEqual(body["artifacts"], [{
@@ -145,10 +145,10 @@ class HttpModelRepositoryTests(unittest.TestCase):
     def test_a_worker_id_that_needs_quoting_still_reaches_the_route(self):
         # HIDEVIDEO_WORKER_ID is operator input; a slash in it would otherwise
         # post to a path that does not exist and read as a refusal.
-        self._record(worker_id="beam cuda/1")
+        self._record(worker_id="runpod cuda/1")
 
         path, _, _ = _ReportHandler.received[0]
-        self.assertEqual(path, "/internal/workers/beam%20cuda%2F1/models")
+        self.assertEqual(path, "/internal/workers/runpod%20cuda%2F1/models")
 
     def test_an_undeliverable_report_does_not_block_a_ready_container(self):
         # A container that has verified and warmed its weights can process
@@ -162,7 +162,7 @@ class HttpModelRepositoryTests(unittest.TestCase):
             base_url="http://127.0.0.1:1", token="t", release="2026.08.22.1", timeout=1.0,
         )
         unreachable.record_worker_state(
-            worker_id="beam-cuda-1", release_id="2026.08.22.1",
+            worker_id="runpod-cuda-1", release_id="2026.08.22.1",
             model_key="clip-vit-b-32", version="2026.08.22.1", state="ready",
             verified_at="2026-08-25T12:00:00+00:00",
         )
@@ -227,7 +227,7 @@ class GoContractTests(unittest.TestCase):
         self.assertEqual(found.get("maxWorkerMessageRunes"), 500)
 
     def test_the_route_upserts_on_the_pair_the_table_constrains(self):
-        # A container that restarts, or a Beam task whose on_start ran twice,
+        # A container that restarts, or a Runpod task whose on_start ran twice,
         # must move its own row rather than add one.
         source = _GO_STORE.read_text(encoding="utf-8")
         self.assertIn("on conflict (worker_id, model_key) do update", source)

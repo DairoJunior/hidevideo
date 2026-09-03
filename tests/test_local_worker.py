@@ -452,7 +452,7 @@ class ClaimTests(unittest.TestCase):
         optimistic, exactly like `uploads.Store.TouchValidation`. The
         compare-and-set separates two workers that start together; one that
         starts later duplicates a deterministic inspection, and the second
-        verdict is the no-op the Go handler already treats a Beam retry as."""
+        verdict is the no-op the Go handler already treats a Runpod retry as."""
         row = ("upload-1", "uploads/o/upload-1.mp4", "video", 4096, "2026-08-25T00:00:00Z")
         queue, engine = queue_for([_FakeResult([row]), _FakeResult(rowcount=1)])
         work = queue.claim_validation()
@@ -486,7 +486,7 @@ class ClaimTests(unittest.TestCase):
         """The reconciler does not run locally — it is only started when a
         dispatcher exists — so this is the only thing that will ever un-wedge a
         job whose worker was killed mid-pipeline. It must never reach a job a
-        real dispatcher handed to Beam."""
+        real dispatcher handed to Runpod."""
         for statement in (local_worker.RECOVER_JOBS, local_worker.RECOVER_MEDIA_TASKS):
             self.assertIn("external_task_id like 'local-worker:%'", statement)
             self.assertIn("updated_at < now() - make_interval(secs => :seconds)", statement)
@@ -662,7 +662,7 @@ class RunWorkTests(unittest.TestCase):
         self.assertIn("signature", capture.payload_for("/rejected")["reason"])
 
     def test_a_media_task_is_handed_to_the_engine_unchanged(self):
-        """The one kind of work where the local worker and a Beam worker run
+        """The one kind of work where the local worker and a Runpod worker run
         the same code: `run_media_task` posts its own verdict."""
         seen = {}
 

@@ -36,7 +36,7 @@ class ModelManifest:
     def for_modules(self, modules: Iterable[str]) -> "ModelManifest":
         """Return a manifest containing only artifacts used by ``modules``.
 
-        Lets a resource-profiled worker (e.g. a cpu-only Beam pool that never
+        Lets a resource-profiled worker (e.g. a cpu-only Runpod pool that never
         runs hide_video_1/3) sync and warm only the weights it actually
         needs, instead of the full release — the whisper pool's ~215MB
         instead of the full ~1.96GB, the cpu pool's ~0 bytes instead of

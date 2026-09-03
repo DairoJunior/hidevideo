@@ -107,7 +107,7 @@ class InProcessWorkerIdTests(unittest.TestCase):
         self.assertNotEqual(repository.worker_id, "gpu-primary")
 
     def test_the_environment_overrides_it(self):
-        """The same variable the Beam handlers honour, so one convention covers
+        """The same variable the Runpod handlers honour, so one convention covers
         every worker that can write this column."""
         from backend.storage.job_repository import PostgresJobRepository
 

@@ -1,16 +1,9 @@
 // Package dispatch hands a job to the worker platform.
 //
-// Beam's Python SDK enqueues over gRPC, through a stub id it obtains by
-// preparing a runtime — none of which a Go server can do. A *deployed*
-// task queue also answers plain HTTP, and that is what this uses: the request
-// shape is the one the SDK itself prints as the invocation snippet for a
-// deployment (POST, a JSON body of the handler's keyword arguments, and a
-// bearer token), so it is the platform's documented public contract rather
-// than an internal protocol reproduced by hand.
+// Runpod queue endpoints accept work over their documented asynchronous HTTP
+// API. The platform owns the transient queue while Postgres remains the durable
+// ledger and the callbacks in internal/httpapi bring state back.
 //
-// The queue is Beam's; Postgres remains the durable ledger. Dispatch only ever
-// says "this job is now someone else's problem", and the callbacks in
-// internal/httpapi are how it comes back.
 package dispatch
 
 import (
@@ -26,9 +19,7 @@ import (
 )
 
 // Job is what a worker needs to start. The field names are the keyword
-// arguments of the handlers in engine/beam_app.py — process_cpu, process_cuda
-// and process_whisper all take this set — so the JSON body maps straight onto
-// the call.
+// keys consumed by engine/runpod_handler.py's pipeline adapter.
 type Job struct {
 	JobID    string         `json:"job_id"`
 	OwnerID  string         `json:"owner_id"`
@@ -39,11 +30,7 @@ type Job struct {
 }
 
 // ValidationTask asks a worker to inspect an assembled upload. The field names
-// are validate_upload's keyword arguments in engine/beam_app.py.
-//
-// Separate from Job because it is a different handler, and therefore a
-// different deployment with its own URL: Beam gives every decorated function
-// its own stub, even two in the same app.
+// are consumed by the upload-validation adapter. It has its own endpoint.
 type ValidationTask struct {
 	UploadID     string `json:"upload_id"`
 	ObjectKey    string `json:"object_key"`
@@ -57,7 +44,7 @@ const ValidationTarget = "validate"
 
 // MediaTask asks a worker to do one short piece of media work — an ffmpeg
 // re-encode, a rescale, a face embedding. The field names are media_task's
-// keyword arguments in engine/beam_app.py.
+// keys consumed by the media adapter.
 //
 // Everything the worker needs travels in params, because it holds no database
 // credentials: the key to read, the key to write, and whatever the kind needs
@@ -113,9 +100,9 @@ var (
 	ErrUnavailable = errors.New("dispatch: the worker platform did not accept the job")
 )
 
-// Beam posts to a deployed task queue.
-type Beam struct {
-	// urls maps a pool name to its deployment's invoke URL.
+// Runpod posts to a deployed queue endpoint's /run URL.
+type Runpod struct {
+	// urls maps a pool name to its endpoint's asynchronous invoke URL.
 	urls  map[string]string
 	token string
 	http  *http.Client
@@ -128,14 +115,14 @@ type Config struct {
 	HTTPTimeout time.Duration
 }
 
-// dispatchTimeout bounds an enqueue. Beam accepts a task and returns; it does
+// dispatchTimeout bounds an enqueue. Runpod accepts a task and returns; it does
 // not wait for the work, so this is short on purpose — a slow enqueue is a
 // platform problem and the caller is holding an HTTP request open.
 const dispatchTimeout = 15 * time.Second
 
-func NewBeam(cfg Config) (*Beam, error) {
+func NewRunpod(cfg Config) (*Runpod, error) {
 	if strings.TrimSpace(cfg.Token) == "" {
-		return nil, errors.New("dispatch: a Beam token is required")
+		return nil, errors.New("dispatch: a worker API token is required")
 	}
 	urls := make(map[string]string, len(cfg.PoolURLs))
 	for pool, url := range cfg.PoolURLs {
@@ -150,11 +137,11 @@ func NewBeam(cfg Config) (*Beam, error) {
 	if timeout <= 0 {
 		timeout = dispatchTimeout
 	}
-	return &Beam{urls: urls, token: cfg.Token, http: &http.Client{Timeout: timeout}}, nil
+	return &Runpod{urls: urls, token: cfg.Token, http: &http.Client{Timeout: timeout}}, nil
 }
 
 // Pools lists the pools this dispatcher can reach, for logging at boot.
-func (b *Beam) Pools() []string {
+func (b *Runpod) Pools() []string {
 	pools := make([]string, 0, len(b.urls))
 	for pool := range b.urls {
 		pools = append(pools, pool)
@@ -162,38 +149,56 @@ func (b *Beam) Pools() []string {
 	return pools
 }
 
-// taskResponse is what a successful enqueue returns. The id is optional on
-// purpose: the platform's HTTP response shape is not part of the contract the
-// SDK documents, so an accepted task with no id recorded is still an accepted
-// task — the reconciler tracks dispatched_at either way.
+// taskResponse is Runpod's successful asynchronous enqueue response.
 type taskResponse struct {
-	TaskID string `json:"task_id"`
-	ID     string `json:"id"`
+	ID string `json:"id"`
 }
 
-func (b *Beam) Dispatch(ctx context.Context, pool string, job Job) (string, error) {
+func (b *Runpod) Dispatch(ctx context.Context, pool string, job Job) (string, error) {
 	return b.post(ctx, pool, job)
 }
 
 // DispatchValidation enqueues an inspection.
-func (b *Beam) DispatchValidation(ctx context.Context, task ValidationTask) (string, error) {
+func (b *Runpod) DispatchValidation(ctx context.Context, task ValidationTask) (string, error) {
 	return b.post(ctx, ValidationTarget, task)
 }
 
 // DispatchMedia enqueues one media task onto the deployment for its pool.
-func (b *Beam) DispatchMedia(ctx context.Context, pool string, task MediaTask) (string, error) {
+func (b *Runpod) DispatchMedia(ctx context.Context, pool string, task MediaTask) (string, error) {
 	return b.post(ctx, MediaTargetForPool(pool), task)
 }
 
 // post is the one place a task reaches the platform. target selects the
 // deployment; the payload is serialised as the handler's keyword arguments.
-func (b *Beam) post(ctx context.Context, target string, task any) (string, error) {
+type runpodPolicy struct {
+	ExecutionTimeout int `json:"executionTimeout"`
+	TTL              int `json:"ttl"`
+}
+
+type runpodRequest struct {
+	Input  any          `json:"input"`
+	Policy runpodPolicy `json:"policy"`
+}
+
+var targetExecutionTimeout = map[string]int{
+	"cpu": 600_000, "cuda": 1_800_000, "whisper": 1_800_000,
+	"validate": 300_000, "media-cpu": 900_000, "media-cuda": 300_000,
+}
+
+func (b *Runpod) post(ctx context.Context, target string, task any) (string, error) {
 	url, ok := b.urls[target]
 	if !ok {
 		return "", fmt.Errorf("%w: %s", ErrNoPool, target)
 	}
 
-	payload, err := json.Marshal(task)
+	timeout, ok := targetExecutionTimeout[target]
+	if !ok {
+		return "", fmt.Errorf("%w: %s", ErrNoPool, target)
+	}
+	payload, err := json.Marshal(runpodRequest{
+		Input:  task,
+		Policy: runpodPolicy{ExecutionTimeout: timeout, TTL: 86_400_000},
+	})
 	if err != nil {
 		return "", err
 	}
@@ -203,9 +208,6 @@ func (b *Beam) post(ctx context.Context, target string, task any) (string, error
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+b.token)
-	// The SDK's own snippet sets this; enqueues come in bursts and reusing the
-	// connection avoids a TLS handshake per job.
-	req.Header.Set("Connection", "keep-alive")
 
 	res, err := b.http.Do(req)
 	if err != nil {
@@ -227,13 +229,10 @@ func (b *Beam) post(ctx context.Context, target string, task any) (string, error
 
 	var decoded taskResponse
 	if err := json.Unmarshal(body, &decoded); err != nil {
-		// Accepted, but the body was not JSON. Not a failure: the task is
-		// queued, and losing the id costs only the ability to cross-reference
-		// it in Beam's own dashboard.
-		return "", nil
+		return "", fmt.Errorf("%w: invalid Runpod response: %v", ErrUnavailable, err)
 	}
-	if decoded.TaskID != "" {
-		return decoded.TaskID, nil
+	if decoded.ID == "" {
+		return "", fmt.Errorf("%w: Runpod response contained no job id", ErrUnavailable)
 	}
 	return decoded.ID, nil
 }

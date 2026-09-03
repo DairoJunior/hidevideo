@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HideVideo Provider Runbooks</title><link rel="stylesheet" href="provider-runbooks.css"></head>
+<body><main>
+<nav><a href="owner-action-checklist-2026-08-30.html">Owner checklist</a><a href="deployment-guide.html">Deployment guide</a><a href="deployment.md">Technical seam</a></nav>
+<header><p class="eyebrow">HideVideo · first production deployment</p><h1>Provider runbooks</h1><p class="muted">Open these pages in order. Each page identifies what you must create, what values to record, and how to verify the result without exposing credentials.</p></header>
+<div class="notice warning"><b>Branch policy:</b> deployment and architecture changes land through PR #15 into <code>master</code>. Feature work on <code>main</code> remains separate.</div>
+<div class="grid">
+<article class="card"><h2>1 · Supabase</h2><p>Create the database in São Paulo, capture a session-pooler DSN, back it up, and migrate through revision <code>0011</code>.</p><p><a href="runbook-supabase.html">Open Supabase runbook →</a></p></article>
+<article class="card"><h2>2 · Cloudflare</h2><p>Create R2 and scoped credentials, apply CORS, verify the zone, prepare the Worker, and set the edge secret.</p><p><a href="runbook-cloudflare.html">Open Cloudflare runbook →</a></p></article>
+<article class="card"><h2>3 · Runpod</h2><p>Fund the account, connect private GHCR images, create model-cache volumes, and configure six Serverless endpoints.</p><p><a href="runbook-runpod.html">Open Runpod runbook →</a></p></article>
+</div>
+<section><h2>Then continue in this order</h2><ol><li>Create the Fly app without deploying it.</li><li>Configure Runpod after Supabase and R2 exist.</li><li>Import all Fly secrets.</li><li>Create a signed <code>deploy-*</code> tag on <code>master</code> to deploy workers and the Go control plane.</li><li>Build and publish the Cloudflare edge last.</li><li>Run smoke checks, acceptance, resilience, load, and cost validation.</li></ol><p>Use the <a href="owner-action-checklist-2026-08-30.html">owner checklist</a> as the source of completion status.</p></section>
+<div class="notice danger"><b>Never paste secret values into these pages, GitHub issues, CI logs, commits, or chat.</b> Store them in provider secret stores and your password manager.</div>
+<footer>Repository authority: <a href="deployment.md">deployment.md</a> · <a href="../deploy/fly/README.md">Fly</a> · <a href="../deploy/runpod/README.md">Runpod</a> · <a href="../deploy/cloudflare/README.md">Cloudflare</a></footer>
+</main></body></html>

@@ -3,12 +3,12 @@
 `prepare_worker_models()` wants a `model_repository`, and the one the legacy
 Postgres-lease worker hands it (`PostgresModelRepository` in
 backend/models/artifact_repository.py) writes `worker_model_inventory`
-directly. A Beam container must never open a Postgres connection — the Go
+directly. A Runpod container must never open a Postgres connection — the Go
 control plane is the sole writer — so this posts the same reports to
 `POST /internal/workers/{worker_id}/models` instead, authenticated by the same
 shared secret the job, upload and media-task callbacks use. The route writes
 the same rows: the operator panel reads that table without knowing which stack
-produced a row, so a Beam container's readiness has to be indistinguishable
+produced a row, so a Runpod container's readiness has to be indistinguishable
 from a lease worker's.
 
 Two failures have to be told apart, because they are not the same failure:

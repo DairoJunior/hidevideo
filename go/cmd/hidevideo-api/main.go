@@ -104,17 +104,17 @@ func run(log *slog.Logger) error {
 	// before the task queue existed and is what makes local development work
 	// with no Beam account at all.
 	var dispatcher dispatch.Dispatcher
-	if cfg.Beam.Configured() {
-		beam, err := dispatch.NewBeam(dispatch.Config{
-			Token:    cfg.Beam.Token,
-			PoolURLs: cfg.Beam.PoolURLs,
+	if cfg.Worker.Configured() {
+		worker, err := dispatch.NewRunpod(dispatch.Config{
+			Token:    cfg.Worker.Token,
+			PoolURLs: cfg.Worker.PoolURLs,
 		})
 		if err != nil {
 			return err
 		}
-		dispatcher = beam
+		dispatcher = worker
 		log.Info("dispatching to the task queue",
-			slog.String("pools", strings.Join(beam.Pools(), ",")))
+			slog.String("pools", strings.Join(worker.Pools(), ",")))
 	} else {
 		log.Info("no worker platform configured; jobs stay pending for a lease worker")
 	}
@@ -143,9 +143,9 @@ func run(log *slog.Logger) error {
 				ValidationTimeout: cfg.Reconciler.ValidationTimeout,
 				Batch:             cfg.Reconciler.Batch,
 			}, log)
-		if beam, ok := dispatcher.(*dispatch.Beam); ok {
-			sweeper = sweeper.WithUploads(uploadStore, beam).
-				WithMediaTasks(mediatasks.NewStore(pool.Pool()), beam)
+		if worker, ok := dispatcher.(*dispatch.Runpod); ok {
+			sweeper = sweeper.WithUploads(uploadStore, worker).
+				WithMediaTasks(mediatasks.NewStore(pool.Pool()), worker)
 		}
 		go sweeper.Run(ctx)
 	}
@@ -193,8 +193,8 @@ func run(log *slog.Logger) error {
 		// completion stops at uploaded_unverified and the reconciler's sweep
 		// is what eventually moves it.
 		var validator multipart.Validator
-		if beam, ok := dispatcher.(*dispatch.Beam); ok {
-			validator = multipart.NewBeamValidator(beam)
+		if worker, ok := dispatcher.(*dispatch.Runpod); ok {
+			validator = multipart.NewWorkerValidator(worker)
 		}
 		multipartService = multipart.New(
 			uploadStore,
@@ -229,11 +229,11 @@ func run(log *slog.Logger) error {
 	// way, exactly as the job store is: a task is a row before it is a
 	// dispatch, and a worker that claims from the table rather than being
 	// pushed to — scripts/local_worker.py — needs that row to exist. Only the
-	// push half depends on Beam.
+	// push half depends on the configured worker platform.
 	var mediaDispatch dispatch.MediaDispatcher
 	mediaStore := mediatasks.NewStore(pool.Pool())
-	if beam, ok := dispatcher.(*dispatch.Beam); ok {
-		mediaDispatch = beam
+	if worker, ok := dispatcher.(*dispatch.Runpod); ok {
+		mediaDispatch = worker
 		log.Info("media tasks enabled")
 	} else {
 		log.Info("no worker platform configured; compress, rescale and " +

@@ -9,7 +9,7 @@ import (
 	"github.com/DairoJunior/hidevideo/go/internal/uploads"
 )
 
-// registerInternalMediaTaskRoutes mounts the callbacks engine/beam_app.py's
+// registerInternalMediaTaskRoutes mounts the callbacks engine/worker_tasks.py's
 // media_task handlers post to. Same shared-secret gate as the job and upload
 // callbacks, and like them they must never be reachable through the edge.
 func (s *Server) registerInternalMediaTaskRoutes(mux *http.ServeMux) {

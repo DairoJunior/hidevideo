@@ -21,9 +21,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 DEPLOYMENT = REPO_ROOT / "docs" / "deployment.md"
 GUIDE = REPO_ROOT / "docs" / "deployment-guide.html"
 FLY_RUNBOOK = REPO_ROOT / "deploy" / "fly" / "README.md"
-BEAM_RUNBOOK = REPO_ROOT / "deploy" / "beam" / "README.md"
+BEAM_RUNBOOK = REPO_ROOT / "deploy" / "runpod" / "README.md"
 EDGE_RUNBOOK = REPO_ROOT / "deploy" / "cloudflare" / "README.md"
-MANIFEST = REPO_ROOT / "deploy" / "beam" / "deployments.py"
+MANIFEST = REPO_ROOT / "deploy" / "runpod" / "deployments.py"
 DEPLOY_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "deploy.yml"
 
 
@@ -35,7 +35,7 @@ def _deployment_names() -> list:
             target = node.targets[0]
             if isinstance(target, ast.Name) and target.id == "DEPLOYMENTS":
                 return [entry["name"] for entry in ast.literal_eval(node.value)]
-    raise AssertionError("deploy/beam/deployments.py no longer defines DEPLOYMENTS")
+    raise AssertionError("deploy/runpod/deployments.py no longer defines DEPLOYMENTS")
 
 
 class SeamDocumentTests(unittest.TestCase):
@@ -56,7 +56,7 @@ class SeamDocumentTests(unittest.TestCase):
         # nobody knows to set is a deploy that fails at the step that needs it,
         # and the workflow is the only place they are currently named.
         workflow = DEPLOY_WORKFLOW.read_text(encoding="utf-8")
-        used = set(re.findall(r"secrets\.([A-Z][A-Z0-9_]*)", workflow))
+        used = set(re.findall(r"secrets\.([A-Z][A-Z0-9_]*)", workflow)) - {"GITHUB_TOKEN"}
         self.assertTrue(used, "the deploy workflow no longer reads any secret")
         for secret in sorted(used):
             self.assertIn(
@@ -73,7 +73,7 @@ class SeamDocumentTests(unittest.TestCase):
             "AUTH_SECRET_KEY",
             "TOTP_ENCRYPTION_KEY",
             "HIDEVIDEO_API_BASE_URL",
-            "HIDEVIDEO_BEAM_TOKEN",
+            "HIDEVIDEO_WORKER_API_TOKEN",
             "HIDEVIDEO_BUCKET_ORIGIN",
             "ADVERSARIAL_VIDEO_ALLOWED_ORIGINS",
             "HIDEVIDEO_MODEL_RELEASE",
@@ -99,14 +99,14 @@ class SetupGuideTests(unittest.TestCase):
         for reference in (
             "docs/deployment.md",
             "deploy/fly/README.md",
-            "deploy/beam/README.md",
+            "deploy/runpod/README.md",
             "deploy/cloudflare/README.md",
         ):
             self.assertIn(reference, self.text, f"the guide does not point at {reference}")
 
     def test_it_names_the_same_repository_secrets(self):
         workflow = DEPLOY_WORKFLOW.read_text(encoding="utf-8")
-        for secret in sorted(set(re.findall(r"secrets\.([A-Z][A-Z0-9_]*)", workflow))):
+        for secret in sorted(set(re.findall(r"secrets\.([A-Z][A-Z0-9_]*)", workflow)) - {"GITHUB_TOKEN"}):
             self.assertIn(
                 secret, self.text,
                 f"{secret} is required by the deploy workflow and absent from the guide",
@@ -125,18 +125,14 @@ class SetupGuideTests(unittest.TestCase):
 
 
 class RunbookAgreementTests(unittest.TestCase):
-    def test_the_control_plane_runbook_names_the_deployments_it_holds_urls_for(self):
-        """The Fly secrets are six invoke URLs, and a deployment's name is baked
-        into its URL — so the example the runbook shows has to be built from the
-        names that are actually deployed. It showed four that were not, which is
-        the kind of error that survives review and is found at 2am."""
+    def test_the_control_plane_runbook_names_all_six_generic_worker_urls(self):
         runbook = FLY_RUNBOOK.read_text(encoding="utf-8")
-        for name in _deployment_names():
+        for suffix in ("CPU", "CUDA", "WHISPER", "VALIDATE", "MEDIA_CPU", "MEDIA_CUDA"):
             self.assertIn(
-                name, runbook,
-                f"deploy/fly/README.md does not mention {name}; its example URLs "
-                "are then names that do not exist",
+                f"HIDEVIDEO_WORKER_URL_{suffix}", runbook,
+                f"deploy/fly/README.md omits the {suffix} endpoint URL",
             )
+        self.assertIn("https://api.runpod.ai/v2/", runbook)
 
 
 class EdgeBuildTests(unittest.TestCase):

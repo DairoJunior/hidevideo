@@ -18,7 +18,7 @@ type UploadValidator interface {
 	MarkValidationFailed(ctx context.Context, uploadID, reason string) (bool, error)
 }
 
-// registerInternalUploadRoutes mounts the callbacks engine/beam_app.py's
+// registerInternalUploadRoutes mounts the callbacks engine/worker_tasks.py's
 // validate_upload posts to. Same shared-secret gate as the job callbacks, and
 // like them they must never be reachable through the public edge.
 func (s *Server) registerInternalUploadRoutes(mux *http.ServeMux) {

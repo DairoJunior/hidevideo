@@ -60,7 +60,7 @@ class SensitivePathTests(unittest.TestCase):
 
     def test_the_queue_contract_always_gets_the_deep_tier(self):
         # Two languages have to agree here; a divergence is a job nothing claims.
-        for path in ("go/internal/dispatch/dispatch.go", "engine/beam_app.py",
+        for path in ("go/internal/dispatch/dispatch.go", "engine/runpod_handler.py",
                      "go/internal/jobs/create.go"):
             self.assertIs(route(Change(files=[path], lines_changed=3)).tier, DEEP, path)
 

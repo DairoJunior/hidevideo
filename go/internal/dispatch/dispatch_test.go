@@ -44,13 +44,13 @@ func stub(t *testing.T, status int, reply string, got *capture) *httptest.Server
 	return server
 }
 
-func beamFor(t *testing.T, url string) *Beam {
+func runpodFor(t *testing.T, url string) *Runpod {
 	t.Helper()
-	beam, err := NewBeam(Config{Token: "beam-token", PoolURLs: map[string]string{"cpu": url}})
+	worker, err := NewRunpod(Config{Token: "runpod-token", PoolURLs: map[string]string{"cpu": url}})
 	if err != nil {
 		t.Fatalf("new: %v", err)
 	}
-	return beam
+	return worker
 }
 
 // The request shape is the platform's public contract — the SDK prints exactly
@@ -59,20 +59,20 @@ func beamFor(t *testing.T, url string) *Beam {
 // rather than at the call.
 func TestDispatchSendsTheDocumentedRequest(t *testing.T) {
 	var got capture
-	server := stub(t, http.StatusOK, `{"task_id":"beam-task-9"}`, &got)
+	server := stub(t, http.StatusOK, `{"id":"runpod-task-9","status":"IN_QUEUE"}`, &got)
 
-	taskID, err := beamFor(t, server.URL).Dispatch(context.Background(), "cpu", testJob())
+	taskID, err := runpodFor(t, server.URL).Dispatch(context.Background(), "cpu", testJob())
 	if err != nil {
 		t.Fatalf("dispatch: %v", err)
 	}
-	if taskID != "beam-task-9" {
+	if taskID != "runpod-task-9" {
 		t.Errorf("task id: got %q", taskID)
 	}
 
 	if got.method != http.MethodPost {
 		t.Errorf("method: got %s", got.method)
 	}
-	if auth := got.header.Get("Authorization"); auth != "Bearer beam-token" {
+	if auth := got.header.Get("Authorization"); auth != "Bearer runpod-token" {
 		t.Errorf("authorization: got %q", auth)
 	}
 	if ct := got.header.Get("Content-Type"); ct != "application/json" {
@@ -80,18 +80,19 @@ func TestDispatchSendsTheDocumentedRequest(t *testing.T) {
 	}
 
 	// The keyword arguments of process_cpu / process_cuda / process_whisper.
+	input, _ := got.body["input"].(map[string]any)
 	for _, key := range []string{"job_id", "owner_id", "video_id", "input_key", "config", "attempt"} {
-		if _, ok := got.body[key]; !ok {
+		if _, ok := input[key]; !ok {
 			t.Errorf("body is missing %q, which the handler takes as a keyword argument: %v",
 				key, got.body)
 		}
 	}
 	// The worker holds no database credentials, so the input location has to
 	// travel with the job.
-	if got.body["input_key"] != "uploads/83da1ef5/4033aa11/original.png" {
-		t.Errorf("input_key: got %v", got.body["input_key"])
+	if input["input_key"] != "uploads/83da1ef5/4033aa11/original.png" {
+		t.Errorf("input_key: got %v", input["input_key"])
 	}
-	config, _ := got.body["config"].(map[string]any)
+	config, _ := input["config"].(map[string]any)
 	if config["hide_mode"] != "hide_image_1" {
 		t.Errorf("config did not survive: %v", got.body["config"])
 	}
@@ -101,17 +102,17 @@ func TestDispatchSendsTheDocumentedRequest(t *testing.T) {
 // the CPU pool would run it without a GPU.
 func TestDispatchTargetsThePoolsDeployment(t *testing.T) {
 	var cpu, cuda capture
-	cpuServer := stub(t, http.StatusOK, `{"task_id":"a"}`, &cpu)
-	cudaServer := stub(t, http.StatusOK, `{"task_id":"b"}`, &cuda)
+	cpuServer := stub(t, http.StatusOK, `{"id":"a"}`, &cpu)
+	cudaServer := stub(t, http.StatusOK, `{"id":"b"}`, &cuda)
 
-	beam, err := NewBeam(Config{Token: "t", PoolURLs: map[string]string{
+	worker, err := NewRunpod(Config{Token: "t", PoolURLs: map[string]string{
 		"cpu": cpuServer.URL, "cuda": cudaServer.URL,
 	}})
 	if err != nil {
 		t.Fatalf("new: %v", err)
 	}
 
-	if _, err := beam.Dispatch(context.Background(), "cuda", testJob()); err != nil {
+	if _, err := worker.Dispatch(context.Background(), "cuda", testJob()); err != nil {
 		t.Fatalf("dispatch: %v", err)
 	}
 	if cuda.method == "" {
@@ -128,7 +129,7 @@ func TestDispatchRefusesAnUnconfiguredPool(t *testing.T) {
 	var got capture
 	server := stub(t, http.StatusOK, `{}`, &got)
 
-	_, err := beamFor(t, server.URL).Dispatch(context.Background(), "whisper", testJob())
+	_, err := runpodFor(t, server.URL).Dispatch(context.Background(), "whisper", testJob())
 	if !errors.Is(err, ErrNoPool) {
 		t.Errorf("got %v, want ErrNoPool", err)
 	}
@@ -146,7 +147,7 @@ func TestDispatchReportsRejection(t *testing.T) {
 			var got capture
 			server := stub(t, status, reply, &got)
 
-			_, err := beamFor(t, server.URL).Dispatch(context.Background(), "cpu", testJob())
+			_, err := runpodFor(t, server.URL).Dispatch(context.Background(), "cpu", testJob())
 			if !errors.Is(err, ErrUnavailable) {
 				t.Fatalf("got %v, want ErrUnavailable", err)
 			}
@@ -159,25 +160,24 @@ func TestDispatchReportsRejection(t *testing.T) {
 	}
 }
 
-// The platform's response shape is not part of the contract it documents, so
-// an accepted task with no readable id is still accepted — losing the id costs
-// only a cross-reference in Beam's dashboard.
-func TestDispatchToleratesAnUnknownResponseShape(t *testing.T) {
+// Runpod documents an id in every accepted asynchronous response. Missing or
+// malformed ids are failures so the reconciler can retry the dispatch.
+func TestDispatchRejectsAnUnknownResponseShape(t *testing.T) {
 	for name, reply := range map[string]string{
-		"empty":          ``,
-		"not json":       `queued`,
-		"no id field":    `{"ok":true}`,
-		"id not task_id": `{"id":"task-77"}`,
+		"empty":       ``,
+		"not json":    `queued`,
+		"no id field": `{"ok":true}`,
+		"id":          `{"id":"task-77"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			var got capture
 			server := stub(t, http.StatusOK, reply, &got)
 
-			taskID, err := beamFor(t, server.URL).Dispatch(context.Background(), "cpu", testJob())
-			if err != nil {
-				t.Fatalf("an accepted task was reported as failed: %v", err)
+			taskID, err := runpodFor(t, server.URL).Dispatch(context.Background(), "cpu", testJob())
+			if name != "id" && !errors.Is(err, ErrUnavailable) {
+				t.Fatalf("got %v, want ErrUnavailable", err)
 			}
-			if name == "id not task_id" && taskID != "task-77" {
+			if name == "id" && (err != nil || taskID != "task-77") {
 				t.Errorf("task id: got %q", taskID)
 			}
 		})
@@ -185,14 +185,14 @@ func TestDispatchToleratesAnUnknownResponseShape(t *testing.T) {
 }
 
 func TestDispatchReportsAnUnreachablePlatform(t *testing.T) {
-	beam, err := NewBeam(Config{
+	worker, err := NewRunpod(Config{
 		Token: "t", PoolURLs: map[string]string{"cpu": "http://127.0.0.1:1"},
 		HTTPTimeout: time.Second,
 	})
 	if err != nil {
 		t.Fatalf("new: %v", err)
 	}
-	if _, err := beam.Dispatch(context.Background(), "cpu", testJob()); !errors.Is(err, ErrUnavailable) {
+	if _, err := worker.Dispatch(context.Background(), "cpu", testJob()); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("got %v, want ErrUnavailable", err)
 	}
 }
@@ -204,7 +204,7 @@ func TestDispatchTimesOut(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	beam, err := NewBeam(Config{
+	worker, err := NewRunpod(Config{
 		Token: "t", PoolURLs: map[string]string{"cpu": server.URL},
 		HTTPTimeout: 100 * time.Millisecond,
 	})
@@ -213,7 +213,7 @@ func TestDispatchTimesOut(t *testing.T) {
 	}
 
 	start := time.Now()
-	if _, err := beam.Dispatch(context.Background(), "cpu", testJob()); !errors.Is(err, ErrUnavailable) {
+	if _, err := worker.Dispatch(context.Background(), "cpu", testJob()); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("got %v, want ErrUnavailable", err)
 	}
 	if elapsed := time.Since(start); elapsed > time.Second {
@@ -221,7 +221,7 @@ func TestDispatchTimesOut(t *testing.T) {
 	}
 }
 
-func TestNewBeamRejectsIncompleteConfig(t *testing.T) {
+func TestNewRunpodRejectsIncompleteConfig(t *testing.T) {
 	cases := map[string]Config{
 		"no token":    {PoolURLs: map[string]string{"cpu": "http://x"}},
 		"blank token": {Token: "  ", PoolURLs: map[string]string{"cpu": "http://x"}},
@@ -229,7 +229,7 @@ func TestNewBeamRejectsIncompleteConfig(t *testing.T) {
 		"blank pool":  {Token: "t", PoolURLs: map[string]string{"cpu": "  "}},
 	}
 	for name, cfg := range cases {
-		if _, err := NewBeam(cfg); err == nil {
+		if _, err := NewRunpod(cfg); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}

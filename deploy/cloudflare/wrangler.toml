@@ -15,15 +15,14 @@ main = "worker.js"
 # default behaviour than the one this was written against.
 compatibility_date = "2026-08-25"
 
-# A Custom Domain rather than a Route. Custom Domains are for when the Worker
-# *is* the origin, which is this case, and they create the DNS record; Routes
-# are for a Worker in front of some other origin in the same zone, and the docs
-# note that "Routes cannot be the target of a same-zone fetch() call". The
-# subrequest here goes to a different zone (fly.dev), so either would work, but
-# this is the documented fit.
+# Preserve the existing proxied apex DNS record and attach the Worker with a
+# Route. A Custom Domain would try to replace that record and Cloudflare rejects
+# the deploy with error 100117. The Worker never fetches this route as an
+# origin: API subrequests go to the different fly.dev zone, so the documented
+# same-zone Route restriction does not apply.
 [[routes]]
-pattern = "hidevideo.pro"
-custom_domain = true
+pattern = "hidevideo.pro/*"
+zone_name = "hidevideo.pro"
 
 [assets]
 # webapp/next.config.ts sets `output: "export"` and `trailingSlash: true`, so
@@ -50,7 +49,7 @@ not_found_handling = "404-page"
 # (/internal/jobs, /internal/uploads, /internal/media-tasks, /internal/workers)
 # are absent here on purpose, so a request for one gets the 404 page from
 # Cloudflare and never reaches Fly through this hostname. The workers post to
-# the Fly hostname directly instead — see engine/beam_app.py's
+# the Fly hostname directly instead — see engine/runpod_handler.py's
 # HIDEVIDEO_API_BASE_URL, which is documented as the Fly hostname for exactly
 # this reason.
 #

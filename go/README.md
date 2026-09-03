@@ -34,7 +34,7 @@ What is still Python's:
   one it does not agree with (see `/health/ready`), but never applies a
   migration itself.
 
-`docs/plans/rebuild-spa-go-beam.md` has the intended end state and the log.
+`docs/plans/rebuild-spa-go-beam.md` is the historical rebuild plan; Runpod now supersedes its worker provider.
 
 ## Routes
 
@@ -116,7 +116,7 @@ that is present and broken produces a 500 that looks like an outage.
 The `/internal/*` block is the one group that is not part of the split at all.
 It is the worker platform's private surface, authenticated by
 `HIDEVIDEO_INTERNAL_API_TOKEN` rather than by a session, and it must never be
-published on the origin a browser reaches — Beam and the local worker address
+published on the origin a browser reaches — Runpod and the local worker address
 the control plane directly. The local edge routes `/internal/` on the legacy
 port only, so a worker simulation has one address to talk to; the SPA origin
 deliberately has no such rule.
@@ -272,7 +272,7 @@ sends `X-Forwarded-For` the way this expects (`$proxy_add_x_forwarded_for`).
 
 ## Worker callbacks
 
-`engine/beam_app.py` holds no database credentials, so it reports state over
+`engine/runpod_handler.py` holds no database credentials, so it reports state over
 HTTP to these endpoints, authenticated by `HIDEVIDEO_INTERNAL_API_TOKEN`:
 
     POST /internal/jobs/{id}/progress      {worker_id, percent, stage}
@@ -312,7 +312,7 @@ undelivered report is logged and ignored, because a container that has verified
 its own weights can work and an operator-panel outage must not become a
 fleet-wide one.
 
-Retries are expected — Beam retries tasks — so a callback for an
+Retries are expected — Runpod retries tasks — so a callback for an
 already-finished job answers `200 {"applied": false}` rather than an error the
 worker would keep retrying. `applied: false` means "recognised and ignored".
 
@@ -321,9 +321,9 @@ and the dispatch columns `external_task_id`, `dispatched_at` and `pool`. A job
 runs `pending -> queued -> processing -> completed|failed`. `pending` means
 admitted and quota-checked but not yet handed to anyone; `MarkDispatched` moves
 it to `queued` and stamps the task id and `dispatched_at`; the first progress
-callback promotes it to `processing` and stamps `started_at`, which is the Beam
+callback promotes it to `processing` and stamps `started_at`, which is the Runpod
 equivalent of the lease claim the Postgres-polling worker used to perform.
-Transitions are guarded on the current state rather than on a lease — a Beam
+Transitions are guarded on the current state rather than on a lease — a Runpod
 worker holds none — and nothing may move a job out of a terminal state. The
 task id is allowed to be empty: an accepted task with no id is still accepted,
 and the sweep works off `dispatched_at`, which is always set.

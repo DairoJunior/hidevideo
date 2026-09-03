@@ -11,15 +11,10 @@ import (
 	"testing"
 )
 
-// The JSON body of a dispatch becomes the handler's keyword arguments. A
-// parameter added to process_cpu / process_cuda / process_whisper that nothing
-// sends arrives as a TypeError inside a worker container that has already been
-// started and billed — long after the call that caused it returned 200.
-//
-// The signatures are read out of engine/beam_app.py with Python's ast rather
-// than imported: beam_app needs the optional beam-client, which CI does not
-// install, and a contract check that silently skips is not a check.
-func TestJobFieldsMatchTheBeamHandlers(t *testing.T) {
+// The JSON body of a dispatch becomes Runpod event.input. Read the keys used by
+// each adapter from its AST so a contract change cannot silently reach a paid
+// worker before failing.
+func TestPayloadFieldsMatchTheRunpodAdapter(t *testing.T) {
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip("python3 not on PATH")
@@ -28,9 +23,9 @@ func TestJobFieldsMatchTheBeamHandlers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve repo root: %v", err)
 	}
-	source := filepath.Join(root, "engine", "beam_app.py")
+	source := filepath.Join(root, "engine", "runpod_handler.py")
 	if _, err := os.Stat(source); err != nil {
-		t.Skipf("engine/beam_app.py not present: %v", err)
+		t.Skipf("engine/runpod_handler.py not present: %v", err)
 	}
 
 	const script = `
@@ -38,11 +33,17 @@ import ast, json, sys
 tree = ast.parse(open(sys.argv[1], encoding="utf-8").read())
 handlers = {}
 for node in tree.body:
-    if isinstance(node, ast.FunctionDef) and (
-        node.name.startswith("process_") or node.name == "validate_upload"
-    ):
-        args = [a.arg for a in node.args.args] + [a.arg for a in node.args.kwonlyargs]
-        handlers[node.name] = args
+    if isinstance(node, ast.FunctionDef) and node.name in {"_pipeline", "_validation", "_media"}:
+        keys = set()
+        for child in ast.walk(node):
+            if isinstance(child, ast.Subscript) and isinstance(child.value, ast.Name) and child.value.id == "payload":
+                if isinstance(child.slice, ast.Constant) and isinstance(child.slice.value, str):
+                    keys.add(child.slice.value)
+            if isinstance(child, ast.Call) and isinstance(child.func, ast.Attribute) and child.func.attr == "get":
+                if isinstance(child.func.value, ast.Name) and child.func.value.id == "payload" and child.args:
+                    if isinstance(child.args[0], ast.Constant) and isinstance(child.args[0].value, str):
+                        keys.add(child.args[0].value)
+        handlers[node.name] = sorted(keys)
 print(json.dumps(handlers))
 `
 	out, err := exec.Command(python, "-c", script, source).CombinedOutput()
@@ -56,7 +57,7 @@ print(json.dumps(handlers))
 		t.Fatalf("unexpected output: %s", out)
 	}
 	if len(handlers) == 0 {
-		t.Fatal("no process_* handlers found in engine/beam_app.py")
+		t.Fatal("no adapters found in engine/runpod_handler.py")
 	}
 
 	// Two payload types, two families of handler. validate_upload takes a
@@ -64,13 +65,14 @@ print(json.dumps(handlers))
 	// and conflating them would send an inspection request that the worker
 	// unpacks as a job.
 	payloads := map[string][]string{
-		"process_": jsonFields(t, Job{}),
-		"validate": jsonFields(t, ValidationTask{}),
+		"_pipeline":   jsonFields(t, Job{}),
+		"_validation": jsonFields(t, ValidationTask{}),
+		"_media":      jsonFields(t, MediaTask{}),
 	}
 
 	for name, params := range handlers {
 		t.Run(name, func(t *testing.T) {
-			sent, ok := payloads[prefixFor(name)]
+			sent, ok := payloads[name]
 			if !ok {
 				t.Fatalf("%s has no dispatch payload in Go — nothing can enqueue it", name)
 			}
@@ -82,13 +84,6 @@ print(json.dumps(handlers))
 			}
 		})
 	}
-}
-
-func prefixFor(handler string) string {
-	if strings.HasPrefix(handler, "validate") {
-		return "validate"
-	}
-	return "process_"
 }
 
 // jsonFields returns the JSON keys a payload serialises to, read off the

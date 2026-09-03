@@ -79,7 +79,7 @@ func post(t *testing.T, handler http.Handler, path, token, body string) *httptes
 	return rec
 }
 
-// The exact bodies engine/beam_app.py sends. If these stop lining up, the
+// The exact bodies engine/worker_tasks.py sends. If these stop lining up, the
 // worker silently loses its ability to report anything.
 func TestCallbacksAcceptTheBeamWorkerPayloads(t *testing.T) {
 	writer := &fakeJobWriter{outcome: jobs.Outcome{Applied: true, State: "processing", Progress: 42}}

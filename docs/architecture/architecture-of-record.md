@@ -9,7 +9,7 @@ describes the pre-rebuild system and is marked as historical.
 
 > **Read this first.** The system described here is **built and not deployed.**
 > Every tier's configuration exists and is under test; no Fly app has been
-> created, no Cloudflare Worker published, no Beam app deployed, and there is no
+> created, no Cloudflare Worker published, no Runpod app deployed, and there is no
 > account for any of the three. Where this document says "the control plane
 > runs on Fly", it means that is what `fly.toml` describes and what the code
 > expects — not that anything is running there. The only environment this
@@ -39,7 +39,7 @@ documents own their subjects and this one points at them:
 | [`../validation-2026-08-29.md`](../validation-2026-08-29.md) | What has actually been executed, and — at the same length — what that does not establish. |
 
 Per-tier runbooks live beside their configuration: `deploy/fly/README.md`,
-`deploy/beam/README.md`, `deploy/cloudflare/README.md`.
+`deploy/runpod/README.md`, `deploy/cloudflare/README.md`.
 
 ---
 
@@ -63,7 +63,7 @@ Four tiers, three languages, one database:
        │                        │                  ▲
        │                        │ enqueue          │ verdict (shared secret)
        │                        ▼                  │
-       │                Beam task queues ──────────┘
+       │                Runpod task queues ──────────┘
        │                six deployments, three pools, scale to zero
        │                Python: engine/ · holds no database credential
        │
@@ -154,10 +154,10 @@ Two decisions in that file are load-bearing:
 The process refuses to serve traffic on a schema revision it disagrees with —
 see §6.
 
-### 3.3 Workers — Python, on Beam
+### 3.3 Workers — Python, on Runpod
 
-`engine/`, entered through `engine/beam_app.py`. Six `@task_queue` deployments
-across three Beam apps, because the SDK gives every decorated function its own
+`engine/`, entered through `engine/runpod_handler.py`. Six `@task_queue` deployments
+across three Runpod apps, because the SDK gives every decorated function its own
 stub and its own invoke URL:
 
 | Deployment | App | Handler | Does |
@@ -169,8 +169,8 @@ stub and its own invoke URL:
 | `hidevideo-process-cuda` | `hidevideo-cuda` | `process_cuda` | The pipeline for GPU modules |
 | `hidevideo-process-whisper` | `hidevideo-whisper` | `process_whisper` | The transcription module |
 
-`deploy/beam/deployments.py` is the only place the join between a handler, its
-deployment name, its app and the `HIDEVIDEO_BEAM_URL_*` the dispatcher reads it
+`deploy/runpod/deployments.py` is the only place the join between a handler, its
+deployment name, its app and the `HIDEVIDEO_WORKER_URL_*` the dispatcher reads it
 from is written down. Getting that wrong does not fail loudly: the dispatcher
 has no URL for that target, jobs of one module sit in `pending`, every other
 module works, and the only sign is a log line nobody is reading.
@@ -237,7 +237,7 @@ Python implementation.
 | `webapp/` | TypeScript, Next.js | Static export, served by Cloudflare's asset layer |
 | `deploy/cloudflare/` | JavaScript | The Worker |
 | `go/` | Go | One binary on Fly |
-| `engine/` | Python | The Beam worker images; imports no database driver and no web framework |
+| `engine/` | Python | The Runpod worker images; imports no database driver and no web framework |
 | `backend/` | Python | The FastAPI monolith, and the desktop build's server half |
 | `frontend/` | HTML/JS | The legacy pages the monolith still serves |
 | `desktop/`, `packaging/` | Python | The macOS client |
@@ -245,7 +245,7 @@ Python implementation.
 | `deploy/` | config | Per-tier deployment configuration and runbooks |
 | `docs/` | Markdown, HTML | This, and the five documents in §0 |
 
-`engine/` is the boundary that matters. It is the code both the Beam workers and
+`engine/` is the boundary that matters. It is the code both the Runpod workers and
 the desktop client run, and `tests/test_engine_boundary.py` pins its two
 deliberate lazy exceptions by path so a third arrives as a failing test rather
 than as a job that fails for a reason nobody can read.
@@ -295,10 +295,10 @@ a route group only when its dependencies exist:
 | `/api/multipart/*` | `HIDEVIDEO_DIRECT_R2_UPLOAD` is on **and** a bucket is configured |
 | `/api/desktop/*` | `HIDEVIDEO_DESKTOP_PAIRING` is on |
 | `/api/billing/hubla/webhook` | The `HUBLA_*` environment is complete |
-| `/api/compress`, `/api/reference-face`, `/api/media-tasks`, the rescale POST | A database is configured — **not** a Beam dispatcher |
+| `/api/compress`, `/api/reference-face`, `/api/media-tasks`, the rescale POST | A database is configured — **not** a Runpod dispatcher |
 
 That last row was the other way round until recently, and it meant those four
-routes did not exist on any stack without Beam credentials — so on every local
+routes did not exist on any stack without Runpod credentials — so on every local
 machine the compress button answered 404, and the local worker's media branch
 was unreachable code. A task is a row before it is a dispatch: the store is
 built wherever there is a database, and a task with nowhere to be pushed is
@@ -379,7 +379,7 @@ checks the caller's module grant, records the pool, and admits the job as
 `pending` under two quotas: two active jobs per user, one hundred pending
 globally. Dispatch then happens **only if a dispatcher exists**; without one the
 row stays `pending` for a lease worker to claim, which is what makes local
-development work with no Beam account.
+development work with no Runpod account.
 
 The worker downloads the input, runs `engine/pipeline/orchestrator.run_pipeline`
 with an HTTP progress sink, uploads the result under
@@ -466,7 +466,7 @@ nothing erroring anywhere.
 | `hide_image_2` | cpu | Combined attacks: OCR, face, NSFW, hash |
 
 A module's pool is decided by what it needs, not by what it is. The table is
-duplicated in three places on purpose — `POOL_MODULES` in `engine/beam_app.py`,
+duplicated in three places on purpose — `POOL_MODULES` in `engine/runpod_handler.py`,
 `poolByModule` in `go/internal/httpapi/process.go`, and `POOL_BY_MODULE` in
 migration 0010 — because a migration must keep producing the same SQL forever,
 and importing a value that later changes would silently rewrite history. Tests
@@ -579,13 +579,13 @@ of work, since nothing local writes `uploaded_unverified`.
 | SPA | Cloudflare assets | `webapp/`, built with `HIDEVIDEO_BUCKET_ORIGIN` set |
 | Edge | Cloudflare Worker `hidevideo-edge` | `deploy/cloudflare/wrangler.toml` |
 | Control plane | Fly app `hidevideo-api`, region `gru` | `fly.toml` |
-| Workers | Beam apps `hidevideo-{cpu,cuda,whisper}` | `deploy/beam/` |
+| Workers | Runpod apps `hidevideo-{cpu,cuda,whisper}` | `deploy/runpod/` |
 | Database | Supabase Postgres | `DATABASE_URL`, `PGSSLMODE=verify-full` |
 | Object store | Cloudflare R2 | `OBJECT_STORAGE_BACKEND=r2` |
 
 **The bring-up order has a dependency that looks circular and is not.** The
 workers need the Fly hostname to call back to; the control plane needs the six
-Beam invoke URLs to dispatch to. `fly apps create` decides the hostname long
+Runpod invoke URLs to dispatch to. `fly apps create` decides the hostname long
 before anything is deployed to it — so the first step of a first deploy is to
 create an app and *not* deploy it. `docs/deployment.md` has the seven steps and
 the thirteen cross-tier values that must agree.
@@ -641,11 +641,11 @@ until every tier is genuinely ready rather than merely started, because "compose
 returned" and "you can sign in" are minutes apart on a first run.
 
 `scripts/local_worker.py` is what makes the stack able to finish anything: with
-no Beam credentials the control plane builds no dispatcher, so everything it
+no Runpod credentials the control plane builds no dispatcher, so everything it
 admits stops at its first hop. The worker reads the queue tables directly —
 which a real worker must never do, and which is fenced behind the isolation
 policy inside the class that holds the connection string — and reports verdicts
-over the same `/internal/*` callbacks Beam would, so the guarded transitions and
+over the same `/internal/*` callbacks Runpod would, so the guarded transitions and
 the retry semantics are exercised rather than bypassed.
 
 `scripts/local_acceptance.py` drives a job per module through the edge against a
@@ -702,7 +702,7 @@ What the code enforces today:
 **None of these numbers has been tested at scale.** The 30-user burst test
 exists as `scripts/load_test_30_users.py` against the old stack and has not been
 adapted or run against this one. Cost per job, GPU-seconds per module and cold
-start are all unmeasured, because they can only be measured on Beam.
+start are all unmeasured, because they can only be measured on Runpod.
 
 ---
 
@@ -728,7 +728,7 @@ not the size of the other side, and `tests/test_engine_boundary.py` does that.
 **A `blocked` verdict has nowhere to go.** HV5 can refuse media outright — a
 terminal decision with no output. The schema has had the state since 0009 and
 the API returns it, but the worker callback surface is progress, complete and
-fail. `engine/beam_app.py` does not notice at all and reports
+fail. `engine/runpod_handler.py` does not notice at all and reports
 `pipeline_output_missing:/tmp/...`, which tells the user nothing about why their
 upload was refused. The fix is a `POST /internal/jobs/{id}/blocked` and a
 `Block` on `jobs.Store` guarded the way `Fail` is.
@@ -744,8 +744,8 @@ required and the form has no way to express that, so the SPA cannot stop the
 submit and the user gets a 422. The hint now says the field is required; a
 `Required` field on the schema and client enforcement is the real fix.
 
-**The DB-less worker runtime lives in `engine/beam_app.py`**, which imports the
-Beam SDK at module scope, so nothing without a Beam install can import it —
+**The DB-less worker runtime lives in `engine/runpod_handler.py`**, which imports the
+Runpod SDK at module scope, so nothing without a Runpod install can import it —
 including `scripts/local_worker.py`, which therefore carries a second copy of
 the job and validation glue. Payload-shape tests stop the two drifting silently.
 Moving that runtime into an SDK-free engine module would let both callers share
@@ -766,7 +766,7 @@ rather than on code.
 ## 17. Change control for this document
 
 This is a record, not a plan. The plan and its progress log are
-`docs/plans/rebuild-spa-go-beam.md`; where the two disagree the tree wins and
+`docs/plans/rebuild-spa-go-runpod.md`; where the two disagree the tree wins and
 this file is wrong.
 
 Change it in the same commit as the thing it describes, and prefer deleting a

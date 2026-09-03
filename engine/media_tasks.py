@@ -32,7 +32,7 @@ from engine.core.video_io import get_video_info, validate_video_facts
 
 logger = logging.getLogger(__name__)
 
-# Bounds the ffmpeg kinds. Beam's own task timeout is the outer limit; this one
+# Bounds the ffmpeg kinds. Runpod's own task timeout is the outer limit; this one
 # exists so a pathological input is reported as a failure the user can see
 # rather than as a container that vanished.
 FFMPEG_TIMEOUT_SECONDS = 600
@@ -52,7 +52,7 @@ class MediaTaskCallback:
 
     So a post that cannot be delivered retries, and then raises
     `CallbackDeliveryError` — the type every `@task_queue` names in
-    `retry_for`, which is what makes Beam run the task again rather than record
+    `retry_for`, which is what makes Runpod run the task again rather than record
     it as failed. Running one twice is safe: every kind here is deterministic
     and writes to a key derived from its subject, so it produces the same
     object, and the control plane answers a verdict for a task that has already
@@ -328,7 +328,7 @@ def run_media_task(*, task_id: str, kind: str, params: dict, worker_id: str, obj
     platform needs, so the task is marked failed there too and the dashboard
     agrees with the row.
 
-    Note what re-raising does *not* do: it does not ask for a retry. Beam
+    Note what re-raising does *not* do: it does not ask for a retry. Runpod
     retries only the exception types listed in `retry_for`, and the one type
     listed there is `CallbackDeliveryError` — so a deterministic failure like
     an unreadable file is recorded once, as it should be, and only an

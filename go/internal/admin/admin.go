@@ -35,7 +35,7 @@ func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
 // PoolDepth is one worker pool's share of the queue.
 //
-// The pools are what the plan's three Beam apps map onto — cpu, cuda,
+// The pools are what the plan's three Runpod apps map onto — cpu, cuda,
 // whisper — and they cost very different amounts per second, so a backlog on
 // one is a different problem from a backlog on another.
 type PoolDepth struct {
@@ -362,7 +362,7 @@ type WorkerModelOutcome struct {
 // down to the clamps the route applies before calling this — the operator
 // panel reads worker_model_inventory without knowing which stack produced a
 // row, so "worker X is warming open-nsfw-weights" has to mean the same thing
-// whether it came from a Postgres-lease worker or from a Beam container that
+// whether it came from a Postgres-lease worker or from a Runpod container that
 // holds no database credentials at all.
 //
 // The whole report is one statement, not a loop: a container's warming pass
@@ -371,7 +371,7 @@ type WorkerModelOutcome struct {
 //
 // The conflict target is (worker_id, model_key), which is what
 // uq_worker_model_inventory constrains: a container that restarts and reports
-// again, or a Beam task whose on_start ran twice, must move the row it already
+// again, or a Runpod task whose on_start ran twice, must move the row it already
 // owns rather than add a second one — the row is per worker per artifact, and
 // two rows for one pair would make the panel's counts meaningless. `id` is
 // deliberately left out of the update, as Python leaves it out of its `set_`:

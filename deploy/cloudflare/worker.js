@@ -45,7 +45,7 @@ const GO_PATHS = ["/api/", "/ws/"];
 // `tests/test_cloudflare_edge.py` holds the two together.
 //
 // It is not a control on `/internal/*`: those never reach this Worker at all —
-// Beam calls them at the Fly hostname — and they keep
+// Runpod calls them at the Fly hostname — and they keep
 // HIDEVIDEO_INTERNAL_API_TOKEN as their only control. See the README.
 const EDGE_AUTH_HEADER = "X-HideVideo-Edge-Auth";
 

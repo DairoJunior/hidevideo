@@ -1,6 +1,6 @@
 // Package jobs writes job state on behalf of the workers.
 //
-// Workers hold no database credentials (see engine/beam_app.py): they report
+// Workers hold no database credentials (see engine/runpod_handler.py): they report
 // over HTTP and this package performs the write, which keeps the control plane
 // the single writer and stops a scale-to-zero pool from stampeding the
 // connection pool.
@@ -11,7 +11,7 @@
 // means admitted but not yet handed to the worker platform, `queued` means the
 // task queue has it, and the first progress callback promotes it to
 // `processing`. Transitions are guarded on the current state rather than on a
-// lease — a Beam worker holds none — and nothing may move a job out of a
+// lease — a Runpod worker holds none — and nothing may move a job out of a
 // terminal state.
 //
 // The gap between pending and queued is what the reconciler sweeps: a job the
@@ -34,7 +34,7 @@ var ErrNotFound = errors.New("jobs: job not found")
 
 // Outcome describes what a write actually did, so the handler can distinguish
 // "applied" from "ignored because the job was already finished". A retried
-// callback is normal — Beam retries tasks — and must not be reported as an
+// callback is normal — Runpod retries tasks — and must not be reported as an
 // error.
 type Outcome struct {
 	Applied  bool
@@ -60,7 +60,7 @@ func NewStore(pool *pgxpool.Pool) *Store {
 //
 // The first progress callback is also the evidence that a worker picked the job
 // up, so it moves a pending job to processing and stamps started_at. That is
-// the Beam equivalent of the lease claim the Postgres-polling worker used to
+// the Runpod equivalent of the lease claim the Postgres-polling worker used to
 // perform.
 func (s *Store) RecordProgress(ctx context.Context, jobID, workerID string, percent int, stage string) (Outcome, error) {
 	percent = clampPercent(percent)
@@ -122,7 +122,7 @@ type Result struct {
 
 // Complete marks a job completed and records its artifact.
 //
-// Idempotent by design: Beam retries tasks, and a retry that arrives after a
+// Idempotent by design: Runpod retries tasks, and a retry that arrives after a
 // successful completion must be a no-op rather than a duplicate-key error. The
 // job_results row is upserted on job_id exactly as Python does.
 func (s *Store) Complete(ctx context.Context, jobID, workerID string, result Result) (Outcome, error) {
@@ -200,7 +200,7 @@ func (s *Store) Complete(ctx context.Context, jobID, workerID string, result Res
 
 // Fail marks a job failed with a reason.
 //
-// Note this records a terminal failure rather than scheduling a retry: Beam
+// Note this records a terminal failure rather than scheduling a retry: Runpod
 // owns retry, and its own attempt would arrive as a fresh callback. Requeue
 // remains the reconciler's job.
 func (s *Store) Fail(ctx context.Context, jobID, workerID, reason string) (Outcome, error) {
@@ -293,7 +293,7 @@ func (s *Store) inTx(ctx context.Context, fn func(pgx.Tx) error) error {
 
 // isLive reports whether a job may still be moved.
 //
-// 'queued' counts: it is what a job becomes the moment it is handed to Beam,
+// 'queued' counts: it is what a job becomes the moment it is handed to Runpod,
 // and the very next thing to happen is a worker callback. Treating it as
 // finished would drop that callback and strand the job at 0%.
 func isLive(state string) bool {

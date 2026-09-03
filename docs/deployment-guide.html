@@ -319,7 +319,7 @@
     <p class="eyebrow">Before anything</p>
     <h2>Nothing here has been run</h2>
     <p>
-      There is no Fly app, no Cloudflare Worker, no Beam deployment and no account for any of the
+      There is no Fly app, no Cloudflare Worker, no Runpod deployment and no account for any of the
       three. Every command below comes from the platforms' own documentation and, where it
       mattered, from the CLIs and SDKs installed locally — not from a terminal that executed it
       against production. Treat a surprise as new information about the platform rather than as
@@ -346,7 +346,7 @@
     <figure>
       <div class="plate" tabindex="0">
         <svg viewBox="0 0 880 320" role="img"
-             aria-label="The Cloudflare Worker holds no credential and proxies to the Go control plane on Fly, which holds the database, bucket, auth and worker secrets and reaches Supabase and R2. The Beam workers hold the bucket credentials and the callback token, reach R2, and report back to the control plane over HTTP. The workers have no path to Postgres at all, drawn as a struck dashed line.">
+             aria-label="The Cloudflare Worker holds no credential and proxies to the Go control plane on Fly, which holds the database, bucket, auth and worker secrets and reaches Supabase and R2. The Runpod workers hold the bucket credentials and the callback token, reach R2, and report back to the control plane over HTTP. The workers have no path to Postgres at all, drawn as a struck dashed line.">
 
           <!-- edge -->
           <rect x="30" y="52" width="170" height="62" rx="3" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
@@ -372,7 +372,7 @@
           <!-- workers -->
           <g style="color: var(--target)">
             <rect x="258" y="216" width="210" height="62" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/>
-            <text class="n-label" x="363" y="242" text-anchor="middle" fill="var(--ink)">Beam workers · six</text>
+            <text class="n-label" x="363" y="242" text-anchor="middle" fill="var(--ink)">Runpod workers · six</text>
             <text class="n-sub" x="363" y="259" text-anchor="middle" fill="currentColor">bucket + callback token</text>
           </g>
 
@@ -474,7 +474,8 @@
           </p>
           <pre class="cmd">MIGRATION_DATABASE_URL   <span class="c"># Alembic, session-mode DSN</span>
 FLY_API_TOKEN            <span class="c"># the rollout</span>
-BEAM_TOKEN               <span class="c"># deploys the workers, and invokes them</span>
+RUNPOD_DEPLOY_API_KEY    <span class="c"># updates templates and endpoints</span>
+RUNPOD_DEPLOYMENT_IDS    <span class="c"># six template/endpoint ID pairs</span>
 CLOUDFLARE_API_TOKEN     <span class="c"># Workers Scripts + Routes, edit</span>
 CLOUDFLARE_ACCOUNT_ID    <span class="c"># also builds the SPA's bucket origin</span></pre>
         </div>
@@ -497,17 +498,16 @@ CLOUDFLARE_ACCOUNT_ID    <span class="c"># also builds the SPA's bucket origin</
       <li class="step">
         <span class="ord">05</span>
         <div class="body">
-          <span class="where">Beam · from the repository root</span>
-          <h3>Deploy the six workers</h3>
+          <span class="where">Runpod · one-time setup</span>
+          <h3>Configure the six endpoints</h3>
           <p>
             Before the control plane, because the control plane is the thing that dispatches: a
             new binary in front of the previous worker build is a window where jobs run against
-            code nobody meant to ship. Run it from the root and let the script do it — the working
-            directory is baked into every readiness hook's module path, and getting it wrong
-            fails at the first cold start rather than at deploy time.
+            code nobody meant to ship. Create the private GHCR connection, three cache volumes,
+            three templates, and six endpoints from the Runpod runbook.
           </p>
-          <pre class="cmd">deploy/beam/deploy.sh --print   <span class="c"># the plan, no network</span>
-deploy/beam/deploy.sh           <span class="c"># all six, then prints the wiring</span></pre>
+          <pre class="cmd">RUNPOD_DEPLOYMENT_IDS='...' python deploy/runpod/deploy.py --sha &lt;sha&gt;
+<span class="c"># prints the rollout plan without changing Runpod</span></pre>
         </div>
       </li>
 
@@ -566,7 +566,7 @@ deploy/beam/deploy.sh           <span class="c"># all six, then prints the wirin
         <div class="join">
           <span class="chip">Fly · HIDEVIDEO_INTERNAL_API_TOKEN</span>
           <span class="eq">must equal</span>
-          <span class="chip">Beam · HIDEVIDEO_INTERNAL_API_TOKEN</span>
+          <span class="chip">Runpod · HIDEVIDEO_INTERNAL_API_TOKEN</span>
         </div>
         <p class="breaks">
           <b>Every job runs to completion, bills for its GPU, and reports nothing.</b> Every
@@ -590,7 +590,7 @@ deploy/beam/deploy.sh           <span class="c"># all six, then prints the wirin
 
       <div class="pair">
         <div class="join">
-          <span class="chip">Beam · HIDEVIDEO_API_BASE_URL</span>
+          <span class="chip">Runpod · HIDEVIDEO_API_BASE_URL</span>
           <span class="eq">must be</span>
           <span class="chip">the *.fly.dev hostname</span>
         </div>
@@ -619,7 +619,7 @@ deploy/beam/deploy.sh           <span class="c"># all six, then prints the wirin
         <div class="join">
           <span class="chip">the admin panel's active release</span>
           <span class="eq">must equal</span>
-          <span class="chip">Beam · HIDEVIDEO_MODEL_RELEASE</span>
+          <span class="chip">Runpod · HIDEVIDEO_MODEL_RELEASE</span>
         </div>
         <p class="breaks">
           <b>Every gated pool refuses to serve</b> with <code>active_release_mismatch</code>.
@@ -635,16 +635,16 @@ deploy/beam/deploy.sh           <span class="c"># all six, then prints the wirin
           <tr><th>Value</th><th>Lives in</th><th>And in</th></tr>
         </thead>
         <tbody>
-          <tr><td class="mono">HIDEVIDEO_INTERNAL_API_TOKEN</td><td>Fly secret</td><td>Beam secret</td></tr>
+          <tr><td class="mono">HIDEVIDEO_INTERNAL_API_TOKEN</td><td>Fly secret</td><td>Runpod secret</td></tr>
           <tr><td class="mono">AUTH_SECRET_KEY</td><td>Fly secret</td><td>the monolith's environment</td></tr>
           <tr><td class="mono">TOTP_ENCRYPTION_KEY</td><td>Fly secret</td><td>the monolith's environment</td></tr>
-          <tr><td class="mono">HIDEVIDEO_API_BASE_URL</td><td>Beam secret</td><td><code>fly apps create</code>'s hostname</td></tr>
-          <tr><td class="mono">HIDEVIDEO_BEAM_URL_*</td><td>six Fly secrets</td><td><code>deployments.py</code>'s six names</td></tr>
-          <tr><td class="mono">HIDEVIDEO_BEAM_TOKEN</td><td>Fly secret</td><td>the Beam workspace token</td></tr>
-          <tr><td class="mono">R2_* (four)</td><td>Fly secrets</td><td>Beam secrets</td></tr>
+          <tr><td class="mono">HIDEVIDEO_API_BASE_URL</td><td>Runpod secret</td><td><code>fly apps create</code>'s hostname</td></tr>
+          <tr><td class="mono">HIDEVIDEO_WORKER_URL_*</td><td>six Fly secrets</td><td><code>deployments.py</code>'s six names</td></tr>
+          <tr><td class="mono">HIDEVIDEO_WORKER_API_TOKEN</td><td>Fly secret</td><td>the Runpod invocation API key</td></tr>
+          <tr><td class="mono">R2_* (four)</td><td>Fly secrets</td><td>Runpod secrets</td></tr>
           <tr><td class="mono">HIDEVIDEO_BUCKET_ORIGIN</td><td>the SPA build</td><td>Fly's <code>R2_ENDPOINT_URL</code></td></tr>
           <tr><td class="mono">ADVERSARIAL_VIDEO_ALLOWED_ORIGINS</td><td><code>fly.toml</code></td><td><code>wrangler.toml</code>'s route</td></tr>
-          <tr><td class="mono">HIDEVIDEO_MODEL_RELEASE</td><td>Beam secret</td><td><code>model_releases</code>, promoted</td></tr>
+          <tr><td class="mono">HIDEVIDEO_MODEL_RELEASE</td><td>Runpod secret</td><td><code>model_releases</code>, promoted</td></tr>
           <tr><td class="mono">HIDEVIDEO_TRUSTED_PROXIES</td><td><code>fly.toml</code></td><td>Cloudflare's ranges + Fly's private one</td></tr>
           <tr><td class="mono">the Alembic revision</td><td>the database</td><td>the binary's expected revision</td></tr>
           <tr><td class="mono">PYTHON_ORIGIN</td><td><code>wrangler.toml</code></td><td>wherever the monolith runs</td></tr>
@@ -704,9 +704,8 @@ curl -so /dev/null -w '%{http_code}\n' -X POST \
 
       <div class="check">
         <h3>A worker can actually start</h3>
-        <pre class="cmd">curl -X POST https://hidevideo-process-cuda-&lt;id&gt;.app.beam.cloud/warmup \
-  -H "Authorization: Bearer $BEAM_TOKEN"
-beam ls hidevideo-models-cuda</pre>
+        <pre class="cmd">Submit one small job through the SPA,
+then inspect queue → running → completed in the Runpod endpoint console.</pre>
         <p class="verdict">
           The first cold start of a gated pool syncs the release from R2 before it claims
           anything, so ask for it deliberately rather than discovering it with a user's job. A file
@@ -721,7 +720,7 @@ beam ls hidevideo-models-cuda</pre>
       to download, watching the bar move. HV1, HV3 and HV5 exercise the cuda pool, HV2 and both
       image modules the cpu pool, HV4 whisper — and a non-admin's output must carry only masked
       labels. That run is the acceptance test for a deployment, and it is the one thing on this
-      page that has never been performed against real Beam.
+      page that has never been performed against real Runpod.
     </p>
   </section>
 
@@ -730,17 +729,15 @@ beam ls hidevideo-models-cuda</pre>
     <p class="eyebrow">Every deploy after the first</p>
     <h2>One workflow, dispatched by hand</h2>
     <p>
-      <code>.github/workflows/deploy.yml</code> is <code>workflow_dispatch</code> and not
-      <code>push: [main]</code>, because its first job runs Alembic against production Postgres. A
-      merge should not be able to migrate a database as a side effect.
+      <code>.github/workflows/deploy.yml</code> runs only from a signed annotated
+      <code>deploy-*</code> tag on a commit already in <code>master</code>. Branch pushes,
+      including <code>main</code>, cannot deploy.
     </p>
     <pre class="cmd">migrate ──▶ workers ──▶ deploy ──▶ edge
-(Alembic)   (Beam)      (Fly)      (Worker)</pre>
+(Alembic)   (Runpod)      (Fly)      (Worker)</pre>
     <p>
-      <code>workers</code> takes <code>skip</code> (the default), <code>all</code>, or a list of
-      targets — skipped by default because worker images change only when <code>engine/</code> or
-      an image pin does, and a rollout that does not touch them should not spend six image builds
-      establishing that. <code>skip_migrations</code> is for a rollout carrying no schema change.
+      Every release migrates, publishes all three immutable worker images, updates all six
+      endpoints, then deploys Fly. This keeps the dispatcher and workers on one release SHA.
     </p>
     <p>
       Each job asserts something the one before it does not, and the last two check the deployment
@@ -777,14 +774,13 @@ beam ls hidevideo-models-cuda</pre>
       </li>
       <li class="open">
         <span><b>A refused job cannot be reported by a worker yet.</b> HV5 screens media for
-        sensitive content; on the Beam path that verdict currently surfaces as an internal-sounding
-        failure, because there is no callback that carries it. Harmless until HV5 runs on Beam,
+        sensitive content; on the Runpod path that verdict currently surfaces as an internal-sounding
+        failure, because there is no callback that carries it. Harmless until HV5 runs on Runpod,
         and worth closing before it does.</span>
       </li>
       <li class="open">
         <span><b>Every secret is manual</b>, and so are the model weights — the gated pools sync
-        them from R2 on first cold start, or <code>beam cp</code> puts them on the volume ahead of
-        time. Nothing in CI does either.</span>
+        them from R2 into the network volume on first cold start. R2 remains authoritative.</span>
       </li>
     </ul>
   </section>
@@ -803,12 +799,12 @@ beam ls hidevideo-models-cuda</pre>
           <tr><td>Fly — one machine</td><td class="num">$2–5/mo</td><td>$2–5/mo</td></tr>
           <tr><td>R2</td><td class="num">$1–2/mo</td><td>storage, and no egress fee</td></tr>
           <tr><td>Cloudflare Worker</td><td class="num">free</td><td>free tier</td></tr>
-          <tr><td>Beam</td><td class="num">$0</td><td>~$0.05 per three-minute GPU job</td></tr>
+          <tr><td>Runpod</td><td class="num">$0</td><td>~$0.05 per three-minute GPU job</td></tr>
         </tbody>
       </table>
     </div>
     <p>
-      Beam is genuinely zero at rest: every pool has <code>min_containers=0</code>, and neither
+      Runpod is genuinely zero at rest: every pool has <code>min_containers=0</code>, and neither
       waiting for a machine nor pulling an image is billed. The lever that matters is not the
       per-second rate but <code>keep_warm_seconds</code> and whether the CPU-only modules stay off
       the GPU pools — both already set that way, and both easy to undo by accident.
@@ -825,7 +821,7 @@ beam ls hidevideo-models-cuda</pre>
       <p><span class="f">deploy/fly/README.md</span> — the DSN and why session mode, the secrets
       table, the readiness gate, expand/contract migrations, and what the trusted-proxy setting is
       and is not worth.</p>
-      <p><span class="f">deploy/beam/README.md</span> — the seven worker secrets, the volumes and
+      <p><span class="f">deploy/runpod/README.md</span> — the seven worker secrets, the volumes and
       the weights, what <code>retries=3</code> actually retries, the plan's concurrency cap, and
       cost per second per pool.</p>
       <p><span class="f">deploy/cloudflare/README.md</span> — the route list as a security

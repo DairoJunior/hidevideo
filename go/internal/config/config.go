@@ -104,7 +104,7 @@ type Config struct {
 	// the user in without their second factor.
 	TOTPEncryptionKey string
 
-	// Shared secret the Beam workers present on /internal/* callbacks. They
+	// Shared secret the workers present on /internal/* callbacks. They
 	// hold no database credentials, so this is the only thing standing between
 	// an unauthenticated caller and a job-state write.
 	InternalToken string
@@ -121,11 +121,11 @@ type Config struct {
 	// header nothing sends would refuse every request.
 	//
 	// What it does *not* protect is /internal/* and /health/*, and that is not an
-	// oversight. The Beam workers reach the callbacks at the Fly hostname without
-	// traversing Cloudflare at all — engine/beam_app.py documents
+	// oversight. Runpod workers reach the callbacks at the Fly hostname without
+	// traversing Cloudflare at all — engine/runpod_handler.py documents
 	// HIDEVIDEO_API_BASE_URL as the Fly hostname for exactly that reason — so
 	// requiring an edge header there would break every callback, and giving the
-	// workers the header would put it in a Beam container and destroy the one
+	// workers the header would put it in a worker container and destroy the one
 	// thing it asserts: that the request came through the edge. /internal/* keeps
 	// InternalToken as its only control. Closing *that* needs Fly private
 	// networking; see deploy/cloudflare/README.md.
@@ -160,7 +160,7 @@ type Config struct {
 
 	// Worker platform. Empty means no dispatcher is built and an admitted job
 	// stays pending for the Postgres lease worker.
-	Beam BeamConfig
+	Worker WorkerConfig
 
 	// Label recorded on job_results.storage_backend. The worker does not know
 	// which bucket this deployment points at, so the control plane supplies it.
@@ -209,16 +209,16 @@ type ReconcilerConfig struct {
 	Batch             int
 }
 
-// BeamConfig wires the deployed task queues. One URL per worker profile,
+// WorkerConfig wires the deployed task queues. One URL per worker profile,
 // because each pool is its own deployment with its own image — that
 // separation is what keeps the CPU pool from paying for CUDA.
-type BeamConfig struct {
+type WorkerConfig struct {
 	Token    string
 	PoolURLs map[string]string
 }
 
 // Configured reports whether dispatch can be attempted at all.
-func (b BeamConfig) Configured() bool {
+func (b WorkerConfig) Configured() bool {
 	return b.Token != "" && len(b.PoolURLs) > 0
 }
 
@@ -371,28 +371,27 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 	}
 	cfg.Reconciler = reconcilerCfg
 
-	cfg.Beam = BeamConfig{Token: get("HIDEVIDEO_BEAM_TOKEN"), PoolURLs: map[string]string{}}
+	cfg.Worker = WorkerConfig{Token: get("HIDEVIDEO_WORKER_API_TOKEN"), PoolURLs: map[string]string{}}
 	for pool, name := range map[string]string{
-		"cpu":     "HIDEVIDEO_BEAM_URL_CPU",
-		"cuda":    "HIDEVIDEO_BEAM_URL_CUDA",
-		"whisper": "HIDEVIDEO_BEAM_URL_WHISPER",
-		// Its own deployment, not a pool: validate_upload is a separate
-		// decorated function and Beam gives each one its own stub.
-		"validate": "HIDEVIDEO_BEAM_URL_VALIDATE",
+		"cpu":     "HIDEVIDEO_WORKER_URL_CPU",
+		"cuda":    "HIDEVIDEO_WORKER_URL_CUDA",
+		"whisper": "HIDEVIDEO_WORKER_URL_WHISPER",
+		// Its own endpoint, not a pool: upload validation is separate work.
+		"validate": "HIDEVIDEO_WORKER_URL_VALIDATE",
 		// Likewise the two media-task deployments. Same handler code, two
 		// images: the ffmpeg kinds must not pay for torch, and the face
 		// embedding cannot run without it.
-		"media-cpu":  "HIDEVIDEO_BEAM_URL_MEDIA_CPU",
-		"media-cuda": "HIDEVIDEO_BEAM_URL_MEDIA_CUDA",
+		"media-cpu":  "HIDEVIDEO_WORKER_URL_MEDIA_CPU",
+		"media-cuda": "HIDEVIDEO_WORKER_URL_MEDIA_CUDA",
 	} {
 		if url := get(name); url != "" {
-			cfg.Beam.PoolURLs[pool] = url
+			cfg.Worker.PoolURLs[pool] = url
 		}
 	}
-	if len(cfg.Beam.PoolURLs) > 0 && cfg.Beam.Token == "" {
+	if len(cfg.Worker.PoolURLs) > 0 && cfg.Worker.Token == "" {
 		// A URL with no token would dispatch every job into a 401. Louder to
 		// refuse at boot than to fail one job at a time.
-		return Config{}, errors.New("config: HIDEVIDEO_BEAM_TOKEN is required when a pool URL is set")
+		return Config{}, errors.New("config: HIDEVIDEO_WORKER_API_TOKEN is required when a pool URL is set")
 	}
 
 	if err := ValidateIsolation(get); err != nil {

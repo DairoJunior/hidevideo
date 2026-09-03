@@ -67,14 +67,19 @@
 
   <div class="grid">
     <div class="card"><b>First</b><p>Land the edge-auth fixes and resolve the branch/PR backlog.</p></div>
-    <div class="card"><b>Critical path</b><p>Provision Supabase, R2, Fly, Cloudflare, and Beam.</p></div>
+    <div class="card"><b>Critical path</b><p>Provision Supabase, R2, Fly, Cloudflare, and Runpod.</p></div>
     <div class="card"><b>Finish line</b><p>Run acceptance, resilience, load, and cost checks; write the record.</p></div>
+  </div>
+
+  <div class="notice">
+    <b>Provider help:</b> Open the <a href="provider-runbooks.html">HTML provider runbooks</a>
+    for guided Supabase, Cloudflare/R2, and Runpod setup with official dashboard and documentation links.
   </div>
 
   <section>
     <h2>Release scope already decided</h2>
     <ul>
-      <li>The first release includes all seven processing modules through the new SPA, Go control plane, Cloudflare edge, R2, Supabase, and Beam.</li>
+      <li>The first release includes all seven processing modules through the new SPA, Go control plane, Cloudflare edge, R2, Supabase, and Runpod.</li>
       <li>Desktop pairing is excluded. Keep <code>HIDEVIDEO_DESKTOP_PAIRING=0</code>.</li>
       <li>Hubla billing cutover is excluded. Keep <code>HIDEVIDEO_BILLING_SHADOW=1</code> and <code>PYTHON_ORIGIN</code> empty.</li>
       <li><code>/internal/*</code> remains protected only by <code>HIDEVIDEO_INTERNAL_API_TOKEN</code> on the public Fly hostname. Private networking is later design work.</li>
@@ -86,7 +91,7 @@
     <ul class="checks">
       <li>Review the committed edge-auth changes and push the rebuild branch.</li>
       <li>Confirm CI passes, including all 51 Playwright cases.</li>
-      <li>Merge or otherwise resolve PR #14; do not leave the rebuild only on a branch more than 100 commits ahead of <code>main</code>.</li>
+      <li>Merge or otherwise resolve PR #15 into <code>master</code>; do not leave the deployment and architecture rebuild only on a branch more than 100 commits ahead of <code>master</code>. Keep feature work on <code>main</code> separate.</li>
       <li>Clear the routine dependency-update pull requests.</li>
       <li>Treat Python 3.12 → 3.14 and <code>websockets</code> 15 → 17 as major upgrades. Run local acceptance for each.</li>
     </ul>
@@ -98,10 +103,10 @@ python3 scripts/local_acceptance.py</code></pre>
   <section>
     <h2><span class="step">2</span>Prepare accounts and credentials</h2>
     <ul class="checks">
-      <li>Install and authenticate <code>flyctl</code>, <code>wrangler</code>, <code>beam</code>, <code>gh</code>, and your chosen Supabase tooling.</li>
-      <li>Create or select a Supabase project in <code>sa-east-1</code>.</li>
-      <li>Create the production R2 bucket and scoped API credentials.</li>
-      <li>Create or select a Beam workspace and token.</li>
+      <li>Install and authenticate <code>flyctl</code>, <code>wrangler</code>, <code>gh</code>, and your chosen Supabase tooling.</li>
+      <li>Create or select a Supabase project in <code>sa-east-1</code> using the <a href="runbook-supabase.html">Supabase HTML runbook</a>.</li>
+      <li>Create the production R2 bucket and scoped API credentials using the <a href="runbook-cloudflare.html">Cloudflare HTML runbook</a>.</li>
+      <li>Create or select a Runpod account, billing, and API key using the <a href="runbook-runpod.html">Runpod HTML runbook</a>.</li>
       <li>Create the Fly app without deploying it.</li>
       <li>Confirm the Cloudflare zone for <code>hidevideo.pro</code> is active and enable WebSockets.</li>
     </ul>
@@ -116,19 +121,21 @@ python3 scripts/local_acceptance.py</code></pre>
       <tr><td><code>DATABASE_URL</code></td><td>Fly; GitHub as <code>MIGRATION_DATABASE_URL</code></td><td>Supabase session pooler, port 5432, SSL enabled</td></tr>
       <tr><td><code>AUTH_SECRET_KEY</code></td><td>Fly</td><td>Copy the existing value; a fresh value logs everyone out</td></tr>
       <tr><td><code>TOTP_ENCRYPTION_KEY</code></td><td>Fly</td><td>Copy the existing value; a wrong value locks out 2FA users</td></tr>
-      <tr><td><code>HIDEVIDEO_INTERNAL_API_TOKEN</code></td><td>Fly + Beam</td><td>New long random value, identical on both</td></tr>
+      <tr><td><code>HIDEVIDEO_INTERNAL_API_TOKEN</code></td><td>Fly + Runpod</td><td>New long random value, identical on both</td></tr>
       <tr><td><code>EDGE_AUTH_TOKEN</code></td><td>Cloudflare Worker</td><td>New long random value</td></tr>
       <tr><td><code>HIDEVIDEO_EDGE_AUTH_TOKEN</code></td><td>Fly</td><td>Exactly the Worker edge-token value</td></tr>
-      <tr><td><code>R2_ENDPOINT_URL</code>, bucket, key, secret</td><td>Fly + Beam</td><td>Same scoped bucket credentials on both</td></tr>
-      <tr><td><code>HIDEVIDEO_API_BASE_URL</code></td><td>Beam</td><td><code>https://hidevideo-api.fly.dev</code>, never the Cloudflare hostname</td></tr>
-      <tr><td><code>BEAM_TOKEN</code> / <code>HIDEVIDEO_BEAM_TOKEN</code></td><td>GitHub / Fly</td><td>Same Beam workspace token</td></tr>
-      <tr><td>Six <code>HIDEVIDEO_BEAM_URL_*</code></td><td>Fly</td><td>Unversioned root URLs printed by the deploy script</td></tr>
+      <tr><td><code>R2_ENDPOINT_URL</code>, bucket, key, secret</td><td>Fly + Runpod</td><td>Same scoped bucket credentials on both</td></tr>
+      <tr><td><code>HIDEVIDEO_API_BASE_URL</code></td><td>Runpod</td><td><code>https://hidevideo-api.fly.dev</code>, never the Cloudflare hostname</td></tr>
+      <tr><td><code>RUNPOD_DEPLOY_API_KEY</code></td><td>GitHub</td><td>Runpod key used by the deployment workflow</td></tr>
+      <tr><td><code>RUNPOD_DEPLOYMENT_IDS</code></td><td>GitHub</td><td>Template and endpoint ID JSON from the Runpod runbook</td></tr>
+      <tr><td><code>HIDEVIDEO_WORKER_API_TOKEN</code></td><td>Fly</td><td>Runpod invocation API key</td></tr>
+      <tr><td>Six <code>HIDEVIDEO_WORKER_URL_*</code></td><td>Fly</td><td><code>https://api.runpod.ai/v2/&lt;endpoint-id&gt;/run</code></td></tr>
       <tr><td><code>FLY_API_TOKEN</code></td><td>GitHub production environment</td><td>Fly deployment token</td></tr>
       <tr><td><code>CLOUDFLARE_API_TOKEN</code></td><td>GitHub production environment</td><td>Workers Scripts and Routes edit access</td></tr>
       <tr><td><code>CLOUDFLARE_ACCOUNT_ID</code></td><td>GitHub production environment</td><td>Account owning the Worker and R2 bucket</td></tr>
     </table>
     <h3>Required GitHub production secrets</h3>
-    <ul class="checks"><li><code>MIGRATION_DATABASE_URL</code></li><li><code>BEAM_TOKEN</code></li><li><code>FLY_API_TOKEN</code></li><li><code>CLOUDFLARE_API_TOKEN</code></li><li><code>CLOUDFLARE_ACCOUNT_ID</code></li></ul>
+    <ul class="checks"><li><code>MIGRATION_DATABASE_URL</code></li><li><code>RUNPOD_DEPLOY_API_KEY</code></li><li><code>RUNPOD_DEPLOYMENT_IDS</code></li><li><code>FLY_API_TOKEN</code></li><li><code>CLOUDFLARE_API_TOKEN</code></li><li><code>CLOUDFLARE_ACCOUNT_ID</code></li></ul>
     <div class="notice warning"><b>Ordering rule:</b> set Cloudflare's <code>EDGE_AUTH_TOKEN</code> before Fly's <code>HIDEVIDEO_EDGE_AUTH_TOKEN</code>. Reversing them makes the public API return 403 until the Worker secret exists.</div>
   </section>
 
@@ -149,18 +156,19 @@ python3 scripts/local_acceptance.py</code></pre>
     <p>Use one immutable commit and record its full SHA.</p>
     <ol>
       <li>Migrate Supabase.</li>
-      <li>Deploy all Beam workers: <code>deploy/beam/deploy.sh</code>.</li>
-      <li>Save the six unversioned Beam invoke URLs.</li>
-      <li>Set Beam's callback, R2, model-release, and Fly API-base values.</li>
+      <li>Create the three GHCR images, templates, network volumes, and six Runpod endpoints using the Runpod runbook.</li>
+      <li>Save the six Runpod <code>/run</code> endpoint URLs.</li>
+      <li>Set Runpod's callback, R2, model-release, and Fly API-base values on its templates.</li>
       <li>Set the Cloudflare Worker edge secret first.</li>
-      <li>Import all Fly secrets in one operation, including all Beam URLs and the matching edge token.</li>
-      <li>Deploy the Go control plane.</li>
+      <li>Import all Fly secrets in one operation, including all Runpod endpoint URLs and the matching edge token.</li>
+      <li>Create and push a signed <code>deploy-*</code> tag on a commit already in <code>master</code>.</li>
       <li>Build and publish the Cloudflare edge last.</li>
       <li>Record every provider plan, region, deployment ID, model release, and commit SHA.</li>
     </ol>
     <pre><code>wrangler secret put EDGE_AUTH_TOKEN --config deploy/cloudflare/wrangler.toml
-flyctl deploy ./go --config ../fly.toml --remote-only</code></pre>
-    <p>After the manual deployment is understood, routine releases may use <code>.github/workflows/deploy.yml</code>. For the first full rollout, use <code>workers=all</code> and do not skip unverified migrations.</p>
+git tag -s deploy-YYYY-MM-DD.N -m "Production deploy"
+git push origin deploy-YYYY-MM-DD.N</code></pre>
+    <p>The tag-triggered workflow always migrates, publishes all worker images, updates all six endpoints, and then deploys Fly. It rejects unsigned tags and commits outside <code>master</code>.</p>
   </section>
 
   <section>
@@ -230,7 +238,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST \
     <h2><span class="step">10</span>Launch and decommission only after evidence</h2>
     <ul class="checks">
       <li>Obtain approval for the validation record.</li>
-      <li>Capture rollback targets for Fly, Beam, and Cloudflare.</li>
+      <li>Capture rollback targets for Fly, Runpod, and Cloudflare.</li>
       <li>Monitor auth failures, callback denials, stuck jobs, retries, export failures, and spend.</li>
       <li>Keep the legacy system available until telemetry shows no remaining callers.</li>
       <li>Decommission only after the observation window and rollback requirement end.</li>
@@ -246,8 +254,9 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST \
     <p>Detailed references: <a href="deployment.md">deployment.md</a> ·
       <a href="deployment-guide.html">deployment-guide.html</a> ·
       <a href="../deploy/fly/README.md">Fly runbook</a> ·
-      <a href="../deploy/beam/README.md">Beam runbook</a> ·
+      <a href="../deploy/runpod/README.md">Runpod runbook</a> ·
       <a href="../deploy/cloudflare/README.md">Cloudflare runbook</a> ·
+      <a href="provider-runbooks.html">Provider HTML runbooks</a> ·
       <a href="project-plan-review-2026-08-30.html">project review</a></p>
   </footer>
 </main>

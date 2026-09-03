@@ -145,7 +145,8 @@ ALWAYS_DEEP = (
     # up as a job nothing claims.
     "go/internal/dispatch/**",
     "go/internal/jobs/**",
-    "engine/beam_app.py",
+    "engine/worker_tasks.py",
+    "engine/runpod_handler.py",
 )
 
 # Changes that carry no logic. Matching one of these is not enough on its own -

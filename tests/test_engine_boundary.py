@@ -1,6 +1,6 @@
 """The line between the worker half and the web half, enforced rather than described.
 
-`engine/` is what runs on a Beam container: no database credential, no HTTP
+`engine/` is what runs on a Runpod container: no database credential, no HTTP
 server, no `backend`. That is not a style preference — it is the reason a
 scale-to-zero pool cannot exhaust Supabase's connection budget and a
 compromised worker cannot write job state. The plan calls it the engine
@@ -128,15 +128,15 @@ class EngineImportsNothingItCannotHaveTests(unittest.TestCase):
 
 class EngineIsSelfContainedTests(unittest.TestCase):
     def test_the_beam_module_reaches_no_further_than_engine_and_the_standard_library(self):
-        """What `beam deploy` imports is what every container has to satisfy.
+        """What `runpod deploy` imports is what every container has to satisfy.
 
-        `engine/beam_app.py` is the entry point Beam loads, so its import-time
+        `engine/runpod_handler.py` is the entry point Runpod loads, so its import-time
         closure is the real dependency list for all six images —
         tests/test_beam_deployment.py already checks the images install it. What
         this adds is the direction: that closure must not wander out of
         `engine/` into another tree in this repository.
         """
-        seen, pending = set(), ["engine/beam_app.py"]
+        seen, pending = set(), ["engine/runpod_handler.py"]
         while pending:
             relative = pending.pop()
             if relative in seen:
@@ -149,7 +149,7 @@ class EngineIsSelfContainedTests(unittest.TestCase):
                 top = name.split(".")[0]
                 self.assertNotIn(
                     top, ("backend", "desktop", "scripts", "tests"),
-                    f"{relative} reaches {name} at import time; a Beam container "
+                    f"{relative} reaches {name} at import time; a Runpod container "
                     "has engine/ and its wheels, and nothing else from this repository",
                 )
                 if top == "engine":

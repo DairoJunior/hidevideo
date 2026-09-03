@@ -8,7 +8,7 @@ its worker platform and its frontend had all moved on underneath it.
 
 So the checkable half is checked. Not the prose — no test can hold that — but
 every table in it that restates a value the code owns: the schema revision, the
-six Beam deployments, the module-to-pool routing, the reconciler's grace
+six Runpod deployments, the module-to-pool routing, the reconciler's grace
 periods, the limits, and the counts. Each of those is a claim about a file in
 this repository, and each is read out of that file here rather than trusted.
 
@@ -26,7 +26,7 @@ from pathlib import Path
 RECORD = Path("docs/architecture/architecture-of-record.md")
 CONFIG_GO = Path("go/internal/config/config.go")
 PROCESS_GO = Path("go/internal/httpapi/process.go")
-DEPLOYMENTS = Path("deploy/beam/deployments.py")
+DEPLOYMENTS = Path("deploy/runpod/deployments.py")
 MIGRATIONS = Path("backend/persistence/migrations/versions")
 GO_INTERNAL = Path("go/internal")
 HTTPAPI = Path("go/internal/httpapi")
@@ -73,7 +73,7 @@ class ArchitectureRecordTests(unittest.TestCase):
                 )
 
     def test_the_runbooks_it_names_are_where_it_says(self):
-        for path in ("deploy/fly/README.md", "deploy/beam/README.md",
+        for path in ("deploy/fly/README.md", "deploy/runpod/README.md",
                      "deploy/cloudflare/README.md"):
             with self.subTest(path=path):
                 self.assertIn(path, self.text)

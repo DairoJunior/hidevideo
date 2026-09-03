@@ -23,8 +23,9 @@ Two settings that are not in this directory and have to be on:
 
 - **WebSockets**, zone-wide: Network → WebSockets → On. Supported on every plan,
   off by nothing but the switch. `/ws/progress/{job_id}` is dead without it.
-- **The Worker's route**, which `wrangler deploy` creates from the
-  `[[routes]] custom_domain = true` entry, along with the DNS record.
+- **The Worker's route**, which `wrangler deploy` attaches to the existing
+  proxied `hidevideo.pro` DNS record. Keep that record orange-clouded: a Route
+  only runs on a hostname proxied by Cloudflare.
 
 ## Why a Worker and not Pages, or Rules
 
@@ -51,7 +52,7 @@ published.
 `/internal/media-tasks/{id}/{complete,fail}`, `/internal/workers/{id}/models` —
 and the completion and validation ones are what move job state. A request for one
 through this hostname gets the 404 page. The workers reach them at the Fly
-hostname instead: `engine/beam_app.py` documents `HIDEVIDEO_API_BASE_URL` as the
+hostname instead: `engine/runpod_handler.py` documents `HIDEVIDEO_API_BASE_URL` as the
 Fly hostname for exactly this reason.
 
 `/health/live` and `/health/ready` are absent too, for a smaller reason: Fly's
@@ -92,10 +93,10 @@ local stack has no Worker in front of it and sets neither, so the check is off
 and behaves exactly as it did before.
 
 **Be precise about what this does not close.** It does not protect `/internal/*`,
-and `edge_auth.go` exempts those eight routes explicitly. The Beam workers reach
+and `edge_auth.go` exempts those eight routes explicitly. The Runpod workers reach
 them at the Fly hostname without traversing Cloudflare at all — that is what
 `HIDEVIDEO_API_BASE_URL` is — so requiring an edge header there would break every
-callback, and giving the workers the header would put it inside a Beam container
+callback, and giving the workers the header would put it inside a Runpod container
 and destroy the only thing it asserts. **`HIDEVIDEO_INTERNAL_API_TOKEN` remains
 the sole control on the eight callbacks.** `/health/*` is exempt for a different
 reason: a probe that failed on a missing header would pull the app out of Fly's
@@ -109,7 +110,7 @@ Closing `/internal/*` too still needs the other option, and it is still a design
 change rather than a setting:
 
 1. Bind the Go listener to a Fly private address and reach it over a Tunnel or
-   Fly's private network, so the app has no public hostname at all. The Beam
+   Fly's private network, so the app has no public hostname at all. The Runpod
    workers then need a path in — which is the part that makes this a design
    change. **Still open**, and now the only remaining exposure at this boundary.
 2. ~~Have the Worker inject a long secret header~~ — done, above.

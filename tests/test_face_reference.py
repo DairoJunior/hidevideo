@@ -2,7 +2,7 @@
 
 `face_mode="impersonate"` needs the photo a user uploaded. Resolving it used to
 mean importing `backend.storage.file_store` from inside an attack — the one
-place the DB-less engine reached into the control plane, and on a Beam worker a
+place the DB-less engine reached into the control plane, and on a Runpod worker a
 lookup that could only ever return nothing, so an impersonation job quietly ran
 untargeted. The reference now travels as object keys in the job config.
 

@@ -118,7 +118,7 @@ strategy = "rolling"
 [env]
 # Everything in this section is true for every deployment of this repository.
 # Everything that is true only of one account — the Supabase project ref, the
-# R2 account id and bucket, the Beam deployment URLs, and every credential —
+# R2 account id and bucket, the Runpod deployment URLs, and every credential —
 # is a Fly secret instead, listed in deploy/fly/README.md. That line is what
 # keeps a placeholder that is wrong in every checkout out of git.
 
@@ -272,7 +272,7 @@ strategy = "rolling"
   # Scale-to-zero is off, and this is the load-bearing decision in this file.
   #
   # `internal/reconciler` runs on a 60-second ticker inside this process. It is
-  # the only thing that notices a Beam callback that never arrived: a job stuck
+  # the only thing that notices a Runpod callback that never arrived: a job stuck
   # in `queued` because the container never started, a `processing` job whose
   # worker went quiet, an upload whose validation verdict was lost. Fly's
   # autostop decides idleness from inbound traffic and, in Fly's own words,
