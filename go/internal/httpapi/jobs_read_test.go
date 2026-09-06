@@ -20,6 +20,22 @@ type fakeJobReader struct {
 	snapshot jobs.Snapshot
 	err      error
 	reads    int
+
+	// The history side. Separate fields from `snapshot` because the two views
+	// are populated independently by the tests that use them.
+	summaries []jobs.Summary
+	counts    jobs.Counts
+	detail    jobs.Detail
+	listCalls []listCall
+}
+
+// listCall records the paging arguments, which is the half of List worth
+// asserting on: a handler that silently ignored `limit` would still pass a
+// test that only looked at the rows coming back.
+type listCall struct {
+	ownerID string
+	limit   int
+	offset  int
 }
 
 func (f *fakeJobReader) Get(context.Context, string) (jobs.Snapshot, error) {
@@ -30,6 +46,35 @@ func (f *fakeJobReader) Get(context.Context, string) (jobs.Snapshot, error) {
 		return jobs.Snapshot{}, f.err
 	}
 	return f.snapshot, nil
+}
+
+func (f *fakeJobReader) List(_ context.Context, ownerID string, limit, offset int) ([]jobs.Summary, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.listCalls = append(f.listCalls, listCall{ownerID: ownerID, limit: limit, offset: offset})
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.summaries, nil
+}
+
+func (f *fakeJobReader) CountFor(context.Context, string) (jobs.Counts, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return jobs.Counts{}, f.err
+	}
+	return f.counts, nil
+}
+
+func (f *fakeJobReader) GetDetail(context.Context, string) (jobs.Detail, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reads++
+	if f.err != nil {
+		return jobs.Detail{}, f.err
+	}
+	return f.detail, nil
 }
 
 func (f *fakeJobReader) set(mutate func(*jobs.Snapshot)) {

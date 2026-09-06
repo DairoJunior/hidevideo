@@ -19,6 +19,14 @@ import (
 // while these routes serve the person who submitted the job.
 type JobReader interface {
 	Get(ctx context.Context, jobID string) (jobs.Snapshot, error)
+
+	// The history side of the same question: which jobs are mine, and what was
+	// this one. Here rather than in an interface of their own because they are
+	// the same store answering for the same person — the split that matters is
+	// reader/writer, and these are reads.
+	List(ctx context.Context, ownerID string, limit, offset int) ([]jobs.Summary, error)
+	CountFor(ctx context.Context, ownerID string) (jobs.Counts, error)
+	GetDetail(ctx context.Context, jobID string) (jobs.Detail, error)
 }
 
 // ProgressBroker fans worker callbacks out to connected streams.
@@ -31,6 +39,7 @@ type ProgressBroker interface {
 func (s *Server) registerJobReadRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/status/{job_id}", s.requireUser(http.HandlerFunc(s.handleJobStatus)))
 	mux.Handle("GET /api/results/{job_id}", s.requireUser(http.HandlerFunc(s.handleJobResults)))
+	s.registerJobHistoryRoutes(mux)
 }
 
 // percent renders an integer percentage the way Python renders it.
