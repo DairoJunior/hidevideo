@@ -955,7 +955,14 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
 }
 
 .hv-bar::-webkit-progress-bar { background: transparent; }
-.hv-bar::-webkit-progress-value { background: var(--color-accent); transition: width 0.3s; }
+/*
+ * No transition on the fill. The design eases it over 0.3s, and a native
+ * <progress> can only be eased by animating width — there is no transform to
+ * reach for inside a UA pseudo-element. Animating a layout property is worth
+ * refusing on principle even where it is cheap, and the bar reads fine
+ * stepping between the values the worker actually reported.
+ */
+.hv-bar::-webkit-progress-value { background: var(--color-accent); }
 .hv-bar::-moz-progress-bar { background: var(--color-accent); }
 .hv-bar[data-failed="true"]::-webkit-progress-value { background: color-mix(in srgb, var(--color-accent) 45%, transparent); }
 .hv-bar[data-failed="true"]::-moz-progress-bar { background: color-mix(in srgb, var(--color-accent) 45%, transparent); }
