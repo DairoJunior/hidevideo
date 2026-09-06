@@ -24,10 +24,9 @@ flowchart LR
     RP -->|callbacks internos| Go
     Py --> PG
     Legacy[frontend estático legado] --> Py
-    Experimental[frontend-next experimental] -.-> Py
 ```
 
-O fluxo-alvo é SPA → Cloudflare → Go no Fly → Runpod, com estado em Supabase/Postgres e objetos no R2. `webapp/` é o frontend atual. `frontend/` é a interface estática legada; `frontend-next/` é uma etapa experimental anterior; `backend/` é a API FastAPI legada. Endpoints carregam o runtime no nome (`go`, `python`, `next` ou `client`) para impedir a mistura entre superfícies.
+O fluxo-alvo é SPA → Cloudflare → Go no Fly → Runpod, com estado em Supabase/Postgres e objetos no R2. `webapp/` é o frontend atual. `frontend/` é a interface estática legada; `backend/` é a API FastAPI legada. Endpoints carregam o runtime no nome (`go`, `python`, `next` ou `client`) para impedir a mistura entre superfícies.
 
 ## Consultas
 

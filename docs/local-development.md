@@ -261,5 +261,3 @@ rather than after a five-minute image build.
   have to be deleted from it. Driven by `scripts/hidevideo_local.py`.
 - **`compose.local-worker.yml`** — the worker as a merge overlay on that stack,
   for using it without the edge. `docs/local-worker.md` covers it.
-- **`compose.next-local.yml`** — the old `frontend-next` app, which the SPA in
-  `webapp/` replaced.

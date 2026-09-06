@@ -22,6 +22,6 @@ python3 scripts/repo_graph.py gaps
 
 Cada aresta com `source=deterministic` é um fato extraído e deve possuir evidência `arquivo:linha`. Saídas de `gaps`, nomes dinâmicos e qualquer interpretação sem evidência são hipóteses: confirme no código antes de afirmar. Esta primeira versão não usa LLM para enriquecer relações.
 
-`docs/architecture/architecture-of-record.md`, código e configurações de implantação atuais são fontes atuais. `docs/superpowers/`, `docs/handoff/` e `docs/reports/` são históricos e não geram arestas executáveis. O frontend atual é `webapp/`; `frontend/`, `frontend-next/` e `backend/` são superfícies legadas ou de transição, não devem ser misturadas com o controle Go.
+`docs/architecture/architecture-of-record.md`, código e configurações de implantação atuais são fontes atuais. `docs/superpowers/`, `docs/handoff/` e `docs/reports/` são históricos e não geram arestas executáveis. O frontend atual é `webapp/`; `frontend/` e `backend/` são superfícies legadas ou de transição, não devem ser misturadas com o controle Go.
 
 Não altere `main`. Neste estado do projeto, `master` e o PR #15 são a linha de implantação; preserve as mudanças locais da migração Runpod. Toda resposta baseada no grafo deve ser em português do Brasil e declarar data do scan, repositórios cobertos e pontos cegos.

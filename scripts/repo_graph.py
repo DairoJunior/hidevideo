@@ -80,7 +80,7 @@ def source_files(root: Path) -> list[Path]:
 
 def component_for(rel: str) -> str:
     first = rel.split("/", 1)[0]
-    mapping = {"webapp":"frontend-current", "frontend-next":"frontend-experimental", "frontend":"frontend-legacy", "go":"go-control-plane", "backend":"python-legacy-api", "engine":"ai-engine", "desktop":"desktop-client", "deploy":"deployment", ".github":"deployment"}
+    mapping = {"webapp":"frontend-current", "frontend":"frontend-legacy", "go":"go-control-plane", "backend":"python-legacy-api", "engine":"ai-engine", "desktop":"desktop-client", "deploy":"deployment", ".github":"deployment"}
     return mapping.get(first, "repository-support")
 
 def service_for(component: str) -> str:
