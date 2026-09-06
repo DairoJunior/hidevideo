@@ -43,6 +43,8 @@ import { test as strict, expect } from "./strict";
 import type {
   CapabilityReport,
   DesktopAuthorization,
+  JobDetail,
+  JobList,
   MediaTask,
   ModelStatus,
   ModuleId,
@@ -99,18 +101,6 @@ export const ANALYST: User = {
   totp_enabled: false,
   allowed_modules: ["hide_video_1", "hide_image_1"],
 };
-
-/** The two modules `ANALYST` may run, as the home screen titles them. */
-export const ANALYST_MODULE_NAMES = ["Hide Video 1", "Hide Image 1"];
-
-/** The five it may not. */
-export const WITHHELD_MODULE_NAMES = [
-  "Hide Video 2",
-  "Hide Video 3",
-  "Hide Video 4",
-  "Hide Video 5",
-  "Hide Image 2",
-];
 
 // --- the form -------------------------------------------------------------
 
@@ -268,6 +258,71 @@ export const QUEUED: ProcessResult = {
   message: "Trabalho admitido.",
   execution_route: "cloud",
   execution_reasons: ["Nenhum acelerador compatível foi declarado por este cliente."],
+};
+
+/**
+ * A person's own processing history.
+ *
+ * Three rows, because the three shapes the list has to draw are a finished job
+ * with its media still there, one still running, and one whose media has aged
+ * out — the last of which is the only row that grows a second line and an
+ * action of its own.
+ */
+export const JOB_HISTORY: JobList = {
+  jobs: [
+    {
+      job_id: "job-4c81f0",
+      module_id: "hide_video_1",
+      status: "completed",
+      percent: 100,
+      filename: "campanha-verao-v3.mp4",
+      kind: "video",
+      queued_at: "2026-09-05T14:02:00Z",
+      started_at: "2026-09-05T14:02:11Z",
+      completed_at: "2026-09-05T14:09:23Z",
+      artifact_state: "available",
+      expires_at: "2026-09-06T14:09:23Z",
+      expired: false,
+      error: null,
+    },
+    {
+      job_id: "job-91ea08",
+      module_id: "hide_video_2",
+      status: "processing",
+      percent: 42,
+      filename: "reels-lancamento.mp4",
+      kind: "video",
+      queued_at: "2026-09-05T15:41:00Z",
+      started_at: "2026-09-05T15:41:20Z",
+      completed_at: null,
+      artifact_state: "",
+      expires_at: null,
+      expired: false,
+      error: null,
+    },
+    {
+      job_id: "job-2b8d44",
+      module_id: "hide_image_1",
+      status: "completed",
+      percent: 100,
+      filename: "banner-produto.jpg",
+      kind: "image",
+      queued_at: "2026-09-03T09:15:00Z",
+      started_at: "2026-09-03T09:15:04Z",
+      completed_at: "2026-09-03T09:15:52Z",
+      artifact_state: "expired",
+      expires_at: "2026-09-04T09:15:52Z",
+      expired: true,
+      error: null,
+    },
+  ],
+  counts: { total: 3, active: 1, this_month: 2 },
+};
+
+/** One job, with the answers it ran with, for the reprocess path. */
+export const JOB_DETAIL: JobDetail = {
+  ...JOB_HISTORY.jobs[0]!,
+  config: { eps: 4 / 255, method: "pgd", compression_robust: true },
 };
 
 /**
@@ -583,6 +638,11 @@ async function install(page: Page, undeclared: string[]): Promise<FakeApi> {
   await reply("**/api/runtime/capabilities", WEB_CAPABILITIES);
   await reply("**/api/runtime/recommend", CLOUD_DECISION);
   await reply("**/api/process", QUEUED);
+
+  // The list first and the detail second: `**/api/jobs` would otherwise also
+  // match `/api/jobs/<id>`, and the later declaration is the one that answers.
+  await reply("**/api/jobs", JOB_HISTORY);
+  await reply("**/api/jobs/*", JOB_DETAIL);
 
   await reply("**/api/status/*", finished(QUEUED.job_id));
   await reply("**/api/results/*", jobResults(QUEUED.job_id, false));

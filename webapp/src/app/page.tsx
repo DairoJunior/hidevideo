@@ -1,30 +1,64 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
-import { api, type ModuleId } from "@/lib/api";
+import { useCallback, useEffect, useState } from "react";
+import { AppShell } from "@/components/AppShell";
+import { useModuleNames } from "@/hooks/useModuleNames";
+import { api, type JobCounts, type JobSummary } from "@/lib/api";
+import { statusLabel, statusTagClass, timeAgo } from "@/lib/format";
 import { useSession } from "@/lib/session";
 
-/** The modules, in the order the product presents them. */
-const MODULES: { id: ModuleId; name: string; summary: string }[] = [
-  { id: "hide_video_1", name: "Hide Video 1", summary: "Perturbação adversarial" },
-  { id: "hide_video_2", name: "Hide Video 2", summary: "Esteganografia LSB" },
-  { id: "hide_video_3", name: "Hide Video 3", summary: "Áudio e OCR" },
-  { id: "hide_video_4", name: "Hide Video 4", summary: "Ataque adversarial de ASR" },
-  { id: "hide_video_5", name: "Hide Video 5", summary: "Defesa combinada" },
-  { id: "hide_image_1", name: "Hide Image 1", summary: "Perturbação adversarial" },
-  { id: "hide_image_2", name: "Hide Image 2", summary: "Ataques combinados" },
-];
-
+/**
+ * What this account has run.
+ *
+ * This screen used to be a module picker. Choosing a module is now step 02 of
+ * the flow, fed by `/api/config-schema`, so the hardcoded module table that
+ * lived here — a duplicate of the server's own list, and one that drifted from
+ * it — is gone.
+ *
+ * An expired job keeps its row. The media is deleted after 24 h but the
+ * configuration is not, and "run that again" is the most useful thing a person
+ * can do with a job whose output they no longer have.
+ */
 export default function HomePage() {
   const router = useRouter();
-  const { user, setUser } = useSession();
+  const { user } = useSession();
+  const moduleNames = useModuleNames();
+
+  const [jobs, setJobs] = useState<JobSummary[] | null>(null);
+  const [counts, setCounts] = useState<JobCounts | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     // undefined means the first /me is still in flight; only a definite null
     // is a reason to send someone to the login screen.
     if (user === null) router.replace("/login/");
   }, [user, router]);
+
+  useEffect(() => {
+    if (!user) return;
+    const controller = new AbortController();
+    api
+      .listJobs({}, controller.signal)
+      .then((list) => {
+        setJobs(list.jobs);
+        setCounts(list.counts);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, [user]);
+
+  const openJob = useCallback(
+    (jobId: string) => router.push(`/job/?id=${encodeURIComponent(jobId)}`),
+    [router],
+  );
+
+  const reprocess = useCallback(
+    (jobId: string) => router.push(`/process/?from=${encodeURIComponent(jobId)}`),
+    [router],
+  );
 
   if (user === undefined) {
     return (
@@ -35,70 +69,166 @@ export default function HomePage() {
   }
   if (user === null) return null;
 
-  // The API decides this too — nothing stops a request being made directly —
-  // so this is only about not offering what would be refused.
-  const available = MODULES.filter((module) => user.allowed_modules.includes(module.id));
+  const moduleCount = user.allowed_modules.length;
 
   return (
-    <>
-      <header className="appbar">
-        <strong>HideVideo</strong>
-        <span className="who">
-          {user.username}
-          {user.role === "admin" ? " · admin" : ""}
-        </span>
-        <button className="link" type="button" onClick={() => router.push("/upload/")}>
-          Enviar arquivo
-        </button>
-        <button className="link" type="button" onClick={() => router.push("/process/")}>
-          Processar
-        </button>
-        {/*
-          Offered only to an admin. Not the access control — the API refuses
-          every route behind it with a 403 — but there is no reason to show a
-          regular user a door that does not open.
-        */}
-        {user.role === "admin" && (
-          <button className="link" type="button" onClick={() => router.push("/admin/")}>
-            Administração
-          </button>
-        )}
-        <button
-          className="link"
-          type="button"
-          onClick={async () => {
-            // Clear the local view first: even if the call fails the cookie is
-            // being discarded, and leaving the app looking signed-in would be
-            // a lie.
-            setUser(null);
-            try {
-              await api.logout();
-            } finally {
-              router.replace("/login/");
-            }
-          }}
-        >
-          Sair
+    <AppShell>
+      <header className="page-header page-header-split">
+        <div>
+          <p className="eyebrow">Início</p>
+          <h1 className="page-title">Olá, {user.username}.</h1>
+          <p className="page-lead">
+            Envie uma mídia, escolha como protegê-la e acompanhe o processamento até o download.
+          </p>
+        </div>
+        <button type="button" className="btn btn-primary" onClick={() => router.push("/upload/")}>
+          Novo processamento
         </button>
       </header>
 
-      <main className="page">
-        <h2>Módulos</h2>
-        {available.length === 0 ? (
-          <p className="notice">
-            Nenhum módulo liberado para esta conta. Fale com um administrador.
-          </p>
-        ) : (
-          <div className="module-grid">
-            {available.map((module) => (
-              <article className="module" key={module.id}>
-                <h3>{module.name}</h3>
-                <p>{module.summary}</p>
-              </article>
-            ))}
+      <div className="stat-grid">
+        <div className="card elev-sm">
+          <div className="card-kicker">Este mês</div>
+          <div className="stat-value">{counts?.this_month ?? "—"}</div>
+          <div className="stat-sub">arquivos processados</div>
+        </div>
+        <div className="card elev-sm">
+          <div className="card-kicker">Em andamento</div>
+          <div className="stat-value">{counts?.active ?? "—"}</div>
+          <div className="stat-sub">na fila ou processando</div>
+        </div>
+        <div className="card elev-sm">
+          <div className="card-kicker">Módulos</div>
+          <div className="stat-value">{moduleCount}</div>
+          <div className="stat-sub">
+            {user.role === "admin" ? "todos liberados" : "liberados pelo admin"}
           </div>
-        )}
-      </main>
-    </>
+        </div>
+      </div>
+
+      <section className="card elev-sm">
+        <div className="section-head">
+          <div>
+            <div className="card-kicker">Recentes</div>
+            <h2 className="section-title">Seus processamentos</h2>
+          </div>
+          <span className="section-note">Arquivos na nuvem expiram em 24 h</span>
+        </div>
+
+        <RecentJobs
+          jobs={jobs}
+          failed={failed}
+          moduleNames={moduleNames}
+          onOpen={openJob}
+          onReprocess={reprocess}
+          onStart={() => router.push("/upload/")}
+        />
+      </section>
+
+      {user.role === "admin" ? (
+        <div className="admin-grid">
+          <section className="card elev-sm">
+            <div className="card-kicker">Admin</div>
+            <h3 className="section-title">Usuários e workers</h3>
+            <p className="stat-sub">Contas, módulos liberados por perfil e saúde da fila.</p>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => router.push("/admin/")}
+            >
+              Abrir painel
+            </button>
+          </section>
+        </div>
+      ) : null}
+    </AppShell>
+  );
+}
+
+/**
+ * The list itself, split out so the four states it can be in — loading,
+ * failed, empty, populated — read as four cases rather than one nested
+ * expression.
+ */
+function RecentJobs({
+  jobs,
+  failed,
+  moduleNames,
+  onOpen,
+  onReprocess,
+  onStart,
+}: {
+  jobs: JobSummary[] | null;
+  failed: boolean;
+  moduleNames: ReturnType<typeof useModuleNames>;
+  onOpen: (jobId: string) => void;
+  onReprocess: (jobId: string) => void;
+  onStart: () => void;
+}) {
+  if (failed) {
+    return (
+      <p className="error" role="alert">
+        Não foi possível carregar seus processamentos.
+      </p>
+    );
+  }
+  if (jobs === null) return <p className="notice">Carregando…</p>;
+
+  if (jobs.length === 0) {
+    return (
+      <div className="stack">
+        <p className="notice">Você ainda não processou nenhum arquivo.</p>
+        <button type="button" className="btn btn-primary" onClick={onStart}>
+          Enviar o primeiro arquivo
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <ul className="rows">
+      {jobs.map((job) => (
+        <li key={job.job_id} className="hv-row" data-expired={job.expired}>
+          <button
+            type="button"
+            className="hv-row-button row-rule"
+            onClick={() => onOpen(job.job_id)}
+          >
+            <span className="truncate">{job.filename || "arquivo removido"}</span>
+            {/*
+              No tag rather than the raw id. A module the schema did not name
+              is one this account can no longer configure; "hide_video_2" is
+              not a name, and the row still says what the file was and how it
+              ended, which is what the row is for.
+            */}
+            {moduleNames[job.module_id] === undefined ? (
+              <span />
+            ) : (
+              <span className="tag tag-neutral">{moduleNames[job.module_id]}</span>
+            )}
+            <span className="num when">{timeAgo(job.queued_at)}</span>
+            <span className={`tag ${statusTagClass(job.status)}`}>{statusLabel(job.status)}</span>
+            <span className="chev" aria-hidden="true">
+              →
+            </span>
+          </button>
+
+          {/*
+            The media is gone, the configuration is not — so the row keeps the
+            one action that still works, which is to run it again with the same
+            answers. The config travels by job id rather than in the URL: the
+            process screen reads it from /api/jobs/{id}.
+          */}
+          {job.expired ? (
+            <div className="hv-row-expired">
+              <span>Arquivos removidos após 24 h. Os parâmetros ficam salvos.</span>
+              <button type="button" className="btn btn-ghost" onClick={() => onReprocess(job.job_id)}>
+                Reprocessar com o mesmo preset
+              </button>
+            </div>
+          ) : null}
+        </li>
+      ))}
+    </ul>
   );
 }

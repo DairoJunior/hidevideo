@@ -97,7 +97,7 @@ export default function DesktopAuthorizePage() {
 
   return (
     <div className="centered">
-      <section className="card">
+      <section className="card elev-sm auth-card">
         <p className="eyebrow">CONEXÃO SEGURA</p>
         <h1>Autorizar {clientName || "aplicativo"}</h1>
 
@@ -133,7 +133,7 @@ export default function DesktopAuthorizePage() {
               </p>
             )}
 
-            <button className="primary" type="button" disabled={busy} onClick={() => void confirm()}>
+            <button className="btn btn-primary btn-block" type="button" disabled={busy} onClick={() => void confirm()}>
               {handedOff ? "Voltando ao aplicativo…" : busy ? "Autorizando…" : "Autorizar este aplicativo"}
             </button>
 

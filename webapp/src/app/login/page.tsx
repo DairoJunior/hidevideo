@@ -82,7 +82,7 @@ export default function LoginPage() {
 
   return (
     <div className="centered">
-      <form className="card" onSubmit={submit}>
+      <form className="card elev-sm auth-card" onSubmit={submit}>
         <h1>HideVideo</h1>
         <p className="subtitle">
           {needsCode ? "Confirme o código do autenticador." : "Entre para continuar."}
@@ -98,6 +98,7 @@ export default function LoginPage() {
           <div className="field">
             <label htmlFor="totp">Código de verificação</label>
             <input
+              className="input"
               id="totp"
               name="totp"
               value={totpCode}
@@ -116,6 +117,7 @@ export default function LoginPage() {
             <div className="field">
               <label htmlFor="username">Usuário</label>
               <input
+                className="input"
                 id="username"
                 name="username"
                 value={username}
@@ -128,6 +130,7 @@ export default function LoginPage() {
             <div className="field">
               <label htmlFor="password">Senha</label>
               <input
+                className="input"
                 id="password"
                 name="password"
                 type="password"
@@ -140,14 +143,14 @@ export default function LoginPage() {
           </>
         )}
 
-        <button className="primary" type="submit" disabled={busy}>
+        <button className="btn btn-primary btn-block" type="submit" disabled={busy}>
           {busy ? "Entrando…" : needsCode ? "Confirmar" : "Entrar"}
         </button>
 
         {needsCode && (
           <p className="notice footnote">
             <button
-              className="link"
+              className="btn btn-ghost"
               type="button"
               onClick={() => {
                 setNeedsCode(false);

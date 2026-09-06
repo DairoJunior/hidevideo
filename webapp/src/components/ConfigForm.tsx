@@ -1,6 +1,7 @@
 "use client";
 
 import { ReferenceFacePicker } from "@/components/ReferenceFacePicker";
+import type { ModuleId } from "@/lib/api";
 import {
   formatValue,
   isVisible,
@@ -63,7 +64,7 @@ function ConfigGroup({
   if (visible.length === 0) return null;
 
   const fields = (
-    <div className="config-fields">
+    <div className="adv-grid">
       {visible.map((field) => (
         <Control
           key={field.name}
@@ -111,7 +112,7 @@ function Control({
 
   const hint =
     field.hint === undefined ? null : (
-      <p className="notice small" id={hintId}>
+      <p className="field-hint" id={hintId}>
         {field.hint}
       </p>
     );
@@ -119,34 +120,38 @@ function Control({
   switch (field.control) {
     case "toggle":
       return (
-        <div className="field toggle-field">
-          <label htmlFor={id}>
-            <input
-              id={id}
-              type="checkbox"
-              checked={value === true}
-              disabled={disabled}
-              {...(hintId === undefined ? {} : { "aria-describedby": hintId })}
-              onChange={(event) => onChange(field.name, event.target.checked)}
-            />
+        <label className="guard" htmlFor={id}>
+          <input
+            id={id}
+            type="checkbox"
+            checked={value === true}
+            disabled={disabled}
+            {...(hintId === undefined ? {} : { "aria-describedby": hintId })}
+            onChange={(event) => onChange(field.name, event.target.checked)}
+          />
+          <span>
             <span>{field.label}</span>
-          </label>
-          {hint}
-        </div>
+            {field.hint === undefined ? null : (
+              <span className="hint" id={hintId}>
+                {field.hint}
+              </span>
+            )}
+          </span>
+        </label>
       );
 
     case "choice":
       return (
-        <fieldset className="field choice-field">
+        <fieldset className="field">
           <legend>{field.label}</legend>
           {/*
             Radios rather than a button group: they are one control with one
             value, which is what this is, and they arrow-key and announce
             correctly without any of that being reimplemented.
           */}
-          <div className="choices">
+          <div className="seg" role="radiogroup" aria-label={field.label}>
             {(field.choices ?? []).map((choice) => (
-              <label className="choice" key={choice.value}>
+              <label className="seg-opt" key={choice.value}>
                 <input
                   type="radio"
                   name={id}
@@ -192,6 +197,7 @@ function Control({
         <div className="field">
           <label htmlFor={id}>{field.label}</label>
           <input
+            className="input"
             id={id}
             type="number"
             min={field.min}
@@ -216,6 +222,7 @@ function Control({
         <div className="field">
           <label htmlFor={id}>{field.label}</label>
           <input
+            className="input"
             id={id}
             type="text"
             value={typeof value === "string" ? value : ""}
@@ -262,7 +269,22 @@ function Control({
  *
  * Separate from the form because the choice is not part of the schema — it is
  * which schema to use.
+ *
+ * The name and the summary come from the server, which decides per role what a
+ * module is called; nothing here knows a technique's real name. The tags are
+ * this app's own product wording — "em teste", "rápido" — which name nothing
+ * confidential and so may live in the bundle.
  */
+const MODULE_TAGS: Partial<Record<ModuleId, { label: string; outline?: boolean }[]>> = {
+  hide_video_1: [{ label: "Em teste", outline: true }, { label: "Mais forte" }],
+  hide_video_2: [{ label: "Ultra rápido" }, { label: "Sem GPU" }],
+  hide_video_3: [{ label: "Áudio" }, { label: "Texto" }, { label: "Leve" }],
+  hide_video_4: [{ label: "Fala" }, { label: "Experimental", outline: true }],
+  hide_video_5: [{ label: "Híbrido" }, { label: "Experimental", outline: true }],
+  hide_image_1: [{ label: "Imagem" }, { label: "Em teste", outline: true }],
+  hide_image_2: [{ label: "Imagem" }, { label: "Máximo" }],
+};
+
 export function ModulePicker({
   modules,
   selected,
@@ -275,18 +297,25 @@ export function ModulePicker({
   disabled: boolean;
 }) {
   return (
-    <div className="module-grid">
+    <div className="mode-grid">
       {modules.map((module) => (
         <button
           key={module.id}
           type="button"
-          className={module.id === selected ? "module selected" : "module"}
+          className="hv-pick"
           disabled={disabled}
           aria-pressed={module.id === selected}
           onClick={() => onSelect(module.id)}
         >
-          <h3>{module.name}</h3>
-          <p>{module.summary}</p>
+          <span className="title">{module.name}</span>
+          <span className="desc">{module.summary}</span>
+          <span className="tag-row">
+            {(MODULE_TAGS[module.id] ?? []).map((tag) => (
+              <span className={`tag ${tag.outline === true ? "tag-outline" : "tag-neutral"}`} key={tag.label}>
+                {tag.label}
+              </span>
+            ))}
+          </span>
         </button>
       ))}
     </div>

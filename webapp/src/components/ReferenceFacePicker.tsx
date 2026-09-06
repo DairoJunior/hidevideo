@@ -134,7 +134,7 @@ export function ReferenceFacePicker({
         <p className="notice" role="status">
           Rosto de referência pronto
           {faces === null ? "" : ` — ${faces} ${faces === 1 ? "rosto" : "rostos"} na imagem`}.{" "}
-          <button className="link" type="button" onClick={clear} disabled={disabled}>
+          <button className="btn btn-ghost" type="button" onClick={clear} disabled={disabled}>
             Trocar
           </button>
         </p>
@@ -142,7 +142,7 @@ export function ReferenceFacePicker({
       {phase === "error" && error !== null && (
         <p className="error" role="alert">
           {error}{" "}
-          <button className="link" type="button" onClick={clear} disabled={disabled}>
+          <button className="btn btn-ghost" type="button" onClick={clear} disabled={disabled}>
             Tentar outra
           </button>
         </p>

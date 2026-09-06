@@ -1,312 +1,830 @@
 /*
- * Hand-written rather than a framework.
+ * Nocturne, the design system this product is drawn in.
  *
- * The bundle is scanned for sensitive strings before every deploy and the CSP
- * forbids inline styles, so every dependency here is something that has to be
- * audited and hashed. A few hundred lines of CSS is cheaper than that.
+ * Hand-written rather than a framework, for the same two reasons it always
+ * was: the bundle is scanned for sensitive strings before every deploy
+ * (scripts/check-bundle.mjs), and the CSP forbids inline styles — so every
+ * dependency here is something that has to be audited and hashed.
+ *
+ * That second rule is why this file is long. The design these screens come
+ * from expresses almost everything as a style attribute; `style-src 'self'`
+ * (scripts/emit-headers.mjs) blocks every one of them, so each became a class
+ * below. Nothing that varies at runtime may be written as an attribute — a
+ * progress width has to be an element the browser sizes itself.
+ *
+ * Tokens are the source of truth for the look. The ramps were generated in
+ * OKLCH on one shared lightness scale, so the same step of any role matches
+ * the others in visual value; retune here rather than in a component.
  */
 
+/* ══ tokens — dark is the base ═══════════════════════════════════════════ */
+
 :root {
-  --bg: #0b0d12;
-  --surface: #141821;
-  --surface-raised: #1c212d;
-  --border: #262d3b;
-  --text: #e8ecf4;
-  --text-dim: #93a0b8;
-  --accent: #4c8dff;
-  --accent-text: #ffffff;
+  color-scheme: dark;
+
+  --color-bg: #161826;
+  --color-surface: #232532;
+  --color-text: #e9e9ed;
+  --color-accent: #9184d9;
+  --color-accent-2: #a7a1db;
+  --color-divider: color-mix(in srgb, #e9e9ed 16%, transparent);
+
+  --color-neutral-100: #f3f5fe;
+  --color-neutral-200: #e4e7f5;
+  --color-neutral-300: #cfd3e5;
+  --color-neutral-400: #b2b6ca;
+  --color-neutral-500: #9397ab;
+  --color-neutral-600: #75798c;
+  --color-neutral-700: #595d6c;
+  --color-neutral-800: #3f424d;
+  --color-neutral-900: #292b31;
+
+  --color-accent-100: #f5f4ff;
+  --color-accent-200: #e7e5fe;
+  --color-accent-300: #d2cefd;
+  --color-accent-400: #b5abfc;
+  --color-accent-500: #968ae0;
+  --color-accent-600: #796cbf;
+  --color-accent-700: #5d5294;
+  --color-accent-800: #423a6a;
+  --color-accent-900: #2b2741;
+
+  /* The machine-derived stand-in: same hue, chroma at 2:3 of the accent's. */
+  --color-accent-2-100: #f5f4ff;
+  --color-accent-2-800: #423e5d;
+
+  --font-heading: var(--font-inter), system-ui, sans-serif;
+  --font-heading-weight: 500;
+  --font-body: var(--font-inter), system-ui, sans-serif;
+
+  --space-1: 2.8px;
+  --space-2: 5.6px;
+  --space-3: 8.4px;
+  --space-4: 11.2px;
+  --space-6: 16.8px;
+  --space-8: 22.4px;
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 14px;
+
+  /* A hairline edge plus ambient darkness: elevation read off the ground. */
+  --shadow-sm: 0 0 0 1px #3f424d;
+  --shadow-md: 0 0 0 1px #595d6c, 0 6px 18px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 0 0 1px #9397ab, 0 16px 40px rgba(0, 0, 0, 0.65);
+
   --danger: #ff6b6b;
-  --radius: 10px;
+
+  /*
+   * The names the screens used before the system landed, kept as aliases so
+   * one definition drives both and a theme switch cannot leave half the app
+   * behind. New rules should use the --color-* names directly.
+   */
+  --bg: var(--color-bg);
+  --surface: var(--color-surface);
+  --surface-raised: var(--color-neutral-900);
+  --border: var(--color-divider);
+  --text: var(--color-text);
+  --text-dim: color-mix(in srgb, var(--color-text) 55%, transparent);
+  --accent: var(--color-accent);
+  --accent-text: #12101d;
+  --radius: var(--radius-md);
 }
 
-* { box-sizing: border-box; }
+/*
+ * Light. Three states, not two: an explicit choice stamps data-theme on the
+ * root, and the default "system" setting stamps nothing — so the media query
+ * has to carry it, guarded so an explicit dark still wins inside a light OS.
+ *
+ * The shadows are redefined here and the design does not redefine them. Left
+ * alone, `--shadow-sm`'s #3f424d hairline is a dark ring drawn around a white
+ * card; on this ground the edge has to come from the ink instead.
+ */
+:root[data-theme="light"] {
+  color-scheme: light;
 
-html, body {
+  --color-bg: #f3f5fe;
+  --color-surface: #ffffff;
+  --color-text: #1d1f2a;
+  --color-divider: color-mix(in srgb, #1d1f2a 14%, transparent);
+  --color-accent: #6b5fc7;
+  --color-accent-300: #5d5294;
+  --color-accent-900: #e7e5fe;
+  --color-neutral-900: #e4e7f5;
+  --color-neutral-700: #b2b6ca;
+
+  --shadow-sm: 0 0 0 1px color-mix(in srgb, #1d1f2a 12%, transparent);
+  --shadow-md: 0 0 0 1px color-mix(in srgb, #1d1f2a 14%, transparent),
+    0 6px 18px rgba(29, 31, 42, 0.10);
+  --shadow-lg: 0 0 0 1px color-mix(in srgb, #1d1f2a 18%, transparent),
+    0 16px 40px rgba(29, 31, 42, 0.16);
+
+  --surface-raised: var(--color-neutral-200);
+  --accent-text: #ffffff;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+
+    --color-bg: #f3f5fe;
+    --color-surface: #ffffff;
+    --color-text: #1d1f2a;
+    --color-divider: color-mix(in srgb, #1d1f2a 14%, transparent);
+    --color-accent: #6b5fc7;
+    --color-accent-300: #5d5294;
+    --color-accent-900: #e7e5fe;
+    --color-neutral-900: #e4e7f5;
+    --color-neutral-700: #b2b6ca;
+
+    --shadow-sm: 0 0 0 1px color-mix(in srgb, #1d1f2a 12%, transparent);
+    --shadow-md: 0 0 0 1px color-mix(in srgb, #1d1f2a 14%, transparent),
+      0 6px 18px rgba(29, 31, 42, 0.10);
+    --shadow-lg: 0 0 0 1px color-mix(in srgb, #1d1f2a 18%, transparent),
+      0 16px 40px rgba(29, 31, 42, 0.16);
+
+    --surface-raised: var(--color-neutral-200);
+    --accent-text: #ffffff;
+  }
+}
+
+/* ══ base ════════════════════════════════════════════════════════════════ */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { background: var(--color-bg); }
+
+body {
   margin: 0;
-  padding: 0;
-  background: var(--bg);
-  color: var(--text);
-  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  min-height: 100vh;
+  /* The accent bloom the design hangs off the top-right corner. */
+  background:
+    radial-gradient(1100px 640px at 85% -140px,
+      color-mix(in srgb, var(--color-accent-900) 70%, transparent),
+      transparent 60%),
+    var(--color-bg);
+  color: var(--color-text);
+  font: 400 15px/1.55 var(--font-body);
+  text-wrap: pretty;
   -webkit-font-smoothing: antialiased;
 }
 
-a { color: var(--accent); }
-
-.centered {
-  min-height: 100dvh;
-  display: grid;
-  place-items: center;
-  padding: 24px;
+h1, h2, h3, h4, h5, h6 {
+  margin: 0 0 var(--space-2);
+  font-family: var(--font-heading);
+  font-weight: var(--font-heading-weight);
+  line-height: 1.12;
+  letter-spacing: -0.015em;
 }
 
-.card {
-  width: 100%;
-  max-width: 380px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 28px;
+h1 { font-size: 42px; }
+h2 { font-size: 32px; }
+h3 { font-size: 25px; }
+h4 { font-size: 20px; }
+h5 { font-size: 16px; }
+h6 { font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; }
+
+p { margin: 0 0 var(--space-3); }
+a { color: var(--color-accent); text-underline-offset: 3px; }
+img { display: block; max-width: 100%; }
+figure { margin: 0; }
+
+figcaption {
+  margin-top: var(--space-1);
+  font-size: 11px;
+  color: color-mix(in srgb, var(--color-text) 55%, transparent);
 }
 
-.card h1 {
-  margin: 0 0 4px;
-  font-size: 20px;
-  letter-spacing: -0.01em;
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+::selection { background: color-mix(in srgb, var(--color-accent) 30%, transparent); }
+
+.text-muted { color: color-mix(in srgb, var(--color-text) 55%, transparent); }
+
+/*
+ * Rules fade to transparent at both ends rather than stopping cleanly — the
+ * system's signature. The ramp is 48px an end, painted from the divider
+ * token. Freestanding rules fade; box outlines and in-control separators
+ * stay solid.
+ */
+.hr {
+  height: 1px;
+  border: 0;
+  margin: var(--space-4) 0;
+  background: linear-gradient(to right,
+    transparent, var(--color-divider) 48px,
+    var(--color-divider) calc(100% - 48px), transparent);
 }
 
-.card p.subtitle {
-  margin: 0 0 20px;
-  color: var(--text-dim);
-  font-size: 13px;
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
-.field { margin-bottom: 14px; }
+/* ══ buttons ═════════════════════════════════════════════════════════════ */
 
-.field label {
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: var(--space-2) calc(var(--space-3) * 1.2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text);
+  /* Matches .input's 14px — the pair sits side by side in rows. */
+  font: var(--font-heading-weight) 14px/1.2 var(--font-heading);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.btn svg { display: block; }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.btn-primary { color: var(--color-accent); border-color: var(--color-accent); }
+.btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--color-accent) 12%, transparent); }
+.btn-primary:active:not(:disabled) { background: color-mix(in srgb, var(--color-accent) 22%, transparent); }
+
+.btn-secondary { border-color: var(--color-divider); }
+.btn-secondary:hover:not(:disabled) { background: color-mix(in srgb, var(--color-text) 7%, transparent); }
+.btn-secondary:active:not(:disabled) { background: color-mix(in srgb, var(--color-text) 14%, transparent); }
+
+.btn-ghost { color: var(--color-accent); padding-inline: var(--space-1); }
+.btn-ghost:hover:not(:disabled) { background: color-mix(in srgb, var(--color-accent) 10%, transparent); }
+.btn-ghost:active:not(:disabled) { background: color-mix(in srgb, var(--color-accent) 18%, transparent); }
+
+.btn-icon { width: 36px; height: 36px; padding: 0; }
+.btn-block { width: 100%; margin-top: var(--space-2); }
+
+/* ══ forms ═══════════════════════════════════════════════════════════════ */
+
+/*
+ * A choice is a fieldset, and a fieldset arrives with a border and padding of
+ * the browser's own. Its legend takes the same treatment as a label, so a
+ * grouped control and a single one read alike.
+ */
+fieldset.field { margin: 0; padding: 0; border: 0; }
+
+.field > legend {
+  padding: 0;
+  margin-bottom: 5px;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--color-text) 70%, transparent);
+}
+
+.field > label {
   display: block;
   margin-bottom: 5px;
-  font-size: 13px;
-  color: var(--text-dim);
+  font-size: 12px;
+  color: color-mix(in srgb, var(--color-text) 70%, transparent);
 }
 
-.field input {
+.input {
   width: 100%;
-  padding: 9px 11px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  color: var(--text);
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  caret-color: var(--color-accent);
   font: inherit;
-}
-
-.field input:focus {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
-}
-
-button.primary {
-  width: 100%;
-  padding: 10px;
-  background: var(--accent);
-  color: var(--accent-text);
-  border: 0;
-  border-radius: 7px;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-button.primary:disabled { opacity: 0.55; cursor: default; }
-
-/*
- * The second-rank action: an outline rather than a fill, because these start
- * work that is optional — compacting a file, preparing another resolution —
- * and neither should compete with the button that moves the flow forward.
- *
- * The anchor form is here rather than beside `.button-link` so the two ranks
- * stay defined in one place; two class names outrank `.button-link` on their
- * own, so the fill it sets is replaced rather than layered over.
- */
-button.secondary,
-.button-link.secondary {
-  width: auto;
-  padding: 9px 18px;
-  background: none;
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-button.secondary:disabled { opacity: 0.55; cursor: default; }
-
-button.link {
-  background: none;
-  border: 0;
-  color: var(--text-dim);
-  font: inherit;
-  cursor: pointer;
-  padding: 0;
-  text-decoration: underline;
-}
-
-/*
- * role="alert" so a screen reader announces a failed sign-in; a colour change
- * alone would be silent.
- */
-.error {
-  margin: 0 0 14px;
-  padding: 9px 11px;
-  background: rgba(255, 107, 107, 0.1);
-  border: 1px solid rgba(255, 107, 107, 0.35);
-  border-radius: 7px;
-  color: var(--danger);
-  font-size: 13px;
-}
-
-.notice {
-  margin: 0 0 14px;
-  color: var(--text-dim);
-  font-size: 13px;
-}
-
-.appbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 12px 20px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-}
-
-.appbar .who { color: var(--text-dim); font-size: 13px; }
-
-main.page { padding: 24px; max-width: 900px; margin: 0 auto; }
-
-.module-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-  gap: 12px;
-  margin-top: 16px;
-}
-
-.module {
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 14px 16px;
-}
-
-.module h3 { margin: 0 0 4px; font-size: 15px; }
-.module p { margin: 0; color: var(--text-dim); font-size: 13px; }
-
-/* --- upload --------------------------------------------------------------
- *
- * No inline styles anywhere: `style-src 'self'` blocks a style attribute just
- * as it blocks a <style> block, so anything that varies at runtime — a
- * progress bar's width — has to be an element the browser sizes itself.
- */
-
-.dropzone {
-  margin-top: 16px;
-  padding: 28px 20px;
-  background: var(--surface);
-  border: 1px dashed var(--border);
-  border-radius: var(--radius);
-  text-align: center;
-}
-
-.dropzone.dragging {
-  border-color: var(--accent);
-  background: var(--surface-raised);
-}
-
-.dropzone-label {
-  display: block;
-  color: var(--text-dim);
   font-size: 14px;
-  cursor: pointer;
 }
 
-.dropzone:focus-within {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
+.input:hover { border-color: color-mix(in srgb, var(--color-text) 45%, transparent); }
+.input:focus-visible { border-color: var(--color-accent); outline-offset: 0; }
+textarea.input { min-height: 90px; resize: vertical; }
+select.input { appearance: auto; }
 
-/*
- * The input is the control; it is hidden visually and still focusable, so the
- * drop zone works from the keyboard. `display: none` would take it out of the
- * tab order and make the label unusable without a mouse.
- */
-.file-input {
+.radio { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
+
+.radio input, .seg-opt input {
   position: absolute;
-  width: 1px;
-  height: 1px;
+  width: 0;
+  height: 0;
   opacity: 0;
   pointer-events: none;
 }
 
-.panel {
-  margin-top: 16px;
-  padding: 16px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+.radio .dot {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 1.5px solid var(--color-divider);
+  border-radius: 50%;
 }
 
-.panel h3 { margin: 0 0 12px; font-size: 15px; }
+.radio:hover .dot { border-color: var(--color-accent); }
+
+.radio input:checked + .dot {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  box-shadow: inset 0 0 0 4px var(--color-bg);
+}
+
+.radio input:focus-visible + .dot { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 
 /*
- * A native <progress>, which needs the appearance reset in every engine before
- * it can be coloured — hence the two pseudo-elements. An indeterminate bar
- * (no `value`) keeps the accent fill, which is what the validation wait uses.
+ * A native checkbox or radio with its wording beside it.
+ *
+ * Distinct from `.radio` above, which hides the input and draws a `.dot` in
+ * its place: that only works where the markup supplies the dot, and a control
+ * that renders as nothing at all is worse than a plain one. Used where the
+ * list is long and unstyled is fine — the operator panel's module grants.
  */
-progress.bar {
-  appearance: none;
-  -webkit-appearance: none;
-  display: block;
-  width: 100%;
-  height: 8px;
-  margin: 4px 0 8px;
-  border: 0;
-  border-radius: 4px;
-  background: var(--surface-raised);
-  color: var(--accent);
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  cursor: pointer;
 }
 
-progress.bar::-webkit-progress-bar {
-  background: var(--surface-raised);
-  border-radius: 4px;
+.check input { flex: none; }
+
+.seg {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-md);
 }
 
-progress.bar::-webkit-progress-value {
-  background: var(--accent);
-  border-radius: 4px;
+.seg-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  font-size: 13px;
+  cursor: pointer;
 }
 
-progress.bar::-moz-progress-bar { background: var(--accent); border-radius: 4px; }
+.seg-opt + .seg-opt { border-left: 1px solid var(--color-divider); }
+.seg-opt:has(input:checked) { color: var(--color-accent); box-shadow: inset 0 0 0 1px var(--color-accent); }
+.seg-opt:not(:has(input:checked)):hover { background: color-mix(in srgb, var(--color-text) 7%, transparent); }
+.seg-opt:has(input:focus-visible) { outline: 2px solid var(--color-accent); outline-offset: -2px; }
 
-.notice.small { font-size: 12px; margin: 0; }
+input[type="range"] { accent-color: var(--color-accent); }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent); }
 
-.actions {
+/* ══ cards, tags, nav ════════════════════════════════════════════════════ */
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.card-kicker {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+
+.card-title { font: var(--font-heading-weight) 17px/1.2 var(--font-heading); }
+.card-body { margin: 0; font-size: 13px; opacity: 0.8; flex: 1; }
+
+.card-meta {
   display: flex;
   align-items: center;
-  gap: 16px;
-  margin-top: 16px;
+  gap: 6px;
+  font-size: 11px;
+  color: color-mix(in srgb, var(--color-text) 50%, transparent);
 }
 
-.actions button.primary { width: auto; padding: 10px 20px; }
+.elev-sm { box-shadow: var(--shadow-sm); }
+/* Stacked sections need air between them; the hairline alone reads as one box
+ * that happens to have a line across it. */
+.shell > .card + .card { margin-top: 12px; }
 
-.facts {
+
+/*
+ * A bare heading inside a card labels the box it is in. The base scale (h3 at
+ * 25px) is editorial and swamps the step heading above it, so an unclassed one
+ * is brought down; anything carrying its own class keeps the size that class
+ * chose.
+ */
+.card h3:not([class]), .card h4:not([class]) { margin: 0; font-size: 15px; }
+
+.elev-md { box-shadow: var(--shadow-md); }
+.elev-lg { box-shadow: var(--shadow-lg); }
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: calc(var(--radius-md) * 0.75);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+
+.tag-accent { background: var(--color-accent-800); color: var(--color-accent-100); }
+.tag-accent-2 { background: var(--color-accent-2-800); color: var(--color-accent-2-100); }
+.tag-neutral { background: var(--color-neutral-800); color: var(--color-neutral-100); }
+.tag-outline { border: 1px solid var(--color-accent); color: var(--color-accent); }
+
+.nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) 0;
+}
+
+.nav-brand {
+  margin-right: auto;
+  font: var(--font-heading-weight) 18px/1.2 var(--font-heading);
+}
+
+.nav a { color: inherit; text-decoration: none; font-size: 14px; }
+.nav a:hover, .nav a[aria-current="page"] { color: var(--color-accent); }
+
+/* ══ tables ══════════════════════════════════════════════════════════════ */
+
+.table { width: 100%; border-collapse: collapse; font-size: 14px; }
+
+.table th {
+  padding: var(--space-2);
+  border-bottom: 1px solid transparent;
+  text-align: left;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--color-text) 60%, transparent);
+}
+
+.table td { padding: var(--space-2); border-bottom: 1px solid transparent; }
+
+/* Row rules as row-level strips, so the end-fade spans the row not the cell. */
+.table thead tr {
+  background: linear-gradient(to right,
+    transparent, var(--color-divider) 48px,
+    var(--color-divider) calc(100% - 48px), transparent) no-repeat bottom / 100% 1px;
+}
+
+.table tbody tr {
+  background: linear-gradient(to right,
+    transparent, color-mix(in srgb, var(--color-text) 8%, transparent) 48px,
+    color-mix(in srgb, var(--color-text) 8%, transparent) calc(100% - 48px),
+    transparent) no-repeat bottom / 100% 1px;
+}
+
+/* ══ page scaffold ═══════════════════════════════════════════════════════
+ *
+ * From here down the classes carry what the design file wrote as style
+ * attributes. The names follow the design's own (`hv-` for the pieces it
+ * named); the values are its values.
+ */
+
+.shell {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 0 clamp(16px, 4vw, 48px) 64px;
+}
+
+.page-header { padding: 40px 0 28px; }
+
+.page-header-split {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+
+/* The kicker and its 44px accent mark. The mark is solid: short accent rules
+ * do not fade, only freestanding ones do. */
+.eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+
+.eyebrow::before {
+  content: "";
+  display: block;
+  width: 44px;
+  height: 1px;
+  background: var(--color-accent);
+}
+
+.page-title { margin: 10px 0 6px; font-size: clamp(30px, 4vw, 42px); }
+.page-title-sm { margin: 10px 0 6px; font-size: clamp(26px, 3.5vw, 36px); overflow-wrap: anywhere; }
+
+.page-lead {
+  margin: 0;
+  max-width: 58ch;
+  color: color-mix(in srgb, var(--color-text) 65%, transparent);
+}
+
+.section-title { margin: 4px 0 0; font-size: 20px; }
+.section-head { display: flex; justify-content: space-between; align-items: end; gap: 12px; flex-wrap: wrap; }
+.section-note { font-size: 12px; color: color-mix(in srgb, var(--color-text) 50%, transparent); }
+
+/* A rule that fades at both ends, used as a box's own top edge. */
+.rule-top {
+  padding-top: 16px;
+  background: linear-gradient(to right,
+    transparent, var(--color-divider) 48px,
+    var(--color-divider) calc(100% - 48px), transparent) no-repeat top / 100% 1px;
+}
+
+.stack { display: grid; gap: 10px; }
+.row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.tag-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.num { font-variant-numeric: tabular-nums; }
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ══ nav: theme switch and avatar ════════════════════════════════════════ */
+
+.hv-theme {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--color-text) 14%, transparent);
+  border-radius: var(--radius-md);
+  font-size: 12px;
+}
+
+.hv-theme button {
   display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 6px 16px;
-  margin: 0 0 16px;
+  place-items: center;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  color: color-mix(in srgb, var(--color-text) 55%, transparent);
+  cursor: pointer;
+}
+
+.hv-theme button + button { border-left: 1px solid color-mix(in srgb, var(--color-text) 14%, transparent); }
+.hv-theme button:hover { color: var(--color-text); }
+.hv-theme button[aria-pressed="true"] { color: var(--color-accent); box-shadow: inset 0 0 0 1px var(--color-accent); }
+
+.hv-account { position: relative; margin-left: 4px; }
+
+.hv-account-trigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.hv-account-name { font-size: 13px; opacity: 0.6; }
+
+.hv-avatar {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: 50%;
+  outline: 1px solid color-mix(in srgb, var(--color-text) 14%, transparent);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.hv-avatar img { width: 100%; height: 100%; object-fit: cover; }
+
+.hv-account-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 10px);
+  z-index: 20;
+  width: 280px;
+  padding: 16px;
+  gap: 14px;
+}
+
+.hv-swatch-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+
+.hv-swatch {
+  aspect-ratio: 1;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.hv-swatch[aria-pressed="true"] { border-color: var(--color-text); }
+
+[data-tone="blurple"] { background: var(--color-accent); }
+[data-tone="indigo"] { background: var(--color-accent-900); }
+[data-tone="slate"] { background: var(--color-neutral-700); }
+[data-tone="graphite"] { background: var(--color-neutral-900); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-text) 30%, transparent); }
+[data-tone="lilac"] { background: var(--color-accent-300); }
+[data-tone="mist"] { background: color-mix(in srgb, var(--color-text) 20%, transparent); }
+
+/* ══ the step rail ═══════════════════════════════════════════════════════ */
+
+.steps {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  margin: 0 0 32px;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; }
+
+.hv-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hv-step[disabled] { opacity: 0.4; cursor: default; }
+
+.hv-step .n {
+  padding-bottom: 1px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  color: color-mix(in srgb, var(--color-text) 40%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-text) 40%, transparent);
+}
+
+.hv-step[data-on="true"] .n { color: var(--color-accent); border-bottom-color: var(--color-accent); }
+.hv-step .label { font-size: 13px; white-space: nowrap; }
+
+.step-line {
+  flex: 1;
+  height: 1px;
+  margin: 0 16px;
+  background: linear-gradient(to right,
+    transparent, var(--color-divider) 24px,
+    var(--color-divider) calc(100% - 24px), transparent);
+}
+
+/* ══ pickers: modes, routes, platforms ═══════════════════════════════════ */
+
+.hv-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--color-text) 14%, transparent);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hv-pick:hover { border-color: var(--color-accent-600); }
+.hv-pick[aria-pressed="true"] { border-color: var(--color-accent); }
+
+.hv-pick .code {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+
+.hv-pick .title { font-size: 16px; font-weight: 500; }
+.hv-pick .desc { font-size: 12px; line-height: 1.5; color: color-mix(in srgb, var(--color-text) 65%, transparent); }
+
+.mode-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.route-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.platform-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+
+/* The flatter variant: routes and platforms sit on the card, not on a well. */
+.hv-pick-flat { gap: 2px; padding: 12px 14px; background: transparent; }
+.hv-pick-flat:hover { background: color-mix(in srgb, var(--color-text) 5%, transparent); }
+.hv-pick-flat strong { font-size: 14px; font-weight: 500; }
+.hv-pick-flat .sub { font-size: 11px; color: var(--color-accent); }
+.hv-pick-flat small { font-size: 12px; color: color-mix(in srgb, var(--color-text) 60%, transparent); }
+.hv-pick-flat .name { display: flex; gap: 6px; align-items: center; font-size: 14px; font-weight: 500; }
+
+.route-explain { margin: 0; font-size: 12px; color: color-mix(in srgb, var(--color-text) 60%, transparent); }
+
+/* ══ upload ══════════════════════════════════════════════════════════════ */
+
+.drop {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 36px 28px;
+  border: 1px dashed color-mix(in srgb, var(--color-text) 25%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-accent) 4%, transparent);
+  cursor: pointer;
+}
+
+.drop:hover, .drop.dragging {
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+}
+
+.drop:focus-within { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.drop .icon { color: var(--color-accent); }
+.drop .lead { font-size: 16px; }
+.drop .lead em { font-style: normal; color: var(--color-accent); }
+.drop .limits { font-size: 12px; color: color-mix(in srgb, var(--color-text) 55%, transparent); }
+
+/*
+ * Visually hidden but focusable, so the zone works from the keyboard.
+ * `display: none` would take it out of the tab order.
+ */
+.file-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+/* ══ rules-as-rows ═══════════════════════════════════════════════════════
+ *
+ * Lists are rules rather than boxes, so twenty rows still read as one panel.
+ * The rule is a background on the row, which lets it fade at both ends.
+ */
+
+.rows { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+
+.row-rule {
+  background: linear-gradient(to right,
+    transparent, color-mix(in srgb, var(--color-text) 8%, transparent) 48px,
+    color-mix(in srgb, var(--color-text) 8%, transparent) calc(100% - 48px),
+    transparent) no-repeat bottom / 100% 1px;
+}
+
+.file-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  gap: 16px;
+  align-items: center;
+  padding: 10px 0;
   font-size: 13px;
 }
 
-.facts dt { color: var(--text-dim); }
-.facts dd { margin: 0; }
-.facts code { font-size: 12px; word-break: break-all; }
+.job-row { display: grid; grid-template-columns: 1fr auto auto; gap: 16px; align-items: center; padding: 10px 0; font-size: 13px; }
 
-/* Sits under a block that already has bottom margin of its own. */
-.notice.footnote { margin: 14px 0 0; }
+/* A recent-jobs row: the whole thing is the link to the job. */
+.hv-row-button {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto auto;
+  gap: 16px;
+  align-items: center;
+  width: 100%;
+  padding: 10px 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
 
-/* --- a batch of uploads ---------------------------------------------------
- *
- * A list, because that is what it is: the cards are one file each and their
- * order is the order they were chosen in. Rules rather than boxes, so twenty
- * of them still read as one panel.
- */
+.hv-row-button:hover { background-color: color-mix(in srgb, var(--color-text) 4%, transparent); }
+.hv-row-button .chev { color: var(--color-accent); font-size: 14px; }
+.hv-row[data-expired="true"] .hv-row-button > span:not(.tag) { opacity: 0.55; }
 
-.batch { list-style: none; margin: 0; padding: 0; }
+.hv-row-expired {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 4px 12px;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--color-text) 55%, transparent);
+}
 
-.batch-item { padding: 10px 0; border-top: 1px solid var(--border); }
+/* A batch of uploads: one row per file, in the order they were chosen. */
+.batch { margin: 0; padding: 0; list-style: none; }
+/* The rule belongs to the row, so it fades at both ends like every other. */
+.batch-item {
+  padding: 10px 0;
+  background: linear-gradient(to right,
+    transparent, color-mix(in srgb, var(--color-text) 8%, transparent) 48px,
+    color-mix(in srgb, var(--color-text) 8%, transparent) calc(100% - 48px),
+    transparent) no-repeat bottom / 100% 1px;
+}
 
-.batch-item:first-child { border-top: 0; padding-top: 0; }
+.batch-item:last-child { background: none; }
 
 .batch-name {
   display: flex;
@@ -320,232 +838,368 @@ progress.bar::-moz-progress-bar { background: var(--accent); border-radius: 4px;
 }
 
 .batch-item code { font-size: 12px; overflow-wrap: anywhere; }
-
 /* Tighter than a standalone one: it sits inside a row, not between sections. */
 .batch-item .error { margin: 4px 0 0; }
-.batch-item .actions { margin-top: 8px; }
+.batch-item .row-actions { margin-top: 8px; }
 
-/* --- the schema-driven config form --------------------------------------- */
+/* ══ home: the stat strip ════════════════════════════════════════════════ */
 
-.config-group {
-  margin-top: 16px;
-  padding: 16px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
+.stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 24px; }
+.stat-value { font-size: 26px; font-variant-numeric: tabular-nums; }
+.stat-sub { font-size: 12px; color: color-mix(in srgb, var(--color-text) 55%, transparent); }
+.admin-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
 
-.config-group > h3 { margin: 0 0 12px; font-size: 15px; }
+/* ══ configuration ═══════════════════════════════════════════════════════ */
 
-/* An advanced group is a <details>; the marker is the browser's own. */
-.config-group > summary {
-  font-size: 15px;
-  font-weight: 600;
-  cursor: pointer;
-}
+.config-split { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.config-controls { display: grid; gap: 14px; align-content: start; }
+.field-hint { margin: 6px 0 0; font-size: 12px; color: color-mix(in srgb, var(--color-text) 55%, transparent); }
 
-.config-group > summary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
-
-details.config-group[open] > summary { margin-bottom: 12px; }
-
-.config-fields {
+.preset-box {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 4px 20px;
-  align-items: start;
-}
-
-.field .value { color: var(--text-dim); font-weight: 400; }
-
-.field input[type="range"] { width: 100%; accent-color: var(--accent); }
-.field input[type="checkbox"], .field input[type="radio"] { accent-color: var(--accent); }
-
-/* A toggle reads as one thing: the box and its wording share a label. */
-.toggle-field label {
-  display: flex;
-  align-items: center;
   gap: 8px;
-  margin-bottom: 5px;
-  color: var(--text);
-  font-size: 14px;
-  cursor: pointer;
+  align-content: start;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
 }
 
-.choice-field {
-  margin: 0 0 14px;
-  padding: 0;
-  border: 0;
+.preset-label {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--color-text) 55%, transparent);
 }
 
-.choice-field legend {
-  padding: 0;
-  margin-bottom: 5px;
-  font-size: 13px;
-  color: var(--text-dim);
-}
-
-.choices { display: flex; flex-wrap: wrap; gap: 6px 14px; }
-
-.choice {
+/* Half-fading rule: solid at the label, gone by the value. */
+.preset-row {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 14px;
-  cursor: pointer;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  font-size: 13px;
+  background: linear-gradient(to right,
+    color-mix(in srgb, var(--color-text) 8%, transparent), transparent)
+    no-repeat bottom / 100% 1px;
 }
+
+.preset-row .k { opacity: 0.7; }
+.preset-row .v { text-align: right; }
+.preset-eta { display: flex; justify-content: space-between; padding-top: 6px; font-size: 13px; }
+.preset-eta .v { font-variant-numeric: tabular-nums; color: var(--color-accent-300); }
 
 /*
- * The picker is a set of buttons rather than cards, so the .module rules need
- * the button chrome removed and a pressed state added.
+ * A schema group. The plain kind is a labelled block; the advanced kind is a
+ * <details>, because disclosure is what it is and the browser already keeps it
+ * open across a re-render without this app tracking anything.
  */
-button.module {
-  display: block;
-  width: 100%;
-  text-align: left;
-  font: inherit;
-  color: inherit;
+.config-group { display: grid; gap: 10px; }
+
+/*
+ * A group's title labels a handful of controls; at the base h3 size it
+ * outweighs the step heading above it and reads as a new section.
+ */
+.config-group > h3 { margin: 0; font-size: 15px; }
+
+.config-group > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  padding: var(--space-2) var(--space-1);
+  border-radius: var(--radius-md);
+  color: var(--color-accent);
+  font: var(--font-heading-weight) 14px/1.2 var(--font-heading);
   cursor: pointer;
 }
 
-button.module.selected {
-  border-color: var(--accent);
-  background: var(--surface-raised);
+.config-group > summary:hover { background: color-mix(in srgb, var(--color-accent) 10%, transparent); }
+.config-group > summary:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+
+/* The current value, read beside its own label rather than under the slider. */
+.field .value { font-variant-numeric: tabular-nums; color: var(--color-text); }
+
+.adv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; padding: 12px 0 4px; }
+.guard-list { display: grid; gap: 6px; padding-top: 8px; }
+
+.guard {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  align-items: start;
+  padding: 4px 0;
+  font-size: 13px;
+  cursor: pointer;
 }
 
-button.module:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+.guard input { margin: 3px 0 0; }
+.guard .hint { display: block; font-size: 12px; color: color-mix(in srgb, var(--color-text) 55%, transparent); }
+
+/* ══ processing ══════════════════════════════════════════════════════════ */
+
+.bar-track {
+  height: 2px;
+  overflow: hidden;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--color-text) 12%, transparent);
 }
+
+.hv-bar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  background: transparent;
+}
+
+.hv-bar::-webkit-progress-bar { background: transparent; }
+.hv-bar::-webkit-progress-value { background: var(--color-accent); transition: width 0.3s; }
+.hv-bar::-moz-progress-bar { background: var(--color-accent); }
+.hv-bar[data-failed="true"]::-webkit-progress-value { background: color-mix(in srgb, var(--color-accent) 45%, transparent); }
+.hv-bar[data-failed="true"]::-moz-progress-bar { background: color-mix(in srgb, var(--color-accent) 45%, transparent); }
+
+/*
+ * The upload's own bar. Taller than the job bar above because it is the only
+ * thing on screen while it runs, and it keeps a track of its own so an
+ * indeterminate one — the validation wait, which has no measurable length —
+ * still reads as a bar rather than as nothing.
+ */
+.bar {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin: 4px 0 8px;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--color-text) 12%, transparent);
+  color: var(--color-accent);
+}
+
+.bar::-webkit-progress-bar { background: color-mix(in srgb, var(--color-text) 12%, transparent); border-radius: 4px; }
+.bar::-webkit-progress-value { background: var(--color-accent); border-radius: 4px; }
+.bar::-moz-progress-bar { background: var(--color-accent); border-radius: 4px; }
+
+.progress-meta { display: flex; justify-content: space-between; font-size: 13px; }
+.progress-meta .stage { color: color-mix(in srgb, var(--color-text) 60%, transparent); }
+
+.alert {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 45%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-accent-900) 60%, transparent);
+}
+
+.alert strong { font-weight: 500; }
+.alert p { margin: 0; font-size: 13px; color: color-mix(in srgb, var(--color-text) 75%, transparent); }
+
+/* A refusal the user has to read keeps the danger token the app already had,
+ * rather than the design's accent-toned notice. */
+.alert-danger {
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+
+/* ══ the comparison ══════════════════════════════════════════════════════ */
+
+.panel-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.hv-panel { display: grid; gap: 12px; align-content: start; }
+.hv-panel h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; }
+.hv-panel .mark { display: inline-block; width: 20px; height: 1px; background: color-mix(in srgb, var(--color-text) 50%, transparent); }
+.hv-panel .v { color: color-mix(in srgb, var(--color-text) 50%, transparent); font-variant-numeric: tabular-nums; }
+.hv-panel[data-side="after"] .mark { background: var(--color-accent); }
+.hv-panel[data-side="after"] .v { color: var(--color-accent-300); }
+
+.hv-frame {
+  display: grid;
+  place-items: center;
+  gap: 6px;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-md);
+  background: linear-gradient(160deg, var(--color-neutral-900), var(--color-bg));
+  font-size: 12px;
+  color: color-mix(in srgb, var(--color-text) 40%, transparent);
+}
+
+.hv-frame img, .hv-frame video { width: 100%; height: 100%; object-fit: contain; border-radius: var(--radius-md); }
+
+/*
+ * A checkerboard behind the media, because the point of the comparison is a
+ * difference measured in a few values per channel — against a flat panel a
+ * light image reads as "brighter" rather than "changed".
+ */
+.preview {
+  background:
+    repeating-conic-gradient(
+        color-mix(in srgb, var(--color-text) 8%, transparent) 0% 25%,
+        transparent 0% 50%)
+      50% / 16px 16px;
+}
+
+.hv-frame[data-expired="true"] {
+  background:
+    repeating-linear-gradient(135deg,
+      color-mix(in srgb, var(--color-text) 5%, transparent) 0 8px,
+      transparent 8px 16px),
+    var(--color-bg);
+  outline: 1px dashed color-mix(in srgb, var(--color-text) 20%, transparent);
+  outline-offset: -1px;
+}
+
+.metric-label {
+  margin-bottom: 6px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--color-text) 55%, transparent);
+}
+
+.metric-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 12px;
+  padding: 5px 0;
+  font-size: 13px;
+  background: linear-gradient(to right,
+    color-mix(in srgb, var(--color-text) 8%, transparent), transparent)
+    no-repeat bottom / 100% 1px;
+}
+
+.export-bar { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
+.export-bar .field { min-width: 260px; }
+
+/* ══ timeline ════════════════════════════════════════════════════════════ */
+
+.timeline { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.timeline li { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: start; padding: 10px 0; font-size: 13px; }
+.timeline .when { font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--color-text) 50%, transparent); }
+.timeline .detail { display: block; font-size: 12px; color: color-mix(in srgb, var(--color-text) 55%, transparent); }
+
+.hv-dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-text) 25%, transparent);
+}
+
+.hv-dot[data-state="done"] { background: var(--color-accent); }
+.hv-dot[data-state="failed"] { background: transparent; box-shadow: inset 0 0 0 2px var(--color-accent); }
+
+/* ══ footer ══════════════════════════════════════════════════════════════ */
+
+.site-footer {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 24px;
+  align-items: start;
+  margin-top: 56px;
+  padding-top: 24px;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--color-text) 45%, transparent);
+  background: linear-gradient(to right,
+    transparent, var(--color-divider) 48px,
+    var(--color-divider) calc(100% - 48px), transparent) no-repeat top / 100% 1px;
+}
+
+.site-footer a { color: inherit; text-decoration: none; }
+.site-footer a:hover { color: var(--color-accent); }
+.site-footer .brand { font-size: 14px; color: var(--color-text); }
+.site-footer .blurb { max-width: 52ch; }
+.site-footer .links { display: flex; gap: 20px; flex-wrap: wrap; }
+
+/* ══ narrow screens ══════════════════════════════════════════════════════
+ *
+ * The design is drawn at one width. These are the reflows it implies: the
+ * multi-column grids collapse, and the step rail scrolls rather than
+ * crushing five labels into a phone.
+ */
+
+@media (max-width: 860px) {
+  .config-split, .panel-grid, .admin-grid { grid-template-columns: 1fr; }
+  .platform-grid { grid-template-columns: repeat(2, 1fr); }
+  .stat-grid { grid-template-columns: 1fr; }
+  .hv-row-button { grid-template-columns: 1fr auto; gap: 8px; }
+  .hv-row-button .when, .hv-row-button .chev { display: none; }
+  .site-footer { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 620px) {
+  .steps { overflow-x: auto; margin-inline: calc(clamp(16px, 4vw, 48px) * -1); padding-inline: clamp(16px, 4vw, 48px); }
+  .step-line { min-width: 24px; margin: 0 8px; }
+  .route-grid, .platform-grid { grid-template-columns: 1fr; }
+  .export-bar .field { min-width: 0; width: 100%; }
+}
+
+/* ══ auth and shared small parts ═════════════════════════════════════════
+ *
+ * The sign-in and desktop-pairing screens are not in the redesign — they are
+ * a centred card each, and they keep that shape. They are here rather than
+ * inline so a native client's pairing page does not shift when the app's
+ * chrome moves.
+ */
+
+.centered { display: grid; place-items: center; min-height: 100dvh; padding: 24px; }
+.auth-card { width: 100%; max-width: 380px; padding: 28px; }
+.auth-card h1 { margin: 0 0 4px; font-size: 20px; letter-spacing: -0.01em; }
+.subtitle { margin: 0 0 20px; font-size: 13px; color: color-mix(in srgb, var(--color-text) 55%, transparent); }
+
+.notice { margin: 0 0 14px; font-size: 13px; color: color-mix(in srgb, var(--color-text) 55%, transparent); }
+.notice.small { margin: 0; font-size: 12px; }
+.notice.footnote { margin: 14px 0 0; }
+
+/*
+ * role="alert" so a screen reader announces a failed sign-in; a colour change
+ * alone would be silent.
+ */
+.error {
+  margin: 0 0 14px;
+  padding: 9px 11px;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  margin: 0 0 16px;
+  font-size: 13px;
+}
+
+.facts dt { color: color-mix(in srgb, var(--color-text) 55%, transparent); }
+.facts dd { margin: 0; }
+.facts code { font-size: 12px; word-break: break-all; }
 
 .reasons {
   margin: 0;
   padding-left: 18px;
-  color: var(--text-dim);
   font-size: 13px;
+  color: color-mix(in srgb, var(--color-text) 55%, transparent);
 }
 
-/* --- where the job will run -----------------------------------------------
- *
- * A route is a sentence and its working, so it needs a line and a list; the
- * boxes both of them sit in already exist.
+/*
+ * A refusal's own sentence. It carries the muted tone everywhere else, and
+ * inside an error box it has to take the box's colour instead — otherwise the
+ * one line that says what went wrong is the quietest thing in it.
  */
-
-.route { margin: 0 0 6px; }
-
-/* Inside a refusal the reasons are the refusal, not an aside next to it. */
-.error .reasons { margin-top: 6px; color: inherit; }
+.error .route-explain { margin: 0 0 4px; color: inherit; font-size: 13px; }
 
 /* The client's own declaration, quieter than a group title: the reasons above
  * it are the part anyone acts on. */
-details.capabilities { margin-top: 12px; }
-details.capabilities > summary { color: var(--text-dim); font-size: 13px; cursor: pointer; }
-details.capabilities[open] > summary { margin-bottom: 8px; }
+.capabilities { margin-top: 12px; }
+.capabilities > summary { font-size: 13px; color: color-mix(in srgb, var(--color-text) 55%, transparent); cursor: pointer; }
+.capabilities[open] > summary { margin-bottom: 8px; }
+.capabilities > summary:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+.capabilities .facts { margin: 0; }
 
-details.capabilities > summary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
-
-details.capabilities .facts { margin: 0; }
-
-/* --- watching a job ------------------------------------------------------ */
-
-.comparison {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 16px;
-}
-
-.comparison figure { margin: 0; }
-
-.comparison figcaption {
-  margin-bottom: 6px;
-  color: var(--text-dim);
-  font-size: 13px;
-}
-
-/*
- * A checkerboard behind the media, because the point of the comparison is a
- * difference measured in a few values per channel — against a flat dark panel
- * a light image reads as "brighter" rather than "changed".
- */
-.preview {
-  display: block;
-  width: 100%;
-  height: auto;
-  max-height: 60vh;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background:
-    repeating-conic-gradient(var(--surface-raised) 0% 25%, var(--surface) 0% 50%)
-      50% / 16px 16px;
-}
-
-/*
- * The download is an anchor, not a button: it is a navigation the browser
- * follows to the bucket. It has to look like the button beside it.
- */
-.button-link {
-  display: inline-block;
-  padding: 10px 20px;
-  background: var(--accent);
-  color: var(--accent-text);
-  border-radius: 7px;
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.button-link:hover { text-decoration: none; }
-
-/* --- the operator panel -------------------------------------------------- */
-
-table.grid {
-  width: 100%;
-  margin: 12px 0;
-  border-collapse: collapse;
-  font-size: 13px;
-  /* Wide tables scroll inside their own box rather than the page. */
-  display: block;
-  overflow-x: auto;
-}
-
-table.grid th,
-table.grid td {
-  padding: 6px 10px;
-  text-align: left;
-  border-bottom: 1px solid var(--border);
-  white-space: nowrap;
-  vertical-align: top;
-}
-
-table.grid th { color: var(--text-dim); font-weight: 500; }
-table.grid tr:last-child td { border-bottom: 0; }
-
-.tag {
-  margin-left: 8px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--accent);
-  color: var(--accent-text);
-  font-size: 11px;
-}
-
-/* The module checkboxes in a table cell need to wrap rather than stretch it. */
-table.grid .choices { white-space: normal; max-width: 380px; }
-
-/*
- * The desktop authorize screen. Its own small set, because it is the one page
- * a native client depends on and it should not shift when the app's chrome does.
- */
-.eyebrow {
-  margin: 0 0 6px;
-  color: var(--text-dim);
-  font-size: 11px;
-  letter-spacing: 0.12em;
-}
-
-.card .facts { margin: 16px 0; }
-.card .facts code { word-break: break-all; }
+/* Inside a refusal the reasons are the refusal, not an aside beside it. */
+.error .reasons { margin-top: 6px; color: inherit; }

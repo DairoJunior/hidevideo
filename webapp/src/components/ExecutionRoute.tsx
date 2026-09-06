@@ -24,10 +24,25 @@ import type { RouteRecommendation } from "@/hooks/useRouteRecommendation";
  * them. `auto` first because it is the default the server applies and the only
  * one nobody has to reason about.
  */
-const CHOICES: { value: RequestedRoute; label: string }[] = [
-  { value: "auto", label: "Automático" },
-  { value: "local", label: "Este computador" },
-  { value: "cloud", label: "Nuvem" },
+const CHOICES: { value: RequestedRoute; label: string; sub: string; hint: string }[] = [
+  {
+    value: "auto",
+    label: "Automático",
+    sub: "Recomendado",
+    hint: "Escolhe a opção mais estável e rápida.",
+  },
+  {
+    value: "local",
+    label: "Este computador",
+    sub: "Mais privado",
+    hint: "Evita o envio quando o módulo é compatível.",
+  },
+  {
+    value: "cloud",
+    label: "Nuvem",
+    sub: "GPU dedicada",
+    hint: "Usa a fila segura e os workers dedicados.",
+  },
 ];
 
 /**
@@ -72,38 +87,35 @@ export function ExecutionRoute({
   const { decision, refusal, loading, error } = recommendation;
 
   return (
-    <section className="config-group">
-      <h3>Execução</h3>
+    <section className="config-group rule-top">
+      <div>
+        <div className="card-kicker">Desempenho e privacidade</div>
+        <h3 className="section-title">Onde processar este arquivo?</h3>
+      </div>
 
-      <fieldset className="field choice-field">
-        <legend>Onde executar</legend>
-        {/*
-          Radios, like every other single-valued choice here. All three stay
-          selectable: the legacy screen disabled "este computador" as soon as a
-          decision said local was unsupported, which hid the reasons — the
-          person was left with a control they could not use and no sentence
-          explaining it. Choosing it now produces the refusal, which is the
-          information they were missing.
-        */}
-        <div className="choices">
-          {CHOICES.map((choice) => (
-            <label className="choice" key={choice.value}>
-              <input
-                type="radio"
-                name="execution-route"
-                value={choice.value}
-                checked={requested === choice.value}
-                disabled={disabled}
-                onChange={() => onSelect(choice.value)}
-              />
-              <span>{choice.label}</span>
-            </label>
-          ))}
-        </div>
-        <p className="notice small">
-          No automático, a política escolhe onde o trabalho cabe.
-        </p>
-      </fieldset>
+      {/*
+        All three stay selectable. The legacy screen disabled "este computador"
+        as soon as a decision said local was unsupported, which hid the reasons
+        — the person was left with a control they could not use and no sentence
+        explaining it. Choosing it now produces the refusal, which is the
+        information they were missing.
+      */}
+      <div className="route-grid" role="group" aria-label="Onde processar este arquivo?">
+        {CHOICES.map((choice) => (
+          <button
+            key={choice.value}
+            type="button"
+            className="hv-pick hv-pick-flat"
+            aria-pressed={requested === choice.value}
+            disabled={disabled}
+            onClick={() => onSelect(choice.value)}
+          >
+            <strong>{choice.label}</strong>
+            <span className="sub">{choice.sub}</span>
+            <small>{choice.hint}</small>
+          </button>
+        ))}
+      </div>
 
       {/*
         One live region for whichever state the answer lands in. Two — one per
@@ -111,10 +123,10 @@ export function ExecutionRoute({
         a screen reader would hear the wait and the answer as unrelated events.
       */}
       <div role="status">
-        {loading && <p className="notice">Analisando recursos e disponibilidade…</p>}
+        {loading && <p className="route-explain">Analisando recursos e disponibilidade…</p>}
         {!loading && decision !== null && refusal === null && (
           <>
-            <p className="route">
+            <p className="route-explain">
               Este trabalho vai rodar em: <strong>{describeRoute(decision.selected_route)}</strong>
             </p>
             {/*
@@ -157,7 +169,7 @@ export function ExecutionRoute({
 export function RouteRefusal({ conflict }: { conflict: RouteConflict }) {
   return (
     <div className="error" role="alert">
-      <p className="route">{conflict.message}</p>
+      <p className="route-explain">{conflict.message}</p>
       {conflict.decision.reasons.length > 0 && (
         <ul className="reasons">
           {conflict.decision.reasons.map((reason) => (

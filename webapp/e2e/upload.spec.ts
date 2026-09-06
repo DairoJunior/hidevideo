@@ -34,7 +34,7 @@ test("a dropped file is taken by the drop zone", async ({ page }) => {
     transfer.items.add(new File([new Uint8Array(1024)], "arrastado.mp4", { type: "video/mp4" }));
     return transfer;
   });
-  await page.locator(".dropzone").dispatchEvent("drop", { dataTransfer: dropped });
+  await page.locator(".drop").dispatchEvent("drop", { dataTransfer: dropped });
 
   await expect(page.getByText("arrastado.mp4")).toBeVisible();
 });

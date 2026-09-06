@@ -14,6 +14,7 @@ import {
   type User,
 } from "@/lib/api";
 import { useSession } from "@/lib/session";
+import { AppShell } from "@/components/AppShell";
 
 /**
  * The operator panel: the queue, the model releases, and the accounts.
@@ -116,17 +117,15 @@ function AdminPanel() {
   }
 
   return (
-    <>
-      <header className="appbar">
-        <strong>HideVideo</strong>
-        <span className="who">{user?.username} · admin</span>
-        <button className="link" type="button" onClick={() => router.push("/")}>
-          Voltar
-        </button>
+    <AppShell>
+      <header className="page-header">
+        <p className="eyebrow">Administração</p>
+        <h1 className="page-title">Painel Admin</h1>
+        <p className="page-lead">
+          Contas, módulos liberados por perfil e saúde dos workers. Só administradores
+          veem esta página.
+        </p>
       </header>
-
-      <main className="page">
-        <h2>Administração</h2>
 
         {error !== null && (
           <p className="error" role="alert">
@@ -150,8 +149,7 @@ function AdminPanel() {
           onCreate={(input) => act(() => api.createUser(input))}
         />
         <LegacySection />
-      </main>
-    </>
+    </AppShell>
   );
 }
 
@@ -159,7 +157,7 @@ function QueueSection({ queue }: { queue: QueueStatus | null }) {
   if (queue === null) return <p className="notice">Carregando a fila…</p>;
 
   return (
-    <section className="panel">
+    <section className="card elev-sm">
       <h3>Fila</h3>
       <dl className="facts">
         <dt>Aguardando distribuição</dt>
@@ -177,7 +175,7 @@ function QueueSection({ queue }: { queue: QueueStatus | null }) {
       </dl>
 
       {queue.pools.length > 0 && (
-        <table className="grid">
+        <table className="table">
           <thead>
             <tr>
               <th>Pool</th>
@@ -200,7 +198,7 @@ function QueueSection({ queue }: { queue: QueueStatus | null }) {
       )}
 
       {queue.active.length > 0 && (
-        <table className="grid">
+        <table className="table">
           <thead>
             <tr>
               <th>Trabalho</th>
@@ -245,7 +243,7 @@ function ReleaseSection({
   if (models === null) return <p className="notice">Carregando as releases…</p>;
 
   return (
-    <section className="panel">
+    <section className="card elev-sm">
       <h3>Releases de modelo</h3>
 
       {!twoFactorEnabled && (
@@ -260,7 +258,7 @@ function ReleaseSection({
       {models.releases.length === 0 ? (
         <p className="notice">Nenhuma release registrada.</p>
       ) : (
-        <table className="grid">
+        <table className="table">
           <thead>
             <tr>
               <th>Release</th>
@@ -284,7 +282,7 @@ function ReleaseSection({
                   {!release.active && (
                     <>
                       <button
-                        className="link"
+                        className="btn btn-ghost"
                         type="button"
                         disabled={busy || !twoFactorEnabled}
                         onClick={() => onChange("promote", release)}
@@ -292,7 +290,7 @@ function ReleaseSection({
                         Promover
                       </button>{" "}
                       <button
-                        className="link"
+                        className="btn btn-ghost"
                         type="button"
                         disabled={busy || !twoFactorEnabled}
                         onClick={() => onChange("rollback", release)}
@@ -311,7 +309,7 @@ function ReleaseSection({
       {models.workers.length > 0 && (
         <>
           <h3>Modelos por worker</h3>
-          <table className="grid">
+          <table className="table">
             <thead>
               <tr>
                 <th>Worker</th>
@@ -380,9 +378,9 @@ function AccountsSection({
   if (accounts === null) return <p className="notice">Carregando as contas…</p>;
 
   return (
-    <section className="panel">
+    <section className="card elev-sm">
       <h3>Contas</h3>
-      <table className="grid">
+      <table className="table">
         <thead>
           <tr>
             <th>Usuário</th>
@@ -403,11 +401,11 @@ function AccountsSection({
                   // An admin's grants are always complete whatever is stored,
                   // so offering checkboxes here would be offering a control
                   // that does nothing.
-                  <span className="notice small">todos</span>
+                  <span className="field-hint">todos</span>
                 ) : (
-                  <div className="choices">
+                  <div className="tag-row">
                     {MODULES.map((module) => (
-                      <label className="choice" key={module}>
+                      <label className="check" key={module}>
                         <input
                           type="checkbox"
                           checked={account.allowed_modules.includes(module)}
@@ -433,7 +431,7 @@ function AccountsSection({
                 */}
                 {account.id !== currentUserId && (
                   <button
-                    className="link"
+                    className="btn btn-ghost"
                     type="button"
                     disabled={busy}
                     onClick={() => {
@@ -450,7 +448,7 @@ function AccountsSection({
       </table>
 
       <h3>Nova conta</h3>
-      <div className="config-fields">
+      <div className="adv-grid">
         <div className="field">
           <label htmlFor="new-username">Usuário</label>
           <input
@@ -472,11 +470,11 @@ function AccountsSection({
             onChange={(event) => setPassword(event.target.value)}
           />
         </div>
-        <fieldset className="field choice-field">
+        <fieldset className="field">
           <legend>Papel</legend>
-          <div className="choices">
+          <div className="tag-row">
             {(["user", "admin"] as const).map((option) => (
-              <label className="choice" key={option}>
+              <label className="check" key={option}>
                 <input
                   type="radio"
                   name="new-role"
@@ -490,9 +488,9 @@ function AccountsSection({
           </div>
         </fieldset>
       </div>
-      <div className="actions">
+      <div className="row-actions">
         <button
-          className="primary"
+          className="btn btn-primary"
           type="button"
           disabled={busy || username === "" || password === ""}
           onClick={() => {
@@ -527,7 +525,7 @@ function AccountsSection({
  */
 function LegacySection() {
   return (
-    <section className="panel">
+    <section className="card elev-sm">
       <h3>Interface antiga</h3>
       <p className="notice">
         A interface anterior continua publicada em <code>/legacy/</code> para comparação e como
@@ -535,7 +533,7 @@ function LegacySection() {
         existem: com a flag desligada neste ambiente, o endereço responde 404 — inclusive para um
         administrador.
       </p>
-      <div className="actions">
+      <div className="row-actions">
         {/*
           An anchor, not `router.push`: /legacy/ is another application and is
           not part of this export, so the client router would resolve it inside
@@ -547,7 +545,7 @@ function LegacySection() {
           let it reach back through `window.opener` and drive this window.
         */}
         <a
-          className="secondary button-link"
+          className="btn btn-secondary"
           href="/legacy/"
           target="_blank"
           rel="noopener"

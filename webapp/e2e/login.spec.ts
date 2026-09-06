@@ -25,7 +25,7 @@ test("a correct password without a second factor signs in and leaves the form", 
   await page.getByLabel("Senha").fill("uma-senha-correta");
   await page.getByRole("button", { name: "Entrar" }).click();
 
-  await expect(page.getByRole("heading", { name: "Módulos" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Olá, operadora." })).toBeVisible();
   await expect(page).toHaveURL("/");
 
   const [attempt] = api.callsTo("/api/auth/login");
@@ -50,7 +50,7 @@ test("a 2FA account is asked for the code, and the password is re-sent with it",
   await page.getByLabel("Código de verificação").fill("123456");
   await page.getByRole("button", { name: "Confirmar" }).click();
 
-  await expect(page.getByRole("heading", { name: "Módulos" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Olá, operadora." })).toBeVisible();
 
   // The invariant worth pinning: nothing is remembered between the two
   // requests, so the second one carries the password again rather than a token

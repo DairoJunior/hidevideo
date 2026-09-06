@@ -56,14 +56,14 @@ test("a running job shows a measured bar, and the transport carrying it", async 
   await expect(page.getByText("Processando", { exact: true })).toBeVisible();
   // Measured, unlike the queued state below: there is a real percentage, and an
   // indeterminate bar would be throwing away the one thing the worker reported.
-  await expect(page.locator("progress.bar")).toHaveAttribute("value", "12");
-  await expect(page.getByText("quadro 36 de 300")).toBeVisible();
+  await expect(page.locator("progress.hv-bar")).toHaveAttribute("value", "12");
+  await expect(page.getByText("Quadro 36 de 300")).toBeVisible();
   // Named because the three transports are not equivalent — polling updates
   // once a second and only after a round trip, so a bar that looks stuck here
   // may not be.
   await expect(page.getByText("consulta periódica")).toBeVisible();
 
-  await expect(page.getByRole("heading", { name: "Resultado" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Comparação: humano vs. IA" })).toBeVisible();
 });
 
 /**
@@ -135,7 +135,7 @@ test("a job that has not started yet gets an indeterminate bar, not one at zero"
   await expect(page.getByText("Na fila", { exact: true })).toBeVisible();
   // `value` absent is how a native <progress> says "no measurable length". A
   // bar at zero would say "stuck", which is a different and untrue thing.
-  await expect(page.locator("progress.bar")).not.toHaveAttribute("value");
+  await expect(page.locator("progress.hv-bar")).not.toHaveAttribute("value");
 });
 
 test("the comparison shows both files, and falls back when one will not play", async ({
@@ -143,9 +143,9 @@ test("the comparison shows both files, and falls back when one will not play", a
 }) => {
   await page.goto(WATCHING);
 
-  const comparison = page.locator(".comparison");
-  await expect(comparison.getByText("Original")).toBeVisible();
-  await expect(comparison.getByText("Protegido")).toBeVisible();
+  const comparison = page.locator(".panel-grid");
+  await expect(comparison.getByText("O que foi enviado")).toBeVisible();
+  await expect(comparison.getByText("O que a IA vai ver")).toBeVisible();
 
   /*
    * Both previews became <img>. The URL is a redirect to the bucket, so its
@@ -189,8 +189,8 @@ test("a job watched without its upload shows the result alone, and says why", as
   // there is nothing for the screen to recover.
   await page.goto(`/job/?id=${JOB}`);
 
-  await expect(page.getByRole("heading", { name: "Resultado" })).toBeVisible();
-  await expect(page.locator(".comparison img.preview")).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "Comparação: humano vs. IA" })).toBeVisible();
+  await expect(page.locator(".panel-grid img.preview")).toHaveCount(1);
   await expect(page.getByText("O arquivo original não foi informado")).toBeVisible();
 });
 
@@ -227,7 +227,7 @@ test("changing the size withdraws the link for the one that was prepared", async
   await page.getByRole("button", { name: "Preparar" }).click();
   await expect(page.getByRole("link", { name: "Baixar 1920x1080" })).toBeVisible();
 
-  await page.getByLabel("1280x720").check();
+  await page.getByText("1280x720").click();
 
   // The prepared file is for the size that was prepared; keeping the link
   // across a change would hand out the wrong one under the new label.
@@ -242,7 +242,7 @@ test("an image result is not offered a resolution it cannot have", async ({ page
 
   await page.goto(WATCHING);
 
-  await expect(page.getByRole("heading", { name: "Resultado" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Comparação: humano vs. IA" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Outra resolução" })).toHaveCount(0);
 });
 

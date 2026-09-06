@@ -385,6 +385,52 @@ export interface CapabilityReport {
   models: string[];
 }
 
+
+// --- job history -----------------------------------------------------------
+
+/**
+ * One row of a person's own processing history.
+ *
+ * `module_id` says which module ran; what it is *called* is role-dependent and
+ * comes from /api/config-schema, so nothing here needs a name table.
+ *
+ * `expired` is derived by the API rather than by each screen comparing
+ * artifact states it would have to know about: it means the media is gone
+ * while the record — and so the configuration — remains.
+ */
+export interface JobSummary {
+  job_id: string;
+  module_id: ModuleId;
+  status: string;
+  percent: number;
+  filename: string;
+  kind: "video" | "image" | "";
+  queued_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+  artifact_state: "available" | "expired" | "deleted" | "missing" | "";
+  expires_at: string | null;
+  expired: boolean;
+  error: string | null;
+}
+
+/** The totals behind the history screen's stat row, counted in the database. */
+export interface JobCounts {
+  total: number;
+  active: number;
+  this_month: number;
+}
+
+export interface JobList {
+  jobs: JobSummary[];
+  counts: JobCounts;
+}
+
+/** A summary plus the configuration the job ran with, so it can be repeated. */
+export interface JobDetail extends JobSummary {
+  config: Record<string, unknown> | null;
+}
+
 // --- the operator surface -------------------------------------------------
 
 /**
@@ -561,6 +607,39 @@ export const api = {
       body: config,
       ...(signal ? { signal } : {}),
     });
+  },
+
+
+  // --- job history ---------------------------------------------------------
+
+  /**
+   * The caller's own jobs, newest first.
+   *
+   * Always the caller's own, even for an admin: this answers "what have I
+   * run", and the whole-queue view is `adminQueue`.
+   */
+  listJobs(
+    options: { limit?: number; offset?: number } = {},
+    signal?: AbortSignal,
+  ): Promise<JobList> {
+    const query = new URLSearchParams();
+    if (options.limit !== undefined) query.set("limit", String(options.limit));
+    if (options.offset !== undefined) query.set("offset", String(options.offset));
+    const suffix = query.size > 0 ? `?${query}` : "";
+    return request<JobList>(`/api/jobs${suffix}`, signal ? { signal } : {});
+  },
+
+  /**
+   * One job, with the configuration it ran with.
+   *
+   * Answers 404 both for a job that does not exist and for one belonging to
+   * someone else, so a caller cannot tell the two apart.
+   */
+  job(jobId: string, signal?: AbortSignal): Promise<JobDetail> {
+    return request<JobDetail>(
+      `/api/jobs/${encodeURIComponent(jobId)}`,
+      signal ? { signal } : {},
+    );
   },
 
   // --- where a job runs ----------------------------------------------------

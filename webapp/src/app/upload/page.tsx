@@ -10,6 +10,8 @@ import {
   type BatchItem,
 } from "@/hooks/useBatchUpload";
 import { useUpload } from "@/hooks/useUpload";
+import { AppShell } from "@/components/AppShell";
+import { StepRail } from "@/components/StepRail";
 import { api, waitForMediaTask } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { describeFile, formatBytes, UnsupportedFile } from "@/lib/upload";
@@ -96,21 +98,23 @@ export default function UploadPage() {
   const busy = status === "working";
 
   return (
-    <>
-      <header className="appbar">
-        <strong>HideVideo</strong>
-        <span className="who">{user.username}</span>
-        <button className="link" type="button" onClick={() => router.push("/")}>
-          Módulos
-        </button>
+    <AppShell>
+      <header className="page-header">
+        <p className="eyebrow">Processamento</p>
+        <h1 className="page-title">O que humanos veem vs. o que a IA vê</h1>
+        <p className="page-lead">
+          Envie a mídia, escolha um modo e onde publicar. O arquivo processado parece
+          idêntico para pessoas; para a análise automática, não.
+        </p>
       </header>
 
-      <main className="page">
-        <h2>Enviar arquivo</h2>
-        <p className="notice">
-          Vídeos em {".mp4, .avi, .mov, .mkv"} ou imagens em {".jpg, .png"}. Até{" "}
-          {MAX_BATCH_SIZE} arquivos por vez.
-        </p>
+      <StepRail current={1} />
+
+      <section className="card elev-sm">
+        <div>
+          <div className="card-kicker">01 · Mídia</div>
+          <h2 className="section-title">Envie vídeos ou imagens</h2>
+        </div>
 
         {/*
           Outside the branch below, because the batch panel replaces the picker
@@ -126,7 +130,7 @@ export default function UploadPage() {
         {batch.status !== "idle" ? (
           <BatchPanel batch={batch} onFinish={clear} />
         ) : status === "done" && result !== null ? (
-          <section className="panel" aria-live="polite">
+          <section className="card elev-sm" aria-live="polite">
             <h3>Arquivo pronto</h3>
             <dl className="facts">
               <dt>Identificador</dt>
@@ -162,14 +166,14 @@ export default function UploadPage() {
               )}
             </dl>
             {result.kind === "video" && <CompressPanel uploadId={result.uploadId} />}
-            <div className="actions">
+            <div className="row-actions">
               {/*
                 The upload id travels in the URL so the next screen can be
                 reloaded, shared or bookmarked without this one having stashed
                 anything for it.
               */}
               <button
-                className="primary"
+                className="btn btn-primary"
                 type="button"
                 onClick={() =>
                   router.push(`/process/?upload=${encodeURIComponent(result.uploadId)}`)
@@ -178,7 +182,7 @@ export default function UploadPage() {
                 Processar
               </button>
               <button
-                className="link"
+                className="btn btn-secondary"
                 type="button"
                 onClick={() => {
                   clear();
@@ -197,7 +201,7 @@ export default function UploadPage() {
               onClick is neither.
             */}
             <div
-              className={dragging ? "dropzone dragging" : "dropzone"}
+              className={dragging ? "drop dragging" : "drop"}
               onDragOver={(event) => {
                 event.preventDefault();
                 setDragging(true);
@@ -205,9 +209,22 @@ export default function UploadPage() {
               onDragLeave={() => setDragging(false)}
               onDrop={onDrop}
             >
-              <label className="dropzone-label" htmlFor="file">
+              <svg
+                className="icon"
+                width="24"
+                height="24"
+                viewBox="0 0 256 256"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path d="M74.34,77.66a8,8,0,0,1,0-11.32l48-48a8,8,0,0,1,11.32,0l48,48a8,8,0,0,1-11.32,11.32L136,43.31V128a8,8,0,0,1-16,0V43.31L85.66,77.66A8,8,0,0,1,74.34,77.66ZM240,136v64a16,16,0,0,1-16,16H32a16,16,0,0,1-16-16V136a16,16,0,0,1,16-16H80a8,8,0,0,1,0,16H32v64H224V136H176a8,8,0,0,1,0-16h48A16,16,0,0,1,240,136Zm-40,32a12,12,0,1,0-12,12A12,12,0,0,0,200,168Z" />
+              </svg>
+              <label className="lead" htmlFor="file">
                 {describeSelection(files)}
               </label>
+              <span className="limits">
+                Até {MAX_BATCH_SIZE} arquivos · MP4, AVI, MOV, MKV, JPG, PNG
+              </span>
               {/*
                 `multiple` on the same input as before, rather than a second
                 one behind a toggle: the browser's picker already lets someone
@@ -239,7 +256,7 @@ export default function UploadPage() {
             )}
 
             {progress !== null && (
-              <section className="panel" aria-live="polite">
+              <section className="card elev-sm" aria-live="polite">
                 <p className="notice">{describePhase(progress.phase)}</p>
                 {/*
                   A native <progress> rather than a styled div: its width would
@@ -269,9 +286,9 @@ export default function UploadPage() {
               </section>
             )}
 
-            <div className="actions">
+            <div className="row-actions">
               <button
-                className="primary"
+                className="btn btn-primary"
                 type="button"
                 disabled={files.length === 0 || busy}
                 onClick={() => {
@@ -283,15 +300,15 @@ export default function UploadPage() {
                 {busy ? "Enviando…" : "Enviar"}
               </button>
               {busy && (
-                <button className="link" type="button" onClick={upload.cancel}>
+                <button className="btn btn-secondary" type="button" onClick={upload.cancel}>
                   Cancelar
                 </button>
               )}
             </div>
           </>
         )}
-      </main>
-    </>
+      </section>
+    </AppShell>
   );
 }
 
@@ -336,7 +353,7 @@ function BatchPanel({
   const working = batch.status === "working";
 
   return (
-    <section className="panel">
+    <section className="card elev-sm">
       <h3>{batch.items.length} arquivos</h3>
       {/*
         One live region for the whole batch, and the per-file reasons below are
@@ -362,20 +379,20 @@ function BatchPanel({
         ))}
       </ul>
 
-      <div className="actions">
+      <div className="row-actions">
         {working ? (
-          <button className="secondary" type="button" onClick={batch.cancel}>
+          <button className="btn btn-secondary" type="button" onClick={batch.cancel}>
             Cancelar
           </button>
         ) : (
           <>
             {failed > 0 && (
-              <button className="secondary" type="button" onClick={batch.retryFailed}>
+              <button className="btn btn-secondary" type="button" onClick={batch.retryFailed}>
                 Tentar de novo ({failed})
               </button>
             )}
             <button
-              className="link"
+              className="btn btn-ghost"
               type="button"
               onClick={() => {
                 batch.reset();
@@ -452,8 +469,8 @@ function BatchCard({
           <p className="notice small">
             Enviado · <code>{uploadId}</code>
           </p>
-          <div className="actions">
-            <button className="secondary" type="button" onClick={() => onProcess(uploadId)}>
+          <div className="row-actions">
+            <button className="btn btn-secondary" type="button" onClick={() => onProcess(uploadId)}>
               Processar
             </button>
           </div>
@@ -527,7 +544,7 @@ function CompressPanel({ uploadId }: { uploadId: string }) {
   }
 
   return (
-    <section className="panel">
+    <section className="card elev-sm">
       <h3>Compactar</h3>
       <p className="notice small">
         Reduz o tamanho do arquivo sem perda visível. Se não houver ganho, o
@@ -538,9 +555,9 @@ function CompressPanel({ uploadId }: { uploadId: string }) {
           {message}
         </p>
       ) : (
-        <div className="actions">
+        <div className="row-actions">
           <button
-            className="secondary"
+            className="btn btn-secondary"
             type="button"
             disabled={state === "working"}
             onClick={compress}

@@ -6,6 +6,8 @@ import { useJobProgress } from "@/hooks/useJobProgress";
 import { api, waitForMediaTask } from "@/lib/api";
 import { media, type Transport } from "@/lib/progress";
 import { useSession } from "@/lib/session";
+import { AppShell } from "@/components/AppShell";
+import { StepRail } from "@/components/StepRail";
 
 /**
  * Watch a job, then compare and download what it produced.
@@ -62,17 +64,25 @@ export default function JobPage() {
   const reason = frame?.error ?? results?.error ?? null;
 
   return (
-    <>
-      <header className="appbar">
-        <strong>HideVideo</strong>
-        <span className="who">{user.username}</span>
-        <button className="link" type="button" onClick={() => router.push("/upload/")}>
-          Enviar arquivo
-        </button>
+    <AppShell>
+      <header className="page-header">
+        <p className="eyebrow">{completed ? "Resultado" : "Processamento"}</p>
+        <h1 className="page-title">
+          {completed ? "Comparação: humano vs. IA" : "Aplicando a proteção"}
+        </h1>
       </header>
 
-      <main className="page">
-        <h2>Processamento</h2>
+      <StepRail
+        current={completed ? 5 : 4}
+        reached={completed ? 5 : 4}
+        onNavigate={(next) => {
+          if (next === 1) router.push("/upload/");
+          else if (next === 2 || next === 3) router.push("/process/");
+        }}
+      />
+
+      <section className="card elev-sm">
+        <div className="card-kicker">{completed ? "05 · Resultado" : "04 · Processamento"}</div>
 
         {jobId === null ? (
           <p className="notice">
@@ -104,25 +114,30 @@ export default function JobPage() {
             )}
 
             {frame !== null && !done && (
-              <section className="panel" aria-live="polite">
-                <p className="notice">{frame.stage || frame.message || "Processando…"}</p>
+              <div className="stack" aria-live="polite">
                 {/*
                   A job that has not started has no percentage to show yet, and
                   an indeterminate bar says "waiting" where a bar at zero says
                   "stuck". Same reasoning as the upload screen's validation wait.
                 */}
-                {frame.status === "pending" || frame.status === "queued" ? (
-                  <progress className="bar" />
-                ) : (
-                  <progress className="bar" value={frame.percent} max={100} />
-                )}
-                <p className="notice small">
-                  {Math.round(frame.percent)}%
+                <div className="bar-track">
+                  {frame.status === "pending" || frame.status === "queued" ? (
+                    <progress className="hv-bar" />
+                  ) : (
+                    <progress className="hv-bar" value={frame.percent} max={100} />
+                  )}
+                </div>
+                <div className="progress-meta">
+                  <span className="num">{Math.round(frame.percent)}%</span>
+                  <span className="stage">{frame.stage || frame.message || "Processando…"}</span>
+                </div>
+                <p className="field-hint">
                   {frame.frame_total > 0 &&
-                    ` · quadro ${frame.frame_current} de ${frame.frame_total}`}
-                  {transport !== null && ` · ${describeTransport(transport)}`}
+                    `Quadro ${frame.frame_current} de ${frame.frame_total}`}
+                  {frame.frame_total > 0 && transport !== null && " · "}
+                  {transport !== null && describeTransport(transport)}
                 </p>
-              </section>
+              </div>
             )}
 
             {failed && (
@@ -139,44 +154,48 @@ export default function JobPage() {
 
             {completed && (
               <>
-                <section className="panel">
-                  <h3>Resultado</h3>
-                  {/*
-                    Both of these are 302s to a signed bucket URL, so the media
-                    is fetched straight from the bucket and never passes through
-                    the API. That is the whole reason the export routes redirect
-                    rather than stream.
-                  */}
-                  <div className="comparison">
-                    {uploadId !== null && (
-                      <figure>
-                        <figcaption>Original</figcaption>
+                {/*
+                  Both of these are 302s to a signed bucket URL, so the media
+                  is fetched straight from the bucket and never passes through
+                  the API. That is the whole reason the export routes redirect
+                  rather than stream.
+                */}
+                <div className="panel-grid">
+                  {uploadId !== null && (
+                    <div className="hv-panel" data-side="before">
+                      <h3>
+                        <span className="mark" aria-hidden="true" />O que foi enviado
+                      </h3>
+                      <div className="hv-frame">
                         <Preview src={media.original(uploadId)} />
-                      </figure>
-                    )}
-                    <figure>
-                      <figcaption>Protegido</figcaption>
-                      <Preview src={media.result(jobId)} />
-                    </figure>
-                  </div>
-                  {uploadId === null && (
-                    <p className="notice small">
-                      O arquivo original não foi informado, então apenas o resultado é
-                      exibido.
-                    </p>
+                      </div>
+                    </div>
                   )}
-                </section>
+                  <div className="hv-panel" data-side="after">
+                    <h3>
+                      <span className="mark" aria-hidden="true" />O que a IA vai ver
+                    </h3>
+                    <div className="hv-frame">
+                      <Preview src={media.result(jobId)} />
+                    </div>
+                  </div>
+                </div>
+                {uploadId === null && (
+                  <p className="field-hint">
+                    O arquivo original não foi informado, então apenas o resultado é exibido.
+                  </p>
+                )}
 
-                <div className="actions">
+                <div className="row-actions export-bar">
                   {/*
                     A plain link, not a fetch: the download is a navigation that
                     the browser follows to the bucket, and the filename rides
                     inside the signed URL because a redirect cannot set a header.
                   */}
-                  <a className="primary button-link" href={media.download(jobId)}>
+                  <a className="btn btn-primary" href={media.download(jobId)}>
                     Baixar
                   </a>
-                  <button className="link" type="button" onClick={() => router.push("/upload/")}>
+                  <button className="btn btn-secondary" type="button" onClick={() => router.push("/upload/")}>
                     Processar outro
                   </button>
                 </div>
@@ -186,8 +205,8 @@ export default function JobPage() {
             )}
           </>
         )}
-      </main>
-    </>
+      </section>
+    </AppShell>
   );
 }
 
@@ -240,14 +259,14 @@ function ResolutionDownload({ jobId }: { jobId: string }) {
   }
 
   return (
-    <section className="panel">
+    <section className="card elev-sm">
       <h3>Outra resolução</h3>
       {/* Radios, like every other single-valued choice on this site. */}
-      <fieldset className="field choice-field">
+      <fieldset className="field">
         <legend>Tamanho</legend>
-        <div className="choices">
+        <div className="seg" role="radiogroup" aria-label="Resolução de exportação">
           {RESOLUTIONS.map((option) => (
-            <label className="choice" key={option}>
+            <label className="seg-opt" key={option}>
               <input
                 type="radio"
                 name="resolution"
@@ -269,14 +288,14 @@ function ResolutionDownload({ jobId }: { jobId: string }) {
         </div>
       </fieldset>
 
-      <div className="actions">
+      <div className="row-actions">
         {ready === resolution ? (
-          <a className="primary button-link" href={media.downloadAt(jobId, ready)}>
+          <a className="btn btn-primary" href={media.downloadAt(jobId, ready)}>
             Baixar {ready}
           </a>
         ) : (
           <button
-            className="secondary"
+            className="btn btn-secondary"
             type="button"
             disabled={state === "working"}
             onClick={prepare}
@@ -286,7 +305,7 @@ function ResolutionDownload({ jobId }: { jobId: string }) {
         )}
       </div>
       {state === "working" && (
-        <p className="notice small" role="status">
+        <p className="field-hint" role="status">
           O redimensionamento roda em um worker; isso costuma levar alguns segundos.
         </p>
       )}

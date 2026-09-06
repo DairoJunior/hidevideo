@@ -25,11 +25,19 @@ import { test, expect } from "./support/api";
  * renders rather than throwing.
  */
 const SCREENS: { path: string; heading: string; onlyAfterHydration: string }[] = [
-  { path: "/", heading: "Módulos", onlyAfterHydration: "Hide Video 1" },
-  { path: "/upload/", heading: "Enviar arquivo", onlyAfterHydration: "Enviar arquivo" },
-  { path: "/process/", heading: "Processar", onlyAfterHydration: "Proteção de vídeo" },
-  { path: "/job/", heading: "Processamento", onlyAfterHydration: "Nenhum trabalho informado" },
-  { path: "/admin/", heading: "Administração", onlyAfterHydration: "Fila" },
+  { path: "/", heading: "Olá, operadora.", onlyAfterHydration: "Seus processamentos" },
+  {
+    path: "/upload/",
+    heading: "O que humanos veem vs. o que a IA vê",
+    onlyAfterHydration: "Envie vídeos ou imagens",
+  },
+  {
+    path: "/process/",
+    heading: "O que humanos veem vs. o que a IA vê",
+    onlyAfterHydration: "Proteção de vídeo",
+  },
+  { path: "/job/", heading: "Aplicando a proteção", onlyAfterHydration: "Nenhum trabalho informado" },
+  { path: "/admin/", heading: "Painel Admin", onlyAfterHydration: "Fila" },
   {
     path: "/desktop/authorize/",
     heading: "Autorizar aplicativo",
