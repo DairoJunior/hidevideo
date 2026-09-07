@@ -78,3 +78,14 @@ webapp/blob-report/
 .repo-graph/graph.db-wal
 .repo-graph/graph.db-shm
 .repo-graph/*.tmp
+
+# Wrangler's local cache. `wrangler-account.json` holds the Cloudflare account
+# id and the account holder's email, written by any wrangler invocation and
+# regenerated on the next one. No leading slash, so this covers the copy at the
+# repository root and the one `go/` grows when wrangler runs from there.
+.wrangler/
+
+# Per-machine Claude Code settings: permission grants and local overrides that
+# belong to one checkout, not to the project. `.claude/settings.json` is the
+# shared file and stays tracked.
+.claude/settings.local.json
