@@ -25,10 +25,12 @@ import {
   describeUploadFailure,
   forgetResume,
   uploadFile,
+  watchValidation,
   type UploadProgress,
   type UploadResult,
   type UploadTransport,
 } from "@/lib/upload";
+import type { UploadValidation } from "@/hooks/useUpload";
 
 /**
  * How many files one batch takes.
@@ -76,6 +78,12 @@ export interface BatchItem {
   result: UploadResult | null;
   /** This file's own reason, never the batch's. */
   error: string | null;
+  /**
+   * Where this file's verdict is. `pending` is a finished upload nobody has
+   * opened yet — usable, and not waiting on anything.
+   */
+  validation: UploadValidation;
+  validationError: string | null;
 }
 
 /** `working` while anything is queued or in flight; `settled` once nothing is. */
@@ -140,6 +148,19 @@ export function useBatchUpload(): BatchController {
    */
   const opened = useRef(new Map<string, { id: string; transport: UploadTransport; file: File }>());
 
+  /**
+   * Background verdict watchers, by item id.
+   *
+   * One per finished-but-unverified upload. Nothing waits on these — they fill
+   * in the facts, or report a refusal, whenever a worker gets to the file.
+   */
+  const watchers = useRef(new Map<string, () => void>());
+
+  const stopWatching = useCallback(() => {
+    for (const cancelWatch of watchers.current.values()) cancelWatch();
+    watchers.current.clear();
+  }, []);
+
   const publish = useCallback(() => {
     // Copied on the way out, so the array React is rendering is never the one
     // the pool is about to rebuild under it.
@@ -172,7 +193,8 @@ export function useBatchUpload(): BatchController {
       forgetResume(open.file);
     }
     opened.current.clear();
-  }, []);
+    stopWatching();
+  }, [stopWatching]);
 
   useEffect(() => {
     live.current = true;
@@ -222,15 +244,49 @@ export function useBatchUpload(): BatchController {
             }
             opened.current.set(entry.id, { id, transport, file: entry.file });
           },
+          onAssembled: () => {
+            // A reservation stops being releasable at assembly, not at
+            // resolution. Past this line the id names a real object in the
+            // bucket, and the catch below would delete it — which is what
+            // happened to every batch upload while the verdict was awaited
+            // here and the worker tier did not exist.
+            opened.current.delete(entry.id);
+          },
           onProgress: (update) => {
             if (live.current && !attempt.signal.aborted) patch(entry.id, { progress: update });
           },
         });
-        // Completed uploads are not reservations any more, so this one is no
-        // longer something to release.
-        opened.current.delete(entry.id);
         if (!live.current || attempt.signal.aborted) return;
-        patch(entry.id, { status: "done", result: finished, progress: null });
+        patch(entry.id, {
+          status: "done", result: finished, progress: null,
+          validation: finished.validation,
+        });
+
+        if (finished.validation === "pending") {
+          // Staggered, because twenty of these starting together would be a
+          // poll storm against an endpoint that is only filling in a caption.
+          watchers.current.set(
+            entry.id,
+            watchValidation(finished.uploadId, {
+              settled: (mediaInfo) => {
+                if (!live.current) return;
+                watchers.current.delete(entry.id);
+                const current = entries.current.find((item) => item.id === entry.id);
+                patch(entry.id, {
+                  validation: "passed",
+                  result: current?.result == null ? null : { ...current.result, mediaInfo, validation: "passed" },
+                });
+              },
+              rejected: (reason) => {
+                if (!live.current) return;
+                watchers.current.delete(entry.id);
+                patch(entry.id, {
+                  status: "error", validation: "rejected", validationError: reason, error: reason,
+                });
+              },
+            }, { initialDelay: 2000 }),
+          );
+        }
       } catch (cause) {
         const open = opened.current.get(entry.id);
         opened.current.delete(entry.id);
@@ -242,6 +298,10 @@ export function useBatchUpload(): BatchController {
           // `ErrTooManyIncomplete` — a failure that has nothing to do with the
           // file it lands on. Retrying re-sends the bytes, which is the cheaper
           // of the two prices.
+          //
+          // Only reachable for an upload that never assembled: `onAssembled`
+          // takes it out of the map, so a finished object cannot be deleted
+          // by a later failure.
           void abortUpload(open.id, open.transport);
           forgetResume(open.file);
         }
@@ -316,6 +376,8 @@ export function useBatchUpload(): BatchController {
           progress: null,
           result: null,
           error: null,
+          validation: null,
+          validationError: null,
         };
       });
 

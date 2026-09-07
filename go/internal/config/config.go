@@ -140,6 +140,16 @@ type Config struct {
 	// backend/config.py. Off means the routes are not registered.
 	DesktopPairing bool
 
+	// RequireUploadValidation gates POST /api/process on a worker having opened
+	// the file.
+	//
+	// On unless explicitly turned off, because off means a job can be dispatched
+	// against bytes nothing has inspected — and a validation that later rejects
+	// deletes the object out from under the running job. Off is for a deployment
+	// with no validate pool, where leaving it on refuses every upload forever:
+	// the gate has exactly one implementation and it lives on a worker.
+	RequireUploadValidation bool
+
 	// Hubla is the billing webhook's environment. Unset means the route is not
 	// registered at all and billing stays whole on Python, which is where the
 	// cutover plan leaves it until a human moves the URL.
@@ -316,7 +326,10 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 		EdgeAuthToken:     get("HIDEVIDEO_EDGE_AUTH_TOKEN"),
 		DirectR2Upload:    get("HIDEVIDEO_DIRECT_R2_UPLOAD") == "1",
 		DesktopPairing:    get("HIDEVIDEO_DESKTOP_PAIRING") == "1",
-		Hubla:             hublaConfig(get),
+		// `!= "0"`, not `== "1"`: this one defaults to on, so a typo has to
+		// fail towards refusing an unchecked file rather than admitting one.
+		RequireUploadValidation: get("HIDEVIDEO_REQUIRE_UPLOAD_VALIDATION") != "0",
+		Hubla:                   hublaConfig(get),
 		Bucket: BucketConfig{
 			Endpoint:        get("R2_ENDPOINT_URL"),
 			Bucket:          get("R2_BUCKET"),

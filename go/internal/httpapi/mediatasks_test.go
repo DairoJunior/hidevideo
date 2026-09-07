@@ -294,6 +294,36 @@ func TestCompressRefusesAnUploadThatIsNotYours(t *testing.T) {
 	}
 }
 
+// An assembled upload nobody has opened yet carries state 'available' — the
+// bytes are there — but a media task still must not run on it, and this one is
+// not behind RequireUploadValidation. Compress writes back through
+// ReplaceObject, which requires multipart_state 'available', so dispatching
+// early would buy a container to produce a result the control plane then
+// refuses to adopt.
+func TestCompressRefusesAnUnvalidatedUpload(t *testing.T) {
+	user := testUser(t, regularID, "regular", users.RoleUser)
+	h := newMediaHarness(t, user)
+	h.server.uploads = &fakeUploads{byID: map[string]uploads.Record{
+		testVideoID: {
+			UploadID: testVideoID, OwnerID: user.ID, Kind: "video",
+			State: "available", MultipartState: uploads.StateUnverified,
+			ObjectKey: "uploads/o/u/original.mp4",
+		},
+	}}
+	// Off, to show this gate does not depend on it.
+	h.server.cfg.RequireUploadValidation = false
+	h.handler = h.server.Handler()
+
+	res, body := h.call(t, http.MethodPost, "/api/compress/"+testVideoID, nil, h.as(t, user))
+
+	if res.StatusCode != http.StatusConflict {
+		t.Fatalf("status: got %d, want 409 (%v)", res.StatusCode, body)
+	}
+	if h.dispatcher.calls != 0 {
+		t.Error("dispatched a task for an upload nothing has opened")
+	}
+}
+
 // A dispatch the platform refused leaves the task pending — which is what the
 // reconciler sweeps — and the response says so rather than claiming queued.
 func TestCompressReportsPendingWhenDispatchFails(t *testing.T) {

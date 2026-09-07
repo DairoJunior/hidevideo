@@ -197,6 +197,21 @@ strategy = "rolling"
   # deploy/fly/README.md checks that field rather than assuming.
   HIDEVIDEO_DIRECT_R2_UPLOAD = "1"
 
+  # Off, because there is no `validate` worker to satisfy it. The gate on
+  # POST /api/process asks whether a worker has opened the file, and that
+  # question has exactly one implementation: the Runpod `validate` pool named
+  # by HIDEVIDEO_WORKER_URL_VALIDATE. No such endpoint exists yet — the account
+  # has none, and .github/workflows/deploy.yml, which creates them, has never
+  # run — so leaving this on refuses every upload with "ainda está sendo
+  # verificado" forever.
+  #
+  # Set this back to "1" the day that endpoint answers. Until then a job can be
+  # dispatched against bytes nothing has inspected, which is how the product
+  # behaved before commit 2bf3408 and is the deliberate trade documented in
+  # docs/runbook-runpod-bootstrap.md. The app logs an error at boot whenever
+  # this is on and the pool is absent.
+  HIDEVIDEO_REQUIRE_UPLOAD_VALIDATION = "0"
+
   # Off, because the edge still sends `/api/desktop/` to the Python monolith
   # (`deploy/local-edge/nginx.conf`, and the Cloudflare routing that mirrors
   # it). Turning it on here would mount a second, unreachable copy of the

@@ -67,17 +67,6 @@ export class UploadRejected extends Error {
 }
 
 /**
- * No verdict arrived in time. The upload is not lost — the reconciler asks
- * again — but nothing can be done with it on this screen.
- */
-export class ValidationTimeout extends Error {
-  constructor() {
-    super("A verificação do arquivo demorou demais. Tente novamente em instantes.");
-    this.name = "ValidationTimeout";
-  }
-}
-
-/**
  * The kind the server will infer, derived the same way it does: from the
  * extension, not the MIME type. A browser reports `video/mp4` for a `.mp4` and
  * an empty string surprisingly often, and the server never looks at it.
@@ -112,12 +101,23 @@ export interface UploadProgress {
   activeParts: number;
 }
 
+/**
+ * Where the worker's verdict is.
+ *
+ * `pending` is a finished upload, not an incomplete one: the bytes are in the
+ * bucket and nobody has opened the file yet. The distinction matters because
+ * the worker tier can be absent — an upload must not depend on it, so this
+ * reports the verdict rather than waiting for one.
+ */
+export type ValidationState = "pending" | "passed";
+
 export interface UploadResult {
   uploadId: string;
   kind: UploadKind;
   size: number;
   /** What the probe measured, once there is a probe result to report. */
   mediaInfo: MediaInfo | null;
+  validation: ValidationState;
   transport: UploadTransport;
 }
 
@@ -128,6 +128,14 @@ export interface UploadOptions {
    * side. It fires before any bytes are sent.
    */
   onStarted?: (uploadId: string, transport: UploadTransport) => void;
+  /**
+   * Called once the bytes are assembled in the bucket.
+   *
+   * The point at which a caller must stop treating the upload as abandonable:
+   * before this, aborting releases a reservation; after it, aborting deletes a
+   * real object the user has already paid the transfer for.
+   */
+  onAssembled?: (uploadId: string) => void;
   signal?: AbortSignal;
 }
 
@@ -144,10 +152,13 @@ const MAX_CONCURRENCY = 6;
 const PART_ATTEMPTS = 3;
 
 /**
- * How long to wait for a verdict. Generous on purpose: a large video has to be
- * downloaded and probed by a worker that may be starting from cold.
+ * How long to keep asking for a verdict in the background.
+ *
+ * Generous on purpose: a large video has to be downloaded and probed by a
+ * worker that may be starting from cold. Nothing waits on this — running out
+ * leaves the upload exactly as usable as it was — so it can afford to be long.
  */
-const VALIDATION_TIMEOUT_MS = 5 * 60 * 1000;
+const VALIDATION_WATCH_MS = 10 * 60 * 1000;
 
 const RESUME_VERSION = 1;
 
@@ -538,59 +549,88 @@ async function uploadDirect(
     .sort((a, b) => a.part_number - b.part_number);
 
   const completion = await api.multipartComplete(started.upload_id, parts, signal);
-  // The object is assembled; resuming into it is no longer meaningful.
+  // The object is assembled; resuming into it is no longer meaningful, and
+  // aborting it now would delete bytes the user has already paid to send.
   clearResume(file);
+  options.onAssembled?.(completion.upload_id);
 
-  if (completion.state !== "uploaded_unverified") {
-    return {
-      uploadId: completion.upload_id,
-      kind,
-      size: completion.size,
-      mediaInfo: Object.keys(completion.media_info).length > 0 ? completion.media_info : null,
-      transport: "direct",
-    };
-  }
-
-  const verdict = await waitForVerdict(started.upload_id, options);
+  // The upload is finished here, whether or not a worker has looked at the
+  // file. Waiting for the verdict was what made the bucket depend on the
+  // worker tier: with none deployed, every upload failed five minutes after
+  // succeeding. The verdict is reported instead, and `watchValidation` fills
+  // the facts in later for a caller that wants them.
   return {
-    uploadId: started.upload_id,
+    uploadId: completion.upload_id,
     kind,
     size: completion.size,
-    mediaInfo: verdict,
+    mediaInfo: Object.keys(completion.media_info).length > 0 ? completion.media_info : null,
+    validation: completion.state === "uploaded_unverified" ? "pending" : "passed",
     transport: "direct",
   };
 }
 
+export interface ValidationWatcher {
+  /** The worker opened the file and accepted it. Facts may still be empty. */
+  settled: (mediaInfo: MediaInfo | null) => void;
+  /** The worker opened the file and refused it. The object is gone. */
+  rejected: (reason: string) => void;
+}
+
+export interface ValidationWatchOptions {
+  signal?: AbortSignal;
+  /** Stagger the first poll, so a batch of watchers is not a poll storm. */
+  initialDelay?: number;
+}
+
 /**
- * Poll until a worker has opened the file and said what it is.
+ * Ask for a verdict in the background, and stop asking eventually.
  *
- * The wait is the price of moving the probe off the request path: nothing in
- * the upload path needs OpenCV any more, and in exchange the client has to
- * hold the user's attention for a few seconds. Backed off gently because most
- * files are decided on the first or second look.
+ * Nothing waits on this. The upload was finished before it started, so running
+ * out of time, losing the network or being cancelled all end it the same way:
+ * silently, leaving the upload exactly as usable as it already was. A watcher
+ * that reported an error would be claiming something failed when nothing did —
+ * which is precisely the bug this replaces.
+ *
+ * Backed off gently because most files are decided on the first or second look.
+ *
+ * Returns a cancel function. Call it on unmount.
  */
-async function waitForVerdict(
+export function watchValidation(
   uploadId: string,
-  options: UploadOptions,
-): Promise<MediaInfo | null> {
-  const deadline = Date.now() + VALIDATION_TIMEOUT_MS;
-  let delay = 500;
+  on: ValidationWatcher,
+  options: ValidationWatchOptions = {},
+): () => void {
+  const controller = new AbortController();
+  const signal = options.signal;
+  const stop = () => controller.abort();
+  signal?.addEventListener("abort", stop, { once: true });
 
-  while (Date.now() < deadline) {
-    throwIfAborted(options.signal);
-    options.onProgress?.({
-      phase: "validating", transport: "direct",
-      uploadedBytes: 0, totalBytes: 0, percent: 100, activeParts: 0,
-    });
+  void (async () => {
+    const deadline = Date.now() + VALIDATION_WATCH_MS;
+    let delay = options.initialDelay ?? 500;
 
-    await sleep(delay, options.signal);
-    delay = Math.min(delay * 1.5, 4000);
+    try {
+      while (Date.now() < deadline) {
+        await sleep(delay, controller.signal);
+        delay = Math.min(delay * 1.5, 4000);
 
-    const status: MultipartView = await api.multipartStatus(uploadId, options.signal);
-    const settled = settlement(status.state, status.media_info, status.validation_error);
-    if (settled !== undefined) return settled;
-  }
-  throw new ValidationTimeout();
+        const status: MultipartView = await api.multipartStatus(uploadId, controller.signal);
+        const settled = settlement(status.state, status.media_info, status.validation_error);
+        if (settled !== undefined) {
+          on.settled(settled);
+          return;
+        }
+      }
+    } catch (error) {
+      // A rejection is a real verdict and the one thing worth reporting; an
+      // abort or a failed poll is not. Neither is worth an unhandled rejection.
+      if (error instanceof UploadRejected) on.rejected(error.message);
+    } finally {
+      signal?.removeEventListener("abort", stop);
+    }
+  })();
+
+  return stop;
 }
 
 /**
@@ -675,6 +715,7 @@ async function uploadChunked(
 
   report("finalizing", file.size);
   await api.resumableComplete(started.upload_id, signal);
+  options.onAssembled?.(started.upload_id);
 
   // Completion returns the raw upload metadata; the status endpoint returns
   // the same facts in the shape the direct path also reports, so both
@@ -689,6 +730,7 @@ async function uploadChunked(
     // This path probes inline, so a settled verdict is the normal outcome; an
     // unsettled one would mean the row moved on without one.
     mediaInfo: settled ?? null,
+    validation: "passed",
     transport: "chunked",
   };
 }

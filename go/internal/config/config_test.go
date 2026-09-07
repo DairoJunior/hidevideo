@@ -569,6 +569,35 @@ func TestBillingShadowIsOnUnlessItIsExplicitlyTurnedOff(t *testing.T) {
 	}
 }
 
+// The gate on POST /api/process defaults to on, and only an exact "0" opens it.
+// It is spelled `!= "0"` rather than `== "1"` on purpose: a typo has to leave
+// the strict behaviour in place, because the lax one dispatches jobs against
+// bytes nothing has inspected.
+func TestUploadValidationIsRequiredUnlessItIsExplicitlyTurnedOff(t *testing.T) {
+	for _, value := range []string{"", "1", "true", "yes", "off", "false"} {
+		env := localEnv()
+		env["HIDEVIDEO_REQUIRE_UPLOAD_VALIDATION"] = value
+		cfg, err := load(lookup(env))
+		if err != nil {
+			t.Fatalf("HIDEVIDEO_REQUIRE_UPLOAD_VALIDATION=%q: %v", value, err)
+		}
+		if !cfg.RequireUploadValidation {
+			t.Errorf("HIDEVIDEO_REQUIRE_UPLOAD_VALIDATION=%q left the gate open", value)
+		}
+	}
+	for _, value := range []string{"0", " 0 "} {
+		env := localEnv()
+		env["HIDEVIDEO_REQUIRE_UPLOAD_VALIDATION"] = value
+		cfg, err := load(lookup(env))
+		if err != nil {
+			t.Fatalf("HIDEVIDEO_REQUIRE_UPLOAD_VALIDATION=%q: %v", value, err)
+		}
+		if cfg.RequireUploadValidation {
+			t.Errorf("HIDEVIDEO_REQUIRE_UPLOAD_VALIDATION=%q did not open the gate", value)
+		}
+	}
+}
+
 // Configured is what registers the route, so it has to refuse everything
 // HublaSettings.from_env refuses: a guessable token, a missing plan, and two
 // products sharing an id — which would file one plan's payments under another.

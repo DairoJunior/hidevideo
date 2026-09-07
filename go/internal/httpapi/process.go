@@ -137,11 +137,24 @@ func (s *Server) handleProcess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// An upload whose bytes nothing has looked at must not reach a worker.
-	// Python did not check this — with an in-process pipeline the job merely
-	// failed — but dispatching one now means paying for a container to open a
-	// file that was rejected, or never validated at all.
-	if upload.State != "available" {
+	// Two gates, because they answer two different questions and only one of
+	// them is negotiable.
+	//
+	// Are the bytes there at all: never negotiable. A rejected or expired
+	// upload has no object behind it.
+	if upload.State != uploads.StateAvailable {
+		writeDetail(w, http.StatusConflict, "O arquivo não está disponível para processamento.")
+		return
+	}
+	// Has anyone looked at them: gated on the flag. Dispatching an unverified
+	// upload means paying for a container to open a file that may be junk,
+	// which is why this is on by default — but the check has exactly one
+	// implementation, on a worker, so a deployment without a validate pool has
+	// to be able to turn it off rather than refuse every upload forever.
+	if s.cfg.RequireUploadValidation && upload.MultipartState == uploads.StateUnverified {
+		s.log.Warn("refused an unvalidated upload",
+			slog.String("upload_id", upload.UploadID),
+			slog.String("hint", "no verdict yet; is the validate pool reachable?"))
 		writeDetail(w, http.StatusConflict, uploadNotReadyMessage(upload))
 		return
 	}

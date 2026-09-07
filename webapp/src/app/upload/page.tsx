@@ -99,7 +99,7 @@ export default function UploadPage() {
   }
   if (user === null) return null;
 
-  const { status, progress, result, error } = upload;
+  const { status, progress, result, error, validation, validationError } = upload;
   const busy = status === "working";
 
   return (
@@ -144,6 +144,25 @@ export default function UploadPage() {
         ) : status === "done" && result !== null ? (
           <section className="card elev-sm" aria-live="polite">
             <h3>Arquivo pronto</h3>
+            {/*
+              O arquivo está no bucket a partir daqui. A verificação — um
+              worker abrindo o arquivo para medir o que ele é — segue em
+              segundo plano e preenche as linhas abaixo quando chega. Esperar
+              por ela era o que fazia o envio depender da fila de workers: sem
+              nenhum publicado, todo upload falhava cinco minutos depois de
+              ter dado certo.
+            */}
+            {validation === "pending" && (
+              <p className="notice small" role="status">
+                Enviado. A verificação do arquivo continua em segundo plano — você já
+                pode seguir para o processamento.
+              </p>
+            )}
+            {validation === "rejected" && (
+              <p className="error" role="alert">
+                {validationError ?? "O arquivo foi recusado na verificação."}
+              </p>
+            )}
             <dl className="facts">
               <dt>Identificador</dt>
               <dd>
@@ -177,7 +196,15 @@ export default function UploadPage() {
                 </>
               )}
             </dl>
-            {result.kind === "video" && <CompressPanel uploadId={result.uploadId} />}
+            {/*
+              A compressão precisa do veredito, e não só por gosto: ela grava
+              de volta por `ReplaceObject`, que exige `multipart_state`
+              `available`. Oferecê-la antes disso gastaria um container para
+              produzir um resultado que o control plane recusaria adotar.
+            */}
+            {result.kind === "video" && validation === "passed" && (
+              <CompressPanel uploadId={result.uploadId} />
+            )}
             <div className="row-actions">
               {/*
                 The upload id travels in the URL so the next screen can be
@@ -187,6 +214,7 @@ export default function UploadPage() {
               <button
                 className="btn btn-primary"
                 type="button"
+                disabled={validation === "rejected"}
                 onClick={() =>
                   router.push(`/process/?upload=${encodeURIComponent(result.uploadId)}`)
                 }
@@ -494,6 +522,7 @@ function BatchCard({
         <>
           <p className="notice small">
             Enviado · <code>{uploadId}</code>
+            {item.validation === "pending" && " · verificando em segundo plano"}
           </p>
           <div className="row-actions">
             <button className="btn btn-secondary" type="button" onClick={() => onProcess(uploadId)}>

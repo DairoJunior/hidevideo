@@ -70,6 +70,10 @@ func withProcess(t *testing.T, h *harness, enqueue *fakeEnqueuer, store *fakeUpl
 	h.server.uploads = store
 	h.server.cfg.Jobs.MaxActivePerUser = 2
 	h.server.cfg.Jobs.MaxPendingGlobal = 100
+	// The production default, pinned: config reads this as on unless an
+	// operator sets it to "0", and every existing case here predates the flag
+	// and expects it.
+	h.server.cfg.RequireUploadValidation = true
 	h.handler = h.server.Handler()
 }
 
@@ -583,7 +587,7 @@ func TestProcessRefusesAnUnvalidatedUpload(t *testing.T) {
 	cases := map[string]uploads.Record{
 		"still being validated": {
 			UploadID: testVideoID, OwnerID: regularID, Kind: "video",
-			State: "missing", MultipartState: uploads.StateUnverified,
+			State: "available", MultipartState: uploads.StateUnverified,
 		},
 		"rejected by validation": {
 			UploadID: testVideoID, OwnerID: regularID, Kind: "video",
@@ -622,6 +626,68 @@ func TestProcessRefusesAnUnvalidatedUpload(t *testing.T) {
 			if record.MultipartState == uploads.StateUnverified &&
 				!strings.Contains(detail, "verificado") {
 				t.Errorf("a file being validated should say so: %q", detail)
+			}
+		})
+	}
+}
+
+// With no validate pool deployed, an upload can never earn a verdict — so the
+// flag has to be able to let one through, or the product has no path at all
+// from a file in the bucket to a job.
+func TestProcessAcceptsAnUnvalidatedUploadWhenValidationIsNotRequired(t *testing.T) {
+	user := grantedUser(t, "hide_video_1")
+	h, enqueue, store := processHarness(t, user)
+	store.byID[testVideoID] = uploads.Record{
+		UploadID: testVideoID, OwnerID: regularID, Kind: "video",
+		State: "available", MultipartState: uploads.StateUnverified,
+	}
+	withProcess(t, h, enqueue, store)
+	h.server.cfg.RequireUploadValidation = false
+	h.handler = h.server.Handler()
+
+	res, body := h.call(t, http.MethodPost, "/api/process", map[string]any{
+		"video_id": testVideoID, "hide_mode": "hide_video_1",
+	}, withCookie("adv_session", h.token(t, user, nil)))
+
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status: got %d, want 200 (%v)", res.StatusCode, body)
+	}
+	if enqueue.calls != 1 {
+		t.Errorf("enqueued %d times, want 1", enqueue.calls)
+	}
+}
+
+// The flag relaxes "nobody has looked at this yet". It must not relax "there is
+// nothing there" — a rejected upload has had its object deleted by the worker
+// that refused it, so dispatching one buys a container to open a missing file.
+// This is the assertion that stops the flag from becoming "process anything".
+func TestProcessStillRefusesARejectedUploadWithValidationOff(t *testing.T) {
+	user := grantedUser(t, "hide_video_1")
+	for name, record := range map[string]uploads.Record{
+		"rejected": {
+			UploadID: testVideoID, OwnerID: regularID, Kind: "video",
+			State: "deleted", MultipartState: uploads.StateRejected,
+		},
+		"expired": {
+			UploadID: testVideoID, OwnerID: regularID, Kind: "video", State: "expired",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, enqueue, store := processHarness(t, user)
+			store.byID[testVideoID] = record
+			withProcess(t, h, enqueue, store)
+			h.server.cfg.RequireUploadValidation = false
+			h.handler = h.server.Handler()
+
+			res, body := h.call(t, http.MethodPost, "/api/process", map[string]any{
+				"video_id": testVideoID, "hide_mode": "hide_video_1",
+			}, withCookie("adv_session", h.token(t, user, nil)))
+
+			if res.StatusCode != http.StatusConflict {
+				t.Fatalf("status: got %d, want 409 (%v)", res.StatusCode, body)
+			}
+			if enqueue.calls != 0 {
+				t.Error("an upload with no object behind it was enqueued")
 			}
 		})
 	}

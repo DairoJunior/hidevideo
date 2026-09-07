@@ -205,54 +205,17 @@
             ));
             if (storage) storage.removeItem(key);
 
-            // Completion assembles the object; a worker then inspects it. The
-            // upload is not usable until that verdict lands, so wait for it
-            // here rather than letting the caller submit a file nothing has
-            // looked at.
-            if (result.state === 'uploaded_unverified') {
-                return await waitForValidation(started.upload_id, result, signal, onProgress);
-            }
+            // Completion assembles the object, and that is the end of the
+            // upload. A worker inspects it afterwards, but waiting for that
+            // verdict here made the bucket depend on the worker tier: with no
+            // validate pool deployed, every upload failed five minutes after
+            // it had already succeeded. The caller gets `state`, which says
+            // whether a verdict exists yet. Mirrors webapp/src/lib/upload.ts.
             return result;
-        }
-
-        /** Poll until the upload is accepted or rejected. */
-        async function waitForValidation(uploadId, completion, signal, onProgress) {
-            const deadline = Date.now() + VALIDATION_TIMEOUT_MS;
-            let delay = 500;
-
-            while (Date.now() < deadline) {
-                if (signal && signal.aborted) throw new Error('Upload cancelado');
-                onProgress({ uploadedBytes: completion.size, totalBytes: completion.size,
-                    percent: 100, activeParts: 0, phase: 'validating' });
-
-                await new Promise(resolve => setTimeout(resolve, delay));
-                // Back off gently: most files are accepted on the first or
-                // second look, and a large video takes a while to download and
-                // probe.
-                delay = Math.min(delay * 1.5, 4000);
-
-                const status = await jsonResponse(await fetchImpl(
-                    `/api/multipart/${uploadId}`, { signal }));
-
-                if (status.state === 'available') {
-                    return { ...completion, state: 'available',
-                        media_info: status.media_info || completion.media_info || null };
-                }
-                if (status.state === 'rejected' || status.state === 'deleted') {
-                    throw new Error(status.validation_error
-                        || 'O arquivo foi recusado na verificação.');
-                }
-            }
-            throw new Error('A verificação do arquivo demorou demais. Tente novamente.');
         }
 
         return { upload };
     }
-
-    // How long to wait for a verdict before giving up. Generous: a 300 MiB
-    // video has to be downloaded and probed by a worker that may be starting
-    // cold.
-    const VALIDATION_TIMEOUT_MS = 5 * 60 * 1000;
 
     async function uploadWithDirectFallback(directUpload, legacyUpload) {
         try {

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -196,6 +197,20 @@ func run(log *slog.Logger) error {
 		if worker, ok := dispatcher.(*dispatch.Runpod); ok {
 			validator = multipart.NewWorkerValidator(worker)
 		}
+		// The combination that takes the product down without any single
+		// component reporting a fault: validation is required and nothing can
+		// perform it, so every upload succeeds and none can ever be processed.
+		//
+		// The test is the pool, not the validator. A dispatcher configured with
+		// pool URLs is a *dispatch.Runpod whether or not those URLs resolve, so
+		// the validator is non-nil and dispatch fails later, per request, at the
+		// far end. Checking `validator == nil` here would miss exactly the case
+		// this exists for.
+		if cfg.RequireUploadValidation && !slices.Contains(poolNames(dispatcher), dispatch.ValidationTarget) {
+			log.Error("HIDEVIDEO_REQUIRE_UPLOAD_VALIDATION is on but no '" + dispatch.ValidationTarget +
+				"' pool is configured; uploads will succeed and POST /api/process will refuse " +
+				"every one of them. Set HIDEVIDEO_WORKER_URL_VALIDATE, or set the flag to 0.")
+		}
 		multipartService = multipart.New(
 			uploadStore,
 			bucket,
@@ -344,4 +359,14 @@ func orDefault(value, fallback string) string {
 		return fallback
 	}
 	return value
+}
+
+// poolNames lists a dispatcher's pools, or nothing when there is no dispatcher
+// at all. Separate from Runpod.Pools so the caller does not have to repeat the
+// type assertion to ask a question that has an answer either way.
+func poolNames(dispatcher dispatch.Dispatcher) []string {
+	if worker, ok := dispatcher.(*dispatch.Runpod); ok {
+		return worker.Pools()
+	}
+	return nil
 }

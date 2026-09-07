@@ -351,7 +351,14 @@ func (s *Server) readableUpload(w http.ResponseWriter, r *http.Request, uploadID
 		writeDetail(w, http.StatusInternalServerError, "Could not read the upload.")
 		return uploads.Record{}, false
 	}
-	if upload.State != "available" || upload.ObjectKey == "" {
+	// The verdict is required here regardless of RequireUploadValidation, which
+	// is not an inconsistency with POST /api/process: every media task needs a
+	// worker anyway, so demanding one costs a no-worker deployment nothing it
+	// had. Compress in particular writes back through ReplaceObject, which
+	// requires multipart_state 'available' — dispatched early it would burn a
+	// container and then fail to adopt the result.
+	if upload.State != uploads.StateAvailable || upload.ObjectKey == "" ||
+		upload.MultipartState == uploads.StateUnverified {
 		writeDetail(w, http.StatusConflict, uploadNotReadyMessage(upload))
 		return uploads.Record{}, false
 	}

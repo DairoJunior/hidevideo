@@ -309,7 +309,7 @@ had.
 
 ## 6. Data model
 
-Twenty-three tables, eleven migrations, head **0011**. Grouped by what they are
+Twenty-three tables, twelve migrations, head **0011**. Grouped by what they are
 for:
 
 | Group | Tables |

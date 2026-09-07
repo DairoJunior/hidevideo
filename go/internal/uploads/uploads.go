@@ -234,17 +234,28 @@ func (s *Store) ReserveMultipart(ctx context.Context, params ReserveParams) (Rec
 	// Reserved bytes count an in-flight upload at what it *declared*, not at
 	// what has arrived — otherwise a user could start unlimited uploads that
 	// each look free until they land.
+	//
+	// Both quotas ignore anything already past its retention window. Without
+	// that, a row the sweeps cannot see is charged for forever: three of them
+	// and the account is refused every further upload with a message about
+	// incomplete uploads, permanently and with nothing a user can do about it.
+	// This is defence in depth against a stranding this package has not thought
+	// of yet, and it is deliberately independent of any particular sweep
+	// actually running.
 	var reserved int64
 	if err := tx.QueryRow(ctx, `
 		select coalesce(sum(case when state = 'missing' then expected_size else byte_size end), 0)
 		  from hidevideo.uploads
-		 where state in ('missing', 'available')`).Scan(&reserved); err != nil {
+		 where state in ('missing', 'available')
+		   and (expires_at is null or expires_at > $1)`, now).Scan(&reserved); err != nil {
 		return Record{}, err
 	}
 	var incomplete int
 	if err := tx.QueryRow(ctx, `
 		select count(*) from hidevideo.uploads
-		 where owner_id = $1 and state = 'missing'`, params.OwnerID).Scan(&incomplete); err != nil {
+		 where owner_id = $1 and state = 'missing'
+		   and (expires_at is null or expires_at > $2)`,
+		params.OwnerID, now).Scan(&incomplete); err != nil {
 		return Record{}, err
 	}
 	if incomplete >= s.limits.MaxIncompletePerUser {
@@ -363,17 +374,30 @@ func (s *Store) Reopen(ctx context.Context, uploadID, ownerID string) (Record, e
 	return s.transition(ctx, uploadID, ownerID, StateCompleting, StateUploading, "")
 }
 
-// MarkUploadedUnverified records the assembled object. The bytes are in the
-// bucket at this point but nothing has looked at them yet — the row does not
-// become 'available' until the media is validated.
+// MarkUploadedUnverified records the assembled object.
+//
+// The two columns answer two different questions and this sets both. `state`
+// says whether the bytes exist and may be read: they do, so it becomes
+// 'available'. `multipart_state` says whether anyone has opened the file: no
+// one has, so it stays 'uploaded_unverified' until a worker's verdict lands.
+//
+// `state` used to be left at 'missing' here, which was simply false — an
+// assembled object is not missing — and it was load-bearing in two ways that
+// had nothing to do with validation. ReserveMultipart counts 'missing' rows
+// against MaxIncompletePerUser and sums their expected_size against the
+// storage cap, and none of the retention sweeps in
+// backend/storage/upload_repository.py match this row shape. So an upload
+// whose verdict never arrived consumed one of the account's three slots
+// forever, with nothing in the system able to reclaim it. Callers that need
+// the verdict check multipart_state; see readableUpload and POST /api/process.
 func (s *Store) MarkUploadedUnverified(ctx context.Context, uploadID, ownerID string, size int64, parts map[string]string) (Record, error) {
 	encoded, err := json.Marshal(parts)
 	if err != nil {
 		return Record{}, err
 	}
 	return s.transition(ctx, uploadID, ownerID, StateCompleting, StateUnverified,
-		`, byte_size = $6, received_size = $6, multipart_parts = $7,
-		   upload_completed_at = $5`,
+		`, state = 'available', byte_size = $6, received_size = $6,
+		   multipart_parts = $7, upload_completed_at = $5`,
 		size, encoded)
 }
 
