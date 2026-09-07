@@ -14,7 +14,7 @@ from pathlib import Path
 import cv2
 
 from backend.core.job_manager import Job
-from backend.pipeline.orchestrator import run_pipeline
+from engine.pipeline.orchestrator import ProgressSink, run_pipeline
 
 
 MODES = (
@@ -126,7 +126,9 @@ def main() -> int:
         )
         source = image if mode.startswith("hide_image") else video
         try:
-            result = run_pipeline(job, str(source), manage_job_lifecycle=False)
+            # This standalone acceptance run has no DB-backed job to update,
+            # so use the no-op sink instead of the default JobManagerSink.
+            result = run_pipeline(job, str(source), progress_sink=ProgressSink())
             output = Path(result.get("output_image") or result.get("output_video"))
             validate_output(mode, output)
             report["modules"][mode] = {

@@ -28,7 +28,7 @@ class _Store:
 
 class MediaInspectionTests(unittest.TestCase):
     def test_valid_image_is_streamed_hashed_and_workspace_is_removed(self):
-        from backend.core.media_inspection import inspect_object
+        from engine.core.media_inspection import inspect_object
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -50,7 +50,7 @@ class MediaInspectionTests(unittest.TestCase):
             self.assertEqual(list(workspace.glob("*")), [])
 
     def test_invalid_signature_is_rejected_and_workspace_is_removed(self):
-        from backend.core.media_inspection import inspect_object
+        from engine.core.media_inspection import inspect_object
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -68,7 +68,7 @@ class MediaInspectionTests(unittest.TestCase):
             self.assertEqual(list(workspace.glob("*")), [])
 
     def test_downloaded_size_must_match_database_declaration(self):
-        from backend.core.media_inspection import inspect_object
+        from engine.core.media_inspection import inspect_object
 
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "source.png"

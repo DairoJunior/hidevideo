@@ -15,6 +15,35 @@ class LeaseLost(RuntimeError):
     pass
 
 
+class PostgresLeaseProgressSink:
+    """Records pipeline progress ticks against the lease-guarded job row.
+
+    Completion and failure are deliberately left as no-ops here: ``run_once``
+    finalizes success itself (uploading the result to R2, then calling
+    ``complete_owned`` with the object key/checksum/payload) and a raised
+    exception is left to propagate to the caller (the lease will expire and
+    the job gets requeued) — this sink's only job is to stop progress from
+    being silently dropped, which is what ``manage_job_lifecycle=False`` used
+    to do.
+    """
+
+    def __init__(self, job_repository, worker_id):
+        self._jobs = job_repository
+        self._worker_id = worker_id
+
+    def progress(self, job_id, percent, stage):
+        try:
+            self._jobs.update_progress(job_id, self._worker_id, percent, stage=stage or "")
+        except Exception:
+            logger.exception("Failed to record progress for job %s", job_id)
+
+    def completed(self, job_id, results):
+        pass
+
+    def failed(self, job_id, error_message):
+        pass
+
+
 @contextmanager
 def _heartbeat(repository, job_id, worker_id, lease_seconds, interval):
     stopped = threading.Event()
@@ -124,15 +153,18 @@ class WorkerRunner:
 def _configure_worker_environment(device_index):
     import os
     os.environ["CUDA_VISIBLE_DEVICES"] = str(device_index)
-    from backend.core.model_paths import configure_model_environment
+    from engine.core.model_paths import configure_model_environment
     configure_model_environment()
 
 
-def _run_job_pipeline(job, source, workspace, pipeline_runner=None):
+def _run_job_pipeline(job, source, workspace, pipeline_runner=None, progress_sink=None):
     if pipeline_runner is None:
-        from backend.pipeline.orchestrator import run_pipeline
+        from engine.pipeline.orchestrator import run_pipeline
         pipeline_runner = run_pipeline
-    result = pipeline_runner(job, str(source), manage_job_lifecycle=False)
+    result = pipeline_runner(job, str(source), progress_sink=progress_sink)
+    # HV5's content screening refuses some media outright. That is a terminal
+    # decision the pipeline has already recorded, so the runner must not go on
+    # to treat it as a completion and upload a result that does not exist.
     if result.get("terminal_state") == "blocked":
         return result
     if not result.get("output_path"):
@@ -149,18 +181,20 @@ def run_worker(worker_id, device_index, stop_event):
     """Run one bounded job at a time until systemd requests shutdown."""
     _configure_worker_environment(device_index)
 
-    from backend.core.device import empty_cache
+    from engine.core.device import empty_cache
     from backend.persistence.database import get_database
     from backend.storage.job_repository import PostgresJobRepository
-    from backend.storage.object_store import ObjectStore
+    from engine.storage.object_store import ObjectStore
     from backend.storage.upload_repository import UploadRepository
     from backend.models.artifact_repository import PostgresModelRepository
-    from backend.models.worker_readiness import prepare_worker_models
+    from engine.models.worker_readiness import prepare_worker_models
 
     database = get_database()
+    job_repository = PostgresJobRepository(database)
+    progress_sink = PostgresLeaseProgressSink(job_repository, worker_id)
 
     def pipeline(job, source, workspace):
-        return _run_job_pipeline(job, source, workspace)
+        return _run_job_pipeline(job, source, workspace, progress_sink=progress_sink)
 
     store = ObjectStore.from_environment()
     readiness = prepare_worker_models(
@@ -173,7 +207,7 @@ def run_worker(worker_id, device_index, stop_event):
         return
     runner = WorkerRunner(
         worker_id=worker_id,
-        job_repository=PostgresJobRepository(database),
+        job_repository=job_repository,
         upload_repository=UploadRepository(database),
         object_store=store,
         pipeline=pipeline,

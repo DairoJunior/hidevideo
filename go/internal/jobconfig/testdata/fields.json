@@ -1,0 +1,468 @@
+{
+  "_comment": "ProcessRequest's field contract, emitted by go/internal/jobconfig/testdata/generate.py from backend/api/routes_process.py. Test data only.",
+  "fields": [
+    {
+      "name": "video_id",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "hide_mode",
+      "type": "string",
+      "required": false,
+      "default": "hide_video_1",
+      "pattern": "^(hide_video_[1-5]|hide_image_[12])$"
+    },
+    {
+      "name": "execution_route",
+      "type": "string",
+      "required": false,
+      "default": "auto",
+      "pattern": "^(auto|local|cloud)$"
+    },
+    {
+      "name": "target_model",
+      "type": "string",
+      "required": false,
+      "default": "both",
+      "pattern": "^(yolo|clip|both)$"
+    },
+    {
+      "name": "method",
+      "type": "string",
+      "required": false,
+      "default": "pgd",
+      "pattern": "^(fgsm|pgd)$"
+    },
+    {
+      "name": "quality",
+      "type": "string",
+      "required": false,
+      "default": "standard",
+      "pattern": "^(preview|fast|standard|high|vps_cpu)$"
+    },
+    {
+      "name": "eps",
+      "type": "float",
+      "required": false,
+      "default": 0.01568627450980392,
+      "ge": 0,
+      "le": 0.12549019607843137
+    },
+    {
+      "name": "yolo_mode",
+      "type": "string",
+      "required": false,
+      "default": "suppress",
+      "pattern": "^(suppress|misclassify)$"
+    },
+    {
+      "name": "yolo_target_class",
+      "type": "optional[int]",
+      "required": false,
+      "default": null
+    },
+    {
+      "name": "clip_target_text",
+      "type": "string",
+      "required": false,
+      "default": "an empty room"
+    },
+    {
+      "name": "clip_original_text",
+      "type": "optional[string]",
+      "required": false,
+      "default": null
+    },
+    {
+      "name": "lambda_yolo",
+      "type": "float",
+      "required": false,
+      "default": 0.5,
+      "ge": 0,
+      "le": 1
+    },
+    {
+      "name": "lambda_clip",
+      "type": "float",
+      "required": false,
+      "default": 0.5,
+      "ge": 0,
+      "le": 1
+    },
+    {
+      "name": "batch_size",
+      "type": "int",
+      "required": false,
+      "default": 8,
+      "ge": 1,
+      "le": 64
+    },
+    {
+      "name": "uap_mode",
+      "type": "bool",
+      "required": false,
+      "default": false
+    },
+    {
+      "name": "uap_sample_size",
+      "type": "int",
+      "required": false,
+      "default": 15,
+      "ge": 5,
+      "le": 50
+    },
+    {
+      "name": "uap_epochs",
+      "type": "int",
+      "required": false,
+      "default": 5,
+      "ge": 1,
+      "le": 20
+    },
+    {
+      "name": "ensemble_enabled",
+      "type": "bool",
+      "required": false,
+      "default": false
+    },
+    {
+      "name": "ensemble_models",
+      "type": "list[string]",
+      "required": false,
+      "default": [
+        "yolov8n",
+        "ViT-B/32",
+        "resnet50"
+      ]
+    },
+    {
+      "name": "audio_perturb",
+      "type": "bool",
+      "required": false,
+      "default": false
+    },
+    {
+      "name": "audio_intensity",
+      "type": "float",
+      "required": false,
+      "default": 0.5,
+      "ge": 0.1,
+      "le": 1.0
+    },
+    {
+      "name": "audio_mode",
+      "type": "string",
+      "required": false,
+      "default": "combined"
+    },
+    {
+      "name": "visual_noise_enabled",
+      "type": "bool",
+      "required": false,
+      "default": false
+    },
+    {
+      "name": "visual_noise_type",
+      "type": "string",
+      "required": false,
+      "default": "gaussian",
+      "pattern": "^(gaussian|uniform|salt_pepper)$"
+    },
+    {
+      "name": "visual_noise_intensity",
+      "type": "float",
+      "required": false,
+      "default": 0.5,
+      "ge": 0,
+      "le": 1
+    },
+    {
+      "name": "compression_robust",
+      "type": "bool",
+      "required": false,
+      "default": false
+    },
+    {
+      "name": "hash_attack",
+      "type": "bool",
+      "required": false,
+      "default": false
+    },
+    {
+      "name": "lambda_hash",
+      "type": "float",
+      "required": false,
+      "default": 0.3,
+      "ge": 0,
+      "le": 1
+    },
+    {
+      "name": "embedding_diversity",
+      "type": "bool",
+      "required": false,
+      "default": false
+    },
+    {
+      "name": "lambda_diversity",
+      "type": "float",
+      "required": false,
+      "default": 0.3,
+      "ge": 0,
+      "le": 1
+    },
+    {
+      "name": "nsfw_attack",
+      "type": "bool",
+      "required": false,
+      "default": false
+    },
+    {
+      "name": "lambda_nsfw",
+      "type": "float",
+      "required": false,
+      "default": 0.4,
+      "ge": 0,
+      "le": 1
+    },
+    {
+      "name": "nsfw_feature_weight",
+      "type": "float",
+      "required": false,
+      "default": 0.5,
+      "ge": 0,
+      "le": 1
+    },
+    {
+      "name": "ocr_attack",
+      "type": "bool",
+      "required": false,
+      "default": false
+    },
+    {
+      "name": "lambda_ocr",
+      "type": "float",
+      "required": false,
+      "default": 0.3,
+      "ge": 0,
+      "le": 1
+    },
+    {
+      "name": "ocr_feature_weight",
+      "type": "float",
+      "required": false,
+      "default": 0.5,
+      "ge": 0,
+      "le": 1
+    },
+    {
+      "name": "face_attack",
+      "type": "bool",
+      "required": false,
+      "default": false
+    },
+    {
+      "name": "lambda_face",
+      "type": "float",
+      "required": false,
+      "default": 0.3,
+      "ge": 0,
+      "le": 1
+    },
+    {
+      "name": "face_feature_weight",
+      "type": "float",
+      "required": false,
+      "default": 0.5,
+      "ge": 0,
+      "le": 1
+    },
+    {
+      "name": "face_mode",
+      "type": "string",
+      "required": false,
+      "default": "disrupt",
+      "pattern": "^(disrupt|impersonate)$"
+    },
+    {
+      "name": "face_reference_id",
+      "type": "optional[string]",
+      "required": false,
+      "default": null
+    },
+    {
+      "name": "face_ensemble",
+      "type": "bool",
+      "required": false,
+      "default": false
+    },
+    {
+      "name": "face_freq_attack",
+      "type": "bool",
+      "required": false,
+      "default": false
+    },
+    {
+      "name": "face_makeup_attack",
+      "type": "bool",
+      "required": false,
+      "default": false
+    },
+    {
+      "name": "lsb_mode",
+      "type": "string",
+      "required": false,
+      "default": "cloak",
+      "pattern": "^(cloak|embed)$"
+    },
+    {
+      "name": "lsb_intensity",
+      "type": "float",
+      "required": false,
+      "default": 0.8,
+      "ge": 0,
+      "le": 1
+    },
+    {
+      "name": "lsb_affect_bits",
+      "type": "int",
+      "required": false,
+      "default": 1,
+      "ge": 1,
+      "le": 3
+    },
+    {
+      "name": "metadata_clean",
+      "type": "bool",
+      "required": false,
+      "default": true
+    },
+    {
+      "name": "metadata_mode",
+      "type": "string",
+      "required": false,
+      "default": "strip",
+      "pattern": "^(strip|spoof)$"
+    },
+    {
+      "name": "hv4_target_text",
+      "type": "string",
+      "required": false,
+      "default": ""
+    },
+    {
+      "name": "hv4_language",
+      "type": "string",
+      "required": false,
+      "default": "pt",
+      "pattern": "^[a-z]{2}$"
+    },
+    {
+      "name": "hv4_model",
+      "type": "string",
+      "required": false,
+      "default": "tiny",
+      "pattern": "^(tiny|base|small)$"
+    },
+    {
+      "name": "hv4_epsilon",
+      "type": "float",
+      "required": false,
+      "default": 0.01,
+      "ge": 0.003,
+      "le": 0.05
+    },
+    {
+      "name": "hv4_steps",
+      "type": "int",
+      "required": false,
+      "default": 150,
+      "ge": 20,
+      "le": 500
+    },
+    {
+      "name": "hv5_diversity_intensity",
+      "type": "float",
+      "required": false,
+      "default": 0.3,
+      "ge": 0,
+      "le": 0.6
+    },
+    {
+      "name": "hv5_compression_robust",
+      "type": "bool",
+      "required": false,
+      "default": true
+    },
+    {
+      "name": "hv5_compression_quality_min",
+      "type": "int",
+      "required": false,
+      "default": 65,
+      "ge": 40,
+      "le": 95
+    },
+    {
+      "name": "hv5_compression_quality_max",
+      "type": "int",
+      "required": false,
+      "default": 90,
+      "ge": 40,
+      "le": 95
+    },
+    {
+      "name": "hv5_ensemble_enabled",
+      "type": "bool",
+      "required": false,
+      "default": true
+    },
+    {
+      "name": "hv5_ensemble_profile",
+      "type": "string",
+      "required": false,
+      "default": "balanced",
+      "pattern": "^(light|balanced)$"
+    },
+    {
+      "name": "hv5_visual_noise_enabled",
+      "type": "bool",
+      "required": false,
+      "default": false
+    },
+    {
+      "name": "hv5_visual_noise_type",
+      "type": "string",
+      "required": false,
+      "default": "gaussian",
+      "pattern": "^(gaussian|uniform|salt_pepper)$"
+    },
+    {
+      "name": "hv5_visual_noise_intensity",
+      "type": "float",
+      "required": false,
+      "default": 0.5,
+      "ge": 0,
+      "le": 1
+    },
+    {
+      "name": "hv5_audio_perturb",
+      "type": "bool",
+      "required": false,
+      "default": false
+    },
+    {
+      "name": "hv5_audio_mode",
+      "type": "string",
+      "required": false,
+      "default": "combined"
+    },
+    {
+      "name": "hv5_audio_intensity",
+      "type": "float",
+      "required": false,
+      "default": 0.5,
+      "ge": 0.1,
+      "le": 1
+    }
+  ]
+}

@@ -33,7 +33,7 @@ class FakeS3Client:
 
 class ObjectStoreTests(unittest.TestCase):
     def setUp(self):
-        from backend.storage.object_store import ObjectStore
+        from engine.storage.object_store import ObjectStore
 
         self.client = FakeS3Client()
         self.store = ObjectStore(client=self.client, bucket="private-media")

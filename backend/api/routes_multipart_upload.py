@@ -19,7 +19,7 @@ from backend.storage.multipart_upload import (
     PostgresValidationGate,
     ValidationCapacityExceeded,
 )
-from backend.storage.object_store import ObjectStore
+from engine.storage.object_store import ObjectStore
 from backend.storage.upload_repository import UploadRepository
 
 

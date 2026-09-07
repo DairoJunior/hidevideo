@@ -3,7 +3,7 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
-from backend.models.worker_readiness import WorkerReadiness, warm_verified_artifacts
+from engine.models.worker_readiness import WorkerReadiness, warm_verified_artifacts
 from backend.workers.runner import WorkerRunner
 
 
@@ -54,7 +54,7 @@ def test_warmup_loads_every_artifact_once_and_reuses_release_marker(tmp_path):
     assert [key for _, key in loaded] == ["one", "two"]
 
 
-@patch("backend.models.worker_readiness.cv2.dnn.readNet")
+@patch("engine.models.worker_readiness.cv2.dnn.readNet")
 def test_warmup_validates_open_nsfw_as_caffe_not_torch(read_net, tmp_path):
     class Artifact:
         def __init__(self, model_id, destination):

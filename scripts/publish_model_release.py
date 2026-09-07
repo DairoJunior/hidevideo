@@ -9,9 +9,9 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from backend.models.artifact_manifest import ModelManifest
-from backend.models.artifact_sync import ArtifactIntegrityError
-from backend.storage.object_store import ObjectStore
+from engine.models.artifact_manifest import ModelManifest
+from engine.models.artifact_sync import ArtifactIntegrityError
+from engine.storage.object_store import ObjectStore
 
 
 @dataclass(frozen=True)

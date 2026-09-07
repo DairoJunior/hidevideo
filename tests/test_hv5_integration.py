@@ -5,11 +5,11 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from backend.api.routes_process import ProcessRequest
-from backend.core.content_safety import ContentSafetyResult
-from backend.core.ffmpeg_path import get_ffmpeg
-from backend.core.job_manager import Job
-from backend.core.video_io import get_video_info
-from backend.pipeline.orchestrator import run_pipeline
+from engine.core.content_safety import ContentSafetyResult
+from engine.core.ffmpeg_path import get_ffmpeg
+from engine.jobs import Job
+from engine.core.video_io import get_video_info
+from engine.pipeline.orchestrator import run_pipeline
 
 
 class HV5IntegrationTests(unittest.TestCase):
@@ -43,16 +43,15 @@ class HV5IntegrationTests(unittest.TestCase):
             identity_attack.perturb_frames.side_effect = lambda frames: frames
 
             with patch(
-                "backend.pipeline.hv5_pipeline.screen_video_content",
+                "engine.pipeline.hv5_pipeline.screen_video_content",
                 return_value=ContentSafetyResult(False, 0.02, 4),
             ), patch(
-                "backend.pipeline.hv5_pipeline.create_hv5_attack",
+                "engine.pipeline.hv5_pipeline.create_hv5_attack",
                 return_value=identity_attack,
             ):
                 result = run_pipeline(
                     job,
                     str(source),
-                    manage_job_lifecycle=False,
                 )
 
             output = Path(result["output_video"])

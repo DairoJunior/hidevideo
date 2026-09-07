@@ -26,19 +26,21 @@ sys.path.insert(0, str(Path(__file__).parent))
 _backend_imported = False
 job_manager = None
 run_pipeline = None
+JobManagerSink = None
 SUPPORTED_FORMATS = {".mp4", ".avi", ".mov", ".mkv"}  # fallback for arg parsing
 
 
 def _import_backend():
     """Import backend modules (requires torch, numpy, etc.)."""
-    global _backend_imported, job_manager, run_pipeline, SUPPORTED_FORMATS
+    global _backend_imported, job_manager, run_pipeline, JobManagerSink, SUPPORTED_FORMATS
     if _backend_imported:
         return
     from backend.config import SUPPORTED_FORMATS as _sf
-    from backend.core.job_manager import job_manager as _jm
-    from backend.pipeline.orchestrator import run_pipeline as _rp
+    from backend.core.job_manager import job_manager as _jm, JobManagerSink as _jms
+    from engine.pipeline.orchestrator import run_pipeline as _rp
     SUPPORTED_FORMATS = _sf
     job_manager = _jm
+    JobManagerSink = _jms
     run_pipeline = _rp
     _backend_imported = True
 
@@ -386,6 +388,7 @@ def process_single(input_path, output_path, config, quiet=False):
             job=job,
             video_path=str(input_path),
             progress_callback=lambda pct, msg: progress_bar.update(pct, msg),
+            progress_sink=JobManagerSink(),
         )
 
         # Copy output from job dir to desired path

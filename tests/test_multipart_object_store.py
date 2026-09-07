@@ -1,6 +1,6 @@
 import unittest
 
-from backend.storage.object_store import ObjectStore
+from engine.storage.object_store import ObjectStore
 
 
 class _Client:

@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 
 from backend.auth.dependencies import get_current_user
 from backend.auth.models import User
-from backend.core.ffmpeg_path import get_ffmpeg
+from engine.core.ffmpeg_path import get_ffmpeg
 from backend.core.job_manager import job_manager
 from backend.storage.file_store import file_store
 
@@ -71,7 +71,7 @@ def _get_completed_job(job_id: str, user: User):
     output_path = job.output_image_path if _job_is_image(job) else job.output_video_path
     if not output_path.exists() and job.result_object_key:
         try:
-            from backend.storage.object_store import ObjectStore
+            from engine.storage.object_store import ObjectStore
             ObjectStore.from_environment().download_file(job.result_object_key, output_path)
         except Exception as exc:
             logger.warning("Unable to restore private result %s: %s", job_id, exc)

@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 from PIL import Image, PngImagePlugin
 
-from backend.pipeline.orchestrator import run_pipeline
+from engine.pipeline.orchestrator import run_pipeline
 
 
 class FakeImageJob:
@@ -40,9 +40,7 @@ class ImageMetadataPipelineTests(unittest.TestCase):
         attack.perturb_frames.side_effect = lambda frames: [np.array(frames[0], copy=True)]
         job = FakeImageJob(root, mode, metadata_mode)
 
-        with patch(
-            "backend.pipeline.orchestrator.create_attack", return_value=attack
-        ), patch("backend.pipeline.orchestrator.job_manager"):
+        with patch("engine.pipeline.orchestrator.create_attack", return_value=attack):
             result = run_pipeline(job, str(source))
         return job.output_image_path, result
 

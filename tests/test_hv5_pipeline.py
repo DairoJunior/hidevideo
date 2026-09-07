@@ -5,14 +5,14 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
-from backend.core.content_safety import ContentSafetyResult
-from backend.core.job_manager import Job
+from engine.core.content_safety import ContentSafetyResult
+from engine.jobs import Job
 
 
 class HV5PipelineTests(unittest.TestCase):
     def test_hv5_layers_have_independent_implementation_boundaries(self):
-        from backend.audio.hv5_audio import build_hv5_audio_config
-        from backend.core.hv5_visual_noise import apply_hv5_visual_noise
+        from engine.audio.hv5_audio import build_hv5_audio_config
+        from engine.core.hv5_visual_noise import apply_hv5_visual_noise
 
         frame = np.zeros((2, 2, 3), dtype=np.uint8)
         output = apply_hv5_visual_noise(frame, enabled=False)
@@ -27,10 +27,10 @@ class HV5PipelineTests(unittest.TestCase):
             {"enabled": True, "mode": "jitter,psycho", "intensity": 0.35},
         )
 
-    @patch("backend.pipeline.hv5_pipeline.has_audio_stream")
-    @patch("backend.pipeline.hv5_pipeline.get_video_info")
+    @patch("engine.pipeline.hv5_pipeline.has_audio_stream")
+    @patch("engine.pipeline.hv5_pipeline.get_video_info")
     def test_output_validation_rejects_dropped_audio(self, video_info, has_audio):
-        from backend.pipeline.hv5_pipeline import validate_hv5_output
+        from engine.pipeline.hv5_pipeline import validate_hv5_output
 
         video_info.side_effect = [
             {"duration_sec": 2.0, "total_frames": 60},
@@ -45,26 +45,26 @@ class HV5PipelineTests(unittest.TestCase):
                 validate_hv5_output("input.mp4", str(output))
 
     @patch(
-        "backend.pipeline.orchestrator._run_hv5_pipeline",
+        "engine.pipeline.orchestrator._run_hv5_pipeline",
         return_value={"output_video": "out.mp4"},
     )
     def test_orchestrator_dispatches_hv5_before_legacy_frame_extraction(self, run_hv5):
-        from backend.pipeline.orchestrator import run_pipeline
+        from engine.pipeline.orchestrator import run_pipeline
 
         job = Job(job_id="j", video_id="v", config={"hide_mode": "hide_video_5"})
-        result = run_pipeline(job, "input.mp4", manage_job_lifecycle=False)
+        result = run_pipeline(job, "input.mp4")
 
         self.assertEqual(result["output_video"], "out.mp4")
         run_hv5.assert_called_once()
 
-    @patch("backend.pipeline.hv5_pipeline.job_manager")
-    @patch("backend.pipeline.hv5_pipeline.create_hv5_attack")
-    @patch("backend.pipeline.hv5_pipeline.screen_video_content")
-    @patch("backend.pipeline.hv5_pipeline.get_video_info")
+    @patch("backend.core.job_manager.job_manager")
+    @patch("engine.pipeline.hv5_pipeline.create_hv5_attack")
+    @patch("engine.pipeline.hv5_pipeline.screen_video_content")
+    @patch("engine.pipeline.hv5_pipeline.get_video_info")
     def test_blocked_content_never_creates_attack(
         self, video_info, screen, create_attack, manager
     ):
-        from backend.pipeline.hv5_pipeline import run_hv5_pipeline
+        from engine.pipeline.hv5_pipeline import run_hv5_pipeline
 
         video_info.return_value = {"fps": 30.0}
         screen.return_value = ContentSafetyResult(True, 0.91, 4)
@@ -76,18 +76,21 @@ class HV5PipelineTests(unittest.TestCase):
         create_attack.assert_not_called()
         manager.mark_blocked.assert_called_once_with("j", "content_policy_blocked")
 
-    @patch("backend.pipeline.hv5_pipeline.create_hv5_attack")
-    @patch("backend.pipeline.hv5_pipeline.screen_video_content")
-    @patch("backend.pipeline.hv5_pipeline.get_video_info")
+    @patch("engine.pipeline.hv5_pipeline.create_hv5_attack")
+    @patch("engine.pipeline.hv5_pipeline.screen_video_content")
+    @patch("engine.pipeline.hv5_pipeline.get_video_info")
     def test_distributed_block_returns_explicit_terminal_protocol(
         self, video_info, screen, create_attack
     ):
-        from backend.pipeline.hv5_pipeline import run_hv5_pipeline
+        from engine.pipeline.hv5_pipeline import run_hv5_pipeline
 
         video_info.return_value = {"fps": 30.0}
         screen.return_value = ContentSafetyResult(True, 0.91, 4)
         job = Job(job_id="j", video_id="v", config={"hide_mode": "hide_video_5"})
 
+        # The distributed case: no sink writes lifecycle, so HV5 must report the
+        # block through its return value rather than by calling job_manager.
+        # This argument is the point of the test, not boilerplate.
         result = run_hv5_pipeline(
             job, "input.mp4", lambda *_: None, manage_job_lifecycle=False
         )
@@ -96,12 +99,12 @@ class HV5PipelineTests(unittest.TestCase):
         self.assertEqual(result["reason_code"], "content_policy_blocked")
         create_attack.assert_not_called()
 
-    @patch("backend.pipeline.hv5_pipeline.job_manager")
-    @patch("backend.pipeline.hv5_pipeline.validate_hv5_output")
-    @patch("backend.pipeline.hv5_pipeline.get_video_info")
-    @patch("backend.pipeline.hv5_pipeline.reconstruct_streaming")
-    @patch("backend.pipeline.hv5_pipeline.create_hv5_attack")
-    @patch("backend.pipeline.hv5_pipeline.screen_video_content")
+    @patch("backend.core.job_manager.job_manager")
+    @patch("engine.pipeline.hv5_pipeline.validate_hv5_output")
+    @patch("engine.pipeline.hv5_pipeline.get_video_info")
+    @patch("engine.pipeline.hv5_pipeline.reconstruct_streaming")
+    @patch("engine.pipeline.hv5_pipeline.create_hv5_attack")
+    @patch("engine.pipeline.hv5_pipeline.screen_video_content")
     def test_safe_content_streams_one_frame_at_a_time(
         self,
         screen,
@@ -111,7 +114,7 @@ class HV5PipelineTests(unittest.TestCase):
         validate_output,
         manager,
     ):
-        from backend.pipeline.hv5_pipeline import run_hv5_pipeline
+        from engine.pipeline.hv5_pipeline import run_hv5_pipeline
 
         screen.return_value = ContentSafetyResult(False, 0.1, 3)
         video_info.return_value = {
@@ -148,18 +151,18 @@ class HV5PipelineTests(unittest.TestCase):
         self.assertTrue(result["streaming"])
         manager.mark_completed.assert_called_once()
 
-    @patch("backend.pipeline.hv5_pipeline.job_manager")
-    @patch("backend.pipeline.hv5_pipeline.validate_hv5_output")
-    @patch("backend.pipeline.hv5_pipeline.get_video_info")
-    @patch("backend.pipeline.hv5_pipeline.reconstruct_streaming")
-    @patch("backend.pipeline.hv5_pipeline.hv5_visual_noise_from_config")
-    @patch("backend.pipeline.hv5_pipeline.create_hv5_attack")
-    @patch("backend.pipeline.hv5_pipeline.screen_video_content")
+    @patch("backend.core.job_manager.job_manager")
+    @patch("engine.pipeline.hv5_pipeline.validate_hv5_output")
+    @patch("engine.pipeline.hv5_pipeline.get_video_info")
+    @patch("engine.pipeline.hv5_pipeline.reconstruct_streaming")
+    @patch("engine.pipeline.hv5_pipeline.hv5_visual_noise_from_config")
+    @patch("engine.pipeline.hv5_pipeline.create_hv5_attack")
+    @patch("engine.pipeline.hv5_pipeline.screen_video_content")
     def test_independent_visual_and_audio_layers_are_applied_in_hv5(
         self, screen, create_attack, visual_noise, reconstruct, video_info,
         validate_output, manager,
     ):
-        from backend.pipeline.hv5_pipeline import run_hv5_pipeline
+        from engine.pipeline.hv5_pipeline import run_hv5_pipeline
 
         screen.return_value = ContentSafetyResult(False, 0.1, 3)
         video_info.return_value = {

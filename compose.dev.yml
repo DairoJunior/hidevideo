@@ -1,0 +1,425 @@
+# The whole local architecture, in one file, in the order it has to start in.
+#
+# `compose.local.yml` brings up four containers — Postgres, MinIO, the bucket
+# init job and the FastAPI monolith — and that was the whole product when it was
+# written. It is not any more. The Go control plane serves the user-facing
+# surfaces, an nginx edge decides which of the two answers a path, a browser
+# needs the bucket on an address it can resolve, and with no Beam account
+# nothing claims a job unless `scripts/local_worker.py` is running. Assembling
+# those by hand is the four-step sequence in `deploy/local-edge/README.md`: a
+# `docker build`, a `docker run` with fifteen `-e` flags copied out of
+# `.env.local`, a second compose file, and a token that lives in no file at all.
+# Every one of those steps fails silently when it is got wrong — a missing flag
+# is a container that boots and 401s, a stale SPA build is a blank page — so
+# this file exists to make the whole stack one object with one dependency graph.
+#
+# It does not replace `compose.local.yml`. That file is the *isolated* stack and
+# its contract test asserts the web container is its only published port
+# (`tests/test_local_compose_contract.py`), which is the property that keeps it
+# honest; an edge, a bucket forwarder and a debugging port on the control plane
+# would all have to be deleted from it. Two files, two purposes: that one proves
+# the isolation, this one is the thing a person develops against.
+#
+# YAML, not JSON. The other three compose files are JSON, deliberately, so a
+# test can read them with `json.loads` — and the cost is that they cannot carry
+# a comment, which is why the reasoning for the local worker's overlay lives in
+# `docs/local-worker.md` instead. That trade is wrong for this file: what it
+# encodes is almost entirely *ordering and why*, and reasoning kept in another
+# document is reasoning the next person edits this file without reading. YAML is
+# a superset of JSON, so `tests/test_dev_compose_contract.py` still reads it
+# with one call to `yaml.safe_load`.
+#
+# The anchors below are not brevity. The isolation guard in
+# `engine/environment_policy.py` (and its Go port in
+# `go/internal/config/config.go`) refuses to start a process whose variables
+# disagree with each other, so four services repeating the same twenty
+# variables is four chances for one of them to drift and one container to refuse
+# to boot for a reason that looks like a bug in the app.
+
+name: hidevideo-dev
+
+# ---------------------------------------------------------------------------
+# Shared environment
+# ---------------------------------------------------------------------------
+
+# The three flags every local process must set to exactly "0", plus the
+# environment name that turns the guard on. Unset is a refusal, not a default:
+# see `_DISABLED_LOCAL_FLAGS` in engine/environment_policy.py and
+# `disabledLocalFlags` in go/internal/config/config.go. They are off because
+# they cannot work here — distributed workers need Beam, direct-to-bucket upload
+# and desktop pairing need a public origin — and turning one on to try it out is
+# what the guard is for.
+x-isolation: &isolation
+  HIDEVIDEO_ENVIRONMENT: "local"
+  AUTH_COOKIE_SECURE: "0"
+  HIDEVIDEO_DISTRIBUTED_WORKERS: "0"
+  HIDEVIDEO_DIRECT_R2_UPLOAD: "0"
+  HIDEVIDEO_DESKTOP_PAIRING: "0"
+
+# One database, addressed by its compose service name. `local-db` is spelled
+# into both isolation guards as a trusted host that needs no TLS, so renaming
+# the service breaks the guard rather than the connection.
+x-database: &database
+  DATABASE_URL: "postgresql+psycopg://hidevideo_local:${POSTGRES_PASSWORD:?missing POSTGRES_PASSWORD - run make dev, which generates .env.local}@local-db:5432/hidevideo_local"
+  MIGRATION_DATABASE_URL: "postgresql+psycopg://hidevideo_local:${POSTGRES_PASSWORD:?missing POSTGRES_PASSWORD}@local-db:5432/hidevideo_local"
+
+# The bucket, from inside the network. `hidevideo-local` is not a preference:
+# both guards reject any other value, so an accidental production bucket name
+# stops the process instead of writing to it.
+x-bucket: &bucket
+  OBJECT_STORAGE_BACKEND: "s3-local"
+  R2_ENDPOINT_URL: "http://local-object-store:9000"
+  R2_BUCKET: "hidevideo-local"
+  R2_REGION: "us-east-1"
+  R2_ACCESS_KEY_ID: "${LOCAL_S3_ACCESS_KEY:?missing LOCAL_S3_ACCESS_KEY}"
+  R2_SECRET_ACCESS_KEY: "${LOCAL_S3_SECRET_KEY:?missing LOCAL_S3_SECRET_KEY}"
+
+# Weights come from disk, seeded by `scripts/seed_local_models.py`, and the
+# offline flag means a module with missing weights fails as a job with a reason
+# in the UI rather than reaching for the network mid-pipeline.
+x-models: &models
+  MODEL_OFFLINE_REQUIRED: "1"
+  MODEL_MANIFEST_PATH: "/app/packaging/model_manifest.json"
+  ADVERSARIAL_VIDEO_MODEL_DIR: "/data/model_weights"
+
+# What the Python processes accept as a proxy in front of them. Origins carry
+# ports and hosts do not, and both lists are checked: the edge presents
+# `Host: 127.0.0.1:8080` for the legacy UI and `127.0.0.1:8081` for the SPA, so
+# an origin missing from this list is a WebSocket that closes on connect.
+x-python-proxy: &python_proxy
+  ADVERSARIAL_VIDEO_ALLOWED_HOSTS: "127.0.0.1,localhost,local-web"
+  ADVERSARIAL_VIDEO_ALLOWED_ORIGINS: "http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:8080,http://127.0.0.1:8081"
+
+# Two full batches of the largest accepted upload before retention has to bite,
+# which is the same reasoning `compose.local.yml` carries and its contract test
+# asserts. Both tiers read the variable, so both get it.
+x-storage: &storage
+  ADVERSARIAL_VIDEO_MAX_STORAGE_MB: "20000"
+
+# Everything a Python container needs to satisfy the guard and reach its
+# dependencies. `PUBLIC_BASE_URL` is read by nothing but the guard today — no
+# handler consumes it — so it names the origin this process is actually served
+# on rather than being a URL anything dereferences.
+x-python-common: &python_common
+  <<: [*isolation, *database, *bucket, *models, *python_proxy, *storage]
+  AUTH_SECRET_KEY: "${AUTH_SECRET_KEY:?missing AUTH_SECRET_KEY}"
+  TOTP_ENCRYPTION_KEY: "${TOTP_ENCRYPTION_KEY:-}"
+  PUBLIC_BASE_URL: "http://127.0.0.1:8000"
+
+# The source mounts. The image already contains all of this; mounting it means a
+# change to a handler or a pipeline stage needs a container restart rather than
+# an image rebuild. `uvicorn` runs without --reload here as it does in
+# production, so the restart is the honest cost.
+x-python-source: &python_source
+  - "./backend:/app/backend:ro"
+  - "./engine:/app/engine:ro"
+  - "./frontend:/app/frontend:ro"
+  - "./packaging:/app/packaging:ro"
+  - "./alembic.ini:/app/alembic.ini:ro"
+
+services:
+  # -------------------------------------------------------------------------
+  # Data
+  # -------------------------------------------------------------------------
+
+  local-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: hidevideo_local
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?missing POSTGRES_PASSWORD}"
+      POSTGRES_DB: hidevideo_local
+    volumes:
+      - "hidevideo_dev_postgres:/var/lib/postgresql/data"
+    # Unpublished. Nothing on the host needs it, and the one thing that
+    # legitimately does — a psql session — gets there with
+    # `docker compose -f compose.dev.yml exec local-db psql`.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hidevideo_local -d hidevideo_local"]
+      interval: "5s"
+      timeout: "5s"
+      retries: 20
+
+  local-object-store:
+    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+    restart: unless-stopped
+    command: ["server", "/data"]
+    environment:
+      MINIO_ROOT_USER: "${LOCAL_S3_ACCESS_KEY:?missing LOCAL_S3_ACCESS_KEY}"
+      MINIO_ROOT_PASSWORD: "${LOCAL_S3_SECRET_KEY:?missing LOCAL_S3_SECRET_KEY}"
+    volumes:
+      - "hidevideo_dev_objects:/data"
+    # Also unpublished, and that is why `hv-bucket` below exists: a presigned
+    # URL is handed to a browser, and the browser cannot resolve this name.
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: "5s"
+      timeout: "5s"
+      retries: 20
+
+  # Creates the one bucket both tiers are pinned to. A job, not a service: it
+  # runs to completion and everything that stores an object waits for that
+  # completion rather than for the container to have been started.
+  local-object-init:
+    image: minio/mc:RELEASE.2025-08-13T08-35-41Z
+    restart: "no"
+    depends_on:
+      local-object-store:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: "${LOCAL_S3_ACCESS_KEY:?missing LOCAL_S3_ACCESS_KEY}"
+      MINIO_ROOT_PASSWORD: "${LOCAL_S3_SECRET_KEY:?missing LOCAL_S3_SECRET_KEY}"
+    entrypoint:
+      - "/bin/sh"
+      - "-c"
+      - 'mc alias set local http://local-object-store:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" && mc mb --ignore-existing local/hidevideo-local'
+
+  # -------------------------------------------------------------------------
+  # Schema
+  # -------------------------------------------------------------------------
+
+  # Alembic, to head, before anything that gates on the revision exists.
+  #
+  # This is the ordering that makes or breaks the stack. Both tiers refuse to
+  # serve traffic on a revision they do not agree with — `/health/ready` returns
+  # 503, `config.ExpectedRevision` in Go and `expected_revision` in
+  # `backend/persistence/database.py` are the two halves of that check — and
+  # neither of them ever applies a migration. Start them against an empty
+  # database and every request 503s with a reason nobody reads, which looks
+  # exactly like the app being broken. `service_completed_successfully` on this
+  # job is what turns that class of confusion into a container that has not
+  # started yet.
+  #
+  # It holds the same environment as the web service because `env.py` builds its
+  # engine from `DatabaseSettings.from_env`, and that refuses an untrusted host
+  # without verified TLS — `local-db` is only trusted when
+  # HIDEVIDEO_ENVIRONMENT is `local`.
+  hv-migrate:
+    build: "."
+    restart: "no"
+    depends_on:
+      local-db:
+        condition: service_healthy
+    # Only Postgres: a migration touches no object. Waiting on the bucket here
+    # would be a dependency the reader has to disprove later.
+    command: ["alembic", "upgrade", "head"]
+    environment: *python_common
+    volumes: *python_source
+
+  # -------------------------------------------------------------------------
+  # Application
+  # -------------------------------------------------------------------------
+
+  # The FastAPI monolith. Still owns the chunked upload path, billing, desktop
+  # pairing's server-rendered form and the legacy pages in `frontend/`; the edge
+  # sends it everything Go has not taken over.
+  local-web:
+    build: "."
+    restart: unless-stopped
+    depends_on:
+      hv-migrate:
+        condition: service_completed_successfully
+      local-object-init:
+        condition: service_completed_successfully
+    # Published so the two tiers can be compared request for request against
+    # the same database, which is the whole point of running the edge locally.
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      <<: *python_common
+      ADMIN_USERNAME: "${ADMIN_USERNAME:-admin-local@hidevideo.pro}"
+      # This process is the only thing that seeds the first administrator
+      # (`ensure_initial_admin` on startup). The Go control plane authenticates
+      # against the row it writes and can create none itself, so a stack whose
+      # Python app never started has no account that can sign in anywhere.
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:?missing ADMIN_PASSWORD}"
+    volumes:
+      - "./backend:/app/backend:ro"
+      - "./engine:/app/engine:ro"
+      - "./frontend:/app/frontend:ro"
+      - "./packaging:/app/packaging:ro"
+      - "./alembic.ini:/app/alembic.ini:ro"
+      - "hidevideo_dev_uploads:/app/backend/uploads"
+      - "hidevideo_dev_jobs:/app/backend/jobs"
+      - "./.local-data/model_weights:/data/model_weights"
+      - "hidevideo_dev_torch:/data/torch"
+      - "hidevideo_dev_huggingface:/data/huggingface"
+      - "hidevideo_dev_cache:/data/cache"
+    # Readiness, not liveness: this reports 503 while the schema disagrees or
+    # the database is unreachable, so the edge waiting on `service_healthy`
+    # cannot come up in front of an app that would 503 every request. Python
+    # rather than curl because the image installs ffmpeg and OpenCV's
+    # libraries, not an HTTP client, and `urlopen` raises on a 503 — which is
+    # the failure we want.
+    healthcheck:
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=4)"
+      interval: "5s"
+      timeout: "10s"
+      retries: 30
+      start_period: "40s"
+
+  # The Go control plane. The service name is load-bearing: nginx.conf resolves
+  # `hv-go-api:8080` in an `upstream` block, an upstream name is resolved once at
+  # startup, and nginx exits when it cannot be resolved. Rename this and the
+  # edge does not come up.
+  hv-go-api:
+    build: "./go"
+    restart: unless-stopped
+    depends_on:
+      hv-migrate:
+        condition: service_completed_successfully
+      local-object-init:
+        condition: service_completed_successfully
+    # 8090 on the host, 8080 in the network. Published because `/internal/*` is
+    # deliberately not routed through the edge — in production Beam reaches the
+    # Fly app directly — so posting a worker verdict by hand needs an address
+    # that is not the SPA's.
+    ports: ["127.0.0.1:8090:8080"]
+    environment:
+      <<: [*isolation, *database, *bucket, *storage]
+      AUTH_SECRET_KEY: "${AUTH_SECRET_KEY:?missing AUTH_SECRET_KEY}"
+      # Sessions are signed with the same key on both tiers on purpose: behind
+      # one edge a cookie minted by Go is presented to Python on the next
+      # request, and a second key would log the user out every other click.
+      TOTP_ENCRYPTION_KEY: "${TOTP_ENCRYPTION_KEY:-}"
+      HIDEVIDEO_INTERNAL_API_TOKEN: "${HIDEVIDEO_INTERNAL_API_TOKEN:?missing HIDEVIDEO_INTERNAL_API_TOKEN - scripts/dev.py appends one to .env.local}"
+      PUBLIC_BASE_URL: "http://127.0.0.1:8081"
+      # A narrower list than Python's, and not by choice: Go's port of the guard
+      # accepts only localhost, 127.0.0.1, ::1, db and local-db as allowed
+      # hosts — `local-web` is in Python's `_LOCAL_PROXY_HOSTS` and not in Go's
+      # `localHosts`, so copying Python's list here is a refusal at boot.
+      ADVERSARIAL_VIDEO_ALLOWED_HOSTS: "127.0.0.1,localhost"
+      ADVERSARIAL_VIDEO_ALLOWED_ORIGINS: "http://127.0.0.1:8081,http://127.0.0.1:8080,http://127.0.0.1:8090"
+      # Only this tier signs URLs a browser follows, and only this tier reads
+      # this variable — nothing in `backend/` or `engine/` looks at it. The
+      # object store is reached internally as `local-object-store:9000`; the
+      # signature is computed against the address the browser will use, because
+      # SigV4 signs the host and the bucket recomputes it over what it receives.
+      R2_PUBLIC_ENDPOINT_URL: "http://127.0.0.1:9000"
+    # No healthcheck, and it is not an oversight. The image is
+    # distroless/static: no shell, no curl, no wget, and the binary has no
+    # health subcommand, so there is nothing inside the container that can run a
+    # probe. `scripts/dev.py` polls `/health/ready` on 8090 from the host
+    # instead, which is why "wait until genuinely ready" lives there rather than
+    # here. The edge only needs this name to resolve, which `service_started`
+    # guarantees.
+
+  # The worker. Without it the stack is silent rather than slow: an admitted job
+  # is written `pending` and nothing claims it, because dispatch needs Beam
+  # credentials no local machine has. See `docs/local-worker.md`.
+  local-worker:
+    build: "."
+    restart: unless-stopped
+    depends_on:
+      hv-migrate:
+        condition: service_completed_successfully
+      local-object-init:
+        condition: service_completed_successfully
+      # Started, not healthy — there is no healthcheck to wait for. The worker
+      # retries a refused connection anyway; what it cannot survive is the name
+      # not resolving.
+      hv-go-api:
+        condition: service_started
+    command: ["python", "scripts/local_worker.py"]
+    environment:
+      <<: *python_common
+      # The Go control plane, not the FastAPI app. `/internal/*` exists only on
+      # this tier, so pointing this at :8000 makes every verdict a 404 and every
+      # piece of work silently unfinished.
+      HIDEVIDEO_API_BASE_URL: "http://hv-go-api:8080"
+      # Byte-identical to the token `hv-go-api` holds above, or every callback
+      # is a 401 and the work is lost. One variable, one file, so they cannot
+      # disagree — which is the failure the manual sequence invited by telling
+      # the reader to export it in a shell.
+      HIDEVIDEO_INTERNAL_API_TOKEN: "${HIDEVIDEO_INTERNAL_API_TOKEN:?missing HIDEVIDEO_INTERNAL_API_TOKEN}"
+    volumes:
+      - "./scripts:/app/scripts:ro"
+      - "./engine:/app/engine:ro"
+      - "./backend:/app/backend:ro"
+      - "./packaging:/app/packaging:ro"
+      - "./.local-data/model_weights:/data/model_weights"
+      - "hidevideo_dev_torch:/data/torch"
+      - "hidevideo_dev_huggingface:/data/huggingface"
+      - "hidevideo_dev_cache:/data/cache"
+
+  # -------------------------------------------------------------------------
+  # Edge
+  # -------------------------------------------------------------------------
+
+  # The stand-in for Cloudflare. Two ports: 8081 serves the SPA at the root with
+  # /api and /ws proxied to Go, which is the shape production is served in; 8080
+  # serves the legacy `frontend/` against the same API so the two can be used
+  # side by side while the rewrite proceeds.
+  hv-edge:
+    image: nginx:alpine
+    restart: unless-stopped
+    depends_on:
+      # Both must exist before nginx starts, because both are named in
+      # `upstream` blocks and an unresolvable upstream name is a fatal config
+      # error rather than a 502 on the first request. Python is waited on for
+      # `healthy` because it has a probe; Go can only be waited on for
+      # `started`.
+      hv-go-api:
+        condition: service_started
+      local-web:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8081:8081"
+    volumes:
+      - "./deploy/local-edge/nginx.conf:/etc/nginx/nginx.conf:ro"
+      - "./deploy/local-edge/proxy.inc:/etc/nginx/proxy.inc:ro"
+      # Regenerated by every SPA build, and nginx reads it once: a changed
+      # policy needs `nginx -s reload`, which `scripts/dev.py` performs after a
+      # rebuild.
+      - "./deploy/local-edge/spa-headers.inc:/etc/nginx/spa-headers.inc:ro"
+      # The `webapp` directory, not `webapp/out`. `next build` deletes and
+      # recreates `out`, and a bind mount of it keeps pointing at the directory
+      # that was deleted — the SPA then 404s after every rebuild for no visible
+      # reason. Nothing above the root is reachable, so mounting the parent
+      # exposes nothing extra.
+      - "./webapp:/srv/webapp:ro"
+    # Proves the edge is up *and* that Go is answering through it, which is the
+    # pair that actually has to hold. busybox wget is in the image.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8081/health/live"]
+      interval: "5s"
+      timeout: "5s"
+      retries: 20
+
+  # Publishes the object store on loopback, for the browser.
+  #
+  # Every download and preview ends at a presigned URL, and the browser cannot
+  # resolve `local-object-store`. This forwards to it with the Host header
+  # passed through unchanged, so the signature Go computed against
+  # 127.0.0.1:9000 still verifies at the bucket.
+  hv-bucket:
+    image: nginx:alpine
+    restart: unless-stopped
+    depends_on:
+      local-object-store:
+        condition: service_healthy
+    ports: ["127.0.0.1:9000:9000"]
+    volumes:
+      - "./deploy/local-edge/bucket.conf:/etc/nginx/nginx.conf:ro"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:9000/minio/health/live"]
+      interval: "5s"
+      timeout: "5s"
+      retries: 20
+
+# Prefixed `hidevideo_dev_`, not `hidevideo_local_`, so `make reset` cannot
+# destroy the isolated stack's data. `compose.local.yml`'s volumes all begin
+# `hidevideo_local_` and its contract test asserts that; sharing them would mean
+# one stack's teardown silently deleted the other's database.
+volumes:
+  hidevideo_dev_postgres: {}
+  hidevideo_dev_objects: {}
+  hidevideo_dev_uploads: {}
+  hidevideo_dev_jobs: {}
+  hidevideo_dev_torch: {}
+  hidevideo_dev_huggingface: {}
+  hidevideo_dev_cache: {}

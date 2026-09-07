@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from backend.attacks.hv5_attack import HV5Attack, build_hv5_attack_config
+from engine.attacks.hv5_attack import HV5Attack, build_hv5_attack_config
 
 
 class _FakeAttack:

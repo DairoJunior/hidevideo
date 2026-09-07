@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HideVideo Cloudflare Runbook</title><link rel="stylesheet" href="provider-runbooks.css"></head>
+<body><main>
+<nav><a href="provider-runbooks.html">All providers</a><a href="owner-action-checklist-2026-08-30.html">Owner checklist</a><a href="../deploy/cloudflare/README.md">Full edge rules</a></nav>
+<header><p class="eyebrow">Provider 2 · object storage and public edge</p><h1>Cloudflare</h1><p>Prepare R2 first. Publish the Worker last, after Runpod and Fly are healthy.</p></header>
+<section><h2>Official help</h2><ul><li><a href="https://dash.cloudflare.com/" target="_blank" rel="noopener">Cloudflare dashboard</a></li><li><a href="https://developers.cloudflare.com/r2/buckets/create-buckets/" target="_blank" rel="noopener">Create an R2 bucket</a></li><li><a href="https://developers.cloudflare.com/r2/buckets/cors/" target="_blank" rel="noopener">R2 CORS</a></li><li><a href="https://developers.cloudflare.com/r2/api/tokens/" target="_blank" rel="noopener">R2 API tokens</a></li><li><a href="https://developers.cloudflare.com/workers/wrangler/" target="_blank" rel="noopener">Wrangler</a></li><li><a href="https://developers.cloudflare.com/workers/configuration/secrets/" target="_blank" rel="noopener">Worker secrets</a></li></ul></section>
+<section><h2>R2 preparation</h2><ul class="checks"><li>Create the production bucket.</li><li>Create credentials limited to object read/write on that bucket.</li><li>Record account ID, bucket name, S3 endpoint, access-key ID, and secret in your password manager.</li><li>Apply <a href="../deploy/r2-cors-production.json">deploy/r2-cors-production.json</a>.</li><li>Verify browser upload origins match <code>https://hidevideo.pro</code>.</li></ul><p>Fly and Runpod must receive identical <code>R2_ENDPOINT_URL</code>, <code>R2_BUCKET</code>, <code>R2_ACCESS_KEY_ID</code>, and <code>R2_SECRET_ACCESS_KEY</code>.</p></section>
+<section><h2>Zone and CLI readiness</h2><ul class="checks"><li>Confirm the <code>hidevideo.pro</code> zone is active.</li><li>Enable Network → WebSockets.</li><li>Install Wrangler v4 or use a pinned project installation.</li><li>Authenticate and verify the intended account.</li></ul><pre><code>npx wrangler --version
+npx wrangler whoami</code></pre></section>
+<section><h2>Set the edge secret before Fly's matching secret</h2><pre><code>npx wrangler secret put EDGE_AUTH_TOKEN \
+  --config deploy/cloudflare/wrangler.toml</code></pre><div class="notice warning"><b>Ordering rule:</b> only after this succeeds should Fly receive the byte-identical <code>HIDEVIDEO_EDGE_AUTH_TOKEN</code>. Enter it interactively; never put it on a command line saved in shell history.</div></section>
+<section><h2>Publish last</h2><pre><code>cd webapp
+HIDEVIDEO_BUCKET_ORIGIN="https://ACCOUNT_ID.r2.cloudflarestorage.com" npm run verify
+cd ..
+npx wrangler deploy --config deploy/cloudflare/wrangler.toml</code></pre><ul class="checks"><li>Public root returns 200.</li><li>Signed-out <code>/api/config-schema</code> returns 401.</li><li>Public <code>/internal/workers/probe/models</code> returns 404.</li><li>Direct Fly access to <code>/api/config-schema</code> remains 403.</li></ul></section>
+<footer>Next: <a href="runbook-runpod.html">Runpod →</a> · Authority: <a href="../deploy/cloudflare/README.md">deploy/cloudflare/README.md</a></footer>
+</main></body></html>

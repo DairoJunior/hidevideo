@@ -30,8 +30,8 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from backend.audio.hv4_mix import build_hv4_audio, synthesize_tts_say
-from backend.core.video_io import extract_audio_wav, mux_audio_video, get_video_sar
+from engine.audio.hv4_mix import build_hv4_audio, synthesize_tts_say
+from engine.core.video_io import extract_audio_wav, mux_audio_video, get_video_sar
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("hv4_poc")
@@ -97,7 +97,7 @@ def main() -> int:
             if b_src.suffix.lower() == ".wav":
                 audio_b_wav = str(b_src)
             else:
-                from backend.core.ffmpeg_path import get_ffmpeg
+                from engine.core.ffmpeg_path import get_ffmpeg
                 import subprocess
                 conv = subprocess.run(
                     [get_ffmpeg(), "-i", str(b_src), "-acodec", "pcm_s16le",

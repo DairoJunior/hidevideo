@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
-from backend.core.content_safety import ContentScreeningUnavailable, screen_video_content
+from engine.core.content_safety import ContentScreeningUnavailable, screen_video_content
 from backend.core.job_manager import Job, JobManager, JobStatus
 
 
@@ -21,9 +21,9 @@ class _Repository:
 
 
 class ContentSafetyTests(unittest.TestCase):
-    @patch("backend.models.nsfw_wrapper.MODELS_DIR")
+    @patch("engine.models.nsfw_wrapper.MODELS_DIR")
     def test_strict_classifier_rejects_missing_verified_weights(self, models_dir):
-        from backend.models.nsfw_wrapper import nsfw_classify_strict
+        from engine.models.nsfw_wrapper import nsfw_classify_strict
 
         with tempfile.TemporaryDirectory() as tmp:
             models_dir.__truediv__.side_effect = lambda name: Path(tmp) / name
@@ -31,12 +31,12 @@ class ContentSafetyTests(unittest.TestCase):
             with self.assertRaises(ContentScreeningUnavailable):
                 nsfw_classify_strict([object()])
 
-    @patch("backend.models.nsfw_wrapper.cv2.dnn.readNet")
-    @patch("backend.models.nsfw_wrapper.MODELS_DIR")
+    @patch("engine.models.nsfw_wrapper.cv2.dnn.readNet")
+    @patch("engine.models.nsfw_wrapper.MODELS_DIR")
     def test_strict_classifier_uses_yahoo_open_nsfw_artifacts(
         self, models_dir, read_net
     ):
-        from backend.models import nsfw_wrapper
+        from engine.models import nsfw_wrapper
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -63,7 +63,7 @@ class ContentSafetyTests(unittest.TestCase):
         self.assertEqual(result[0]["label"], "nsfw")
 
     @patch(
-        "backend.core.content_safety.sample_video_frames",
+        "engine.core.content_safety.sample_video_frames",
         return_value=[object(), object()],
     )
     def test_blocks_when_any_sample_crosses_threshold(self, _sample):
@@ -81,7 +81,7 @@ class ContentSafetyTests(unittest.TestCase):
         self.assertEqual(result.sampled_frames, 2)
 
     @patch(
-        "backend.core.content_safety.sample_video_frames",
+        "engine.core.content_safety.sample_video_frames",
         return_value=[object()],
     )
     def test_allows_safe_samples(self, _sample):

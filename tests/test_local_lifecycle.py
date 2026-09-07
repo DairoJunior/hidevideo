@@ -3,6 +3,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 class RecordingRunner:
@@ -25,12 +26,15 @@ class LocalLifecycleTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_compose_command_always_uses_local_files(self):
-        from scripts.hidevideo_local import compose_command
+        from scripts.hidevideo_local import compose_base, compose_command
 
+        # The contract this test guards is the *local files*, not which Compose
+        # front-end is installed: `docker compose` (plugin) and the legacy
+        # `docker-compose` binary are both acceptable prefixes.
         self.assertEqual(
             compose_command("up", "-d"),
             [
-                "docker-compose",
+                *compose_base(),
                 "--env-file",
                 ".env.local",
                 "-f",
@@ -39,6 +43,20 @@ class LocalLifecycleTests(unittest.TestCase):
                 "-d",
             ],
         )
+
+    def test_compose_base_prefers_the_plugin_over_the_eol_v1_binary(self):
+        from scripts import hidevideo_local
+
+        with patch.object(hidevideo_local.shutil, "which", lambda name: "/usr/bin/" + name):
+            self.assertEqual(hidevideo_local.compose_base(), ["docker", "compose"])
+
+        # Legacy-only host: docker-compose present, docker absent.
+        with patch.object(
+            hidevideo_local.shutil,
+            "which",
+            lambda name: "/usr/bin/docker-compose" if name == "docker-compose" else None,
+        ):
+            self.assertEqual(hidevideo_local.compose_base(), ["docker-compose"])
 
     def test_stop_never_deletes_volumes(self):
         from scripts.hidevideo_local import stop_local

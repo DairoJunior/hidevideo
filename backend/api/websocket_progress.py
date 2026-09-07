@@ -80,6 +80,11 @@ async def websocket_progress(websocket: WebSocket, job_id: str):
                 }
 
                 if status in ("failed", "blocked"):
+                    # `error_for_user` is stricter than masking: a non-admin
+                    # gets a whitelisted message or a generic one, never the
+                    # raw text. A reason like "model_artifact_missing:yolov8n.pt"
+                    # would otherwise hand over the model name even masked,
+                    # because the shape of it is informative on its own.
                     msg["error"] = error_for_user(job.error, requester)
 
                 await websocket.send_json(msg)

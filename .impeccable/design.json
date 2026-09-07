@@ -1,0 +1,346 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-09-07T00:00:00Z",
+  "title": "Design System: HideVideo",
+  "extensions": {
+    "colorMeta": {
+      "accent": {
+        "role": "primary",
+        "displayName": "Lavanda Fria",
+        "canonical": "#9184d9",
+        "note": "Dependente de tema: #9184d9 no escuro, #6b5fc7 no claro. Reservada para estado, direção e foco. Os degraus 800/100 (o par da tag) e a tinta --color-accent-ink invertem no claro: no papel o degrau é escolhido pelo papel, não pela luminosidade.",
+        "tonalRamp": [
+          "#2b2741",
+          "#423a6a",
+          "#5d5294",
+          "#796cbf",
+          "#968ae0",
+          "#b5abfc",
+          "#d2cefd",
+          "#e7e5fe",
+          "#f5f4ff"
+        ]
+      },
+      "bg-dark": {
+        "role": "neutral",
+        "displayName": "Noite",
+        "canonical": "#161826",
+        "note": "O chão da sala. Também o fundo dos poços, que recuam em vez de subir.",
+        "tonalRamp": [
+          "#292b31",
+          "#3f424d",
+          "#595d6c",
+          "#75798c",
+          "#9397ab",
+          "#b2b6ca",
+          "#cfd3e5",
+          "#e4e7f5",
+          "#f3f5fe"
+        ]
+      },
+      "surface-dark": {
+        "role": "neutral",
+        "displayName": "Superfície",
+        "canonical": "#232532",
+        "note": "Um degrau acima do chão, sem sombra."
+      },
+      "text-dark": {
+        "role": "neutral",
+        "displayName": "Tinta Clara",
+        "canonical": "#e9e9ed",
+        "note": "Toda hierarquia secundária é esta tinta com transparência: 75/70/65/60/55/50/40%."
+      },
+      "bg-light": {
+        "role": "neutral",
+        "displayName": "Papel Frio",
+        "canonical": "#f3f5fe"
+      },
+      "surface-light": {
+        "role": "neutral",
+        "displayName": "Branco",
+        "canonical": "#ffffff"
+      },
+      "text-light": {
+        "role": "neutral",
+        "displayName": "Tinta Escura",
+        "canonical": "#1d1f2a"
+      },
+      "danger": {
+        "role": "tertiary",
+        "displayName": "Coral de Perigo",
+        "canonical": "#ff6b6b",
+        "note": "O único token fora da família violeta, e o único com valor próprio no tema claro (#b32d22): o coral do escuro dá 2.5:1 sobre o próprio fundo de erro no papel. Existe para a recusa que a pessoa precisa ler."
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "O título da página. Um por tela."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "h2. Raro — a maioria das telas vai do display ao title."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "h3/h4 em texto corrido. Dentro de um cartão, cai para 15px."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Leitura. Leads com medida máxima de 58ch."
+      },
+      "control": {
+        "displayName": "Control",
+        "purpose": "Botões e campos: 14px exato, porque ficam lado a lado na mesma linha."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Eyebrow, kicker, cabeçalho de tabela. A menor voz e a mais espaçada."
+      }
+    },
+    "shadows": [
+      {
+        "name": "sm",
+        "value": "0 0 0 1px #3f424d",
+        "purpose": "O aro sozinho, sem borrão. O contorno padrão de qualquer caixa — o aro É a borda."
+      },
+      {
+        "name": "md",
+        "value": "0 0 0 1px #595d6c, 0 6px 18px rgba(0, 0, 0, 0.55)",
+        "purpose": "Aro mais claro e escuridão média, para o que se sobrepõe ao conteúdo."
+      },
+      {
+        "name": "lg",
+        "value": "0 0 0 1px #9397ab, 0 16px 40px rgba(0, 0, 0, 0.65)",
+        "purpose": "Degrau máximo: menu de conta e sobreposições ancoradas."
+      },
+      {
+        "name": "sm-light",
+        "value": "0 0 0 1px color-mix(in srgb, #1d1f2a 12%, transparent)",
+        "purpose": "O mesmo degrau no tema claro. O aro do escuro seria um anel escuro em volta de um cartão branco."
+      },
+      {
+        "name": "md-light",
+        "value": "0 0 0 1px color-mix(in srgb, #1d1f2a 14%, transparent), 0 6px 18px rgba(29, 31, 42, 0.10)",
+        "purpose": "md no tema claro."
+      },
+      {
+        "name": "lg-light",
+        "value": "0 0 0 1px color-mix(in srgb, #1d1f2a 18%, transparent), 0 16px 40px rgba(29, 31, 42, 0.16)",
+        "purpose": "lg no tema claro."
+      },
+      {
+        "name": "bloom",
+        "value": "radial-gradient(1100px 640px at 85% -140px, color-mix(in srgb, var(--color-accent-900) 70%, transparent), transparent 60%)",
+        "purpose": "A única fonte de luz da sala, no body. Não é box-shadow: é o fundo do documento. Nenhuma seção ganha um segundo."
+      },
+      {
+        "name": "rule-fade",
+        "value": "linear-gradient(to right, transparent, var(--color-divider) 48px, var(--color-divider) calc(100% - 48px), transparent) no-repeat bottom / 100% 1px",
+        "purpose": "A régua que desbota 48px em cada ponta. A assinatura do sistema; vive como background da linha, não como border, porque uma borda não desbota."
+      }
+    ],
+    "motion": [],
+    "breakpoints": [
+      {
+        "name": "lg",
+        "value": "860px"
+      },
+      {
+        "name": "md",
+        "value": "720px"
+      },
+      {
+        "name": "sm",
+        "value": "620px"
+      },
+      {
+        "name": "coarse-pointer",
+        "value": "(pointer: coarse)"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "A ação primária. Contorno, nunca bloco: o preenchimento só existe como resposta ao toque.",
+      "html": "<button class=\"ds-btn ds-btn-primary\">Processar</button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 5.6px 10.08px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--color-text, #e9e9ed); font: 500 14px/1.2 Inter, system-ui, sans-serif; cursor: pointer; } .ds-btn:disabled { opacity: 0.45; cursor: not-allowed; } .ds-btn-primary { color: var(--color-accent, #9184d9); border-color: var(--color-accent, #9184d9); } .ds-btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--color-accent, #9184d9) 12%, transparent); } .ds-btn-primary:active:not(:disabled) { background: color-mix(in srgb, var(--color-accent, #9184d9) 22%, transparent); } .ds-btn-primary:focus-visible { outline: 2px solid var(--color-accent, #9184d9); outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "A ação de mesmo peso que não é a principal. Borda no divisor, lavagem neutra.",
+      "html": "<button class=\"ds-btn ds-btn-secondary\">Cancelar</button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 5.6px 10.08px; border: 1px solid var(--color-divider, rgba(233,233,237,0.16)); border-radius: 8px; background: transparent; color: var(--color-text, #e9e9ed); font: 500 14px/1.2 Inter, system-ui, sans-serif; cursor: pointer; } .ds-btn-secondary:hover { background: color-mix(in srgb, var(--color-text, #e9e9ed) 7%, transparent); } .ds-btn-secondary:active { background: color-mix(in srgb, var(--color-text, #e9e9ed) 14%, transparent); } .ds-btn-secondary:focus-visible { outline: 2px solid var(--color-accent, #9184d9); outline-offset: 2px; }"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "O botão dentro de uma linha: só tinta de acento, padding lateral mínimo.",
+      "html": "<button class=\"ds-btn-ghost\">Rodar de novo</button>",
+      "css": ".ds-btn-ghost { display: inline-flex; align-items: center; gap: 6px; padding: 5.6px 2.8px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--color-accent, #9184d9); font: 500 14px/1.2 Inter, system-ui, sans-serif; cursor: pointer; } .ds-btn-ghost:hover { background: color-mix(in srgb, var(--color-accent, #9184d9) 10%, transparent); } .ds-btn-ghost:active { background: color-mix(in srgb, var(--color-accent, #9184d9) 18%, transparent); } .ds-btn-ghost:focus-visible { outline: 2px solid var(--color-accent, #9184d9); outline-offset: 2px; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Campo de texto com rótulo acima. No foco a borda vira acento e o anel encosta na borda em vez de orbitar o campo.",
+      "html": "<div class=\"ds-field\"><label for=\"ds-f1\">Usuário</label><input class=\"ds-input\" id=\"ds-f1\" value=\"mateus\"></div>",
+      "css": ".ds-field > label { display: block; margin-bottom: 5px; font-size: 12px; color: color-mix(in srgb, var(--color-text, #e9e9ed) 70%, transparent); font-family: Inter, system-ui, sans-serif; } .ds-input { width: 100%; min-height: 36px; padding: 6px 10px; border: 1px solid var(--color-divider, rgba(233,233,237,0.16)); border-radius: 8px; background: var(--color-surface, #232532); color: var(--color-text, #e9e9ed); caret-color: var(--color-accent, #9184d9); font: 400 14px/1.55 Inter, system-ui, sans-serif; } .ds-input:hover { border-color: color-mix(in srgb, var(--color-text, #e9e9ed) 45%, transparent); } .ds-input:focus-visible { border-color: var(--color-accent, #9184d9); outline: 2px solid var(--color-accent, #9184d9); outline-offset: 0; }"
+    },
+    {
+      "name": "Segmented Control",
+      "kind": "chip",
+      "refersTo": "seg",
+      "description": "Escolha entre poucas opções. O segmento marcado não muda de fundo: recebe um aro interno de acento.",
+      "html": "<div class=\"ds-seg\"><label class=\"ds-seg-opt ds-on\">Rápido</label><label class=\"ds-seg-opt\">Preciso</label></div>",
+      "css": ".ds-seg { display: inline-flex; overflow: hidden; border: 1px solid var(--color-divider, rgba(233,233,237,0.16)); border-radius: 8px; font-family: Inter, system-ui, sans-serif; } .ds-seg-opt { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; font-size: 13px; color: var(--color-text, #e9e9ed); cursor: pointer; } .ds-seg-opt + .ds-seg-opt { border-left: 1px solid var(--color-divider, rgba(233,233,237,0.16)); } .ds-seg-opt.ds-on { color: var(--color-accent, #9184d9); box-shadow: inset 0 0 0 1px var(--color-accent, #9184d9); } .ds-seg-opt:not(.ds-on):hover { background: color-mix(in srgb, var(--color-text, #e9e9ed) 7%, transparent); }"
+    },
+    {
+      "name": "Tags",
+      "kind": "chip",
+      "refersTo": "tag-accent",
+      "description": "Rótulo de linha em quatro variantes. Raio de 6px — visivelmente mais duro que o botão ao lado, para não ser confundido com uma ação.",
+      "html": "<span class=\"ds-tag ds-tag-accent\">Concluído</span> <span class=\"ds-tag ds-tag-neutral\">Expirado</span> <span class=\"ds-tag ds-tag-outline\">Meta Ads</span>",
+      "css": ".ds-tag { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 6px; font: 400 11px/1.55 Inter, system-ui, sans-serif; letter-spacing: 0.02em; } .ds-tag-accent { background: var(--color-accent-800, #423a6a); color: var(--color-accent-100, #f5f4ff); } .ds-tag-neutral { background: var(--color-neutral-800, #3f424d); color: var(--color-neutral-100, #f3f5fe); } .ds-tag-outline { border: 1px solid var(--color-accent, #9184d9); color: var(--color-accent, #9184d9); }"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Plano por padrão. A sombra entra por classe explícita, nunca por ser cartão; o aro do box-shadow é a borda.",
+      "html": "<div class=\"ds-card ds-elev-sm\"><span class=\"ds-card-kicker\">Etapa 03</span><span class=\"ds-card-title\">Configuração</span><p class=\"ds-card-body\">Escolha o destino da mídia e ajuste a intensidade.</p><div class=\"ds-card-meta\">Arquivos removidos após 24 h</div></div>",
+      "css": ".ds-card { display: flex; flex-direction: column; gap: 5.6px; padding: 8.4px; border-radius: 8px; background: var(--color-surface, #232532); color: var(--color-text, #e9e9ed); font-family: Inter, system-ui, sans-serif; } .ds-elev-sm { box-shadow: 0 0 0 1px var(--color-neutral-800, #3f424d); } .ds-card-kicker { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-accent, #9184d9); } .ds-card-title { font: 500 17px/1.2 Inter, system-ui, sans-serif; } .ds-card-body { margin: 0; font-size: 13px; opacity: 0.8; } .ds-card-meta { display: flex; align-items: center; gap: 6px; font-size: 11px; color: color-mix(in srgb, var(--color-text, #e9e9ed) 50%, transparent); }"
+    },
+    {
+      "name": "Navigation",
+      "kind": "nav",
+      "refersTo": "nav",
+      "description": "Barra sem fundo e sem borda. A página atual usa a mesma tinta de acento do hover, sem sublinhado nem fundo.",
+      "html": "<nav class=\"ds-nav\"><span class=\"ds-nav-brand\">HideVideo</span><a href=\"#\" class=\"ds-current\">Início</a><a href=\"#\">Processar</a><a href=\"#\">Admin</a></nav>",
+      "css": ".ds-nav { display: flex; align-items: center; gap: 11.2px; padding: 8.4px 0; font-family: Inter, system-ui, sans-serif; color: var(--color-text, #e9e9ed); } .ds-nav-brand { margin-right: auto; font: 500 18px/1.2 Inter, system-ui, sans-serif; } .ds-nav a { color: inherit; text-decoration: none; font-size: 14px; } .ds-nav a:hover, .ds-nav a.ds-current { color: var(--color-accent, #9184d9); } .ds-nav a:focus-visible { outline: 2px solid var(--color-accent, #9184d9); outline-offset: 2px; }"
+    },
+    {
+      "name": "Rules-as-rows",
+      "kind": "custom",
+      "refersTo": "row-rule",
+      "description": "A assinatura do sistema. A régua é background da linha e desbota 48px em cada ponta — uma border-bottom não faria isso. Vinte linhas continuam lendo como um painel só.",
+      "html": "<ul class=\"ds-rows\"><li class=\"ds-row\"><button class=\"ds-row-button\"><span>campanha-outubro.mp4</span><span class=\"ds-tag ds-tag-accent\">Concluído</span><span class=\"ds-when\">há 2 h</span><span class=\"ds-chev\">›</span></button></li><li class=\"ds-row\"><button class=\"ds-row-button\"><span>reels-teste-04.mp4</span><span class=\"ds-tag ds-tag-neutral\">Expirado</span><span class=\"ds-when\">há 3 d</span><span class=\"ds-chev\">›</span></button></li></ul>",
+      "css": ".ds-rows { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; font-family: Inter, system-ui, sans-serif; } .ds-row { background: linear-gradient(to right, transparent, color-mix(in srgb, var(--color-text, #e9e9ed) 8%, transparent) 48px, color-mix(in srgb, var(--color-text, #e9e9ed) 8%, transparent) calc(100% - 48px), transparent) no-repeat bottom / 100% 1px; } .ds-row-button { display: grid; grid-template-columns: 1fr auto auto auto; gap: 16px; align-items: center; width: 100%; padding: 10px 4px; border: 0; border-radius: 4px; background: transparent; color: var(--color-text, #e9e9ed); font: 400 13px/1.55 Inter, system-ui, sans-serif; text-align: left; cursor: pointer; } .ds-row-button:hover { background-color: color-mix(in srgb, var(--color-text, #e9e9ed) 4%, transparent); } .ds-row-button:focus-visible { outline: 2px solid var(--color-accent, #9184d9); outline-offset: 2px; } .ds-when { font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--color-text, #e9e9ed) 50%, transparent); } .ds-chev { color: var(--color-accent, #9184d9); font-size: 14px; } .ds-tag { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 6px; font-size: 11px; letter-spacing: 0.02em; } .ds-tag-accent { background: var(--color-accent-800, #423a6a); color: var(--color-accent-100, #f5f4ff); } .ds-tag-neutral { background: var(--color-neutral-800, #3f424d); color: var(--color-neutral-100, #f3f5fe); }"
+    },
+    {
+      "name": "Step Rail",
+      "kind": "custom",
+      "refersTo": "steps",
+      "description": "Cinco etapas ligadas por linhas que desbotam. Sem bolinha e sem barra: o estado é dito pela cor de dois traços.",
+      "html": "<ol class=\"ds-steps\"><li><button class=\"ds-step\" data-on=\"true\"><span class=\"ds-n\">01</span><span class=\"ds-label\">Mídia</span></button><span class=\"ds-step-line\"></span></li><li><button class=\"ds-step\" data-on=\"true\"><span class=\"ds-n\">02</span><span class=\"ds-label\">Modo</span></button><span class=\"ds-step-line\"></span></li><li><button class=\"ds-step\" disabled><span class=\"ds-n\">03</span><span class=\"ds-label\">Configuração</span></button></li></ol>",
+      "css": ".ds-steps { display: flex; align-items: center; gap: 0; margin: 0; padding: 0; list-style: none; font-family: Inter, system-ui, sans-serif; } .ds-steps li { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; } .ds-step { display: flex; align-items: center; gap: 10px; padding: 6px 0; border: 0; background: transparent; color: var(--color-text, #e9e9ed); font: inherit; text-align: left; cursor: pointer; } .ds-step[disabled] { opacity: 0.4; cursor: default; } .ds-step .ds-n { padding-bottom: 1px; font-size: 11px; font-variant-numeric: tabular-nums; letter-spacing: 0.06em; color: color-mix(in srgb, var(--color-text, #e9e9ed) 40%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--color-text, #e9e9ed) 40%, transparent); } .ds-step[data-on=\"true\"] .ds-n { color: var(--color-accent, #9184d9); border-bottom-color: var(--color-accent, #9184d9); } .ds-step .ds-label { font-size: 13px; white-space: nowrap; } .ds-step:focus-visible { outline: 2px solid var(--color-accent, #9184d9); outline-offset: 2px; } .ds-step-line { flex: 1; height: 1px; margin: 0 16px; background: linear-gradient(to right, transparent, var(--color-divider, rgba(233,233,237,0.16)) 24px, var(--color-divider, rgba(233,233,237,0.16)) calc(100% - 24px), transparent); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "A Sala de Corte",
+    "overview": "O HideVideo é desenhado como a sala escura onde se monta mídia: o fundo é noite (#161826), a luz entra de uma única fonte no canto superior direito, e tudo que organiza a tela é uma régua fina — a marcação de uma mesa de montagem, não a borda de um cartão. Ninguém acende a sala inteira para cortar um plano, e por isso a cor aparece só onde existe uma decisão a tomar: o passo atual, o foco do teclado, o progresso, o link. O resto é tinta sobre escuro.\n\nA atmosfera é calma, paciente e confiável. O trabalho que este produto faz demora minutos, e a pessoa fica olhando enquanto ele acontece — então a interface é feita para ser olhada por muito tempo sem cansar. Nada pisca, nada celebra, nada apressa. O sistema inteiro não tem uma única transição declarada: estados trocam instantaneamente porque um painel que se anima enquanto se espera é um painel que finge que algo aconteceu. A barra de progresso do job chega ao ponto de recusar a animação por princípio — animar largura é animar layout, e ela lê melhor pulando entre os valores que o worker de fato reportou.\n\nO sistema é escuro por base e claro por completo: três estados de tema (auto, claro, escuro), com o claro carregando redefinições próprias de sombra porque o aro escuro do escuro seria um anel de luto em volta de um cartão branco. O tema é aplicado antes da primeira pintura por um script inline que a CSP cobre por hash — o que significa que ele para de funcionar no instante em que muda, que é a falha pretendida.",
+    "keyCharacteristics": [
+      "Fundo noturno com uma única fonte de luz: um bloom radial de 1100×640px ancorado em 85% -140px, pintado do accent-900.",
+      "Réguas que desbotam nas duas pontas (rampa de 48px) no lugar de bordas.",
+      "Nenhum botão sólido: ação primária é tinta e contorno.",
+      "Cor de acento reservada para estado, direção e foco — nunca para decoração.",
+      "Numerais tabulares em tudo que muda ou se alinha em coluna.",
+      "Zero movimento em repouso; zero transições declaradas.",
+      "Escala de espaço em passos de 2,8px — densidade apertada e deliberada."
+    ],
+    "rules": [
+      {
+        "name": "A Regra da Única Voz",
+        "body": "Uma tela tem uma cor: a Lavanda Fria. Toda outra distinção — hierarquia, estado, desabilitado, secundário — é feita com transparência da própria tinta, não com uma cor nova. Teste: se uma tela nova introduz um matiz que não é lavanda nem #ff6b6b, ela saiu do sistema.",
+        "section": "colors"
+      },
+      {
+        "name": "A Regra da Transparência, Não do Cinza",
+        "body": "Texto secundário nunca recebe um hex próprio nem um opacity — é sempre um dos quatro degraus de tinta: --ink-strong, --ink-lead, --ink-muted, --ink-faint. Cada tema define os próprios percentuais por trás deles (76/68/60/54 no escuro, 82/76/70/66 no claro), porque a mesma transparência que dá 5.2:1 sobre #161826 dá 3.7:1 sobre papel branco.",
+        "section": "colors"
+      },
+      {
+        "name": "A Regra da Única Fonte de Luz",
+        "body": "Existe um bloom no documento, no canto superior direito do body. Nenhuma seção, cartão ou painel ganha um segundo.",
+        "section": "colors"
+      },
+      {
+        "name": "A Regra dos Numerais Tabulares",
+        "body": "Todo número que muda no lugar ou se alinha numa coluna recebe font-variant-numeric: tabular-nums. Um número que dança enquanto atualiza é ruído numa tela que a pessoa fica olhando.",
+        "section": "typography"
+      },
+      {
+        "name": "A Regra do Título que Cede",
+        "body": "Um título dentro de uma caixa nunca compete com o cabeçalho da tela que o contém. Se um h3 ou h4 está dentro de .card ou .config-group, ele é 15px.",
+        "section": "typography"
+      },
+      {
+        "name": "A Regra da Largura Única",
+        "body": "O desenho tem uma largura canônica. Um componente novo não ganha um breakpoint próprio: ele entra em 860px ou em 620px, junto com os outros.",
+        "section": "layout"
+      },
+      {
+        "name": "A Regra do Tom Antes da Sombra",
+        "body": "Nada ganha box-shadow sem ter mudado de fundo primeiro. Se dois elementos têm o mesmo fundo, a sombra entre eles é decoração.",
+        "section": "elevation"
+      },
+      {
+        "name": "A Regra do Aro é a Borda",
+        "body": "Cartões não recebem border. O contorno vem do primeiro valor da sombra. Uma borda declarada num cartão significa que ele está sendo desenhado fora do sistema.",
+        "section": "elevation"
+      },
+      {
+        "name": "A Regra do Contorno",
+        "body": "Nenhum botão do sistema é sólido. A ação primária se distingue por tinta e borda, não por peso de bloco. Exceção única: uma ação terminal ou irreversível por tela pode ser sólida, exatamente para não parecer com as outras. Duas ações sólidas na mesma tela anulam a exceção e a regra junto.",
+        "section": "components"
+      },
+      {
+        "name": "A Regra da Linha, Não da Caixa",
+        "body": "Uma coleção de itens de mesma natureza é uma sequência de linhas separadas por réguas. Cartões são para coisas que não são iguais entre si.",
+        "section": "components"
+      },
+      {
+        "name": "A Regra do Contêiner que Rola",
+        "body": "Quando algo não cabe, quem rola é o componente, nunca a página. A esteira de etapas e a faixa segmentada rolam dentro de si mesmas; o documento não desliza de lado em nenhuma largura, e e2e/reflow.spec.ts reprova o commit que fizer isso. Todo filho de flex ou grid que possa conter algo largo leva min-width: 0.",
+        "section": "layout"
+      },
+      {
+        "name": "A Regra do Par",
+        "body": "Toda superfície pintada carrega a própria tinta. Tag e avatar são pares de fundo e tinta tirados das rampas — nunca um fundo com a cor de texto da página por cima —, e os pares invertem no tema claro.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do desenhar toda régua livre com o desbote de 48px nas duas pontas (linear-gradient(to right, transparent, var(--color-divider) 48px, var(--color-divider) calc(100% - 48px), transparent)). É a assinatura do sistema, e vale para linha de seção, topo de caixa, rodapé, linha de tabela e linha de lista.",
+      "Do manter sólidos os contornos de caixa e os separadores dentro de um controle — o divisor entre botões do seletor de tema, a linha entre segmentos. Só o que é livre desbota.",
+      "Do expressar hierarquia de texto escolhendo um dos quatro degraus de tinta (--ink-strong, --ink-lead, --ink-muted, --ink-faint), nunca um percentual novo e nunca opacity.",
+      "Do usar font-variant-numeric: tabular-nums em qualquer número que atualize no lugar ou se alinhe numa coluna.",
+      "Do deixar toda superfície plana por padrão e pedir elevação por classe (elev-sm|md|lg) quando ela for real.",
+      "Do escrever qualquer valor que varie em tempo de execução como um elemento ou um atributo de dado que o CSS lê — nunca como style.",
+      "Do dar ao tema claro sua própria definição de sombra sempre que criar um degrau novo: o aro do escuro não sobrevive ao papel branco.",
+      "Do pôr min-width: 0 em qualquer filho de flex ou grid que possa conter uma faixa, uma tabela ou um nome de arquivo longo.",
+      "Do dar rótulo (data-label) a toda célula de tabela nova: é ele que a linha vira abaixo de 720px."
+    ],
+    "donts": [
+      "Don't introduzir um matiz novo. O sistema tem uma voz (Lavanda Fria) e um coral de perigo. Verde de sucesso, âmbar de alerta e azul de informação não existem aqui — estado é dito por tinta, opacidade e palavra.",
+      "Don't preencher um botão. Ver A Regra do Contorno e sua exceção única.",
+      "Don't escrever style={{...}} em nenhum componente. A CSP de produção é style-src 'self': o atributo não é uma escolha de gosto, ele é bloqueado, e a tela quebra em produção sem quebrar em desenvolvimento.",
+      "Don't colocar uma border num cartão. O aro do box-shadow é a borda.",
+      "Don't animar largura, altura ou qualquer propriedade de layout — nem quando é barato. O sistema não tem transições; um componente novo não inicia um vocabulário de movimento sozinho.",
+      "Don't empilhar cartão dentro de cartão. Para separar dentro de uma caixa, recue para o chão (--color-bg) e faça um poço.",
+      "Don't deixar um h3 sem classe dentro de um cartão herdar os 25px da escala editorial. Dentro de caixa, título é 15px.",
+      "Don't usar tracejado como ornamento. Neste sistema tracejado significa ausência: o arquivo que ainda não chegou ou o que já expirou.",
+      "Don't acrescentar um segundo bloom, gradiente de fundo ou fonte de luz. A sala tem uma janela.",
+      "Don't usar --color-divider como borda de um controle. Divisor é régua; controle usa --color-field-border.",
+      "Don't resolver um estouro deixando a página rolar de lado. O componente rola dentro de si, ou muda de forma.",
+      "Don't dimensionar alvo de toque por largura de tela. Quem responde por isso é pointer: coarse.",
+      "Don't usar a classe `tag` sem variante: ela carrega forma e tipo, a cor vem da variante."
+    ]
+  }
+}

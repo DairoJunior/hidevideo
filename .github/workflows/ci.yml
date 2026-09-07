@@ -2,8 +2,9 @@ name: CI
 
 on:
   pull_request:
+    branches: [master]
   push:
-    branches: [main, "codex/**"]
+    branches: [master, "codex/**"]
 
 permissions:
   contents: read
@@ -22,8 +23,84 @@ jobs:
           cache: pip
       - name: Install application
         run: python -m pip install -r requirements.txt
+      # A second manifest, because pytest is not an application dependency and
+      # requirements.txt is what the container installs. Without this the step
+      # below answered "No module named pytest" — a job that existed, was
+      # asserted on by tests/test_dependency_contract.py, and had never run a
+      # single test.
+      - name: Install what the suite needs
+        run: python -m pip install -r requirements-tests.txt
       - name: Run test suite
         run: python -m pytest -q
+
+  # The Go control plane serves the whole user-facing product, and until this
+  # job existed nothing in CI ran its suite: the only gate was `go test` inside
+  # go/Dockerfile, which was piped into `tail` and so could not fail a build.
+  go-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - name: Check formatting
+        working-directory: go
+        # gofmt reports rather than fails, so the output is the assertion.
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - name: Vet
+        working-directory: go
+        run: go vet ./...
+      - name: Run test suite
+        working-directory: go
+        run: go test ./...
+
+  # `npm run verify` is typecheck + build + the bundle secret-string scan. That
+  # last one is a security control — it refuses a bundle containing a real model
+  # or technique name — and a control nothing runs is not a control.
+  #
+  # The browser suite runs in this job rather than its own, on purpose: it is
+  # served out of `out/`, so a separate job would have to build the export a
+  # second time, and it would be a *different* export. Here the browser opens
+  # the exact bytes the bundle scan just cleared, with the exact `out/_headers`
+  # they deploy behind — which is the point of the suite. The job keeps its name
+  # because renaming a required check is how a gate silently stops gating.
+  webapp-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: webapp/package-lock.json
+      - name: Install
+        working-directory: webapp
+        run: npm ci
+      - name: Typecheck, build, and scan the bundle
+        working-directory: webapp
+        run: npm run verify
+      # One engine, and its system libraries. `--with-deps` is what makes
+      # chromium start at all on a bare runner; without it the browser downloads
+      # and then fails to launch, which reads as a broken suite rather than a
+      # missing package.
+      - name: Install the browser
+        working-directory: webapp
+        run: npx playwright install --with-deps chromium
+      # The one check here that opens a real browser. Everything else in this
+      # workflow can pass while the app renders nothing: a missing `mime.types`
+      # at the edge once served the bundle as octet-stream, the browser refused
+      # to execute it, no screen rendered, and every status-code check stayed
+      # green.
+      - name: Browser tests
+        working-directory: webapp
+        run: npm run test:e2e
 
   dependency-audit:
     runs-on: ubuntu-latest

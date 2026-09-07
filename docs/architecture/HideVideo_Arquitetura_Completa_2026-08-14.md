@@ -1,5 +1,38 @@
 # HideVideo.pro — Arquitetura Completa do Sistema
 
+> **Nota histórica — este documento descreve a arquitetura anterior ao rebuild.**
+> Ele continua valendo como registro do que o sistema era em 14 de agosto de 2026, e não
+> deve ser lido como descrição do repositório atual. **O documento de arquitetura vigente é
+> `docs/architecture/architecture-of-record.md` (v2.0), que substitui este.** O plano e o
+> registro de progresso estão em `docs/plans/rebuild-spa-go-beam.md`, e os desenhos em
+> `docs/architecture/phase0-queue-and-dispatch.html` (onde vive a fila, quem escreve estado
+> de job e qual stack atende cada rota).
+>
+> O que mais mudou desde então:
+>
+> - **A API de controle não é mais o FastAPI.** O plano de controle está em `go/` e já
+>   atende `/api/auth/*`, `/api/multipart/*`, `/api/process`, `/api/status/{id}`,
+>   `/api/results/{id}`, o progresso por SSE e WebSocket, `/api/stream/{id}`,
+>   `/api/export/{id}` (exceto a exportação redimensionada), `/api/runtime/*`,
+>   `/api/config-schema`, `/api/admin/*` e `/health/*`. O `backend/` guarda o que ainda
+>   não migrou: o upload em blocos, a exportação com `?resolution=WxH` (a borda a envia
+>   para o FastAPI por um `map $arg_resolution`), a compressão, o rosto de referência, o
+>   faturamento, o pareamento desktop e as páginas HTML legadas.
+> - **A fila PostgreSQL com lease e os workers da GPU Brasil foram substituídos pela Beam.**
+>   Os handlers `@task_queue` de `engine/beam_app.py` rodam em três apps (`hidevideo-cpu`,
+>   `hidevideo-cuda`, `hidevideo-whisper`), com escala a zero e `RTX4090` nos dois pools de
+>   GPU. Os workers não têm credencial de banco: reportam por callbacks HTTP em
+>   `/internal/*`, e `go/internal/reconciler` ocupa o lugar do reaper de lease, varrendo
+>   `dispatched_at` em vez de renovações.
+> - **A revisão Alembic é `0009`, não `0003`.** Ela acrescentou o estado `queued` e as
+>   colunas `jobs.external_task_id`, `jobs.dispatched_at` e `jobs.pool`. A validação de
+>   mídia também saiu da requisição: o estado depois da conclusão do multipart é
+>   `uploaded_unverified`, não `uploaded_pending_validation`, e o veredito vem de um job
+>   `validate_upload` no pool CPU.
+> - **O frontend servido pelo FastAPI está sendo trocado, não mantido.** A interface é uma
+>   SPA Next.js em `webapp/`, exportada estaticamente para o Cloudflare Pages; `frontend/`
+>   sai depois da virada.
+
 **Versão:** 1.0  
 **Data:** 14 de agosto de 2026  
 **Público:** Tech Lead, Engenharia de Plataforma, Infraestrutura, Segurança e MLOps  

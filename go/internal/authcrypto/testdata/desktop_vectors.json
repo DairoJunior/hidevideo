@@ -1,0 +1,104 @@
+{
+  "secret": "golden-vector-secret-do-not-use-in-production",
+  "hash": [
+    {
+      "input": "gK7_2xQpZ-vRt4mNbHcXsW9yLdEfAuJi3oPq5rSt6Uw",
+      "sha256_hex": "3ebd928f23c6feca69d6f651248ce0bd1800b7a2fc742c17c8cc154cd2af3c87"
+    },
+    {
+      "input": "",
+      "sha256_hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "input": "a",
+      "sha256_hex": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
+    },
+    {
+      "input": "  espaço  ",
+      "sha256_hex": "2437d967476a017658f55994a37ff72d3b5828281b8d6ca6a4b417c6202a0872"
+    },
+    {
+      "input": "ünïcødé",
+      "sha256_hex": "5713bed303ece8e42dd4838ae3d04fcd246c7ceb4468bdf39aa433fafdccff77"
+    }
+  ],
+  "exchange_messages": [
+    {
+      "code": "gK7_2xQpZ-vRt4mNbHcXsW9yLdEfAuJi3oPq5rSt6Uw",
+      "nonce": "Zm9vYmFyLW5vbmNlLXZhbHVlLTAxMjM0NTY3ODlhYmNkZQ",
+      "callback_uri": "http://127.0.0.1:53117/callback",
+      "message_utf8": "hidevideo-desktop-exchange-v1\n3ebd928f23c6feca69d6f651248ce0bd1800b7a2fc742c17c8cc154cd2af3c87\nZm9vYmFyLW5vbmNlLXZhbHVlLTAxMjM0NTY3ODlhYmNkZQ\nhttp://127.0.0.1:53117/callback"
+    },
+    {
+      "code": "gK7_2xQpZ-vRt4mNbHcXsW9yLdEfAuJi3oPq5rSt6Uw",
+      "nonce": "Zm9vYmFyLW5vbmNlLXZhbHVlLTAxMjM0NTY3ODlhYmNkZQ",
+      "callback_uri": "http://[::1]:9/callback",
+      "message_utf8": "hidevideo-desktop-exchange-v1\n3ebd928f23c6feca69d6f651248ce0bd1800b7a2fc742c17c8cc154cd2af3c87\nZm9vYmFyLW5vbmNlLXZhbHVlLTAxMjM0NTY3ODlhYmNkZQ\nhttp://[::1]:9/callback"
+    }
+  ],
+  "refresh_messages": [
+    {
+      "refresh_token": "gK7_2xQpZ-vRt4mNbHcXsW9yLdEfAuJi3oPq5rSt6Uw",
+      "session_id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+      "message_utf8": "hidevideo-desktop-refresh-v1\n3ebd928f23c6feca69d6f651248ce0bd1800b7a2fc742c17c8cc154cd2af3c87\n9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
+    }
+  ],
+  "nonces": [
+    {
+      "authorization_id": "11111111-2222-4333-8444-555555555555",
+      "code_hash": "3ebd928f23c6feca69d6f651248ce0bd1800b7a2fc742c17c8cc154cd2af3c87",
+      "nonce": "k2L1r7Ph8TyV8UC7q9EuQPCC3Z_dsL_hYT7BKFzhC2E"
+    },
+    {
+      "authorization_id": "00000000-0000-0000-0000-000000000000",
+      "code_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "nonce": "gjDSk3JkPrESR3Mva0yFwYop7S9r1MQW0MirQpcfHo0"
+    }
+  ],
+  "pkce": [
+    {
+      "verifier": "7pQx2Lm9RtVzYcNbHgKjWsEdFaUiOp3Zx5Cv8Bn1Mq4",
+      "challenge": "4G-BJbW9RZg0WZ4ima6ngXoXpNjbJTfcwO20TrZyIAY"
+    },
+    {
+      "verifier": "short",
+      "challenge": "-bAHi131ltLqGQEMABu9AJ5lHeLFfo-341XzHrnT9zk"
+    },
+    {
+      "verifier": "",
+      "challenge": "47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU"
+    }
+  ],
+  "b64url_decode": [
+    {
+      "input": "gK7_2xQpZ-vRt4mNbHcXsW9yLdEfAuJi3oPq5rSt6Uw",
+      "expected_length": 32,
+      "ok": true,
+      "decoded_b64": "gK7_2xQpZ-vRt4mNbHcXsW9yLdEfAuJi3oPq5rSt6Uw"
+    },
+    {
+      "input": "gK7_2xQpZ-vRt4mNbHcXsW9yLdEfAuJi3oPq5rSt6Uw=",
+      "expected_length": 32,
+      "ok": false,
+      "error": "invalid_base64url"
+    },
+    {
+      "input": "gK7+2xQpZ/vRt4mNbHcXsW9yLdEfAuJi3oPq5rSt6Uw",
+      "expected_length": 32,
+      "ok": false,
+      "error": "invalid_base64url"
+    },
+    {
+      "input": "c2hvcnQ",
+      "expected_length": 32,
+      "ok": false,
+      "error": "invalid_length"
+    },
+    {
+      "input": "",
+      "expected_length": 32,
+      "ok": false,
+      "error": "invalid_base64url"
+    }
+  ]
+}

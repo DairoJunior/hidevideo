@@ -189,8 +189,8 @@ def _run_pipeline_sync(job_id: str, video_path: str, config: dict):
     if project_root not in sys.path:
         sys.path.insert(0, project_root)
 
-    from backend.core.job_manager import job_manager, Job
-    from backend.pipeline.orchestrator import run_pipeline
+    from backend.core.job_manager import job_manager, Job, JobManagerSink
+    from engine.pipeline.orchestrator import run_pipeline
 
     job = job_manager.get_job(job_id)
     if job is None:
@@ -202,7 +202,7 @@ def _run_pipeline_sync(job_id: str, video_path: str, config: dict):
     job_manager.mark_processing(job_id)
 
     try:
-        run_pipeline(job, video_path)
+        run_pipeline(job, video_path, progress_sink=JobManagerSink())
     except Exception as e:
         job_manager.mark_failed(job_id, str(e))
 

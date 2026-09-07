@@ -1,0 +1,13 @@
+# What running the test suite needs and the application does not.
+#
+# Separate from requirements.txt for the same reason scripts/ci/requirements.txt
+# and engine/requirements-beam.txt are: that file is the contract for what ships
+# in the container, tests/test_dependency_contract.py treats it as such, and a
+# test framework has no business in a production image.
+#
+# It has to exist at all because six test modules use pytest's own API —
+# `pytest.raises`, `pytest.mark.parametrize`, the `tmp_path` fixture — while the
+# other hundred-odd are plain unittest. pytest runs both; unittest cannot run
+# those six. Until this file existed the `tests` job installed requirements.txt,
+# ran `python -m pytest`, and got "No module named pytest" every time.
+pytest==9.1.1

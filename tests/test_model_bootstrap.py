@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 class ModelBootstrapTests(unittest.TestCase):
     def test_missing_yolo_weight_resolves_inside_configured_writable_cache(self):
-        from backend.core.model_paths import configure_model_environment, resolve_yolo_weight
+        from engine.core.model_paths import configure_model_environment, resolve_yolo_weight
 
         with tempfile.TemporaryDirectory() as temp_dir, patch.dict(
             os.environ, {"ADVERSARIAL_VIDEO_MODEL_DIR": temp_dir}, clear=False

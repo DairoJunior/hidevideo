@@ -23,7 +23,7 @@ class FileStore:
     @property
     def object_store(self):
         if self._object_store is None and os.environ.get("R2_ENDPOINT_URL"):
-            from backend.storage.object_store import ObjectStore
+            from engine.storage.object_store import ObjectStore
             self._object_store = ObjectStore.from_environment()
         return self._object_store
 

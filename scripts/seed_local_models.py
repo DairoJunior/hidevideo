@@ -14,7 +14,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from backend.models.artifact_manifest import ModelManifest, required_artifacts
+from engine.models.artifact_manifest import ModelManifest, required_artifacts
 
 
 def _copy_verified(source: Path, destination: Path, expected_size: int, expected_sha: str) -> None:
