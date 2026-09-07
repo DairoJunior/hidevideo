@@ -45,8 +45,22 @@ type Summary struct {
 // Expired reports whether the media is gone while the record remains — the
 // state the history screen draws differently, because the parameters can still
 // be reused even though there is nothing left to download.
-func (s Summary) Expired() bool {
-	return s.ArtifactState == "expired" || s.ArtifactState == "deleted"
+//
+// Two ways to be gone, and the second is the one that bites. `artifact_state`
+// only reaches "expired" when something explicitly deletes the job
+// (job_repository.py::delete); nothing sweeps rows whose retention deadline has
+// simply passed, even though `ix_job_results_expiry` is indexed for exactly
+// that query. So a row can sit at "available" with an `expires_at` days in the
+// past — which is what the local stack shows — and a screen trusting the state
+// column alone offers a download for an object that may already be collected.
+//
+// Takes the clock rather than reading it, so the boundary is testable and so a
+// list cannot disagree with itself halfway down the page.
+func (s Summary) Expired(now time.Time) bool {
+	if s.ArtifactState == "expired" || s.ArtifactState == "deleted" {
+		return true
+	}
+	return s.ExpiresAt != nil && now.After(*s.ExpiresAt)
 }
 
 // VisibleTo mirrors Snapshot.VisibleTo, and exists for the same reason: the

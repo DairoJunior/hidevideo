@@ -1,6 +1,9 @@
 package jobs
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // The ceiling is the point: an unbounded limit arriving from a query string is
 // a way to make the database do arbitrary work per request.
@@ -29,25 +32,54 @@ func TestPageBoundsClampsToASafeRange(t *testing.T) {
 }
 
 // "The media is gone" is decided here so that each screen does not have to
-// know which artifact states mean that.
-func TestExpiredCoversTheStatesWhereTheMediaIsGone(t *testing.T) {
-	expired := map[string]bool{
-		"expired": true,
-		"deleted": true,
+// know which artifact states mean that — and so that a deadline that has
+// passed counts even though nothing has got around to writing it down.
+func TestExpiredCoversBothWaysTheMediaGoes(t *testing.T) {
+	now := time.Date(2026, 9, 7, 12, 0, 0, 0, time.UTC)
+	past := now.Add(-time.Hour)
+	future := now.Add(time.Hour)
 
-		"available": false,
-		// Missing is a fault, not a retention outcome: the row says there
-		// should be an object and there is not, which is worth surfacing
-		// differently from "it aged out as designed".
-		"missing": false,
+	for _, tc := range []struct {
+		name      string
+		state     string
+		expiresAt *time.Time
+		want      bool
+	}{
+		{"available and well within retention", "available", &future, false},
+		// The case the local stack is full of: nothing sweeps these, so the row
+		// still says available long after the object was due to be collected.
+		{"available but past its deadline", "available", &past, true},
+		{"explicitly expired", "expired", &future, true},
+		{"deleted", "deleted", &future, true},
+		// A fault rather than a retention outcome: the row says there should be
+		// an object and there is not, which is worth reporting differently from
+		// "it aged out as designed".
+		{"missing", "missing", &future, false},
+		// A local run keeps nothing in a bucket, so it has no retention clock.
+		{"no deadline at all", "available", nil, false},
 		// No result row yet — the job has not finished.
-		"": false,
+		{"no result row", "", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			summary := Summary{ArtifactState: tc.state, ExpiresAt: tc.expiresAt}
+			if got := summary.Expired(now); got != tc.want {
+				t.Errorf("Expired() = %v, want %v", got, tc.want)
+			}
+		})
 	}
+}
 
-	for state, want := range expired {
-		if got := (Summary{ArtifactState: state}).Expired(); got != want {
-			t.Errorf("Summary{ArtifactState: %q}.Expired() = %v, want %v", state, got, want)
-		}
+// The boundary is exact rather than fuzzy: a job is gone once its deadline has
+// passed, not once it is comfortably past.
+func TestExpiryBoundaryIsTheDeadlineItself(t *testing.T) {
+	deadline := time.Date(2026, 9, 7, 12, 0, 0, 0, time.UTC)
+	summary := Summary{ArtifactState: "available", ExpiresAt: &deadline}
+
+	if summary.Expired(deadline) {
+		t.Error("at the deadline the media is still there")
+	}
+	if !summary.Expired(deadline.Add(time.Nanosecond)) {
+		t.Error("a moment after the deadline it is not")
 	}
 }
 

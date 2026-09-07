@@ -193,6 +193,35 @@ func TestExpiredArtifactsAreReportedAsExpired(t *testing.T) {
 	}
 }
 
+// A retention deadline that has passed counts even when nothing has written
+// that down yet — which is the ordinary state of an old job, since no sweeper
+// flips artifact_state on expiry. The clock is the harness's, so the boundary
+// is fixed rather than whatever time the suite runs at.
+func TestAPastDeadlineIsReportedAsExpired(t *testing.T) {
+	regular := testUser(t, regularID, "regular", users.RoleUser)
+	h := newAuthHarness(t, regular)
+
+	past := h.now.Add(-time.Hour)
+	summary := finishedSummary(regularID)
+	summary.ArtifactState = "available"
+	summary.ExpiresAt = &past
+	h.jobs.summaries = []jobs.Summary{summary}
+
+	_, body := h.call(t, http.MethodGet, "/api/jobs", nil,
+		withCookie("adv_session", h.token(t, regular, nil)))
+
+	list, _ := body["jobs"].([]any)
+	first, _ := list[0].(map[string]any)
+	if first["expired"] != true {
+		t.Errorf("a job past its retention deadline should read as expired, got %v", first)
+	}
+	// The state column is still reported as it stands: the screen shows what
+	// the row says as well as what it means.
+	if first["artifact_state"] != "available" {
+		t.Errorf("artifact_state should be passed through unchanged, got %v", first["artifact_state"])
+	}
+}
+
 // The config echo is the one place a stored free-text value reaches a screen,
 // so it goes through the same masking every other payload does.
 func TestJobDetailConfigMasksModelNamesForRegularUsers(t *testing.T) {

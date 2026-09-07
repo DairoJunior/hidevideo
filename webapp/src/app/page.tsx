@@ -28,6 +28,7 @@ export default function HomePage() {
   const [jobs, setJobs] = useState<JobSummary[] | null>(null);
   const [counts, setCounts] = useState<JobCounts | null>(null);
   const [failed, setFailed] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => {
     // undefined means the first /me is still in flight; only a definite null
@@ -59,6 +60,33 @@ export default function HomePage() {
     (jobId: string) => router.push(`/process/?from=${encodeURIComponent(jobId)}`),
     [router],
   );
+
+  /*
+   * The next page, appended.
+   *
+   * The API pages and caps at 100; without this the screen asked for the first
+   * 25 and showed them, so an account with more than that silently had no way
+   * to reach the rest. Offset rather than a cursor because the ordering has a
+   * tiebreak on the id — see jobs.List — so a page cannot repeat or drop a row
+   * between calls.
+   *
+   * A failure here does not clear what is already on screen: the rows that
+   * loaded are still true, and replacing them with an error would throw away
+   * the part that worked.
+   */
+  const loadMore = useCallback(async () => {
+    if (jobs === null) return;
+    setLoadingMore(true);
+    try {
+      const next = await api.listJobs({ offset: jobs.length });
+      setJobs((current) => [...(current ?? []), ...next.jobs]);
+      setCounts(next.counts);
+    } catch {
+      setFailed(true);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [jobs]);
 
   if (user === undefined) {
     return (
@@ -123,6 +151,19 @@ export default function HomePage() {
           onReprocess={reprocess}
           onStart={() => router.push("/upload/")}
         />
+
+        {jobs !== null && counts !== null && jobs.length < counts.total ? (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={loadingMore}
+            onClick={() => void loadMore()}
+          >
+            {loadingMore
+              ? "Carregando…"
+              : `Carregar mais (${counts.total - jobs.length} restantes)`}
+          </button>
+        ) : null}
       </section>
 
       {user.role === "admin" ? (

@@ -65,7 +65,7 @@ type jobDetailPayload struct {
 	Config any `json:"config"`
 }
 
-func summaryPayload(summary jobs.Summary, isAdmin bool) jobSummary {
+func summaryPayload(summary jobs.Summary, isAdmin bool, now time.Time) jobSummary {
 	return jobSummary{
 		JobID:         summary.ID,
 		ModuleID:      summary.ModuleID,
@@ -78,7 +78,7 @@ func summaryPayload(summary jobs.Summary, isAdmin bool) jobSummary {
 		CompletedAt:   summary.CompletedAt,
 		ArtifactState: summary.ArtifactState,
 		ExpiresAt:     summary.ExpiresAt,
-		Expired:       summary.Expired(),
+		Expired:       summary.Expired(now),
 		Error:         maskError(summary.Error, isAdmin),
 	}
 }
@@ -124,10 +124,12 @@ func (s *Server) handleJobList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	isAdmin := user.IsAdmin()
+	// One clock for the whole page, so two rows either side of the boundary
+	// cannot be judged against different instants.
+	isAdmin, now := user.IsAdmin(), s.now()
 	payload := jobListPayload{Jobs: make([]jobSummary, 0, len(summaries)), Counts: counts}
 	for _, summary := range summaries {
-		payload.Jobs = append(payload.Jobs, summaryPayload(summary, isAdmin))
+		payload.Jobs = append(payload.Jobs, summaryPayload(summary, isAdmin, now))
 	}
 	writeJSON(w, http.StatusOK, payload)
 }
@@ -160,7 +162,7 @@ func (s *Server) handleJobDetail(w http.ResponseWriter, r *http.Request) {
 		config = labels.Sanitize(detail.Config, isAdmin)
 	}
 	writeJSON(w, http.StatusOK, jobDetailPayload{
-		jobSummary: summaryPayload(detail.Summary, isAdmin),
+		jobSummary: summaryPayload(detail.Summary, isAdmin, s.now()),
 		Config:     config,
 	})
 }

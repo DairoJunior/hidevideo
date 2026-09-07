@@ -62,7 +62,7 @@ test("opening a row goes to that job", async ({ page }) => {
 });
 
 test("an account with no history is told how to start one", async ({ page, api }) => {
-  await api.json("**/api/jobs", { jobs: [], counts: { total: 0, active: 0, this_month: 0 } });
+  await api.json("**/api/jobs*", { jobs: [], counts: { total: 0, active: 0, this_month: 0 } });
 
   await page.goto("/");
 
@@ -72,9 +72,45 @@ test("an account with no history is told how to start one", async ({ page, api }
 });
 
 test("a history that will not load says so rather than looking empty", async ({ page, api }) => {
-  await api.refuse("**/api/jobs", 500, "Falha ao consultar os trabalhos.");
+  await api.refuse("**/api/jobs*", 500, "Falha ao consultar os trabalhos.");
 
   await page.goto("/");
 
   await expect(page.getByText("Não foi possível carregar seus processamentos.")).toBeVisible();
+});
+
+test("a history longer than a page can be walked to the end", async ({ page, api }) => {
+  const [first, second, third] = JOB_HISTORY.jobs;
+  // Three rows over two pages, and a total that says so. The button has to read
+  // the total from the server rather than guessing from the page it was handed.
+  await api.json("**/api/jobs*", {
+    jobs: [first, second],
+    counts: { total: 3, active: 1, this_month: 2 },
+  });
+
+  await page.goto("/");
+  await expect(page.locator(".hv-row")).toHaveCount(2);
+
+  const more = page.getByRole("button", { name: /Carregar mais/ });
+  await expect(more).toContainText("1 restantes");
+
+  await api.json("**/api/jobs*", {
+    jobs: [third],
+    counts: { total: 3, active: 1, this_month: 2 },
+  });
+  await more.click();
+
+  // Appended, not replaced: the first page is still there.
+  await expect(page.locator(".hv-row")).toHaveCount(3);
+  await expect(page.getByText(first!.filename)).toBeVisible();
+  await expect(page.getByText(third!.filename)).toBeVisible();
+  // Nothing left to ask for, so the button goes.
+  await expect(more).toHaveCount(0);
+});
+
+test("a complete history is not offered a button that would do nothing", async ({ page }) => {
+  await page.goto("/");
+
+  // The fixture returns every job it counts.
+  await expect(page.getByRole("button", { name: /Carregar mais/ })).toHaveCount(0);
 });

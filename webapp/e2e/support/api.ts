@@ -639,9 +639,11 @@ async function install(page: Page, undeclared: string[]): Promise<FakeApi> {
   await reply("**/api/runtime/recommend", CLOUD_DECISION);
   await reply("**/api/process", QUEUED);
 
-  // The list first and the detail second: `**/api/jobs` would otherwise also
-  // match `/api/jobs/<id>`, and the later declaration is the one that answers.
-  await reply("**/api/jobs", JOB_HISTORY);
+  // The trailing `*` is load-bearing: a glob is matched against the whole URL,
+  // query string included, so `**/api/jobs` alone answers the first page and
+  // lets `/api/jobs?offset=25` fall through to the catch-all. `*` does not
+  // cross a slash, so this still does not swallow `/api/jobs/<id>`.
+  await reply("**/api/jobs*", JOB_HISTORY);
   await reply("**/api/jobs/*", JOB_DETAIL);
 
   await reply("**/api/status/*", finished(QUEUED.job_id));
