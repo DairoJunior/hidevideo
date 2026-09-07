@@ -13,6 +13,7 @@ import { useUpload } from "@/hooks/useUpload";
 import { AppShell } from "@/components/AppShell";
 import { StepRail } from "@/components/StepRail";
 import { api, waitForMediaTask } from "@/lib/api";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useSession } from "@/lib/session";
 import { describeFile, formatBytes, UnsupportedFile } from "@/lib/upload";
 
@@ -35,6 +36,8 @@ export default function UploadPage() {
   const { user } = useSession();
   const upload = useUpload();
   const batch = useBatchUpload();
+
+  useDocumentTitle("Enviar mídia");
 
   const [files, setFiles] = useState<File[]>([]);
   const [pickError, setPickError] = useState<string | null>(null);
@@ -60,7 +63,9 @@ export default function UploadPage() {
       } catch (error) {
         setFiles([]);
         setPickError(
-          error instanceof UnsupportedFile ? error.message : "Arquivo inválido.",
+          error instanceof UnsupportedFile
+            ? error.message
+            : "Arquivo não suportado. Envie MP4, AVI, MOV, MKV, JPG ou PNG.",
         );
       }
       return;
@@ -79,7 +84,7 @@ export default function UploadPage() {
     if (input.current !== null) input.current.value = "";
   }, [choose]);
 
-  function onDrop(event: DragEvent<HTMLDivElement>) {
+  function onDrop(event: DragEvent<HTMLLabelElement>) {
     event.preventDefault();
     setDragging(false);
     choose([...event.dataTransfer.files]);
@@ -99,12 +104,19 @@ export default function UploadPage() {
 
   return (
     <AppShell>
+      {/*
+        O título nomeia esta etapa. Ele e o da tela seguinte eram a mesma
+        frase — a promessa do produto, dita duas vezes, em dois passos
+        diferentes — e a segunda metade dela vinha repetida no lead logo
+        abaixo. Aqui ainda não há proteção nenhuma aplicada; a promessa é da
+        tela onde ela é escolhida.
+      */}
       <header className="page-header">
         <p className="eyebrow">Processamento</p>
-        <h1 className="page-title">O que humanos veem vs. o que a IA vê</h1>
+        <h1 className="page-title">Envie a mídia</h1>
         <p className="page-lead">
-          Envie a mídia, escolha um modo e onde publicar. O arquivo processado parece
-          idêntico para pessoas; para a análise automática, não.
+          Vídeo ou imagem. No passo seguinte você escolhe a proteção e onde vai
+          publicar.
         </p>
       </header>
 
@@ -113,7 +125,7 @@ export default function UploadPage() {
       <section className="card elev-sm">
         <div>
           <div className="card-kicker">01 · Mídia</div>
-          <h2 className="section-title">Envie vídeos ou imagens</h2>
+          <h2 className="section-title">Arquivos</h2>
         </div>
 
         {/*
@@ -199,8 +211,14 @@ export default function UploadPage() {
               A label wrapping a hidden input, so the drop zone is reachable by
               keyboard and announced as a file field — a bare div with an
               onClick is neither.
+
+              The label is the whole zone, not the sentence inside it. It used
+              to be a div holding a label, which left 36px of padding wearing
+              `cursor: pointer` and doing nothing: everything but that one line
+              of text was a click that went nowhere.
             */}
-            <div
+            <label
+              htmlFor="file"
               className={dragging ? "drop dragging" : "drop"}
               onDragOver={(event) => {
                 event.preventDefault();
@@ -219,9 +237,7 @@ export default function UploadPage() {
               >
                 <path d="M74.34,77.66a8,8,0,0,1,0-11.32l48-48a8,8,0,0,1,11.32,0l48,48a8,8,0,0,1-11.32,11.32L136,43.31V128a8,8,0,0,1-16,0V43.31L85.66,77.66A8,8,0,0,1,74.34,77.66ZM240,136v64a16,16,0,0,1-16,16H32a16,16,0,0,1-16-16V136a16,16,0,0,1,16-16H80a8,8,0,0,1,0,16H32v64H224V136H176a8,8,0,0,1,0-16h48A16,16,0,0,1,240,136Zm-40,32a12,12,0,1,0-12,12A12,12,0,0,0,200,168Z" />
               </svg>
-              <label className="lead" htmlFor="file">
-                {describeSelection(files)}
-              </label>
+              <span className="lead">{describeSelection(files)}</span>
               <span className="limits">
                 Até {MAX_BATCH_SIZE} arquivos · MP4, AVI, MOV, MKV, JPG, PNG
               </span>
@@ -242,7 +258,7 @@ export default function UploadPage() {
                 disabled={busy}
                 onChange={(event) => choose([...(event.target.files ?? [])])}
               />
-            </div>
+            </label>
 
             {pickError !== null && (
               <p className="error" role="alert">
@@ -255,9 +271,17 @@ export default function UploadPage() {
               </p>
             )}
 
+            {/*
+              The live region is the phase line, not the card. The card holds
+              the byte count and the percentage, which change continuously
+              while a large file uploads — a screen reader was reading the
+              whole block out again on every tick of the transfer.
+            */}
             {progress !== null && (
-              <section className="card elev-sm" aria-live="polite">
-                <p className="notice">{describePhase(progress.phase)}</p>
+              <section className="card elev-sm">
+                <p className="notice" aria-live="polite">
+                  {describePhase(progress.phase)}
+                </p>
                 {/*
                   A native <progress> rather than a styled div: its width would
                   have to be an inline style attribute, which the CSP forbids —
@@ -267,10 +291,11 @@ export default function UploadPage() {
                   measurable length; a bar that sits at 100% reads as stuck.
                 */}
                 {progress.phase === "validating" ? (
-                  <progress className="bar" />
+                  <progress className="bar" aria-label="Progresso do envio" />
                 ) : (
                   <progress
                     className="bar"
+                    aria-label="Progresso do envio"
                     value={progress.uploadedBytes}
                     max={progress.totalBytes}
                   />
@@ -438,10 +463,11 @@ function BatchCard({
       {item.status === "working" && item.progress !== null && (
         <>
           {item.progress.phase === "validating" ? (
-            <progress className="bar" />
+            <progress className="bar" aria-label={`Progresso de ${item.file.name}`} />
           ) : (
             <progress
               className="bar"
+              aria-label={`Progresso de ${item.file.name}`}
               value={item.progress.uploadedBytes}
               max={item.progress.totalBytes}
             />
@@ -537,7 +563,7 @@ function CompressPanel({ uploadId }: { uploadId: string }) {
           setMessage(
             cause instanceof Error && cause.message !== ""
               ? cause.message
-              : "Não foi possível compactar o vídeo.",
+              : "Não foi possível compactar o vídeo. O arquivo original continua disponível.",
           );
         },
       );

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useJobProgress } from "@/hooks/useJobProgress";
 import { api, waitForMediaTask } from "@/lib/api";
 import { media, type Transport } from "@/lib/progress";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useSession } from "@/lib/session";
 import { AppShell } from "@/components/AppShell";
 import { StepRail } from "@/components/StepRail";
@@ -41,6 +42,18 @@ export default function JobPage() {
   }, [user, router]);
 
   const { frame, transport, results, error, done } = useJobProgress(jobId);
+
+  /*
+   * A aba carrega o estado, não só o nome do produto.
+   *
+   * Esta é a tela que fica aberta enquanto o processamento roda — minutos,
+   * numa aba entre outras —, então a porcentagem ali é a única parte desta
+   * interface que a pessoa consegue ler sem voltar para cá.
+   *
+   * Acima dos retornos antecipados, como todo hook: entre o estado de
+   * carregamento e a tela pronta, a contagem de hooks tem que ser a mesma.
+   */
+  useDocumentTitle(tabState(jobId, frame));
 
   if (user === undefined || !readParams) {
     return (
@@ -85,13 +98,22 @@ export default function JobPage() {
         <div className="card-kicker">{completed ? "05 · Resultado" : "04 · Processamento"}</div>
 
         {jobId === null ? (
-          <p className="notice">
-            Nenhum trabalho informado. Volte à tela de processamento.
-          </p>
+          <div className="stack">
+            <p className="notice">
+              Este endereço não diz qual processamento acompanhar.
+            </p>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => router.push("/process/")}
+            >
+              Voltar à configuração
+            </button>
+          </div>
         ) : (
           <>
             <dl className="facts">
-              <dt>Trabalho</dt>
+              <dt>Processamento</dt>
               <dd>
                 <code>{jobId}</code>
               </dd>
@@ -113,8 +135,15 @@ export default function JobPage() {
               <p className="notice">Conectando ao acompanhamento…</p>
             )}
 
+            {/*
+              No live region around the whole block. The percentage changes on
+              every frame the worker reports, and a polite region holding it
+              makes a screen reader read the number out dozens of times during
+              a job that runs for minutes. The stage below is the part worth
+              announcing, and it changes a handful of times.
+            */}
             {frame !== null && !done && (
-              <div className="stack" aria-live="polite">
+              <div className="stack">
                 {/*
                   A job that has not started has no percentage to show yet, and
                   an indeterminate bar says "waiting" where a bar at zero says
@@ -122,14 +151,21 @@ export default function JobPage() {
                 */}
                 <div className="bar-track">
                   {frame.status === "pending" || frame.status === "queued" ? (
-                    <progress className="hv-bar" />
+                    <progress className="hv-bar" aria-label="Progresso do processamento" />
                   ) : (
-                    <progress className="hv-bar" value={frame.percent} max={100} />
+                    <progress
+                      className="hv-bar"
+                      aria-label="Progresso do processamento"
+                      value={frame.percent}
+                      max={100}
+                    />
                   )}
                 </div>
                 <div className="progress-meta">
                   <span className="num">{Math.round(frame.percent)}%</span>
-                  <span className="stage">{frame.stage || frame.message || "Processando…"}</span>
+                  <span className="stage" aria-live="polite">
+                    {frame.stage || frame.message || "Processando…"}
+                  </span>
                 </div>
                 <p className="field-hint">
                   {frame.frame_total > 0 &&
@@ -142,7 +178,7 @@ export default function JobPage() {
 
             {failed && (
               <p className="error" role="alert">
-                {reason ?? "O processamento falhou."}
+                {reason ?? "O processamento falhou. Envie o arquivo de novo para tentar outra vez."}
               </p>
             )}
 
@@ -163,18 +199,18 @@ export default function JobPage() {
                 <div className="panel-grid">
                   {uploadId !== null && (
                     <div className="hv-panel" data-side="before">
-                      <h3>
+                      <h2>
                         <span className="mark" aria-hidden="true" />O que foi enviado
-                      </h3>
+                      </h2>
                       <div className="hv-frame">
                         <Preview src={media.original(uploadId)} />
                       </div>
                     </div>
                   )}
                   <div className="hv-panel" data-side="after">
-                    <h3>
+                    <h2>
                       <span className="mark" aria-hidden="true" />O que a IA vai ver
-                    </h3>
+                    </h2>
                     <div className="hv-frame">
                       <Preview src={media.result(jobId)} />
                     </div>
@@ -252,7 +288,7 @@ function ResolutionDownload({ jobId }: { jobId: string }) {
           setError(
             cause instanceof Error && cause.message !== ""
               ? cause.message
-              : "Não foi possível preparar essa resolução.",
+              : "Não foi possível preparar essa resolução. Tente de novo em alguns instantes.",
           );
         },
       );
@@ -260,7 +296,7 @@ function ResolutionDownload({ jobId }: { jobId: string }) {
 
   return (
     <section className="card elev-sm">
-      <h3>Outra resolução</h3>
+      <h2>Outra resolução</h2>
       {/* Radios, like every other single-valued choice on this site. */}
       <fieldset className="field">
         <legend>Tamanho</legend>
@@ -342,6 +378,29 @@ function Preview({ src }: { src: string }) {
     );
   }
   return <img className="preview" src={src} alt="" />;
+}
+
+/**
+ * O que a aba diz, em uma linha.
+ *
+ * A ordem é a da leitura de quem passa os olhos: primeiro o número que muda,
+ * depois o estado. Um processamento que ainda não começou não tem
+ * porcentagem — "0%" numa aba lê como travado, que é a mesma razão pela qual
+ * a barra desta tela fica indeterminada até haver o que medir.
+ */
+function tabState(
+  jobId: string | null,
+  frame: { status: string; percent: number } | null,
+): string {
+  if (jobId === null) return "Processamento";
+  if (frame === null) return "Conectando";
+  if (frame.status === "completed") return "Concluído";
+  if (frame.status === "failed") return "Falhou";
+  if (frame.status === "cancelled") return "Cancelado";
+  if (frame.status === "pending" || frame.status === "queued") {
+    return describeState(frame.status);
+  }
+  return `${Math.round(frame.percent)}% · Processando`;
 }
 
 function describeState(status: string): string {

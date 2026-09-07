@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ApiError, api } from "@/lib/api";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useSession } from "@/lib/session";
 
 /**
@@ -28,6 +29,8 @@ export default function DesktopAuthorizePage() {
   const router = useRouter();
   const { user } = useSession();
 
+  useDocumentTitle("Autorizar aplicativo");
+
   const [params, setParams] = useState<URLSearchParams | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,9 +51,9 @@ export default function DesktopAuthorizePage() {
 
   if (user === undefined || params === null) {
     return (
-      <div className="centered">
+      <main className="centered">
         <p className="notice">Carregando…</p>
-      </div>
+      </main>
     );
   }
   if (user === null) return null;
@@ -96,7 +99,7 @@ export default function DesktopAuthorizePage() {
   }
 
   return (
-    <div className="centered">
+    <main className="centered">
       <section className="card elev-sm auth-card">
         <p className="eyebrow">CONEXÃO SEGURA</p>
         <h1>Autorizar {clientName || "aplicativo"}</h1>
@@ -143,6 +146,6 @@ export default function DesktopAuthorizePage() {
           </>
         )}
       </section>
-    </div>
+    </main>
   );
 }

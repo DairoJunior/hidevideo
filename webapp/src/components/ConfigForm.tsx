@@ -171,8 +171,19 @@ function Control({
     case "slider":
       return (
         <div className="field">
+          {/*
+            The value is hidden from the accessible name and handed to
+            `aria-valuetext` instead. Left inside the label it renamed the
+            control on every drag; and without it a screen reader reads
+            `aria-valuenow`, which for the intensity slider is the raw float
+            (0.0157) rather than the 4/255 the label shows and the engine,
+            the tests and the acceptance runs all reason in.
+          */}
           <label htmlFor={id}>
-            {field.label} <span className="value">{formatValue(field, value)}</span>
+            {field.label}{" "}
+            <span className="value" aria-hidden="true">
+              {formatValue(field, value)}
+            </span>
           </label>
           <input
             id={id}
@@ -181,6 +192,7 @@ function Control({
             max={field.max}
             step={field.step}
             value={typeof value === "number" ? value : 0}
+            aria-valuetext={formatValue(field, value)}
             disabled={disabled}
             {...(hintId === undefined ? {} : { "aria-describedby": hintId })}
             onChange={(event) => {

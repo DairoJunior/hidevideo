@@ -67,7 +67,7 @@ export type Transport = "sse" | "websocket" | "poll";
  */
 export class JobVanished extends Error {
   constructor(message: string) {
-    super(message || "Este trabalho não existe mais.");
+    super(message || "Este processamento não existe mais. Ele pode ter expirado: a mídia é apagada após 24 h.");
     this.name = "JobVanished";
   }
 }

@@ -113,7 +113,11 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     // fetch only rejects for network-level failures, which are worth
     // distinguishing from anything the server said.
     if (cause instanceof DOMException && cause.name === "AbortError") throw cause;
-    throw new ApiError(0, "Não foi possível falar com o servidor.", null);
+    throw new ApiError(
+      0,
+      "Sem resposta do servidor. Verifique sua conexão e tente de novo.",
+      null,
+    );
   }
 
   // 204 and friends carry nothing to decode.
@@ -968,7 +972,9 @@ export async function waitForMediaTask(
     if (Date.now() > deadline) {
       // Long enough that reaching it means something is wrong rather than
       // slow — the reconciler gives up well before this.
-      throw new Error("A tarefa demorou mais do que o esperado.");
+      throw new Error(
+        "A tarefa demorou mais do que o esperado. Ela pode ainda terminar; recarregue em alguns instantes.",
+      );
     }
     await delay(current.poll_after_ms ?? 1000, options.signal);
     current = await api.mediaTask(current.task_id, options.signal);

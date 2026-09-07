@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, api, needsSecondFactor } from "@/lib/api";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useSession } from "@/lib/session";
 
 /**
@@ -31,6 +32,9 @@ function safeNext(raw: string | null): string {
 export default function LoginPage() {
   const router = useRouter();
   const { setUser } = useSession();
+
+  useDocumentTitle("Entrar");
+
   const [next, setNext] = useState("/");
 
   // The desktop authorize screen sends people here with the request they were
@@ -81,7 +85,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="centered">
+    <main className="centered">
       <form className="card elev-sm auth-card" onSubmit={submit}>
         <h1>HideVideo</h1>
         <p className="subtitle">
@@ -163,6 +167,6 @@ export default function LoginPage() {
           </p>
         )}
       </form>
-    </div>
+    </main>
   );
 }

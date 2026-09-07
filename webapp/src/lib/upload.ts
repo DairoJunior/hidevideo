@@ -783,7 +783,7 @@ export function forgetResume(file: File): void {
 export function describeUploadFailure(cause: unknown): string {
   if (cause instanceof ApiError) return cause.message;
   if (cause instanceof Error && cause.message !== "") return cause.message;
-  return "Não foi possível enviar o arquivo.";
+  return "Não foi possível enviar o arquivo. Tente enviar de novo.";
 }
 
 /** Bytes as something readable, for the one place that shows a file size. */

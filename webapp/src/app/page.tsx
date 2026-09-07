@@ -6,6 +6,7 @@ import { AppShell } from "@/components/AppShell";
 import { useModuleNames } from "@/hooks/useModuleNames";
 import { api, type JobCounts, type JobSummary } from "@/lib/api";
 import { statusLabel, statusTagClass, timeAgo } from "@/lib/format";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useSession } from "@/lib/session";
 
 /**
@@ -24,6 +25,8 @@ export default function HomePage() {
   const router = useRouter();
   const { user } = useSession();
   const moduleNames = useModuleNames();
+
+  useDocumentTitle("Seus processamentos");
 
   const [jobs, setJobs] = useState<JobSummary[] | null>(null);
   const [counts, setCounts] = useState<JobCounts | null>(null);
@@ -209,7 +212,8 @@ function RecentJobs({
   if (failed) {
     return (
       <p className="error" role="alert">
-        Não foi possível carregar seus processamentos.
+        Não foi possível carregar seus processamentos. Recarregue a página para
+        tentar de novo.
       </p>
     );
   }
@@ -235,7 +239,10 @@ function RecentJobs({
             className="hv-row-button row-rule"
             onClick={() => onOpen(job.job_id)}
           >
-            <span className="truncate">{job.filename || "arquivo removido"}</span>
+            {/* Cortado com reticências, então o nome inteiro fica no title. */}
+            <span className="truncate" title={job.filename || undefined}>
+              {job.filename || "arquivo removido"}
+            </span>
             {/*
               No tag rather than the raw id. A module the schema did not name
               is one this account can no longer configure; "hide_video_2" is

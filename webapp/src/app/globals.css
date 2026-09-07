@@ -26,7 +26,6 @@
   --color-surface: #232532;
   --color-text: #e9e9ed;
   --color-accent: #9184d9;
-  --color-accent-2: #a7a1db;
   --color-divider: color-mix(in srgb, #e9e9ed 16%, transparent);
 
   --color-neutral-100: #f3f5fe;
@@ -49,10 +48,6 @@
   --color-accent-800: #423a6a;
   --color-accent-900: #2b2741;
 
-  /* The machine-derived stand-in: same hue, chroma at 2:3 of the accent's. */
-  --color-accent-2-100: #f5f4ff;
-  --color-accent-2-800: #423e5d;
-
   --font-heading: var(--font-inter), system-ui, sans-serif;
   --font-heading-weight: 500;
   --font-body: var(--font-inter), system-ui, sans-serif;
@@ -66,7 +61,6 @@
 
   --radius-sm: 4px;
   --radius-md: 8px;
-  --radius-lg: 14px;
 
   /* A hairline edge plus ambient darkness: elevation read off the ground. */
   --shadow-sm: 0 0 0 1px #3f424d;
@@ -75,20 +69,54 @@
 
   --danger: #ff6b6b;
 
+  /* A tinta que se lê sobre o próprio acento; troca de lado com o tema. */
+  --color-accent-ink: #12101d;
+
   /*
-   * The names the screens used before the system landed, kept as aliases so
-   * one definition drives both and a theme switch cannot leave half the app
-   * behind. New rules should use the --color-* names directly.
+   * A escala de tinta secundária, como tokens em vez de percentuais soltos.
+   *
+   * Cada degrau é a tinta do tema com transparência, e cada tema escolhe seus
+   * próprios percentuais: os que funcionam sobre #161826 reprovam sobre papel
+   * branco — 55% dá 5.2:1 no escuro e 3.7:1 no claro. Antes disto o arquivo
+   * carregava nove percentuais avulsos calibrados só na noite.
+   *
+   * Os quatro degraus passam 4.5:1 sobre o chão e sobre a superfície, nos
+   * dois temas.
    */
-  --bg: var(--color-bg);
-  --surface: var(--color-surface);
-  --surface-raised: var(--color-neutral-900);
-  --border: var(--color-divider);
-  --text: var(--color-text);
-  --text-dim: color-mix(in srgb, var(--color-text) 55%, transparent);
-  --accent: var(--color-accent);
-  --accent-text: #12101d;
-  --radius: var(--radius-md);
+  --ink-strong: color-mix(in srgb, var(--color-text) 76%, transparent);
+  --ink-lead: color-mix(in srgb, var(--color-text) 68%, transparent);
+  --ink-muted: color-mix(in srgb, var(--color-text) 60%, transparent);
+  --ink-faint: color-mix(in srgb, var(--color-text) 54%, transparent);
+
+  /*
+   * A borda de um controle não é uma régua.
+   *
+   * O divisor fica em 16% porque é disso que uma régua precisa; a 1.4.11 pede
+   * 3:1 para o limite de um componente, e um campo cujo fundo é o mesmo do
+   * cartão que o contém não tem outra coisa que o identifique.
+   */
+  --color-field-border: color-mix(in srgb, var(--color-text) 40%, transparent);
+
+  /*
+   * A goteira da página, e as duas bordas onde ela pode não ser a goteira.
+   *
+   * Num telefone com entalhe em paisagem a área útil começa depois do
+   * recorte: `env()` diz quanto, e devolve zero em toda tela que não tem um.
+   * Fica num token porque a esteira de etapas sangra até a borda com a margem
+   * negativa desta medida — o mesmo número escrito em dois lugares é a
+   * definição de um número que vai divergir.
+   */
+  --gutter: clamp(16px, 4vw, 48px);
+  --gutter-start: max(var(--gutter), env(safe-area-inset-left));
+  --gutter-end: max(var(--gutter), env(safe-area-inset-right));
+
+  /*
+   * Aqui havia nove aliases dos nomes que as telas usavam antes do sistema
+   * chegar — `--bg`, `--surface`, `--text`, `--accent` e companhia — mantidos,
+   * dizia o comentário, para que uma troca de tema não deixasse metade do app
+   * para trás. Nenhuma regra deste arquivo os lia: o redesenho passou tudo
+   * para os nomes `--color-*` e ninguém apagou a ponte.
+   */
 }
 
 /*
@@ -119,8 +147,27 @@
   --shadow-lg: 0 0 0 1px color-mix(in srgb, #1d1f2a 18%, transparent),
     0 16px 40px rgba(29, 31, 42, 0.16);
 
-  --surface-raised: var(--color-neutral-200);
-  --accent-text: #ffffff;
+
+  /*
+   * Os degraus de rampa que a tag usa, invertidos por papel e não por
+   * luminosidade — que é a mesma convenção que `--color-accent-900` já seguia
+   * aqui. Sem isto a tag continuava com o par do escuro e virava uma pílula
+   * preta sobre papel: o contraste passava e a coerência não.
+   */
+  --color-accent-800: #e7e5fe;
+  --color-accent-100: #423a6a;
+  --color-neutral-800: #e4e7f5;
+  --color-neutral-100: #3f424d;
+  --color-accent-ink: #ffffff;
+
+  --ink-strong: color-mix(in srgb, var(--color-text) 82%, transparent);
+  --ink-lead: color-mix(in srgb, var(--color-text) 76%, transparent);
+  --ink-muted: color-mix(in srgb, var(--color-text) 70%, transparent);
+  --ink-faint: color-mix(in srgb, var(--color-text) 66%, transparent);
+  --color-field-border: color-mix(in srgb, var(--color-text) 50%, transparent);
+
+  /* O coral do escuro dá 2.5:1 sobre o próprio fundo de erro no papel. */
+  --danger: #b32d22;
 }
 
 @media (prefers-color-scheme: light) {
@@ -143,8 +190,27 @@
     --shadow-lg: 0 0 0 1px color-mix(in srgb, #1d1f2a 18%, transparent),
       0 16px 40px rgba(29, 31, 42, 0.16);
 
-    --surface-raised: var(--color-neutral-200);
-    --accent-text: #ffffff;
+
+    /*
+     * Os degraus de rampa que a tag usa, invertidos por papel e não por
+     * luminosidade — que é a mesma convenção que `--color-accent-900` já seguia
+     * aqui. Sem isto a tag continuava com o par do escuro e virava uma pílula
+     * preta sobre papel: o contraste passava e a coerência não.
+     */
+    --color-accent-800: #e7e5fe;
+    --color-accent-100: #423a6a;
+    --color-neutral-800: #e4e7f5;
+    --color-neutral-100: #3f424d;
+    --color-accent-ink: #ffffff;
+
+    --ink-strong: color-mix(in srgb, var(--color-text) 82%, transparent);
+    --ink-lead: color-mix(in srgb, var(--color-text) 76%, transparent);
+    --ink-muted: color-mix(in srgb, var(--color-text) 70%, transparent);
+    --ink-faint: color-mix(in srgb, var(--color-text) 66%, transparent);
+    --color-field-border: color-mix(in srgb, var(--color-text) 50%, transparent);
+
+    /* O coral do escuro dá 2.5:1 sobre o próprio fundo de erro no papel. */
+    --danger: #b32d22;
   }
 }
 
@@ -192,14 +258,14 @@ figure { margin: 0; }
 figcaption {
   margin-top: var(--space-1);
   font-size: 11px;
-  color: color-mix(in srgb, var(--color-text) 55%, transparent);
+  color: var(--ink-muted);
 }
 
 :focus { outline: none; }
 :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 ::selection { background: color-mix(in srgb, var(--color-accent) 30%, transparent); }
 
-.text-muted { color: color-mix(in srgb, var(--color-text) 55%, transparent); }
+.text-muted { color: var(--ink-muted); }
 
 /*
  * Rules fade to transparent at both ends rather than stopping cleanly — the
@@ -274,21 +340,21 @@ fieldset.field { margin: 0; padding: 0; border: 0; }
   padding: 0;
   margin-bottom: 5px;
   font-size: 12px;
-  color: color-mix(in srgb, var(--color-text) 70%, transparent);
+  color: var(--ink-lead);
 }
 
 .field > label {
   display: block;
   margin-bottom: 5px;
   font-size: 12px;
-  color: color-mix(in srgb, var(--color-text) 70%, transparent);
+  color: var(--ink-lead);
 }
 
 .input {
   width: 100%;
   min-height: 36px;
   padding: 6px 10px;
-  border: 1px solid var(--color-divider);
+  border: 1px solid var(--color-field-border);
   border-radius: var(--radius-md);
   background: var(--color-surface);
   color: var(--color-text);
@@ -297,14 +363,12 @@ fieldset.field { margin: 0; padding: 0; border: 0; }
   font-size: 14px;
 }
 
-.input:hover { border-color: color-mix(in srgb, var(--color-text) 45%, transparent); }
+.input:hover { border-color: var(--ink-faint); }
 .input:focus-visible { border-color: var(--color-accent); outline-offset: 0; }
 textarea.input { min-height: 90px; resize: vertical; }
 select.input { appearance: auto; }
 
-.radio { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
-
-.radio input, .seg-opt input {
+.seg-opt input {
   position: absolute;
   width: 0;
   height: 0;
@@ -312,31 +376,13 @@ select.input { appearance: auto; }
   pointer-events: none;
 }
 
-.radio .dot {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  border: 1.5px solid var(--color-divider);
-  border-radius: 50%;
-}
-
-.radio:hover .dot { border-color: var(--color-accent); }
-
-.radio input:checked + .dot {
-  border-color: var(--color-accent);
-  background: var(--color-accent);
-  box-shadow: inset 0 0 0 4px var(--color-bg);
-}
-
-.radio input:focus-visible + .dot { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-
 /*
  * A native checkbox or radio with its wording beside it.
  *
- * Distinct from `.radio` above, which hides the input and draws a `.dot` in
- * its place: that only works where the markup supplies the dot, and a control
- * that renders as nothing at all is worse than a plain one. Used where the
- * list is long and unstyled is fine — the operator panel's module grants.
+ * There used to be a `.radio` above this: a hidden input with a hand-drawn
+ * dot beside it. Nothing ever rendered it — every single-valued choice on
+ * this site is a `.seg`, and every list of grants is one of these — so it was
+ * twenty-five lines of a control that existed only in the stylesheet.
  */
 .check {
   display: inline-flex;
@@ -348,12 +394,21 @@ select.input { appearance: auto; }
 
 .check input { flex: none; }
 
+/*
+ * Rola em vez de vazar. Quatro resoluções não cabem em 390px, e a faixa é
+ * `inline-flex` com opções que não quebram linha: sem isto a última ficava
+ * cortada pela borda do cartão. Mesma decisão que a esteira de etapas.
+ */
 .seg {
   display: inline-flex;
-  overflow: hidden;
-  border: 1px solid var(--color-divider);
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border: 1px solid var(--color-field-border);
   border-radius: var(--radius-md);
 }
+
+.seg-opt { flex: 0 0 auto; }
 
 .seg-opt {
   display: inline-flex;
@@ -383,6 +438,15 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
   background: var(--color-surface);
 }
 
+/*
+ * Um filho de flex ou de grid tem `min-width: auto`, o que quer dizer "nunca
+ * menor que o meu conteúdo". Basta uma faixa segmentada de quatro opções lá
+ * dentro para o cartão inteiro ficar mais largo que a tela — e como é o
+ * cartão que cresce, o `max-width: 100%` da faixa não segura nada. Em 320px
+ * era a página que rolava na horizontal.
+ */
+.card > *, .stack > *, .config-controls > *, .field { min-width: 0; }
+
 .card-kicker {
   font-size: 10px;
   letter-spacing: 0.1em;
@@ -398,7 +462,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
   align-items: center;
   gap: 6px;
   font-size: 11px;
-  color: color-mix(in srgb, var(--color-text) 50%, transparent);
+  color: var(--ink-faint);
 }
 
 .elev-sm { box-shadow: var(--shadow-sm); }
@@ -413,7 +477,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
  * is brought down; anything carrying its own class keeps the size that class
  * chose.
  */
-.card h3:not([class]), .card h4:not([class]) { margin: 0; font-size: 15px; }
+.card h2:not([class]), .card h3:not([class]), .card h4:not([class]) { margin: 0; font-size: 15px; }
 
 .elev-md { box-shadow: var(--shadow-md); }
 .elev-lg { box-shadow: var(--shadow-lg); }
@@ -428,7 +492,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
 }
 
 .tag-accent { background: var(--color-accent-800); color: var(--color-accent-100); }
-.tag-accent-2 { background: var(--color-accent-2-800); color: var(--color-accent-2-100); }
 .tag-neutral { background: var(--color-neutral-800); color: var(--color-neutral-100); }
 .tag-outline { border: 1px solid var(--color-accent); color: var(--color-accent); }
 
@@ -444,8 +507,41 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
   font: var(--font-heading-weight) 18px/1.2 var(--font-heading);
 }
 
-.nav a { color: inherit; text-decoration: none; font-size: 14px; }
+/*
+ * Links, não botões. Ficaram anos como regra morta porque a barra era feita de
+ * <button>: sem abrir em nova aba, sem clique do meio, e sem nada que dissesse
+ * em que página a pessoa está — este seletor não tinha a quem se aplicar.
+ * O padding é o que leva o alvo de 21px para 38px.
+ */
+.nav a:not(.nav-brand) { padding: 8px 0; font-size: 14px; }
+.nav a { color: inherit; text-decoration: none; }
 .nav a:hover, .nav a[aria-current="page"] { color: var(--color-accent); }
+.nav a[aria-current="page"] { font-weight: var(--font-heading-weight); }
+
+/*
+ * O primeiro tab de qualquer tela: pula a barra e cai no conteúdo.
+ *
+ * Fica fora da tela até receber foco, e não usa `display: none`, que o tiraria
+ * da ordem de tabulação — que é a única coisa que este link tem.
+ */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 40;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+  color: var(--color-accent);
+  font: var(--font-heading-weight) 14px/1.2 var(--font-heading);
+  text-decoration: none;
+}
+
+.skip-link:focus-visible {
+  left: var(--gutter-start);
+  top: 8px;
+}
 
 /* ══ tables ══════════════════════════════════════════════════════════════ */
 
@@ -458,7 +554,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
   font-size: 11px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: color-mix(in srgb, var(--color-text) 60%, transparent);
+  color: var(--ink-muted);
 }
 
 .table td { padding: var(--space-2); border-bottom: 1px solid transparent; }
@@ -487,7 +583,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
 .shell {
   max-width: 1080px;
   margin: 0 auto;
-  padding: 0 clamp(16px, 4vw, 48px) 64px;
+  /* O indicador de início do iPhone fica por cima dos últimos pixels. */
+  padding: 0 var(--gutter-end) calc(64px + env(safe-area-inset-bottom)) var(--gutter-start);
 }
 
 .page-header { padding: 40px 0 28px; }
@@ -527,12 +624,12 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
 .page-lead {
   margin: 0;
   max-width: 58ch;
-  color: color-mix(in srgb, var(--color-text) 65%, transparent);
+  color: var(--ink-lead);
 }
 
 .section-title { margin: 4px 0 0; font-size: 20px; }
 .section-head { display: flex; justify-content: space-between; align-items: end; gap: 12px; flex-wrap: wrap; }
-.section-note { font-size: 12px; color: color-mix(in srgb, var(--color-text) 50%, transparent); }
+.section-note { font-size: 12px; color: var(--ink-faint); }
 
 /* A rule that fades at both ends, used as a box's own top edge. */
 .rule-top {
@@ -553,7 +650,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
 .hv-theme {
   display: inline-flex;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--color-text) 14%, transparent);
+  border: 1px solid var(--color-field-border);
   border-radius: var(--radius-md);
   font-size: 12px;
 }
@@ -564,7 +661,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
   padding: 6px 8px;
   border: 0;
   background: transparent;
-  color: color-mix(in srgb, var(--color-text) 55%, transparent);
+  color: var(--ink-muted);
   cursor: pointer;
 }
 
@@ -586,7 +683,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
   cursor: pointer;
 }
 
-.hv-account-name { font-size: 13px; opacity: 0.6; }
+.hv-account-name { font-size: 13px; color: var(--ink-muted); }
 
 .hv-avatar {
   display: grid;
@@ -615,22 +712,35 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
 
 .hv-swatch-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
 
+/*
+ * O aro é de todas, não só da grafite: no tema claro o índigo e a grafite
+ * ficam a 1.2:1 do cartão branco, e uma cor que só se vê quando é a escolhida
+ * é uma cor que ninguém escolhe.
+ */
 .hv-swatch {
   aspect-ratio: 1;
   padding: 0;
   border: 2px solid transparent;
   border-radius: 50%;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-text) 30%, transparent);
   cursor: pointer;
 }
 
 .hv-swatch[aria-pressed="true"] { border-color: var(--color-text); }
 
-[data-tone="blurple"] { background: var(--color-accent); }
-[data-tone="indigo"] { background: var(--color-accent-900); }
-[data-tone="slate"] { background: var(--color-neutral-700); }
-[data-tone="graphite"] { background: var(--color-neutral-900); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-text) 30%, transparent); }
-[data-tone="lilac"] { background: var(--color-accent-300); }
-[data-tone="mist"] { background: color-mix(in srgb, var(--color-text) 20%, transparent); }
+/*
+ * Cada tom é um par de fundo e tinta, como a tag — e não um fundo qualquer
+ * com a tinta da página por cima. A inicial sobre o acento dava 2.7:1, e
+ * sobre o lilás, 1.2:1: a letra que identifica a conta era a coisa menos
+ * legível da barra. Os pares saem das rampas, então viram sozinhos com o
+ * tema; o par mais escuro do sistema é o mais claro no papel.
+ */
+[data-tone="blurple"] { background: var(--color-accent); color: var(--color-accent-ink); }
+[data-tone="indigo"] { background: var(--color-accent-900); color: var(--color-accent-300); }
+[data-tone="slate"] { background: var(--color-neutral-700); color: var(--color-neutral-100); }
+[data-tone="graphite"] { background: var(--color-neutral-900); color: var(--color-text); }
+[data-tone="lilac"] { background: var(--color-accent-300); color: var(--color-accent-900); }
+[data-tone="mist"] { background: color-mix(in srgb, var(--color-text) 20%, transparent); color: var(--color-text); }
 
 /* ══ the step rail ═══════════════════════════════════════════════════════ */
 
@@ -665,8 +775,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.06em;
-  color: color-mix(in srgb, var(--color-text) 40%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--color-text) 40%, transparent);
+  color: var(--ink-faint);
+  border-bottom: 1px solid var(--ink-faint);
 }
 
 .hv-step[data-on="true"] .n { color: var(--color-accent); border-bottom-color: var(--color-accent); }
@@ -689,7 +799,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
   align-items: flex-start;
   gap: 6px;
   padding: 14px;
-  border: 1px solid color-mix(in srgb, var(--color-text) 14%, transparent);
+  border: 1px solid var(--color-field-border);
   border-radius: var(--radius-md);
   background: var(--color-bg);
   color: inherit;
@@ -709,7 +819,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
 }
 
 .hv-pick .title { font-size: 16px; font-weight: 500; }
-.hv-pick .desc { font-size: 12px; line-height: 1.5; color: color-mix(in srgb, var(--color-text) 65%, transparent); }
+.hv-pick .desc { font-size: 12px; line-height: 1.5; color: var(--ink-lead); }
 
 .mode-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
 .route-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
@@ -720,10 +830,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
 .hv-pick-flat:hover { background: color-mix(in srgb, var(--color-text) 5%, transparent); }
 .hv-pick-flat strong { font-size: 14px; font-weight: 500; }
 .hv-pick-flat .sub { font-size: 11px; color: var(--color-accent); }
-.hv-pick-flat small { font-size: 12px; color: color-mix(in srgb, var(--color-text) 60%, transparent); }
+.hv-pick-flat small { font-size: 12px; color: var(--ink-muted); }
 .hv-pick-flat .name { display: flex; gap: 6px; align-items: center; font-size: 14px; font-weight: 500; }
 
-.route-explain { margin: 0; font-size: 12px; color: color-mix(in srgb, var(--color-text) 60%, transparent); }
+.route-explain { margin: 0; font-size: 12px; color: var(--ink-muted); }
 
 /* ══ upload ══════════════════════════════════════════════════════════════ */
 
@@ -733,7 +843,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
   align-items: flex-start;
   gap: 8px;
   padding: 36px 28px;
-  border: 1px dashed color-mix(in srgb, var(--color-text) 25%, transparent);
+  border: 1px dashed var(--color-field-border);
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--color-accent) 4%, transparent);
   cursor: pointer;
@@ -748,7 +858,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
 .drop .icon { color: var(--color-accent); }
 .drop .lead { font-size: 16px; }
 .drop .lead em { font-style: normal; color: var(--color-accent); }
-.drop .limits { font-size: 12px; color: color-mix(in srgb, var(--color-text) 55%, transparent); }
+.drop .limits { font-size: 12px; color: var(--ink-muted); }
 
 /*
  * Visually hidden but focusable, so the zone works from the keyboard.
@@ -801,7 +911,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
 
 .hv-row-button:hover { background-color: color-mix(in srgb, var(--color-text) 4%, transparent); }
 .hv-row-button .chev { color: var(--color-accent); font-size: 14px; }
-.hv-row[data-expired="true"] .hv-row-button > span:not(.tag) { opacity: 0.55; }
+.hv-row[data-expired="true"] .hv-row-button > span:not(.tag) { color: var(--ink-muted); }
 
 .hv-row-expired {
   display: flex;
@@ -810,7 +920,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
   gap: 12px;
   padding: 8px 4px 12px;
   font-size: 12px;
-  color: color-mix(in srgb, var(--color-text) 55%, transparent);
+  color: var(--ink-muted);
 }
 
 /* A batch of uploads: one row per file, in the order they were chosen. */
@@ -846,14 +956,14 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
 
 .stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 24px; }
 .stat-value { font-size: 26px; font-variant-numeric: tabular-nums; }
-.stat-sub { font-size: 12px; color: color-mix(in srgb, var(--color-text) 55%, transparent); }
+.stat-sub { font-size: 12px; color: var(--ink-muted); }
 .admin-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
 
 /* ══ configuration ═══════════════════════════════════════════════════════ */
 
 .config-split { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 .config-controls { display: grid; gap: 14px; align-content: start; }
-.field-hint { margin: 6px 0 0; font-size: 12px; color: color-mix(in srgb, var(--color-text) 55%, transparent); }
+.field-hint { margin: 6px 0 0; font-size: 12px; color: var(--ink-muted); }
 
 .preset-box {
   display: grid;
@@ -871,7 +981,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
   font-size: 11px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: color-mix(in srgb, var(--color-text) 55%, transparent);
+  color: var(--ink-muted);
 }
 
 /* Half-fading rule: solid at the label, gone by the value. */
@@ -902,7 +1012,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
  * A group's title labels a handful of controls; at the base h3 size it
  * outweighs the step heading above it and reads as a new section.
  */
-.config-group > h3 { margin: 0; font-size: 15px; }
+.config-group > h2, .config-group > h3 { margin: 0; font-size: 15px; }
 
 .config-group > summary {
   display: inline-flex;
@@ -936,7 +1046,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
 }
 
 .guard input { margin: 3px 0 0; }
-.guard .hint { display: block; font-size: 12px; color: color-mix(in srgb, var(--color-text) 55%, transparent); }
+.guard .hint { display: block; font-size: 12px; color: var(--ink-muted); }
 
 /* ══ processing ══════════════════════════════════════════════════════════ */
 
@@ -994,7 +1104,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
 .bar::-moz-progress-bar { background: var(--color-accent); border-radius: 4px; }
 
 .progress-meta { display: flex; justify-content: space-between; font-size: 13px; }
-.progress-meta .stage { color: color-mix(in srgb, var(--color-text) 60%, transparent); }
+.progress-meta .stage { color: var(--ink-muted); }
 
 .alert {
   display: grid;
@@ -1006,7 +1116,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
 }
 
 .alert strong { font-weight: 500; }
-.alert p { margin: 0; font-size: 13px; color: color-mix(in srgb, var(--color-text) 75%, transparent); }
+.alert p { margin: 0; font-size: 13px; color: var(--ink-strong); }
 
 /* A refusal the user has to read keeps the danger token the app already had,
  * rather than the design's accent-toned notice. */
@@ -1019,9 +1129,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
 
 .panel-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .hv-panel { display: grid; gap: 12px; align-content: start; }
-.hv-panel h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; }
-.hv-panel .mark { display: inline-block; width: 20px; height: 1px; background: color-mix(in srgb, var(--color-text) 50%, transparent); }
-.hv-panel .v { color: color-mix(in srgb, var(--color-text) 50%, transparent); font-variant-numeric: tabular-nums; }
+.hv-panel h2, .hv-panel h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; }
+.hv-panel .mark { display: inline-block; width: 20px; height: 1px; background: var(--ink-faint); }
+.hv-panel .v { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
 .hv-panel[data-side="after"] .mark { background: var(--color-accent); }
 .hv-panel[data-side="after"] .v { color: var(--color-accent-300); }
 
@@ -1033,7 +1143,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
   border-radius: var(--radius-md);
   background: linear-gradient(160deg, var(--color-neutral-900), var(--color-bg));
   font-size: 12px;
-  color: color-mix(in srgb, var(--color-text) 40%, transparent);
+  color: var(--ink-faint);
 }
 
 .hv-frame img, .hv-frame video { width: 100%; height: 100%; object-fit: contain; border-radius: var(--radius-md); }
@@ -1066,7 +1176,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
   font-size: 11px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: color-mix(in srgb, var(--color-text) 55%, transparent);
+  color: var(--ink-muted);
 }
 
 .metric-row {
@@ -1087,8 +1197,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
 
 .timeline { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
 .timeline li { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: start; padding: 10px 0; font-size: 13px; }
-.timeline .when { font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--color-text) 50%, transparent); }
-.timeline .detail { display: block; font-size: 12px; color: color-mix(in srgb, var(--color-text) 55%, transparent); }
+.timeline .when { font-variant-numeric: tabular-nums; color: var(--ink-faint); }
+.timeline .detail { display: block; font-size: 12px; color: var(--ink-muted); }
 
 .hv-dot {
   width: 8px;
@@ -1111,7 +1221,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
   margin-top: 56px;
   padding-top: 24px;
   font-size: 12px;
-  color: color-mix(in srgb, var(--color-text) 45%, transparent);
+  color: var(--ink-faint);
   background: linear-gradient(to right,
     transparent, var(--color-divider) 48px,
     var(--color-divider) calc(100% - 48px), transparent) no-repeat top / 100% 1px;
@@ -1136,14 +1246,139 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
   .stat-grid { grid-template-columns: 1fr; }
   .hv-row-button { grid-template-columns: 1fr auto; gap: 8px; }
   .hv-row-button .when, .hv-row-button .chev { display: none; }
+  /*
+   * Sem a hora e a seta sobram três filhos para duas colunas, e o terceiro
+   * cai sozinho na coluna de 1fr — uma tag esticada de ponta a ponta da
+   * linha, que lê como uma barra e não como um rótulo.
+   */
+  .hv-row-button .tag { justify-self: start; }
   .site-footer { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 620px) {
-  .steps { overflow-x: auto; margin-inline: calc(clamp(16px, 4vw, 48px) * -1); padding-inline: clamp(16px, 4vw, 48px); }
+  /*
+   * A barra em 320px: a marca quebrava em duas linhas e o nome da conta
+   * empurrava o resto para fora. O nome está dentro da gaveta do avatar, que
+   * é onde alguém procura por ele.
+   */
+  .nav { gap: var(--space-3); }
+  .nav-brand { font-size: 16px; }
+  .hv-account-name { display: none; }
+
+  .steps {
+    overflow-x: auto;
+    margin-inline: calc(var(--gutter-start) * -1) calc(var(--gutter-end) * -1);
+    padding-inline: var(--gutter-start) var(--gutter-end);
+  }
+  /*
+   * Sem isto a esteira não rolava: os itens encolhiam, e como os rótulos são
+   * `nowrap` eles vazavam de dentro do próprio <li> e se sobrepunham uns aos
+   * outros. Rolar é o comportamento que a media query sempre quis.
+   */
+  .steps li { flex: 0 0 auto; }
   .step-line { min-width: 24px; margin: 0 8px; }
   .route-grid, .platform-grid { grid-template-columns: 1fr; }
   .export-bar .field { min-width: 0; width: 100%; }
+}
+
+/* ══ a tabela empilhada ══════════════════════════════════════════════════
+ *
+ * Uma tabela de seis colunas de identificadores não cabe em 390px, e a saída
+ * óbvia — rolar na horizontal — esconde metade das colunas atrás de um gesto
+ * que ninguém descobre numa tela de operação.
+ *
+ * Então cada linha vira o que este sistema já usa para pares: a grade
+ * `auto 1fr` de `.facts`, com o rótulo vindo do `data-label` da célula e
+ * desenhado como o cabeçalho que ele é. `subgrid` é o que mantém a coluna de
+ * rótulos alinhada entre as células de uma mesma linha — a declaração acima
+ * dele é o que um navegador sem subgrid lê no lugar.
+ *
+ * Continua régua e não caixa: a linha carrega o mesmo gradiente que desbota
+ * nas pontas, agora em volta de um bloco em vez de uma fileira.
+ */
+@media (max-width: 720px) {
+  .table, .table tbody, .table tr, .table td { display: block; }
+
+  /* O cabeçalho virou o rótulo de cada célula: sai da tela, não do DOM. */
+  .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .table tr {
+    display: grid;
+    grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+    gap: 2px 16px;
+    padding: 10px 0;
+    background: linear-gradient(to right,
+      transparent, color-mix(in srgb, var(--color-text) 8%, transparent) 48px,
+      color-mix(in srgb, var(--color-text) 8%, transparent) calc(100% - 48px),
+      transparent) no-repeat bottom / 100% 1px;
+  }
+
+  .table td {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 7rem minmax(0, 1fr);
+    grid-template-columns: subgrid;
+    gap: 16px;
+    padding: 2px 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* Uma tag é um rótulo, não uma barra: nunca estica na coluna do valor. */
+  .table td .tag { justify-self: start; }
+
+  .table td::before {
+    content: attr(data-label);
+    font-size: 11px;
+    line-height: 1.9;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+  }
+}
+
+/* ══ ponteiro grosso ═════════════════════════════════════════════════════
+ *
+ * Não é uma questão de largura de tela: um laptop com toque tem 1440px e um
+ * dedo. O desenho é de 36px porque foi medido com um cursor; onde o ponteiro
+ * é grosso, cada alvo vai a 44px sem que a página de mouse mude um pixel.
+ */
+@media (pointer: coarse) {
+  .btn { min-height: 44px; padding-inline: var(--space-3); }
+  .btn-icon { width: 44px; height: 44px; }
+  .btn-ghost { padding-inline: var(--space-2); }
+  .input { min-height: 44px; }
+  .seg-opt { min-height: 44px; }
+  .hv-theme button { min-height: 44px; padding-inline: 12px; }
+  .hv-step { min-height: 44px; }
+  .nav a:not(.nav-brand) { padding-block: 13px; }
+  .check { min-height: 44px; }
+  .guard { padding: 10px 0; }
+  .hv-row-button { min-height: 44px; }
+  .hv-account-trigger { min-height: 44px; }
+  /* Seis círculos numa gaveta de 280px dão 34px cada; quatro dão 53px. */
+  .hv-swatch-grid { grid-template-columns: repeat(4, 1fr); }
+}
+
+/* ══ sem hover ═══════════════════════════════════════════════════════════
+ *
+ * Só as duas em que o hover inventa um estado que o toque não sabe desfazer:
+ * a borda de acento de um card escolhido, e a moldura de "arrastando". Num
+ * telefone o dedo deixava as duas acesas depois do toque, dizendo que algo
+ * estava selecionado quando não estava.
+ */
+@media (hover: none) {
+  .hv-pick:hover { border-color: var(--color-field-border); }
+  .hv-pick[aria-pressed="true"]:hover { border-color: var(--color-accent); }
+  .drop:hover { border-color: var(--color-field-border); background: color-mix(in srgb, var(--color-accent) 4%, transparent); }
+  .drop.dragging { border-color: var(--color-accent); background: color-mix(in srgb, var(--color-accent) 8%, transparent); }
 }
 
 /* ══ auth and shared small parts ═════════════════════════════════════════
@@ -1154,12 +1389,18 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
  * chrome moves.
  */
 
-.centered { display: grid; place-items: center; min-height: 100dvh; padding: 24px; }
+.centered {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: max(24px, env(safe-area-inset-top)) var(--gutter-end)
+    max(24px, env(safe-area-inset-bottom)) var(--gutter-start);
+}
 .auth-card { width: 100%; max-width: 380px; padding: 28px; }
 .auth-card h1 { margin: 0 0 4px; font-size: 20px; letter-spacing: -0.01em; }
-.subtitle { margin: 0 0 20px; font-size: 13px; color: color-mix(in srgb, var(--color-text) 55%, transparent); }
+.subtitle { margin: 0 0 20px; font-size: 13px; color: var(--ink-muted); }
 
-.notice { margin: 0 0 14px; font-size: 13px; color: color-mix(in srgb, var(--color-text) 55%, transparent); }
+.notice { margin: 0 0 14px; font-size: 13px; color: var(--ink-muted); }
 .notice.small { margin: 0; font-size: 12px; }
 .notice.footnote { margin: 14px 0 0; }
 
@@ -1185,7 +1426,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
   font-size: 13px;
 }
 
-.facts dt { color: color-mix(in srgb, var(--color-text) 55%, transparent); }
+.facts dt { color: var(--ink-muted); }
 .facts dd { margin: 0; }
 .facts code { font-size: 12px; word-break: break-all; }
 
@@ -1193,7 +1434,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
   margin: 0;
   padding-left: 18px;
   font-size: 13px;
-  color: color-mix(in srgb, var(--color-text) 55%, transparent);
+  color: var(--ink-muted);
 }
 
 /*
@@ -1206,7 +1447,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
 /* The client's own declaration, quieter than a group title: the reasons above
  * it are the part anyone acts on. */
 .capabilities { margin-top: 12px; }
-.capabilities > summary { font-size: 13px; color: color-mix(in srgb, var(--color-text) 55%, transparent); cursor: pointer; }
+.capabilities > summary { font-size: 13px; color: var(--ink-muted); cursor: pointer; }
 .capabilities[open] > summary { margin-bottom: 8px; }
 .capabilities > summary:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
 .capabilities .facts { margin: 0; }

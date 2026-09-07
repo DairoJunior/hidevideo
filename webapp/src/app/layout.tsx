@@ -18,7 +18,21 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "HideVideo",
+  /*
+   * No `title` here, on purpose.
+   *
+   * Each screen names itself through `useDocumentTitle`, and a title in this
+   * object is not a fallback for that — it is a competing writer. Next renders
+   * metadata as a React `<title>`, and reconciling it on hydration puts its
+   * value back after the page's own effect has run: with both in place every
+   * route showed "HideVideo" and nothing else, on every load.
+   *
+   * The cost is the moment before hydration, when the tab shows the address
+   * instead of a name. That is a fair trade for a title that is right for the
+   * minutes that follow — this is a signed-in app behind `noindex`, so the
+   * first frame of a tab is nobody's reading experience. Next's built-in
+   * not-found page carries its own title and is unaffected.
+   */
   description: "Proteção adversarial para vídeos e imagens.",
   // Nothing here should be indexed: every page is behind a session.
   robots: { index: false, follow: false },
@@ -32,6 +46,10 @@ export const viewport: Viewport = {
   ],
   width: "device-width",
   initialScale: 1,
+  // The page paints into the notch's row instead of being letterboxed beside
+  // it; `--gutter-start` / `--gutter-end` in globals.css keep the content out
+  // of the cut-out itself.
+  viewportFit: "cover",
 };
 
 /**

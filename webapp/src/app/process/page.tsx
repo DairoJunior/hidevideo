@@ -26,6 +26,7 @@ import {
   type ConfigValues,
   type SchemaModule,
 } from "@/lib/schema";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useSession } from "@/lib/session";
 import { AppShell } from "@/components/AppShell";
 import { StepRail } from "@/components/StepRail";
@@ -49,6 +50,8 @@ import { applyPlatform, platformById, type PlatformId } from "@/lib/platforms";
 export default function ProcessPage() {
   const router = useRouter();
   const { user } = useSession();
+
+  useDocumentTitle("Configurar processamento");
 
   const [schema, setSchema] = useState<ConfigSchema | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -103,7 +106,7 @@ export default function ProcessPage() {
         setLoadError(
           cause instanceof UnsupportedSchema || cause instanceof ApiError
             ? cause.message
-            : "Não foi possível carregar o formulário.",
+            : "Não foi possível carregar o formulário. Recarregue a página para tentar de novo.",
         );
       },
     );
@@ -144,7 +147,9 @@ export default function ProcessPage() {
       },
       (cause: unknown) => {
         if (cause instanceof DOMException && cause.name === "AbortError") return;
-        setSubmitError("Não foi possível carregar os parâmetros desse processamento.");
+        setSubmitError(
+          "Não foi possível carregar os parâmetros desse processamento. Configure do zero ou tente de novo.",
+        );
       },
     );
     return () => controller.abort();
@@ -237,9 +242,9 @@ export default function ProcessPage() {
       <header className="page-header">
         <p className="eyebrow">Processamento</p>
         <h1 className="page-title">O que humanos veem vs. o que a IA vê</h1>
+        {/* A segunda frase saiu: era o título dito de novo, com mais palavras. */}
         <p className="page-lead">
-          Escolha como proteger a mídia e onde ela vai ser publicada. O arquivo processado
-          parece idêntico para pessoas; para a análise automática, não.
+          Escolha como proteger a mídia e onde ela vai ser publicada.
         </p>
       </header>
 
@@ -383,7 +388,7 @@ export default function ProcessPage() {
               {queued !== null && (
                 <section className="card elev-sm" aria-live="polite">
                   <div className="card-kicker">Na fila</div>
-                  <h3 className="section-title">Trabalho na fila</h3>
+                  <h3 className="section-title">Processamento na fila</h3>
                   <dl className="facts">
                     <dt>Identificador</dt>
                     <dd>

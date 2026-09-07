@@ -82,7 +82,7 @@ test("a field that is not on screen is not submitted", async ({ page, api }) => 
   await configureStep(page);
   await page.getByRole("button", { name: "Processar", exact: true }).click();
 
-  await expect(page.getByRole("heading", { name: "Trabalho na fila" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Processamento na fila" })).toBeVisible();
   await expect(page.getByText(QUEUED.job_id)).toBeVisible();
 
   /*
@@ -107,7 +107,7 @@ test("switching the condition on puts its field into the submission", async ({ p
   await page.getByLabel("Reforçar o resultado").check();
   await page.getByRole("button", { name: "Processar", exact: true }).click();
 
-  await expect(page.getByRole("heading", { name: "Trabalho na fila" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Processamento na fila" })).toBeVisible();
 
   const [submitted] = api.callsTo("/api/process");
   expect(submitted?.body).toMatchObject({ reforcar: true, reforco_peso: 0.5 });

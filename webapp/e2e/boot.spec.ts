@@ -28,15 +28,19 @@ const SCREENS: { path: string; heading: string; onlyAfterHydration: string }[] =
   { path: "/", heading: "Olá, operadora.", onlyAfterHydration: "Seus processamentos" },
   {
     path: "/upload/",
-    heading: "O que humanos veem vs. o que a IA vê",
-    onlyAfterHydration: "Envie vídeos ou imagens",
+    heading: "Envie a mídia",
+    onlyAfterHydration: "Escolha um arquivo ou arraste-o para cá",
   },
   {
     path: "/process/",
     heading: "O que humanos veem vs. o que a IA vê",
     onlyAfterHydration: "Proteção de vídeo",
   },
-  { path: "/job/", heading: "Aplicando a proteção", onlyAfterHydration: "Nenhum trabalho informado" },
+  {
+    path: "/job/",
+    heading: "Aplicando a proteção",
+    onlyAfterHydration: "Este endereço não diz qual processamento acompanhar",
+  },
   { path: "/admin/", heading: "Painel Admin", onlyAfterHydration: "Fila" },
   {
     path: "/desktop/authorize/",

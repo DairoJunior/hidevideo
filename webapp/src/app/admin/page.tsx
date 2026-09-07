@@ -13,6 +13,7 @@ import {
   type QueueStatus,
   type User,
 } from "@/lib/api";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useSession } from "@/lib/session";
 import { AppShell } from "@/components/AppShell";
 
@@ -28,6 +29,10 @@ import { AppShell } from "@/components/AppShell";
  * and changing which release the workers run is not.
  */
 export default function AdminPage() {
+  // Fora do RequireAdmin: a aba nomeia a rota mesmo quando ela recusa a
+  // pessoa, porque a recusa também é uma tela que fica aberta.
+  useDocumentTitle("Painel Admin");
+
   return (
     <RequireAdmin>
       <AdminPanel />
@@ -70,7 +75,7 @@ function AdminPanel() {
       setError(null);
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === "AbortError") return;
-      setError(cause instanceof ApiError ? cause.message : "Não foi possível carregar o painel.");
+      setError(cause instanceof ApiError ? cause.message : "Não foi possível carregar o painel. Recarregue a página para tentar de novo.");
     }
   }, []);
 
@@ -158,7 +163,7 @@ function QueueSection({ queue }: { queue: QueueStatus | null }) {
 
   return (
     <section className="card elev-sm">
-      <h3>Fila</h3>
+      <h2>Fila</h2>
       <dl className="facts">
         <dt>Aguardando distribuição</dt>
         <dd>{queue.pending_jobs}</dd>
@@ -187,10 +192,10 @@ function QueueSection({ queue }: { queue: QueueStatus | null }) {
           <tbody>
             {queue.pools.map((pool) => (
               <tr key={pool.pool}>
-                <td>{pool.pool}</td>
-                <td>{pool.pending}</td>
-                <td>{pool.queued}</td>
-                <td>{pool.processing}</td>
+                <td data-label="Pool">{pool.pool}</td>
+                <td data-label="Aguardando">{pool.pending}</td>
+                <td data-label="Na fila">{pool.queued}</td>
+                <td data-label="Processando">{pool.processing}</td>
               </tr>
             ))}
           </tbody>
@@ -212,14 +217,14 @@ function QueueSection({ queue }: { queue: QueueStatus | null }) {
           <tbody>
             {queue.active.map((job) => (
               <tr key={job.job_id}>
-                <td>
+                <td data-label="Trabalho">
                   <code>{job.job_id.slice(0, 8)}</code>
                 </td>
-                <td>{job.module_id}</td>
-                <td>{job.pool}</td>
-                <td>{job.worker_id}</td>
-                <td>{job.percent}</td>
-                <td>{job.attempt}</td>
+                <td data-label="Módulo">{job.module_id}</td>
+                <td data-label="Pool">{job.pool}</td>
+                <td data-label="Worker">{job.worker_id}</td>
+                <td data-label="%">{job.percent}</td>
+                <td data-label="Tentativa">{job.attempt}</td>
               </tr>
             ))}
           </tbody>
@@ -244,7 +249,7 @@ function ReleaseSection({
 
   return (
     <section className="card elev-sm">
-      <h3>Releases de modelo</h3>
+      <h2>Releases de modelo</h2>
 
       {!twoFactorEnabled && (
         // Said before the buttons are used rather than after the API refuses:
@@ -271,16 +276,26 @@ function ReleaseSection({
           <tbody>
             {models.releases.map((release) => (
               <tr key={release.id}>
-                <td>
-                  {release.release}
-                  {release.active && <span className="tag">ativa</span>}
+                {/*
+                  Nome e marca num invólucro só: empilhada, a célula é uma
+                  grade de duas colunas, e dois filhos soltos viram duas
+                  linhas — a marca caía sozinha embaixo, esticada de ponta a
+                  ponta. `tag` sem variante também não pintava nada: a classe
+                  carrega forma e tipo, a cor vem da variante.
+                */}
+                <td data-label="Release">
+                  <span className="tag-row">
+                    {release.release}
+                    {release.active && <span className="tag tag-outline">ativa</span>}
+                  </span>
                 </td>
-                <td>{release.status}</td>
-                <td>{release.artifact_count}</td>
-                <td>{formatWhen(release.promoted_at)}</td>
-                <td>
+                <td data-label="Estado">{release.status}</td>
+                <td data-label="Artefatos">{release.artifact_count}</td>
+                <td data-label="Promovida em">{formatWhen(release.promoted_at)}</td>
+                {/* Sem rótulo: o cabeçalho desta coluna também é vazio. */}
+                <td data-label="">
                   {!release.active && (
-                    <>
+                    <div className="row-actions">
                       <button
                         className="btn btn-ghost"
                         type="button"
@@ -288,7 +303,7 @@ function ReleaseSection({
                         onClick={() => onChange("promote", release)}
                       >
                         Promover
-                      </button>{" "}
+                      </button>
                       <button
                         className="btn btn-ghost"
                         type="button"
@@ -297,7 +312,7 @@ function ReleaseSection({
                       >
                         Reverter
                       </button>
-                    </>
+                    </div>
                   )}
                 </td>
               </tr>
@@ -322,11 +337,11 @@ function ReleaseSection({
             <tbody>
               {models.workers.map((worker) => (
                 <tr key={`${worker.worker_id}/${worker.model_key}`}>
-                  <td>{worker.worker_id}</td>
-                  <td>{worker.model_key}</td>
-                  <td>{worker.version}</td>
-                  <td>{worker.state}</td>
-                  <td>{formatWhen(worker.last_heartbeat)}</td>
+                  <td data-label="Worker">{worker.worker_id}</td>
+                  <td data-label="Modelo">{worker.model_key}</td>
+                  <td data-label="Versão">{worker.version}</td>
+                  <td data-label="Estado">{worker.state}</td>
+                  <td data-label="Último sinal">{formatWhen(worker.last_heartbeat)}</td>
                 </tr>
               ))}
             </tbody>
@@ -379,7 +394,7 @@ function AccountsSection({
 
   return (
     <section className="card elev-sm">
-      <h3>Contas</h3>
+      <h2>Contas</h2>
       <table className="table">
         <thead>
           <tr>
@@ -393,10 +408,10 @@ function AccountsSection({
         <tbody>
           {accounts.map((account) => (
             <tr key={account.id}>
-              <td>{account.username}</td>
-              <td>{account.role}</td>
-              <td>{account.totp_enabled ? "sim" : "não"}</td>
-              <td>
+              <td data-label="Usuário">{account.username}</td>
+              <td data-label="Papel">{account.role}</td>
+              <td data-label="2FA">{account.totp_enabled ? "sim" : "não"}</td>
+              <td data-label="Módulos">
                 {account.role === "admin" ? (
                   // An admin's grants are always complete whatever is stored,
                   // so offering checkboxes here would be offering a control
@@ -423,7 +438,7 @@ function AccountsSection({
                   </div>
                 )}
               </td>
-              <td>
+              <td data-label="">
                 {/*
                   The API refuses this too — an admin deleting their own account
                   would lock the operator surface behind an account that no
@@ -526,7 +541,7 @@ function AccountsSection({
 function LegacySection() {
   return (
     <section className="card elev-sm">
-      <h3>Interface antiga</h3>
+      <h2>Interface antiga</h2>
       <p className="notice">
         A interface anterior continua publicada em <code>/legacy/</code> para comparação e como
         alternativa enquanto a migração termina. Quem serve aquelas páginas é quem decide se elas

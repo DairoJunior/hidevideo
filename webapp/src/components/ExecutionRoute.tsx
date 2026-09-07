@@ -127,7 +127,7 @@ export function ExecutionRoute({
         {!loading && decision !== null && refusal === null && (
           <>
             <p className="route-explain">
-              Este trabalho vai rodar em: <strong>{describeRoute(decision.selected_route)}</strong>
+              Este processamento vai rodar em: <strong>{describeRoute(decision.selected_route)}</strong>
             </p>
             {/*
               A list rather than the legacy screen's joined sentence: each

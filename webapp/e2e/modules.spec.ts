@@ -54,11 +54,13 @@ test("an account with no grants is told who can change that", async ({ page, api
 test("the operator door is shown to an admin and to nobody else", async ({ page, api }) => {
   await api.json("**/api/auth/me", { user: ANALYST });
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Painel Admin" })).toHaveCount(0);
+  // A link, not a button: the nav navigates, so it is made of anchors — which
+  // is also what puts `aria-current` on the page you are standing on.
+  await expect(page.getByRole("link", { name: "Painel Admin" })).toHaveCount(0);
 
   await api.json("**/api/auth/me", { user: OPERATOR });
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Painel Admin" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Painel Admin" })).toBeVisible();
 });
 
 test("signing out clears the session before the request that ends it", async ({ page, api }) => {
