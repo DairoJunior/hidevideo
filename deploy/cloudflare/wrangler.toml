@@ -53,10 +53,19 @@ not_found_handling = "404-page"
 # HIDEVIDEO_API_BASE_URL, which is documented as the Fly hostname for exactly
 # this reason.
 #
-# `/health/*` is absent for the same kind of reason and a smaller one: Fly's own
-# health checks reach the machine directly, so nothing needs those two paths to
-# be public.
-run_worker_first = ["/api/*", "/ws/*"]
+# `/health/live` is absent for the same kind of reason and a smaller one: Fly's
+# own health checks reach the machine directly, so nothing needs that path to be
+# public.
+#
+# `/health/ready` is here because the SPA reads it, not because a probe does. It
+# is the capability document: webapp/src/lib/upload.ts asks it for
+# `direct_r2_upload` to choose an upload transport, and a client that cannot read
+# it falls back to the legacy chunked routes, which Go does not serve — a 404 on
+# `/api/uploads/start` with nothing in between to say why. Published as an exact
+# path rather than `/health/*` so `/health/live` stays private. Safe to publish
+# because withSecurityHeaders sets `Cache-Control: no-store` on the response, so
+# the edge cannot report a stale rollout as healthy.
+run_worker_first = ["/api/*", "/ws/*", "/health/ready"]
 
 [vars]
 # The Go control plane. The Fly hostname, not the public one — a Worker fetching

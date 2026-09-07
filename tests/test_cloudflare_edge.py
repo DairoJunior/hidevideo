@@ -33,9 +33,33 @@ HTTPAPI = REPO_ROOT / "go" / "internal" / "httpapi"
 # Routes the Go server registers but the edge deliberately does not publish.
 # `/internal/*` is the decision this file exists to hold: the worker callbacks
 # are the ones that move job state, and the workers reach them at the Fly
-# hostname instead. `/health/*` is not published because Fly's own checks reach
-# the machine directly.
+# hostname instead. `/health/*` is here because Fly's own checks reach the
+# machine directly, so nothing in it needs to be public by default.
 UNPUBLISHED_PREFIXES = ("/internal/", "/health/")
+
+# The exceptions carved out of the line above: paths under an unpublished prefix
+# that the edge publishes anyway, one at a time and never as a wildcard.
+#
+# `/health/ready` is the SPA's capability document, not a probe. It reports
+# `direct_r2_upload`, which webapp/src/lib/upload.ts reads to choose an upload
+# transport; a client that cannot reach it assumes the bucket is unavailable and
+# falls back to the legacy chunked routes, which Go never implemented. Withheld,
+# it turns every upload into a 404 on `/api/uploads/start`.
+PUBLISHED_EXCEPTIONS = ("/health/ready",)
+
+# What the Go middleware must exempt from the edge header, which is a different
+# question from what the edge publishes: `/health/ready` is published *and*
+# exempt. Requiring the header on `/health/` would take the app out of Fly's load
+# balancer the moment the Worker was misconfigured, and the probes that keep it
+# there never traverse Cloudflare.
+EDGE_AUTH_EXEMPT_PREFIXES = ("/internal/", "/health/")
+
+
+def _is_withheld(path: str) -> bool:
+    """Whether the edge is meant to refuse `path` on the public hostname."""
+    if path in PUBLISHED_EXCEPTIONS:
+        return False
+    return path.startswith(UNPUBLISHED_PREFIXES)
 
 
 def _js_string_list(source: str, name: str) -> list[str]:
@@ -93,24 +117,38 @@ class EdgeConfigTests(unittest.TestCase):
             )
 
     def test_neither_list_publishes_an_unpublished_prefix(self):
-        for prefix in UNPUBLISHED_PREFIXES:
-            for pattern in self.first:
-                self.assertFalse(
-                    pattern.startswith(prefix),
-                    f"run_worker_first admits {pattern}; {prefix} is deliberately "
-                    f"not reachable through the public hostname",
-                )
-            for path in self.forwarded:
-                self.assertFalse(
-                    path.startswith(prefix),
-                    f"worker.js forwards {path}; {prefix} is deliberately not "
-                    f"reachable through the public hostname",
-                )
+        for pattern in self.first:
+            self.assertFalse(
+                _is_withheld(pattern),
+                f"run_worker_first admits {pattern}, which is deliberately not "
+                f"reachable through the public hostname",
+            )
+        for path in self.forwarded:
+            self.assertFalse(
+                _is_withheld(path),
+                f"worker.js forwards {path}, which is deliberately not reachable "
+                f"through the public hostname",
+            )
+
+    def test_an_exception_is_an_exact_path_and_never_a_wildcard(self):
+        # The carve-outs are the dangerous part of this file: `/health/*` in
+        # either list would publish `/health/live` too, and a glob under
+        # `/internal/` would publish the callbacks that move job state. An
+        # exception has to name one path exactly.
+        for pattern in self.first:
+            if pattern in PUBLISHED_EXCEPTIONS:
+                continue
+            self.assertFalse(
+                pattern.rstrip("*").startswith(UNPUBLISHED_PREFIXES),
+                f"run_worker_first admits {pattern}; a withheld prefix may only be "
+                f"opened one exact path at a time, and {pattern} is not one of "
+                f"{PUBLISHED_EXCEPTIONS}",
+            )
 
     def test_every_published_go_route_is_reachable(self):
         unreachable = []
         for route in sorted(_go_routes()):
-            if route.startswith(UNPUBLISHED_PREFIXES):
+            if _is_withheld(route):
                 continue
             if not any(route.startswith(prefix.rstrip("*")) for prefix in self.first):
                 unreachable.append(route)
@@ -232,18 +270,21 @@ class EdgeHeaderTests(unittest.TestCase):
         )
 
     def test_the_edge_header_is_not_a_control_on_the_withheld_routes(self):
-        # The Go middleware must exempt exactly the prefixes the edge does not
-        # publish. Requiring the header on /internal/* would break every Runpod
-        # callback, since the workers reach the Fly hostname directly; requiring
-        # it on /health/* would take the app out of Fly's load balancer the
-        # moment the Worker was misconfigured.
+        # Requiring the header on /internal/* would break every Runpod callback,
+        # since the workers reach the Fly hostname directly; requiring it on
+        # /health/* would take the app out of Fly's load balancer the moment the
+        # Worker was misconfigured. Note this is the exemption list, not the
+        # withheld list: `/health/ready` is published through the edge and still
+        # exempt here, because Fly's probes for the same prefix never traverse
+        # Cloudflare and the Worker forwards the header regardless.
         match = re.search(
             r"edgeAuthExemptPrefixes\s*=\s*\[\]string\{(.*?)\}", self.go_source, re.DOTALL)
         self.assertIsNotNone(match, "edge_auth.go no longer lists its exempt prefixes")
         exempt = set(re.findall(r'"([^"]+)"', match.group(1)))
         self.assertEqual(
-            set(UNPUBLISHED_PREFIXES), exempt,
-            "the edge check's exemptions and the routes the edge withholds have drifted",
+            set(EDGE_AUTH_EXEMPT_PREFIXES), exempt,
+            "the edge check's exemptions and the prefixes this file expects it to "
+            "exempt have drifted",
         )
 
 if __name__ == "__main__":

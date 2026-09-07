@@ -38,7 +38,16 @@ const PYTHON_PATHS = [
   "/api/billing/hubla/webhook",
 ];
 
-const GO_PATHS = ["/api/", "/ws/"];
+// `/health/ready` sits in this list and nowhere else in `/health/`. The SPA
+// reads it as the capability document — `direct_r2_upload` decides which upload
+// transport webapp/src/lib/upload.ts uses — and reading it through the edge is
+// the only way a browser on the public hostname can. `/health/live` stays out:
+// it is Fly's probe against the machine and no client has a use for it.
+//
+// It is forwarded with the edge header like anything else going to Go, and the
+// Go side ignores it: edgeAuthExemptPrefixes exempts all of `/health/`, so a
+// misconfigured Worker cannot take the app out of Fly's load balancer.
+const GO_PATHS = ["/api/", "/ws/", "/health/ready"];
 
 // Proof to the origin that a request came through this Worker. The Go side
 // reads the same name from go/internal/httpapi/edge_auth.go and
