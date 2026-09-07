@@ -414,10 +414,15 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 		// defaulting, so a typo cannot silently mislabel stored artifacts.
 		return Config{}, errors.New("config: OBJECT_STORAGE_BACKEND must be disk, s3-local or r2")
 	}
+	cfg.DatabaseURL = NormalizeDatabaseURL(cfg.DatabaseURL)
+	cfg.DatabaseURL = normalizeDatabaseAuthorityWhitespace(cfg.DatabaseURL)
 	if err := requireVerifiedTLS(cfg.DatabaseURL, cfg.Environment, get); err != nil {
 		return Config{}, err
 	}
-	cfg.DatabaseURL = NormalizeDatabaseURL(cfg.DatabaseURL)
+	cfg.DatabaseURL, err = routeSupabaseDatabaseURL(cfg.DatabaseURL, get("HIDEVIDEO_SUPABASE_POOLER_HOST"))
+	if err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
 }
 
@@ -650,6 +655,74 @@ func NormalizeDatabaseURL(raw string) string {
 	return raw
 }
 
+// normalizeDatabaseAuthorityWhitespace repairs line wrapping introduced when
+// a DSN is pasted through a dashboard or multiline shell input. It touches
+// only the host/port after the final '@'; whitespace in credentials must stay
+// percent-encoded and is deliberately not changed.
+func normalizeDatabaseAuthorityWhitespace(raw string) string {
+	schemeEnd := strings.Index(raw, "://")
+	if schemeEnd < 0 {
+		return raw
+	}
+	authorityStart := schemeEnd + 3
+	if at := strings.LastIndex(raw[authorityStart:], "@"); at >= 0 {
+		authorityStart += at + 1
+	}
+	authorityEnd := strings.IndexByte(raw[authorityStart:], '/')
+	if authorityEnd < 0 {
+		authorityEnd = len(raw)
+	} else {
+		authorityEnd += authorityStart
+	}
+	authority := strings.Map(func(r rune) rune {
+		if r == ' ' || r == '\t' || r == '\r' || r == '\n' {
+			return -1
+		}
+		return r
+	}, raw[authorityStart:authorityEnd])
+	return raw[:authorityStart] + authority + raw[authorityEnd:]
+}
+
+// routeSupabaseDatabaseURL lets a deployment keep the canonical direct DSN as
+// its secret while routing runtime traffic through Supavisor's session pooler.
+// The pooler needs both a different host and a tenant-qualified username. The
+// password remains URL-escaped by net/url, and is never logged here.
+func routeSupabaseDatabaseURL(raw, poolerHost string) (string, error) {
+	if poolerHost == "" {
+		return raw, nil
+	}
+	poolerHost = strings.ToLower(strings.TrimSpace(poolerHost))
+	if strings.ContainsAny(poolerHost, "/:@?#") || !strings.HasSuffix(poolerHost, ".pooler.supabase.com") {
+		return "", errors.New("config: HIDEVIDEO_SUPABASE_POOLER_HOST must be a Supabase pooler hostname")
+	}
+
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return "", errors.New("config: DATABASE_URL is not a valid URL")
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if strings.HasSuffix(host, ".pooler.supabase.com") {
+		return raw, nil
+	}
+
+	parts := strings.Split(host, ".")
+	if len(parts) != 4 || parts[0] != "db" || parts[2] != "supabase" || parts[3] != "co" {
+		return raw, nil
+	}
+	projectRef := parts[1]
+	if parsed.User == nil || parsed.User.Username() != "postgres" {
+		return "", errors.New("config: direct Supabase DATABASE_URL must use the postgres user before pooler routing")
+	}
+	password, hasPassword := parsed.User.Password()
+	if hasPassword {
+		parsed.User = url.UserPassword("postgres."+projectRef, password)
+	} else {
+		parsed.User = url.User("postgres." + projectRef)
+	}
+	parsed.Host = poolerHost + ":5432"
+	return parsed.String(), nil
+}
+
 // ValidateIsolation ports engine/environment_policy.py::validate_environment.
 // It is a no-op unless HIDEVIDEO_ENVIRONMENT is exactly "local".
 func ValidateIsolation(get func(string) string) error {
@@ -729,7 +802,7 @@ func requireVerifiedTLS(databaseURL, environment string, get func(string) string
 
 	parsed, err := url.Parse(databaseURL)
 	if err != nil {
-		return fmt.Errorf("config: DATABASE_URL is not a valid URL: %w", err)
+		return errors.New("config: DATABASE_URL is not a valid URL")
 	}
 	sslmode := parsed.Query().Get("sslmode")
 	if sslmode == "" {

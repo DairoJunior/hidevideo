@@ -238,6 +238,13 @@ strategy = "rolling"
   # and Go falls back to the system pool, which rejects it.
   PGSSLROOTCERT = "/etc/ssl/supabase/prod-ca-2021.crt"
 
+  # The stored secret may be Supabase's canonical direct DSN. Fly's outbound
+  # path to that IPv6-only endpoint is not reliable for this app, so the Go
+  # control plane rewrites an exact db.<ref>.supabase.co DSN to this IPv4
+  # Supavisor session pooler. Password, database, query parameters and verified
+  # TLS are preserved. A secret already using a pooler is left untouched.
+  HIDEVIDEO_SUPABASE_POOLER_HOST = "aws-0-us-west-2.pooler.supabase.com"
+
 # The Supabase root certificate, placed into the machine at deploy time.
 #
 # It is here rather than in the image because `go/Dockerfile` is shared with

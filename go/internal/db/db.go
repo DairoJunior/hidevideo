@@ -55,7 +55,9 @@ type Pool struct {
 func Open(databaseURL, expectedRevision string) (*Pool, error) {
 	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
-		return nil, err
+		// pgx includes the complete input in parse errors, which would put the
+		// database password into application logs at startup.
+		return nil, errors.New("invalid DATABASE_URL")
 	}
 	cfg.MaxConns = 8
 	// Hold nothing open while idle, so an unreachable database does not keep a

@@ -334,6 +334,53 @@ func TestLoadNormalizesSQLAlchemyDSN(t *testing.T) {
 	}
 }
 
+func TestLoadRoutesDirectSupabaseDSNThroughSessionPooler(t *testing.T) {
+	env := localEnv()
+	env["HIDEVIDEO_ENVIRONMENT"] = "production"
+	env["DATABASE_URL"] = "postgresql://postgres:p%40ss%23word@db.fgivfgmkvehocjgweckz.supabase.co:5432/postgres?sslmode=verify-full"
+	env["PGSSLROOTCERT"] = "/etc/ssl/prod-ca.crt"
+	env["HIDEVIDEO_SUPABASE_POOLER_HOST"] = "aws-0-us-west-2.pooler.supabase.com"
+	cfg, err := load(lookup(env))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	want := "postgresql://postgres.fgivfgmkvehocjgweckz:p%40ss%23word@aws-0-us-west-2.pooler.supabase.com:5432/postgres?sslmode=verify-full"
+	if cfg.DatabaseURL != want {
+		t.Errorf("DatabaseURL = %q, want %q", cfg.DatabaseURL, want)
+	}
+}
+
+func TestLoadLeavesPoolerDSNUnchanged(t *testing.T) {
+	env := localEnv()
+	env["HIDEVIDEO_ENVIRONMENT"] = "production"
+	env["DATABASE_URL"] = "postgresql://postgres.fgivfgmkvehocjgweckz:p@aws-0-us-west-2.pooler.supabase.com:5432/postgres?sslmode=verify-full"
+	env["PGSSLROOTCERT"] = "/etc/ssl/prod-ca.crt"
+	env["HIDEVIDEO_SUPABASE_POOLER_HOST"] = "aws-0-us-west-2.pooler.supabase.com"
+	cfg, err := load(lookup(env))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.DatabaseURL != env["DATABASE_URL"] {
+		t.Errorf("DatabaseURL changed: %q", cfg.DatabaseURL)
+	}
+}
+
+func TestLoadRepairsWrappedPoolerHostname(t *testing.T) {
+	env := localEnv()
+	env["HIDEVIDEO_ENVIRONMENT"] = "production"
+	env["DATABASE_URL"] = "postgresql://postgres.fgivfgmkvehocjgweckz:p@aws-\n    0-us-west-2.pooler.supabase.com:5432/postgres?sslmode=verify-full"
+	env["PGSSLROOTCERT"] = "/etc/ssl/prod-ca.crt"
+	env["HIDEVIDEO_SUPABASE_POOLER_HOST"] = "aws-0-us-west-2.pooler.supabase.com"
+	cfg, err := load(lookup(env))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	want := "postgresql://postgres.fgivfgmkvehocjgweckz:p@aws-0-us-west-2.pooler.supabase.com:5432/postgres?sslmode=verify-full"
+	if cfg.DatabaseURL != want {
+		t.Errorf("DatabaseURL = %q, want %q", cfg.DatabaseURL, want)
+	}
+}
+
 // The session lifetime has to track Python's, or a cookie issued by one stack
 // would outlive what the other calls a session.
 func TestTokenTTL(t *testing.T) {
