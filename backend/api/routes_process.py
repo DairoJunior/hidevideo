@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import List, Optional
 
@@ -15,6 +16,7 @@ from backend.config import USE_DISTRIBUTED_WORKERS
 from backend.api.routes_runtime import is_desktop_runtime, resolve_execution_route
 from backend.storage.job_repository import JobQueueFull
 from backend.storage.file_store import file_store
+from backend.core.metadata_profiles import normalize_metadata_mode
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +27,40 @@ router = APIRouter()
 # running several concurrently exhausts the machine and freezes it. New jobs
 # submitted while one is running simply wait in this executor's internal queue.
 _pipeline_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pipeline")
+_pipeline_shutdown_event = threading.Event()
+
+
+class PipelineShutdown(Exception):
+    """Raised cooperatively when local processing is being stopped."""
+
+
+def _check_pipeline_shutdown() -> None:
+    if _pipeline_shutdown_event.is_set():
+        raise PipelineShutdown("local processing stopped during server restart")
+
+
+def shutdown_pipeline_executor() -> None:
+    """Cancel local jobs still queued when the web process shuts down.
+
+    A running pipeline is allowed to unwind without blocking application
+    shutdown; its persisted state is marked interrupted by the startup
+    maintenance pass on the next process. Pending futures are cancelled so
+    they cannot start after a local restart.
+    """
+    global _pipeline_executor
+    _pipeline_shutdown_event.set()
+    executor = _pipeline_executor
+    _pipeline_executor = None
+    if executor is not None:
+        executor.shutdown(wait=False, cancel_futures=True)
+
+
+def _pipeline_executor_for_submit() -> ThreadPoolExecutor:
+    global _pipeline_executor
+    if _pipeline_executor is None:
+        _pipeline_shutdown_event.clear()
+        _pipeline_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pipeline")
+    return _pipeline_executor
 
 _HV5_ALLOWED_FIELDS = frozenset({
     "video_id",
@@ -49,10 +85,66 @@ _HV5_ALLOWED_FIELDS = frozenset({
     "hv5_audio_intensity",
 })
 
+_HV6_ALLOWED_FIELDS = frozenset({
+    "video_id",
+    "hide_mode",
+    "execution_route",
+    "hv6_strategy",
+    "hv6_strength",
+    "hv6_face_policy",
+    "hv6_face_enabled",
+    "hv6_ocr_enabled",
+    "hv6_content_enabled",
+    "hv6_hash_enabled",
+    "hv6_visual_enabled",
+    "hv6_visual_type",
+    "hv6_visual_intensity",
+    "hv6_audio_enabled",
+    "hv6_audio_profile",
+    "hv6_audio_mode",
+    "hv6_audio_intensity",
+    "hv6_audio_seed",
+    "hv6_metadata_enabled",
+    "hv6_metadata_mode",
+    "hv6_metadata_seed",
+    "hv6_metadata_include_location",
+})
+
+_HV7_ALLOWED_FIELDS = frozenset({
+    "video_id",
+    "hide_mode",
+    "execution_route",
+    "hv7_audio_profile",
+    "hv7_audio_modes",
+    "hv7_audio_intensity",
+    "hv7_seed",
+    "hv7_ab_enabled",
+    "hv7_ab_layout",
+    "hv7_metadata_mode",
+    "hv7_metadata_seed",
+    "hv7_metadata_include_location",
+})
+
+_MEDIA_TOOLS_ALLOWED_FIELDS = frozenset({
+    "video_id",
+    "hide_mode",
+    "execution_route",
+    "visual_noise_enabled",
+    "visual_noise_type",
+    "visual_noise_intensity",
+    "metadata_clean",
+    "metadata_mode",
+    "metadata_seed",
+    "metadata_include_location",
+})
+
 
 class ProcessRequest(BaseModel):
     video_id: str
-    hide_mode: str = Field(default="hide_video_1", pattern="^(hide_video_[1-5]|hide_image_[12])$")
+    hide_mode: str = Field(
+        default="hide_video_1",
+        pattern="^(hide_video_[1-7]|hide_image_[12]|media_tools)$",
+    )
     execution_route: str = Field(default="auto", pattern="^(auto|local|cloud)$")
     # Hide Video 1 (adversarial perturbation) settings
     target_model: str = Field(default="both", pattern="^(yolo|clip|both)$")
@@ -108,12 +200,25 @@ class ProcessRequest(BaseModel):
     face_freq_attack: bool = Field(default=False)
     face_makeup_attack: bool = Field(default=False)
     # Hide Video 2 (LSB steganography) settings
+    hv2_robustness: str = Field(default="classic", pattern="^(classic|lsb_dct|dct_qim_ecc)$")
+
+    @model_validator(mode="after")
+    def validate_hv2_profile_module(self):
+        if self.hv2_robustness != "classic" and self.hide_mode != "hide_video_2":
+            raise ValueError("Perfil de robustez disponível somente no HV2")
+        return self
+
     lsb_mode: str = Field(default="cloak", pattern="^(cloak|embed)$")
     lsb_intensity: float = Field(default=0.8, ge=0, le=1)
     lsb_affect_bits: int = Field(default=1, ge=1, le=3)
     # Metadata processing
     metadata_clean: bool = Field(default=True)
-    metadata_mode: str = Field(default="strip", pattern="^(strip|spoof)$")
+    metadata_mode: str = Field(
+        default="strip",
+        pattern="^(preserve|strip|spoof|simulate_iphone|simulate_mobile)$",
+    )
+    metadata_seed: Optional[int] = None
+    metadata_include_location: bool = False
     # Hide Video 4 (adversarial ASR attack) settings
     hv4_target_text: str = Field(default="")
     hv4_language: str = Field(default="pt", pattern="^[a-z]{2}$")
@@ -140,6 +245,62 @@ class ProcessRequest(BaseModel):
     hv5_audio_perturb: bool = Field(default=False)
     hv5_audio_mode: str = Field(default="combined")
     hv5_audio_intensity: float = Field(default=0.5, ge=0.1, le=1)
+    # Hide Video 6 owns a separate closed contract. Presets and internal
+    # weights are resolved by the server; clients select outcomes only.
+    hv6_strategy: str = Field(
+        default="hybrid", pattern="^(face_track|full_frame|hybrid)$"
+    )
+    hv6_strength: str = Field(
+        default="balanced", pattern="^(light|balanced|intense)$"
+    )
+    hv6_face_policy: str = Field(
+        default="continuous", pattern="^(continuous|strict)$"
+    )
+    hv6_face_enabled: bool = True
+    hv6_ocr_enabled: bool = True
+    hv6_content_enabled: bool = True
+    hv6_hash_enabled: bool = True
+    hv6_visual_enabled: bool = False
+    hv6_visual_type: str = Field(
+        default="gaussian", pattern="^(gaussian|uniform|salt_pepper)$"
+    )
+    hv6_visual_intensity: float = Field(default=0.25, ge=0, le=1)
+    hv6_audio_enabled: bool = False
+    hv6_audio_profile: str = Field(
+        default="balanced", pattern="^(gentle|balanced|complete|custom)$"
+    )
+    hv6_audio_mode: str = Field(default="combined")
+    hv6_audio_intensity: float = Field(default=0.35, ge=0.1, le=1)
+    hv6_audio_seed: Optional[int] = None
+    hv6_metadata_enabled: bool = True
+    hv6_metadata_mode: str = Field(
+        default="strip",
+        pattern="^(preserve|strip|spoof|simulate_iphone|simulate_mobile)$",
+    )
+    hv6_metadata_seed: Optional[int] = None
+    hv6_metadata_include_location: bool = False
+    # Hide Video 7 processes audio only and never accepts visual controls.
+    hv7_audio_profile: str = Field(
+        default="balanced", pattern="^(gentle|balanced|complete|custom)$"
+    )
+    hv7_audio_modes: str = ""
+    hv7_audio_intensity: float = Field(default=0.35, ge=0.1, le=1)
+    hv7_seed: Optional[int] = None
+    hv7_ab_enabled: bool = False
+    hv7_ab_layout: str = Field(
+        default="dual_track", pattern="^(dual_track|stereo_split|discrete_4ch)$"
+    )
+    hv7_metadata_mode: str = Field(
+        default="preserve",
+        pattern="^(preserve|strip|spoof|simulate_iphone|simulate_mobile)$",
+    )
+    hv7_metadata_seed: Optional[int] = None
+    hv7_metadata_include_location: bool = False
+
+    @field_validator("metadata_mode", "hv6_metadata_mode", "hv7_metadata_mode")
+    @classmethod
+    def normalize_metadata_profiles(cls, value):
+        return normalize_metadata_mode(value)
 
     @model_validator(mode="before")
     @classmethod
@@ -151,6 +312,33 @@ class ProcessRequest(BaseModel):
                 raise ValueError("fields are not allowed for hide_video_5")
         return value
 
+    @model_validator(mode="before")
+    @classmethod
+    def reject_unknown_hv6_fields(cls, value):
+        if isinstance(value, dict) and value.get("hide_mode") == "hide_video_6":
+            disallowed = set(value).difference(_HV6_ALLOWED_FIELDS)
+            if disallowed:
+                raise ValueError("fields are not allowed for hide_video_6")
+        return value
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_unknown_hv7_fields(cls, value):
+        if isinstance(value, dict) and value.get("hide_mode") == "hide_video_7":
+            disallowed = set(value).difference(_HV7_ALLOWED_FIELDS)
+            if disallowed:
+                raise ValueError("fields are not allowed for hide_video_7")
+        return value
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_unknown_media_tools_fields(cls, value):
+        if isinstance(value, dict) and value.get("hide_mode") == "media_tools":
+            disallowed = set(value).difference(_MEDIA_TOOLS_ALLOWED_FIELDS)
+            if disallowed:
+                raise ValueError("fields are not allowed for media_tools")
+        return value
+
     @model_validator(mode="after")
     def validate_hv5_compression_range(self):
         if (
@@ -158,6 +346,27 @@ class ProcessRequest(BaseModel):
             and self.hv5_compression_quality_min > self.hv5_compression_quality_max
         ):
             raise ValueError("hv5 compression quality range is invalid")
+        return self
+
+    @model_validator(mode="after")
+    def validate_hv6_targets(self):
+        if self.hide_mode == "hide_video_6" and not any((
+            self.hv6_face_enabled,
+            self.hv6_ocr_enabled,
+            self.hv6_content_enabled,
+            self.hv6_hash_enabled,
+        )):
+            raise ValueError("hide_video_6 requires at least one protection target")
+        return self
+
+    @model_validator(mode="after")
+    def validate_media_tools_operations(self):
+        if (
+            self.hide_mode == "media_tools"
+            and not self.metadata_clean
+            and not self.visual_noise_enabled
+        ):
+            raise ValueError("media_tools requires at least one selected operation")
         return self
 
     @field_validator("hv4_target_text")
@@ -169,7 +378,7 @@ class ProcessRequest(BaseModel):
             raise ValueError("hv4_target_text is required for hide_video_4")
         return v
 
-    @field_validator("audio_mode", "hv5_audio_mode")
+    @field_validator("audio_mode", "hv5_audio_mode", "hv6_audio_mode")
     @classmethod
     def validate_audio_mode(cls, v):
         valid = {"noise", "jitter", "combined", "psycho", "pitch", "formant", "notch", "room", "all"}
@@ -201,8 +410,15 @@ def _run_pipeline_sync(job_id: str, video_path: str, config: dict):
     # PROCESSING. While it was waiting in the executor queue it stayed PENDING.
     job_manager.mark_processing(job_id)
 
+    def progress_callback(_percent, _message):
+        _check_pipeline_shutdown()
+
     try:
-        run_pipeline(job, video_path)
+        if _pipeline_shutdown_event.is_set():
+            return
+        run_pipeline(job, video_path, progress_callback=progress_callback)
+    except PipelineShutdown:
+        logger.info("Local pipeline %s stopped during server shutdown.", job_id)
     except Exception as e:
         job_manager.mark_failed(job_id, str(e))
 
@@ -216,7 +432,7 @@ def apply_execution_decision(config, decision):
 
 
 def build_job_config(request: ProcessRequest) -> dict:
-    """Persist only the public contract for HV5; preserve legacy modules."""
+    """Persist narrow public contracts for modern modules."""
     config = request.model_dump()
     if request.hide_mode == "hide_video_5":
         config = {
@@ -224,7 +440,26 @@ def build_job_config(request: ProcessRequest) -> dict:
             for key in _HV5_ALLOWED_FIELDS
             if key != "video_id"
         }
-    return config
+    elif request.hide_mode == "hide_video_6":
+        config = {
+            key: config[key]
+            for key in _HV6_ALLOWED_FIELDS
+            if key != "video_id"
+        }
+    elif request.hide_mode == "hide_video_7":
+        config = {
+            key: config[key]
+            for key in _HV7_ALLOWED_FIELDS
+            if key != "video_id"
+        }
+    elif request.hide_mode == "media_tools":
+        config = {
+            key: config[key]
+            for key in _MEDIA_TOOLS_ALLOWED_FIELDS
+            if key != "video_id"
+        }
+    from backend.core.hv2_signature import normalize_profile_config
+    return normalize_profile_config(config)
 
 
 @router.post("/api/process")
@@ -243,6 +478,9 @@ async def start_processing(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have access to this module.",
         )
+
+    if request.hv2_robustness != "classic" and not user.is_admin:
+        raise HTTPException(status_code=403, detail="Perfis experimentais HV2 são exclusivos do administrador.")
 
     desktop_runtime = is_desktop_runtime()
     decision = resolve_execution_route(
@@ -268,6 +506,13 @@ async def start_processing(
     if not user.is_admin and video_meta.get("owner_id") != user.id:
         raise HTTPException(status_code=404, detail=f"Video {request.video_id} not found")
 
+    media_kind = video_meta.get("kind", "video")
+    if request.hide_mode == "hide_video_7":
+        if media_kind not in {"audio", "video"}:
+            raise HTTPException(status_code=400, detail="HV7 requires audio or video with audio")
+    elif media_kind == "audio":
+        raise HTTPException(status_code=400, detail="Audio-only files require HV7")
+
     if request.face_reference_id:
         reference = file_store.get_file(request.face_reference_id)
         if not reference or (not user.is_admin and reference.get("owner_id") != user.id):
@@ -279,6 +524,8 @@ async def start_processing(
 
     # Create job config
     config = build_job_config(request)
+    if request.hide_mode == "media_tools":
+        config["media_kind"] = media_kind
     apply_execution_decision(config, decision)
 
     # Create job (owned by the requesting user for per-user result access).
@@ -294,7 +541,7 @@ async def start_processing(
     if not USE_DISTRIBUTED_WORKERS:
         loop = asyncio.get_event_loop()
         future = loop.run_in_executor(
-            _pipeline_executor,
+            _pipeline_executor_for_submit(),
             _run_pipeline_sync,
             job.job_id,
             video_path,

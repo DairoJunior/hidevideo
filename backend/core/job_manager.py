@@ -140,7 +140,7 @@ class JobManager:
 
     def mark_completed(self, job_id: str, results: Dict[str, Any]):
         job = self.get_job(job_id)
-        if job:
+        if job and job.status != JobStatus.INTERRUPTED:
             job.status = JobStatus.COMPLETED
             job.results = results
             job.completed_at = time.time()
@@ -149,7 +149,7 @@ class JobManager:
 
     def mark_failed(self, job_id: str, error: str):
         job = self.get_job(job_id)
-        if job:
+        if job and job.status != JobStatus.INTERRUPTED:
             job.status = JobStatus.FAILED
             job.error = error
             job.completed_at = time.time()

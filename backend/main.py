@@ -23,7 +23,7 @@ if local_bin not in os.environ.get("PATH", ""):
 
 from fastapi import Depends, FastAPI
 from fastapi.responses import FileResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
+from backend.auth.public_assets import PublicAssets
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -232,6 +232,7 @@ if frontend_dir.exists():
         )
 
     @app.get("/login", include_in_schema=False)
+    @app.get("/login.html", include_in_schema=False)
     async def login_page(request: Request):
         # Already-authenticated users skip the login screen.
         if get_optional_user(request):
@@ -261,10 +262,10 @@ if frontend_dir.exists():
             return RedirectResponse(url="/", status_code=302)
         return FileResponse(_admin_page)
 
-    # Static assets (css/js/images). html=False so it never serves index.html
-    # as a fallback — page routing is handled by the explicit routes above.
+    # HTML templates must go through the authenticated/filtering routes,
+    # including when a URL uses aliases or dot segments within the asset tree.
     app.mount(
-        "/", StaticFiles(directory=str(frontend_dir), html=False), name="frontend"
+        "/", PublicAssets(directory=str(frontend_dir), html=False), name="frontend"
     )
 
 
@@ -341,6 +342,8 @@ async def startup_event():
 @app.on_event("shutdown")
 async def shutdown_event():
     logger.info("Shutting down...")
+    from backend.api.routes_process import shutdown_pipeline_executor
+    shutdown_pipeline_executor()
     task = getattr(app.state, "cleanup_task", None)
     if task is not None:
         task.cancel()
