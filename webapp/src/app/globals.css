@@ -859,6 +859,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
   display: grid;
   gap: 8px;
   align-content: start;
+  /* Hugs its rows instead of stretching to match the form beside it: a summary
+   * with four lines in a half-page box reads as something that failed to load. */
+  align-self: start;
   padding: 14px;
   border-radius: var(--radius-md);
   background: var(--color-bg);
