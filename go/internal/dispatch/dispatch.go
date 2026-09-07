@@ -3,7 +3,6 @@
 // Runpod queue endpoints accept work over their documented asynchronous HTTP
 // API. The platform owns the transient queue while Postgres remains the durable
 // ledger and the callbacks in internal/httpapi bring state back.
-//
 package dispatch
 
 import (
