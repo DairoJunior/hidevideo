@@ -3,9 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from backend.models.artifact_manifest import ModelArtifact, ModelManifest
-from backend.models.artifact_sync import ArtifactIntegrityError, ArtifactSynchronizer
-from backend.storage.object_store import ObjectMetadata
+from engine.models.artifact_manifest import ModelArtifact, ModelManifest
+from engine.models.artifact_sync import ArtifactIntegrityError, ArtifactSynchronizer
+from engine.storage.object_store import ObjectMetadata
 
 
 class Store:

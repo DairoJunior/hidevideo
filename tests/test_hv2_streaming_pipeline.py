@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from backend.pipeline.orchestrator import run_pipeline
+from engine.pipeline.orchestrator import run_pipeline
 
 
 class FakeJob:
@@ -36,7 +36,7 @@ class HV2StreamingPipelineTests(unittest.TestCase):
             return kwargs["output_path"], []
 
         with TemporaryDirectory() as root, patch(
-            "backend.pipeline.orchestrator.get_video_info",
+            "engine.pipeline.orchestrator.get_video_info",
             return_value={
                 "fps": 30.0,
                 "width": 1080,
@@ -45,26 +45,24 @@ class HV2StreamingPipelineTests(unittest.TestCase):
                 "duration_sec": 97.8,
             },
         ), patch(
-            "backend.pipeline.orchestrator.extract_frames",
+            "engine.pipeline.orchestrator.extract_frames",
             return_value=iter((idx, frame) for idx in range(2934)),
         ), patch(
-            "backend.pipeline.orchestrator.classify_frames",
+            "engine.pipeline.orchestrator.classify_frames",
             return_value={"yolo": [], "clip": []},
         ), patch(
-            "backend.pipeline.orchestrator.create_attack",
+            "engine.pipeline.orchestrator.create_attack",
             return_value=FakeAttack(),
         ), patch(
-            "backend.pipeline.orchestrator.reconstruct_streaming",
+            "engine.pipeline.orchestrator.reconstruct_streaming",
             side_effect=fake_stream,
         ) as streaming, patch(
-            "backend.pipeline.orchestrator.reconstruct_from_frames",
+            "engine.pipeline.orchestrator.reconstruct_from_frames",
             side_effect=AssertionError("HV2 materialized every decoded frame"),
         ), patch(
-            "backend.pipeline.orchestrator.visual_noise_from_config",
+            "engine.pipeline.orchestrator.visual_noise_from_config",
             side_effect=lambda value, _config: value,
-        ) as visual_noise, patch(
-            "backend.pipeline.orchestrator.job_manager",
-        ):
+        ) as visual_noise:
             result = run_pipeline(FakeJob(root), str(Path(root) / "input.mp4"))
 
         streaming.assert_called_once()

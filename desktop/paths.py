@@ -69,7 +69,7 @@ def configure_runtime() -> RuntimePaths:
     os.environ["ADVERSARIAL_VIDEO_UPLOAD_DIR"] = str(paths.upload_dir)
     os.environ["ADVERSARIAL_VIDEO_JOBS_DIR"] = str(paths.jobs_dir)
     os.environ["ADVERSARIAL_VIDEO_MODEL_DIR"] = str(paths.model_root)
-    from backend.core.model_paths import configure_model_environment
+    from engine.core.model_paths import configure_model_environment
 
     configure_model_environment()
     return paths

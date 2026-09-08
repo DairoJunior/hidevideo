@@ -28,7 +28,7 @@ logger = logging.getLogger("hv4_validate")
 def _to_wav(media_path: str, out_wav: str, sample_rate: int = 16000) -> bool:
     """Extract/convert media to 16kHz mono WAV (Whisper's native rate)."""
     import subprocess
-    from backend.core.ffmpeg_path import get_ffmpeg
+    from engine.core.ffmpeg_path import get_ffmpeg
     r = subprocess.run(
         [get_ffmpeg(), "-i", media_path, "-vn", "-acodec", "pcm_s16le",
          "-ar", str(sample_rate), "-ac", "1", "-y", out_wav],
@@ -89,7 +89,7 @@ def main() -> int:
         # Load WAV ourselves and pass a float32 array so Whisper does NOT
         # invoke its own (PATH-based) ffmpeg, which isn't installed here.
         import numpy as np
-        from backend.audio.audio_perturb import _read_wav_pcm
+        from engine.audio.audio_perturb import _read_wav_pcm
         audio_arr, _, _ = _read_wav_pcm(wav)
         audio_arr = audio_arr.astype(np.float32)
 

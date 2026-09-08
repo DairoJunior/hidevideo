@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import pytest
 
-from backend.core.model_paths import assert_offline_artifact, resolve_yolo_weight
+from engine.core.model_paths import assert_offline_artifact, resolve_yolo_weight
 
 
 def test_configured_web_model_dir_rejects_missing_weight(tmp_path):

@@ -204,6 +204,13 @@
                 },
             ));
             if (storage) storage.removeItem(key);
+
+            // Completion assembles the object, and that is the end of the
+            // upload. A worker inspects it afterwards, but waiting for that
+            // verdict here made the bucket depend on the worker tier: with no
+            // validate pool deployed, every upload failed five minutes after
+            // it had already succeeded. The caller gets `state`, which says
+            // whether a verdict exists yet. Mirrors webapp/src/lib/upload.ts.
             return result;
         }
 

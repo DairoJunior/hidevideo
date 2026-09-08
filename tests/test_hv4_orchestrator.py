@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from backend.pipeline.orchestrator import run_pipeline
+from engine.pipeline.orchestrator import run_pipeline
 
 
 class FakeJob:
@@ -29,16 +29,14 @@ class HV4DispatchTests(unittest.TestCase):
             "target_matched": True,
         }
         with TemporaryDirectory() as root, patch(
-            "backend.audio.asr_attack.attack_video_audio",
+            "engine.audio.asr_attack.attack_video_audio",
             return_value=attack_result,
         ), patch(
-            "backend.pipeline.orchestrator.extract_frames",
+            "engine.pipeline.orchestrator.extract_frames",
             side_effect=AssertionError("frame path used"),
         ), patch(
-            "backend.pipeline.orchestrator.get_video_info",
+            "engine.pipeline.orchestrator.get_video_info",
             return_value={"total_frames": 12},
-        ), patch(
-            "backend.pipeline.orchestrator.job_manager",
         ):
             result = run_pipeline(FakeJob(root), str(Path(root) / "input.mp4"))
 
@@ -55,12 +53,12 @@ class HV4DispatchTests(unittest.TestCase):
         })
         attack_result = {"target_text": "receitas", "target_matched": True}
         with patch(
-            "backend.audio.asr_attack.attack_video_audio", return_value=attack_result
+            "engine.audio.asr_attack.attack_video_audio", return_value=attack_result
         ), patch(
-            "backend.pipeline.orchestrator.apply_visual_noise_to_video"
+            "engine.pipeline.orchestrator.apply_visual_noise_to_video"
         ) as apply_noise, patch(
-            "backend.pipeline.orchestrator.get_video_info", return_value={"total_frames": 12}
-        ), patch("backend.pipeline.orchestrator.job_manager"):
+            "engine.pipeline.orchestrator.get_video_info", return_value={"total_frames": 12}
+        ):
             run_pipeline(job, "/tmp/input.mp4")
 
         apply_noise.assert_called_once_with(

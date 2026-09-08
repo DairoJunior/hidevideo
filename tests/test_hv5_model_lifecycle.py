@@ -4,7 +4,7 @@ from unittest.mock import patch
 import numpy as np
 import torch
 
-from backend.attacks.combined_attack import CombinedAttack
+from engine.attacks.combined_attack import CombinedAttack
 
 
 class HV5ModelLifecycleTests(unittest.TestCase):
@@ -20,7 +20,7 @@ class HV5ModelLifecycleTests(unittest.TestCase):
         frame = np.zeros((2, 2, 3), dtype=np.uint8)
 
         with patch(
-            "backend.models.ensemble_registry.unload_all_ensemble_models"
+            "engine.models.ensemble_registry.unload_all_ensemble_models"
         ) as unload:
             attack.perturb_frames([frame])
             unload.assert_not_called()

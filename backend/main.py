@@ -12,7 +12,7 @@ project_root = str(Path(__file__).parent.parent)
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
-from backend.environment_policy import validate_environment
+from engine.environment_policy import validate_environment
 
 validate_environment()
 
@@ -277,7 +277,7 @@ async def _cleanup_loop():
     from backend.storage.resumable_upload import ResumableUploadService
     from backend.config import DIRECT_R2_UPLOAD_ENABLED
     from backend.storage.multipart_upload import MultipartUploadService
-    from backend.storage.object_store import ObjectStore
+    from engine.storage.object_store import ObjectStore
     from datetime import datetime, timezone
     resumable = ResumableUploadService(
         file_store.repository, UPLOAD_DIR, object_store=file_store.object_store
@@ -313,7 +313,7 @@ async def startup_event():
     """Initialize device and pre-load models on startup."""
     logger.info("Starting Adversarial Video Perturbation Tool...")
 
-    from backend.core.device import get_device
+    from engine.core.device import get_device
     device = get_device()
     logger.info(f"Compute device: {device}")
 
@@ -332,7 +332,7 @@ async def startup_event():
 
     # Optionally pre-load models
     # Uncomment to load models at startup (takes ~10-15s but speeds up first job):
-    # from backend.models.model_cache import get_yolo_model, get_clip_model
+    # from engine.models.model_cache import get_yolo_model, get_clip_model
     # get_yolo_model()
     # get_clip_model()
     # logger.info("Models pre-loaded")
@@ -344,7 +344,7 @@ async def shutdown_event():
     task = getattr(app.state, "cleanup_task", None)
     if task is not None:
         task.cancel()
-    from backend.models.model_cache import unload_models
+    from engine.models.model_cache import unload_models
     unload_models()
 
 

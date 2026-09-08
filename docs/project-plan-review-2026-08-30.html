@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HideVideo Review — 30 August 2026</title>
+<style>
+    :root {
+      color-scheme: dark;
+      --bg: #09111b;
+      --panel: #101c2a;
+      --panel-2: #142337;
+      --text: #e9f0f7;
+      --muted: #9eb0c3;
+      --line: #29405a;
+      --cyan: #55d6d0;
+      --green: #7ee29a;
+      --amber: #ffc66d;
+      --red: #ff8a8a;
+      --blue: #8bbcff;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at 80% 0, #17304a 0, var(--bg) 34rem);
+      color: var(--text);
+      font: 16px/1.65 ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    main { width: min(1120px, calc(100% - 32px)); margin: 0 auto; padding: 56px 0 80px; }
+    header { max-width: 880px; margin-bottom: 38px; }
+    .eyebrow { color: var(--cyan); font-size: .78rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+    h1 { margin: 8px 0 12px; font-size: clamp(2.2rem, 6vw, 4.8rem); line-height: 1.02; letter-spacing: -.045em; }
+    h2 { margin: 0 0 18px; font-size: 1.55rem; letter-spacing: -.02em; }
+    h3 { margin: 0 0 8px; font-size: 1.06rem; }
+    p { margin: 0 0 16px; }
+    a { color: var(--cyan); }
+    code { color: #c9e4ff; background: #0a1521; padding: .1em .35em; border-radius: 4px; }
+    .lede { color: #c9d6e3; font-size: 1.18rem; max-width: 780px; }
+    .verdict {
+      border: 1px solid #35617a;
+      border-left: 5px solid var(--cyan);
+      background: linear-gradient(135deg, #10283a, #101c2a);
+      border-radius: 14px;
+      padding: 24px;
+      margin: 28px 0;
+      font-size: 1.08rem;
+    }
+    .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 16px; margin: 20px 0 36px; }
+    .card { grid-column: span 4; background: rgba(16, 28, 42, .94); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+    .card.wide { grid-column: span 6; }
+    .card.full { grid-column: 1 / -1; }
+    .metric { display: block; margin-bottom: 4px; font-size: 2rem; font-weight: 800; line-height: 1; }
+    .muted, small { color: var(--muted); }
+    .good { color: var(--green); }
+    .warn { color: var(--amber); }
+    .bad { color: var(--red); }
+    .info { color: var(--blue); }
+    section { margin-top: 46px; }
+    table { width: 100%; border-collapse: collapse; background: rgba(16, 28, 42, .9); border: 1px solid var(--line); }
+    th, td { padding: 13px 14px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { color: #c7d8e8; background: #142337; font-size: .82rem; letter-spacing: .05em; text-transform: uppercase; }
+    tr:last-child td { border-bottom: 0; }
+    ul, ol { margin: 8px 0 0; padding-left: 1.35rem; }
+    li { margin: 7px 0; }
+    .pill { display: inline-block; border-radius: 999px; padding: 3px 9px; font-size: .76rem; font-weight: 800; letter-spacing: .03em; }
+    .pill.good { background: #163727; }
+    .pill.warn { background: #3c2c14; }
+    .pill.bad { background: #401f24; }
+    .pill.info { background: #172d49; }
+    .flow { display: flex; align-items: stretch; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+    .flow span { flex: 1 1 130px; padding: 13px; text-align: center; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; }
+    .flow b { display: block; color: var(--cyan); }
+    .note { border-left: 3px solid var(--amber); padding: 5px 0 5px 16px; color: #dce6ef; }
+    footer { margin-top: 56px; padding-top: 22px; border-top: 1px solid var(--line); color: var(--muted); }
+    @media (max-width: 760px) { .card, .card.wide { grid-column: 1 / -1; } th, td { padding: 10px; } }
+    @media print { body { background: white; color: #15202b; } .card, table, .verdict { background: white; break-inside: avoid; } a { color: #075a8c; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">Second review pass · 30 August 2026</p>
+    <h1>HideVideo rebuild: the day after</h1>
+    <p class="lede">A follow-up to the 29 August review. What its findings did, what the two
+    decisions taken since actually bought, and three defects in the work that closed them.</p>
+
+    <div class="verdict">
+      <p><b>Verdict: the documentation gaps are closed and the critical path did not move.</b>
+      Every finding from 29 August has been dispositioned — five fixed, two already closed when
+      they were written, one declined with a stated reason, and four standing because they are all
+      the same missing staging environment. The tree is in materially better shape than it was
+      yesterday and is exactly as far from production. The edge-auth work that closed the first P0
+      decision is sound in design and carries <b>three defects</b>, one of which arms itself at the
+      precise moment the launch exclusion is lifted.</p>
+      <p style="margin-bottom:0"><b>Disclosure:</b> the edge-auth change reviewed here was written
+      in the previous session by the same assistant writing this document. The 29 August review was
+      independent; this one is not. The three findings in section 3 are self-review and should be
+      weighted as such — an outside reader is more likely to find what this pass missed than to
+      disagree with what it found.</p>
+    </div>
+  </header>
+
+  <div class="grid">
+    <div class="card">
+      <span class="metric good">12 / 12</span>
+      <b>findings dispositioned</b>
+      <p class="muted" style="margin:6px 0 0">From the 29 August review. Five fixed, two were
+      already closed, one declined on the record, four stand on the deployment.</p>
+    </div>
+    <div class="card">
+      <span class="metric good">green</span>
+      <b>CI on <code>945e6b1</code></b>
+      <p class="muted" style="margin:6px 0 0">Including the 51-case Playwright suite. The previous
+      review had no execution evidence at all; this is the strongest signal in the repository.</p>
+    </div>
+    <div class="card">
+      <span class="metric bad">0</span>
+      <b>managed tiers deployed</b>
+      <p class="muted" style="margin:6px 0 0">Unchanged, and unchangeable from this machine: no
+      <code>flyctl</code>, no <code>wrangler</code>, no <code>beam</code>, no provider credentials.</p>
+    </div>
+  </div>
+
+  <section>
+    <h2>1 · What the 29 August review produced</h2>
+    <p>A review is only worth the changes it causes, so this is the first thing to measure. All
+    twelve findings now have a recorded disposition in the plan's progress log — which is itself
+    one of the changes, since the previous review's complaint was that the log had stopped being
+    re-read.</p>
+
+    <table>
+      <tr><th>Finding</th><th>Priority</th><th>Where it landed</th></tr>
+      <tr><td>No managed environment has been exercised</td><td><span class="pill bad">P0</span></td><td class="warn"><b>Stands.</b> Nothing has been deployed and nothing can be from here.</td></tr>
+      <tr><td>Public Fly hostname bypasses Cloudflare</td><td><span class="pill bad">P0</span></td><td class="good"><b>Decided and built</b> — <code>945e6b1</code>. Partially; see section 3.</td></tr>
+      <tr><td><code>PYTHON_ORIGIN</code> is empty</td><td><span class="pill bad">P0</span></td><td class="good"><b>Decided.</b> Desktop pairing and Hubla billing are out of the first release, with the cost written down.</td></tr>
+      <tr><td>Billing and pairing have no cutover evidence</td><td><span class="pill warn">P1</span></td><td class="info"><b>Moot for launch.</b> The scope decision removes the billing shadow comparison from the launch gates.</td></tr>
+      <tr><td>Multipart upload and validation workers untested</td><td><span class="pill warn">P1</span></td><td class="warn"><b>Stands.</b> Needs real R2 and a real worker.</td></tr>
+      <tr><td>Capacity, retry and cost unmeasured</td><td><span class="pill warn">P1</span></td><td class="warn"><b>Stands.</b> Needs provider hardware.</td></tr>
+      <tr><td>The plan is a 2,000-line mixed journal</td><td><span class="pill warn">P1</span></td><td class="warn"><b>Declined</b>, with a reason on the record. See section 4.</td></tr>
+      <tr><td>Documentation contradicts itself</td><td><span class="pill info">P2</span></td><td class="good"><b>Fixed</b>, and the review was half right about where — see below.</td></tr>
+      <tr><td>The architecture-of-record is missing</td><td><span class="pill info">P2</span></td><td class="good"><b>Was already closed</b> six minutes after the review was written.</td></tr>
+      <tr><td>Validation split across records</td><td><span class="pill warn">P1</span></td><td class="warn"><b>Stands.</b> The missing record is a staging one.</td></tr>
+    </table>
+
+    <p class="note" style="margin-top:18px">The contradiction finding is worth reading closely,
+    because it was <b>right about the symptom and wrong about the location</b>. It read
+    &ldquo;six modules&rdquo; in the plan as a stale current claim; those sit in dated Phase&nbsp;3
+    entries that were true when written, and the same log records HV5 arriving as
+    &ldquo;a seventh module&rdquo; when <code>main</code> moved underneath it. The real
+    contradiction was in <code>phase0-queue-and-dispatch.html</code>, whose prose said
+    &ldquo;two of the six modules never touch a GPU&rdquo; while its own diagram, in the same
+    document, named all seven and put three of them on the CPU profile. Its other half was
+    entirely correct: the plan claimed only <code>hide_video_2</code> and <code>compress</code>
+    had been run for real, sixteen minutes after a seven-module acceptance run had been recorded.</p>
+  </section>
+
+  <section>
+    <h2>2 · What the two decisions actually bought</h2>
+    <p>Both were the owner's to take and both had been sitting as unchosen options. Taking them is
+    real progress; it is worth being precise about the size of it.</p>
+
+    <div class="grid">
+      <div class="card wide">
+        <h3 class="good">The edge header — a real but narrower win than the question implied</h3>
+        <p>The Worker injects <code>X-HideVideo-Edge-Auth</code>; Go refuses <code>/api/</code> and
+        <code>/ws/</code> without it. The login rate limit, the Managed Ruleset and the custom rules
+        can no longer be skipped by addressing <code>hidevideo-api.fly.dev</code> by name. That is
+        a genuine boundary that did not exist yesterday.</p>
+        <p style="margin-bottom:0"><b>It does not protect <code>/internal/*</code></b>, which is
+        what the decision was framed to address. The Beam workers reach those eight callbacks at the
+        Fly hostname without traversing Cloudflare, so a header the Worker adds cannot apply to
+        them. The code, the runbook and the log all say so plainly rather than implying the boundary
+        is closed — which is the right handling — but the exposure is unchanged:
+        <code>HIDEVIDEO_INTERNAL_API_TOKEN</code> is still the only control on the routes that move
+        job state. <b>Fly private networking remains the only thing that closes it.</b></p>
+      </div>
+      <div class="card wide">
+        <h3 class="good">The <code>PYTHON_ORIGIN</code> exclusion — the stronger of the two</h3>
+        <p>An empty string that meant &ldquo;unfinished&rdquo; now means &ldquo;out of scope,&rdquo;
+        and the difference is that the cost is written where a launch plan will meet it: no desktop
+        pairing in the first release, and Hubla entitlement changes stay wherever they are handled
+        today.</p>
+        <p style="margin-bottom:0">This is the higher-value decision of the two. It removes an
+        entire P1 from the launch gates, converts a 503 from a defect into a specification, and
+        narrows the first release to something that can actually be validated. Turning an unknown
+        into a bounded exclusion is usually worth more than closing it.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>3 · Three defects in the edge-auth change</h2>
+    <p>Design is sound; the fail-open default, the exemption list and the constant-time compare are
+    all correct, and every test was verified against its own mutation. These are the gaps that
+    discipline did not catch.</p>
+
+    <table>
+      <tr><th>Priority</th><th>Defect</th><th>Why it matters / what to do</th></tr>
+      <tr>
+        <td><span class="pill warn">P1</span></td>
+        <td><b>The edge secret is forwarded to the Python origin.</b><br>
+          <code>deploy/cloudflare/worker.js</code></td>
+        <td>The header is set after <code>originFor()</code> has resolved, so it is injected on
+          <em>every</em> proxied request — including the two that go to <code>PYTHON_ORIGIN</code>.
+          Nothing leaks today because that variable is empty. It arms itself the moment the variable
+          is set, which is the documented path out of the launch exclusion: from then on the Fly
+          control plane's edge secret is transmitted to the legacy monolith on every
+          <code>/api/desktop/*</code> and Hubla webhook request, to a host that neither validates
+          nor needs it, and that may well log its headers. <b>A secret should only travel to the
+          origin that checks it.</b> Guard the injection on <code>origin.name === "go"</code> and
+          extend <code>EdgeHeaderTests</code> to hold it there — a two-line fix, best made now while
+          the blast radius is nil.</td>
+      </tr>
+      <tr>
+        <td><span class="pill warn">P1</span></td>
+        <td><b>The new control has no deployed-environment check.</b><br>
+          <code>.github/workflows/deploy.yml</code></td>
+        <td>The <code>edge</code> job proves the API is reachable <em>through</em> the edge (401) and
+          that <code>/internal/*</code> stayed unpublished (404). Nothing proves the header is doing
+          its job. If <code>HIDEVIDEO_EDGE_AUTH_TOKEN</code> is never set on Fly, is set to the wrong
+          value, or is dropped by a later <code>fly secrets</code> call, the bypass is wide open and
+          every CI signal stays green — the failure is silent by construction, because the feature's
+          own design is to fail open. One <code>curl</code> against
+          <code>https://$app.fly.dev/api/config-schema</code> expecting <b>403</b> closes it. Without
+          it, this control is asserted by unit tests and by nothing that has ever run against the
+          real hostname.</td>
+      </tr>
+      <tr>
+        <td><span class="pill info">P2</span></td>
+        <td><b>First enablement has an ordering hazard CI does not model.</b><br>
+          <code>deploy</code> runs before <code>edge</code></td>
+        <td>The Fly app is deployed and health-checked before the Worker. On the <em>first</em>
+          deploy after setting both secrets, the control plane takes traffic requiring a header that
+          nothing yet injects, and 403s every API request until the <code>edge</code> job lands —
+          indefinitely if that job fails. Recurring deploys are unaffected, since a Worker redeploy
+          preserves its secret, so this is narrower than it first looks. The runbook's &ldquo;set the
+          Worker's secret first&rdquo; is the right instruction; what is missing is that the
+          instruction is invisible from inside CI. Either publish the Worker before the Fly rollout
+          on first enablement, or say in the runbook that the window exists and is expected.</td>
+      </tr>
+    </table>
+  </section>
+
+  <section>
+    <h2>4 · Findings outside the edge work</h2>
+    <table>
+      <tr><th>Priority</th><th>Finding</th><th>Why it matters / what to do</th></tr>
+      <tr>
+        <td><span class="pill warn">P1</span></td>
+        <td><b>Twelve pull requests are open; nine are dependency bumps fourteen days old.</b></td>
+        <td>A backlog that reads as uniformly ignorable is how a real one gets ignored, and two of
+          these are not routine. <code>python 3.12-slim → 3.14-slim</code> moves the runtime under
+          <code>torch</code> and <code>ultralytics</code>; <code>websockets 15 → 17</code> crosses two
+          majors under the progress transport. Merge the seven trivial ones so the queue is short,
+          and triage those two as the changes they are — each wants the local acceptance run, which
+          now exists and takes minutes.</td>
+      </tr>
+      <tr>
+        <td><span class="pill warn">P1</span></td>
+        <td><b>PR&nbsp;#14 is five days open and its branch is 108 commits ahead of <code>main</code>.</b></td>
+        <td>The entire rebuild — control plane, SPA, local stack, deployment configuration and the
+          edge — is one unmerged branch. Nothing on <code>main</code> reflects any of it, so
+          <code>main</code> is not a rollback target for anything described in these documents.
+          Whatever the merge policy, the gap between the branch and the trunk is now the largest
+          single-point risk in the repository that is not the deployment itself.</td>
+      </tr>
+      <tr>
+        <td><span class="pill info">P2</span></td>
+        <td><b>The plan grew after being told it was too long.</b></td>
+        <td>2,098 lines on 29 August, 2,153 today. The decision to decline the split is defensible
+          and the reason given — the journal is the only record of <em>why</em> several decisions
+          went as they did — is a real one. But the trajectory is the finding: this will not become
+          navigable on its own. The concrete missing artefact is not a split, it is a
+          <b>decision log</b> — one line per decision, the date, and a link into the journal.
+          <code>architecture-of-record.md</code> already covers the &ldquo;what.&rdquo;</td>
+      </tr>
+      <tr>
+        <td><span class="pill info">P2</span></td>
+        <td><b>The recorded browser-suite size has drifted by one.</b></td>
+        <td><code>STATE.md</code> says 50 passing cases. The suite holds 46 <code>test()</code>
+          calls, one of which is parameterised over six screens in <code>boot.spec.ts</code>, for 51
+          at runtime. Trivial in itself, and listed because it is precisely the class of drift the
+          29 August review flagged and the plan then committed to watching — a counted claim that
+          nobody recounts.</td>
+      </tr>
+      <tr>
+        <td><span class="pill info">P2</span></td>
+        <td><b><code>tests/test_fly_config.py</code> errors instead of skipping without <code>tomli</code>.</b></td>
+        <td>Pre-existing and harmless in CI, which runs 3.12. It matters only because
+          <code>test_cloudflare_edge.py</code> handles the same situation by skipping, so a developer
+          on an older interpreter sees one suite skip cleanly and another fail loudly for the same
+          reason. Copy the skip.</td>
+      </tr>
+    </table>
+  </section>
+
+  <section>
+    <h2>5 · What is genuinely strong</h2>
+    <div class="grid">
+      <div class="card">
+        <h3 class="good">The verification discipline is real</h3>
+        <p class="muted">Every check added in the last two days was confirmed by reintroducing the
+        defect it covers. This is rare, and it is the reason the test counts here can be read as
+        evidence rather than as decoration.</p>
+      </div>
+      <div class="card">
+        <h3 class="good">The record corrects itself in public</h3>
+        <p class="muted">Stale claims are rewritten with the reason they were wrong left visible,
+        and an outside review was committed unedited rather than absorbed. That is an unusual and
+        valuable habit.</p>
+      </div>
+      <div class="card">
+        <h3 class="good">The new work states its own limits</h3>
+        <p class="muted">The edge header could easily have been described as closing the
+        <code>/internal/*</code> exposure. Code comment, runbook and log all say it does not. A
+        control that documents what it fails to cover is worth more than one that does not.</p>
+      </div>
+      <div class="card wide">
+        <h3 class="good">Execution evidence now exists</h3>
+        <p class="muted">680 Go test cases across 23 packages, 124 Python test files, 51 browser
+        cases, and CI green on <code>945e6b1</code> including Playwright. The migration head
+        (<code>0011</code>) matches <code>config.ExpectedRevision</code>. The 29 August review was
+        explicitly documentation-only; this pass ran the checks.</p>
+      </div>
+      <div class="card wide">
+        <h3 class="good">The launch scope is now bounded</h3>
+        <p class="muted">Yesterday the first release was &ldquo;everything, once the unknowns
+        resolve.&rdquo; Today it is seven modules through the edge, with desktop pairing and Hubla
+        billing explicitly excluded and the cost of excluding them written down. That is the single
+        most useful change of the last two days.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>6 · Recommended sequence, revised</h2>
+    <ol>
+      <li><b>Fix the two P1s in the edge work</b> — scope the header injection to the Go origin, and
+        add the 403 check against the Fly hostname to the <code>deploy</code> job. Both are small,
+        both are cheapest now, and the first is only cheap while <code>PYTHON_ORIGIN</code> is
+        empty.</li>
+      <li><b>Clear the PR backlog</b> — merge the seven trivial bumps, triage the Python and
+        websockets majors against the local acceptance run, and decide what happens to PR&nbsp;#14.</li>
+      <li><b>Provision staging</b> — Supabase, R2, the Fly hostname, Cloudflare and Beam, with the
+        secret inventory in <code>deploy/fly/README.md</code> as the checklist. Set
+        <code>EDGE_AUTH_TOKEN</code> on the Worker before <code>HIDEVIDEO_EDGE_AUTH_TOKEN</code> on
+        Fly.</li>
+      <li><b>Deploy in the documented order</b> — migrate, workers, control plane, edge. Capture the
+        exact deployed versions; keep migrations additive.</li>
+      <li><b>Run acceptance against the public hostname</b> — all seven modules, non-admin masking,
+        SSE and WebSocket recovery, direct multipart upload, media tasks, presigned export, callback
+        denial, and a direct-to-Fly request confirmed refused.</li>
+      <li><b>Prove resilience and economics</b> — worker kill and re-dispatch, duplicate callbacks,
+        cold starts, the 30-user burst, large media, and per-module GPU-seconds.</li>
+      <li><b>Write the staging validation record</b> — immutable commit, provider regions and plans,
+        model release, media hashes, results, costs, and the exclusions carried in from the scope
+        decision.</li>
+      <li><b>Only then decommission</b>, and only after telemetry shows no remaining callers.</li>
+    </ol>
+    <p class="note" style="margin-top:18px">Steps 3 onward are unchanged from 29 August, because
+    nothing in the last two days moved them. That is not a criticism of the two days — the
+    documentation work and the decisions were prerequisites, and they are done. It is the honest
+    shape of the remaining project: <b>one machine with provider credentials is worth more to this
+    repository right now than any further work in it.</b></p>
+  </section>
+
+  <section>
+    <h2>Evidence</h2>
+    <p>Unlike the 29 August pass, this one executed what it could. Everything below was run or read
+    on 30 August against <code>945e6b1</code>.</p>
+    <ul>
+      <li><b>Run:</b> <code>gofmt</code>, <code>go build</code>, <code>go vet</code>,
+        <code>go test ./...</code> (clean, 680 cases, 23 packages); <code>npm run verify</code>;
+        <code>node --check</code> on the Worker; the four Python suites that run without
+        <code>tomllib</code>; three mutation checks against the new Go tests and three against the
+        new edge tests.</li>
+      <li><b>Queried:</b> <code>gh run list</code> (CI green on HEAD, Playwright included),
+        <code>gh pr list</code> (twelve open, ages measured).</li>
+      <li><b>Read:</b> <code>worker.js</code>, <code>edge_auth.go</code>, <code>server.go</code>,
+        <code>execpolicy.go</code>, <code>configschema/table.go</code>,
+        <code>deploy.yml</code>, the two Cloudflare and Fly runbooks,
+        <code>docs/handoff/STATE.md</code>, <code>docs/validation-2026-08-29.md</code>, and the
+        plan's progress log.</li>
+      <li><b>Not done:</b> the full <code>pytest tests/</code> (needs the project container; this
+        machine has Python 3.9 and no <code>fastapi</code>), and anything at all against a provider —
+        no CLI for Fly, Cloudflare or Beam is installed and no credentials exist here.</li>
+    </ul>
+  </section>
+
+  <footer>
+    <p>Second review pass, 30 August 2026, against commit <code>945e6b1</code> on
+    <code>feat/deploy-tools</code>. Written by the same assistant that authored the edge-auth change
+    it reviews; section 3 is self-review and an outside pass over that code is still worth having.
+    The 29 August review remains committed unedited at
+    <code>docs/project-plan-review-2026-08-29.html</code>.</p>
+  </footer>
+</main>
+</body>
+</html>

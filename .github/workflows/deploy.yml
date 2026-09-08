@@ -1,0 +1,313 @@
+# Deploy the Go control plane to Fly.io.
+#
+# Production deploys are triggered only by an annotated, GitHub-verified signed
+# `deploy-*` tag whose commit belongs to `master`. Neither `main` nor a branch
+# push can deploy. The first job also gates access to production secrets.
+#
+# The order below is the whole point of the file. Migrations run first, in
+# their own job, from the Python image that actually owns Alembic. The Fly
+# rollout runs second and is gated on the migration having succeeded. This
+# is not a stylistic preference: see the long note in `fly.toml`'s [deploy]
+# section for why `release_command` cannot do it.
+name: Deploy
+
+on:
+  push:
+    tags:
+      - "deploy-*"
+
+permissions:
+  contents: read
+  packages: write
+
+# One deploy at a time, and never cancelled mid-flight. A cancelled Alembic
+# run is the one outcome with no clean recovery.
+concurrency:
+  group: deploy-fly
+  cancel-in-progress: false
+
+jobs:
+  release-gate:
+    name: Verify signed master release tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require an annotated, verified signature and master ancestry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          type=$(gh api "repos/$REPOSITORY/git/ref/tags/$TAG" --jq .object.type)
+          test "$type" = tag || { echo "release tag must be annotated"; exit 1; }
+          verified=$(gh api "repos/$REPOSITORY/git/tags/$(git rev-parse "$TAG^{tag}")" --jq .verification.verified)
+          test "$verified" = true || { echo "release tag signature is not verified by GitHub"; exit 1; }
+          git fetch origin master:refs/remotes/origin/master
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/master || {
+            echo "tagged commit is not on master"
+            exit 1
+          }
+
+  migrate:
+    name: Alembic to head
+    needs: release-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # `production` gates this on whatever reviewers and secrets the repository
+    # settings attach to that environment. It is also where MIGRATION_DATABASE_URL
+    # lives, so a fork cannot reach it.
+    environment: production
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      # Supabase's Postgres certificate is not publicly trusted: the chain is a
+      # self-signed "Supabase Root 2021 CA". Both stacks demand
+      # sslmode=verify-full, so this file is what the connection verifies
+      # against, here and in the deployed machine. Pinned by fingerprint
+      # because a silently swapped CA is exactly the kind of change that would
+      # otherwise be discovered by it working.
+      #
+      # notAfter is 2031-04-26. When that date is close, this step is where the
+      # replacement lands.
+      - name: Pin the Supabase root certificate
+        run: |
+          expected=80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA
+          actual=$(openssl x509 -in deploy/fly/prod-ca-2021.crt -noout -fingerprint -sha256 \
+                   | sed 's/^.*= *//')
+          test "$actual" = "$expected" || {
+            echo "deploy/fly/prod-ca-2021.crt fingerprint changed"
+            echo "expected $expected"
+            echo "actual   $actual"
+            exit 1
+          }
+          openssl x509 -in deploy/fly/prod-ca-2021.crt -noout -subject -dates
+
+      - name: Install application
+        run: python -m pip install -r requirements.txt
+
+      # `backend/persistence/migrations/env.py` reads MIGRATION_DATABASE_URL
+      # through DatabaseSettings.from_env, which falls back to DATABASE_URL
+      # when it is unset. Both are supplied so the two roles stay separable:
+      # DDL wants a session, and the runtime pool wants throughput.
+      #
+      # Neither may point at Supavisor's transaction pooler on port 6543.
+      # Alembic wraps its run in session state that transaction pooling
+      # documents as never supported, and the tooling that breaks this way
+      # tends to break by succeeding. Port 5432 — the shared pooler in session
+      # mode, or the direct connection — is the only correct choice.
+      - name: Upgrade to head
+        env:
+          DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+          MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+          PGSSLMODE: verify-full
+          PGSSLROOTCERT: deploy/fly/prod-ca-2021.crt
+        run: |
+          python -m alembic current
+          python -m alembic upgrade head
+          python -m alembic current
+
+  # Build immutable GHCR images, then point all six Runpod endpoints at them
+  # before rolling out the matching control plane.
+  workers:
+    name: Deploy the Runpod workers
+    needs: migrate
+    runs-on: ubuntu-latest
+    # Six images, built remotely. The GPU images carry torch and its CUDA
+    # runtime, and a cold build of those is the slow part.
+    timeout-minutes: 60
+    environment: production
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Log in to GHCR
+        uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7567 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push immutable worker images
+        env:
+          IMAGE_SHA: ${{ github.sha }}
+        run: |
+          for profile in cpu cuda whisper; do
+            image="ghcr.io/dairojunior/hidevideo-worker-$profile:$IMAGE_SHA"
+            docker build -f "deploy/runpod/Dockerfile.$profile" -t "$image" .
+            docker push "$image"
+          done
+      - name: Point Runpod endpoints at the release images
+        env:
+          RUNPOD_DEPLOY_API_KEY: ${{ secrets.RUNPOD_DEPLOY_API_KEY }}
+          RUNPOD_DEPLOYMENT_IDS: ${{ secrets.RUNPOD_DEPLOYMENT_IDS }}
+        run: python deploy/runpod/deploy.py --sha "$GITHUB_SHA" --apply
+
+  deploy:
+    name: Roll out to Fly
+    needs: [migrate, workers]
+    if: ${{ !cancelled() && needs.migrate.result == 'success' && needs.workers.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      # Unpinned, and knowingly so: Fly publishes this action only as a
+      # floating `master` ref and there is no release tag to pin. Everything
+      # else in this repository's workflows is pinned by SHA; if that matters
+      # more than tracking Fly's own instructions, replace `@master` with a
+      # commit you have read.
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+
+      # The invocation, exactly. `./go` is the build context — `go/Dockerfile`
+      # copies `go.mod`, `cmd/` and `internal/` relative to it, and flyctl
+      # chdirs into this argument before resolving anything else, which is why
+      # the config is `../fly.toml` and not `fly.toml`.
+      #
+      # Do not simplify this to `flyctl deploy`. From the repository root that
+      # builds the *root* Dockerfile — the Python monolith — and ships it as
+      # the control plane. It would pass the /health/live check, because
+      # FastAPI serves that path too.
+      #
+      # `--remote-only` builds on Fly's builder rather than shipping a local
+      # daemon's image; the runner has Docker but the remote builder is the
+      # supported path and keeps the runner out of the trust boundary.
+      - name: Deploy
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: flyctl deploy ./go --config ../fly.toml --remote-only
+
+      # The rollout succeeding means the machine passed its checks, which
+      # includes the top-level `schema` check on /health/ready — so this is
+      # belt over braces. It is here because it asserts something the deploy
+      # does not: that the app is reachable from *outside*, on the public
+      # hostname, and that the surfaces the SPA needs are actually mounted.
+      # `direct_r2_upload: false` here means an R2_* secret is missing; the
+      # multipart routes are simply not registered and nothing errors.
+      - name: Confirm the app is serving, not merely running
+        run: |
+          app=$(sed -n 's/^app = "\(.*\)"$/\1/p' fly.toml | head -1)
+          test -n "$app" || { echo "no app name in fly.toml"; exit 1; }
+          body=$(curl -fsS --max-time 20 "https://$app.fly.dev/health/ready")
+          echo "$body"
+          case "$body" in
+            *'"ready":true'*) ;;
+            *) echo "readiness did not report ready"; exit 1 ;;
+          esac
+          case "$body" in
+            *'"direct_r2_upload":true'*) ;;
+            *) echo "direct upload is not mounted: check the R2_* secrets"; exit 1 ;;
+          esac
+          # This request bypasses Cloudflare. A 403 proves the Fly secret is
+          # present and the edge-auth middleware is active; without this check
+          # the fail-open configuration could silently publish the API origin.
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 \
+            "https://$app.fly.dev/api/config-schema")
+          test "$code" = "403" || {
+            echo "the Fly hostname did not refuse a direct API request ($code)"
+            exit 1
+          }
+
+  edge:
+    name: Roll out the Cloudflare edge
+    # After Fly, always. The SPA this publishes calls /api on the app the
+    # previous job deployed, so publishing the edge first would put a build in
+    # front of users that talks to an API that has not moved yet.
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: webapp/package-lock.json
+
+      - name: Install
+        working-directory: webapp
+        run: npm ci
+
+      # `verify` and not `build`: it is typecheck, then the same build, then
+      # scripts/check-bundle.mjs, which is the gate that keeps a secret name out
+      # of the client bundle. A build that skipped it could publish one.
+      #
+      # HIDEVIDEO_BUCKET_ORIGIN is read by webapp/scripts/emit-headers.mjs and
+      # becomes the bucket entry in the built Content-Security-Policy. Unset, it
+      # means same-origin only — correct for a local build whose uploads go
+      # through the API, and wrong here: production has
+      # HIDEVIDEO_DIRECT_R2_UPLOAD=1, so the browser PUTs parts straight to the
+      # bucket and reads previews from it. A build without it publishes a policy
+      # that blocks the upload the app exists to do, and every server-side check
+      # in this workflow still passes.
+      #
+      # Derived rather than a seventh secret: R2's S3 endpoint is
+      # https://<cloudflare account id>.r2.cloudflarestorage.com, and that
+      # account id is already here. It has to be the S3 endpoint and not a
+      # custom domain — SigV4 signs the Host header, so it is the origin the
+      # presigned URLs are signed for. Guarded, because an empty account id
+      # would build "https://.r2.cloudflarestorage.com", which parses as a URL
+      # and is not an origin anything will serve.
+      - name: Build the static export
+        working-directory: webapp
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || {
+            echo "CLOUDFLARE_ACCOUNT_ID is empty; the built CSP would block the bucket" >&2
+            exit 1
+          }
+          HIDEVIDEO_BUCKET_ORIGIN="https://$CLOUDFLARE_ACCOUNT_ID.r2.cloudflarestorage.com" \
+            npm run verify
+
+      # wrangler through npx rather than cloudflare/wrangler-action, so this
+      # adds no third-party action to the trust boundary — the tool is the same
+      # one either way. The floor is not arbitrary: `assets.run_worker_first`
+      # needs >= 4.20.0, and the raised static-asset ceiling needs >= 4.34.0.
+      #
+      # The API token wants the "Edit Cloudflare Workers" template minus what
+      # this does not use: Workers Scripts (Edit) and Workers Routes (Edit) are
+      # required, Workers KV and R2 Storage are not.
+      - name: Deploy the Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@^4.34.0 deploy --config deploy/cloudflare/wrangler.toml
+
+      # The deploy succeeding means Cloudflare accepted the script. It does not
+      # mean the public hostname serves the SPA or reaches the API, which are
+      # two different route lists away from each other — so check one of each.
+      - name: Confirm the public hostname serves both halves
+        run: |
+          host=$(sed -n 's/^pattern = "\(.*\)"$/\1/p' deploy/cloudflare/wrangler.toml | head -1)
+          test -n "$host" || { echo "no route pattern in wrangler.toml"; exit 1; }
+          curl -fsS --max-time 20 -o /dev/null "https://$host/"
+          # 401 is the pass. /api/config-schema is behind requireUser, so the Go
+          # app answering it unauthenticated is exactly a 401 — which is the
+          # point: a 404 here would mean the asset layer answered and the proxy
+          # never ran, and that is the failure this step exists to catch.
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 \
+            "https://$host/api/config-schema")
+          test "$code" = "401" || { echo "the API is not reachable through the edge ($code)"; exit 1; }
+          # And that the callbacks did NOT become public: the asset layer answers
+          # this, so anything but a 404 means the route list published them.
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 \
+            -X POST "https://$host/internal/workers/ci-probe/models")
+          test "$code" = "404" || { echo "/internal/* is reachable at the edge ($code)"; exit 1; }

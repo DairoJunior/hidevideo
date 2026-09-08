@@ -1,0 +1,408 @@
+# Fly.io app configuration for the Go control plane.
+#
+# READ THIS BEFORE YOUR FIRST `fly deploy`.
+#
+# This file lives at the repository root, but the app it deploys does not. The
+# image is built from `go/Dockerfile`, whose COPY lines are `go.mod go.sum`,
+# `cmd/` and `internal/` — all relative to `go/`. flyctl has no build-context
+# key: `fly deploy [WORKING_DIRECTORY]` chdirs into its first argument and that
+# directory becomes the Docker context. So the only correct invocation is
+#
+#     fly deploy ./go --config ../fly.toml --remote-only
+#
+# run from the repository root. `--config` and every relative path below are
+# resolved *after* that chdir, which is why the certificate under [[files]]
+# starts with `../`.
+#
+# The failure mode of getting this wrong is the reason for the shouting. A bare
+# `fly deploy` from the repository root picks up the root `Dockerfile` — the
+# Python monolith image — and ships it as the control plane. It would build, it
+# would boot, and it would answer /health/live, because FastAPI serves that
+# path too. The health checks would go green on the wrong application.
+# `.github/workflows/deploy.yml` exists partly so the invocation is written
+# down once and not retyped.
+#
+# Runbook, secrets and rollback: deploy/fly/README.md.
+
+app = "hidevideo-api"
+
+# São Paulo. The users are Brazilian and, more importantly, so is the database:
+# a Supabase project in sa-east-1 and this app in `gru` sit in the same AWS
+# region, and the control plane makes several round trips to Postgres per
+# request (session lookup, quota check, job row) where the browser makes one.
+# Putting the app in `iad` to save money would pay ~120 ms of Atlantic latency
+# on every one of those trips, multiplied per request. `gru` compute carries a
+# regional premium — shared-cpu-1x/512MB is $5.16/mo here against $3.19 in
+# `iad` — and $2/mo is not worth arguing about against that.
+#
+# R2 does not enter the decision: it is anycast, has no region to be near, and
+# the browser reaches it directly through presigned URLs rather than through
+# this app.
+primary_region = "gru"
+
+# How long Fly waits after the stop signal before SIGKILL. The default is 5
+# seconds; `cmd/hidevideo-api/main.go` gives in-flight requests 20 seconds to
+# finish after the signal, so the default would kill the process mid-drain and
+# sever every open progress stream on every deploy and every machine stop.
+# 30 gives the 20-second shutdown room to complete and still be observed.
+#
+# kill_signal is left at the default SIGINT, which is one of the two signals
+# main.go traps (the other is SIGTERM).
+kill_timeout = "30s"
+
+[build]
+# Nothing here. Naming the Dockerfile would be worse than useless: with the
+# working directory set to `go/` the default is already `go/Dockerfile`, and
+# any explicit value that made a root-context deploy work would break the
+# correct invocation, or vice versa. There is no spelling that is right from
+# both directories, so the invocation is the thing to get right.
+#
+# No `ignorefile` either. flyctl looks for `.dockerignore` in the working
+# directory and `go/` has none, so the whole of `go/` is sent as context —
+# which is the source, the go.sum and a few kilobytes of test vectors. The
+# repository-root `.dockerignore` is not consulted and does not need to be.
+
+[deploy]
+# No release_command, on purpose, and this is the one decision in this file
+# most likely to be "corrected" by someone who has deployed a Rails app to Fly.
+#
+# Fly runs a release command by booting a temporary machine *from the image
+# being deployed* and shlex-splitting the string into the machine's Cmd. The
+# image being deployed is `gcr.io/distroless/static-debian12:nonroot` with a
+# single static Go binary and `ENTRYPOINT ["/hidevideo-api"]`. There is no
+# shell, no Python, no Alembic, and no site-packages. `release_command =
+# "alembic upgrade head"` would not run Alembic; it would run
+# `/hidevideo-api alembic upgrade head`, and the binary ignores its arguments
+# and starts the HTTP server. The release machine would never exit, the deploy
+# would sit until release_command_timeout, and the whole rollout would be
+# aborted by a timeout whose message says nothing about migrations.
+#
+# The second reason survives even if the image did carry Alembic. Both stacks
+# gate on the schema revision: `backend/persistence/database.py` and
+# `go/internal/config/config.go` both pin `0011`, and /health/ready answers 503
+# when the database is *behind* that. It does not answer 503 when the database
+# is ahead — the rule is "at least this revision", which is what lets the schema
+# move first without taking the running machines out of service. That is a
+# deliberate choice with a condition attached: migrations have to be additive,
+# because a build can now meet a schema newer than it knows. See
+# `go/internal/db/db.go`'s revisionAtLeast, and "Migrations are additive" below
+# in deploy/fly/README.md.
+#
+# A release command runs inside the deploy, so a migration and the rollout that
+# depends on it succeed or fail as one unit — which sounds like an advantage
+# until the rollback. Rolling back means redeploying the previous image, and
+# `fly deploy --image` re-runs the release command, which would migrate
+# *forward* again. There is no downgrade in that path, and Alembic's
+# `downgrade` is not something to discover during an incident.
+#
+# So migrations are a separate, explicit step that runs before the rollout and
+# is allowed to fail on its own: see the `migrate` job in
+# `.github/workflows/deploy.yml`. It uses the Python image's Alembic and
+# MIGRATION_DATABASE_URL, which is what `backend/persistence/migrations/env.py`
+# already reads. deploy/fly/README.md spells out the order and the rollback.
+
+# One machine, replaced in place. With a single machine "rolling" and "canary"
+# and "immediate" all amount to a few seconds of gap while the new machine
+# passes its checks, and saying so out loud is more honest than picking
+# "bluegreen" and implying zero downtime the topology cannot deliver.
+#
+# The upgrade path, when a few seconds matters: scale to two machines and
+# switch to "bluegreen". Two instances are already safe — the reconciler takes
+# a session-level advisory lock (`go/internal/jobs/lease.go`) precisely so only
+# one sweeps — but redo the connection arithmetic first. `db.go` sets
+# MaxConns = 8 per instance, and in Supavisor *session* mode each of those 8
+# pins one real backend connection for as long as it is open, against a Nano or
+# Micro budget of 60.
+strategy = "rolling"
+
+[env]
+# Everything in this section is true for every deployment of this repository.
+# Everything that is true only of one account — the Supabase project ref, the
+# R2 account id and bucket, the Runpod deployment URLs, and every credential —
+# is a Fly secret instead, listed in deploy/fly/README.md. That line is what
+# keeps a placeholder that is wrong in every checkout out of git.
+
+  # Not "local". `config.ValidateIsolation` only fires on exactly "local", and
+  # what it enforces is the opposite of this file: local hosts everywhere and
+  # all three feature flags off. Naming the environment here is documentation
+  # for a reader, not a switch.
+  HIDEVIDEO_ENVIRONMENT = "production"
+
+  # HIDEVIDEO_API_ADDR is deliberately absent. The default in
+  # `go/internal/config/config.go` is ":8080", which is what
+  # http_service.internal_port below points at, and setting it here would give
+  # the port two homes that must never disagree.
+  # `tests/test_fly_config.py` asserts both halves of that.
+
+  # The session cookie is SameSite=Strict and Secure, and it is the reason the
+  # SPA, the API and the WebSocket must share one public origin: the Cloudflare
+  # Worker serves the static export at `/` and proxies `/api/*` and `/ws/*` to
+  # this app, so the browser only ever sees https://hidevideo.pro. Serving the
+  # API from a second hostname would silently break sign-in — the cookie would
+  # be minted and then withheld on the next request.
+  AUTH_COOKIE_SECURE = "1"
+  PUBLIC_BASE_URL = "https://hidevideo.pro"
+  # The origins a browser may drive a state-changing request from: every admin
+  # mutation and the progress WebSocket upgrade. Both used to compare Origin
+  # against the Host the request arrived on, which the Worker above breaks —
+  # `fetch()` sends the Host of the URL it is given, so Host would be
+  # hidevideo-api.fly.dev while Origin stayed https://hidevideo.pro, and both
+  # would refuse everything. Naming the public origin here makes the answer
+  # independent of what the edge does to Host. Shared with the Python stack,
+  # which reads the same variable for the same question, and validated at boot:
+  # an entry that is not scheme://host stops the process rather than quietly
+  # disabling the check.
+  ADVERSARIAL_VIDEO_ALLOWED_ORIGINS = "https://hidevideo.pro"
+  ADVERSARIAL_VIDEO_ALLOWED_HOSTS = "hidevideo.pro,www.hidevideo.pro"
+
+  # Whose forwarded client address `httpapi.clientIP` is allowed to believe.
+  #
+  # Unset, the app keys the login lockout on the direct peer — which behind a
+  # proxy is the proxy, so every caller on earth shares one bucket and the
+  # per-IP half of the lockout does nothing. That is the failure this setting
+  # exists to prevent, and a malformed entry here is fatal at startup rather
+  # than skipped, because the alternative fails silently in exactly that way.
+  #
+  # Two groups, for two different reasons:
+  #
+  #   fdaa::/16, 172.16.0.0/12 — the direct peer. Fly Proxy forwards to the
+  #     machine over the platform's private network, so the address the app
+  #     accepts the connection from is Fly's, never the client's. Nothing is
+  #     believed unless the peer is trusted, so without these the setting has
+  #     no effect at all. Fly documents 6PN as fdaa::/16; the RFC1918 range is
+  #     here because the platform has presented an IPv4 internal hop too, and
+  #     the cost of including it is limited to what can route inside the
+  #     organisation's own private network.
+  #
+  #   the Cloudflare ranges — the hop *after* the client. `CF-Connecting-IP` is
+  #     preferred where present, but the X-Forwarded-For walk has to step over
+  #     the edge's own entry to reach the caller, and it only steps over
+  #     addresses in this list.
+  #
+  # Fetched 2026-08-26 from https://www.cloudflare.com/ips-v4 and ips-v6.
+  # Cloudflare adds ranges occasionally; a stale list means a caller through a
+  # new range is keyed on the edge instead of on itself, which is the old
+  # behaviour for those requests rather than a new hole. Refresh it with the
+  # command in deploy/fly/README.md.
+  #
+  # IMPORTANT — read "What this is worth while the Fly hostname is public" in
+  # deploy/fly/README.md before treating this as a security control. It is
+  # configuration that makes the Go side live; it is not yet a boundary.
+  HIDEVIDEO_TRUSTED_PROXIES = "fdaa::/16,172.16.0.0/12,173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/22,141.101.64.0/18,108.162.192.0/18,190.93.240.0/20,188.114.96.0/20,197.234.240.0/22,198.41.128.0/17,162.158.0.0/15,104.16.0.0/13,104.24.0.0/14,172.64.0.0/13,131.0.72.0/22,2400:cb00::/32,2606:4700::/32,2803:f800::/32,2405:b500::/32,2405:8100::/32,2a06:98c0::/29,2c0f:f248::/32"
+
+  # Browser-to-bucket upload. On, but note that the flag alone does not mount
+  # the routes: `main.go` needs the flag *and* a complete R2_* configuration,
+  # and reports the combined state as `direct_r2_upload` in /health/ready. A
+  # missing R2 secret shows up there as `false`, not as an error — which is why
+  # deploy/fly/README.md checks that field rather than assuming.
+  HIDEVIDEO_DIRECT_R2_UPLOAD = "1"
+
+  # Off, because there is no `validate` worker to satisfy it. The gate on
+  # POST /api/process asks whether a worker has opened the file, and that
+  # question has exactly one implementation: the Runpod `validate` pool named
+  # by HIDEVIDEO_WORKER_URL_VALIDATE. No such endpoint exists yet — the account
+  # has none, and .github/workflows/deploy.yml, which creates them, has never
+  # run — so leaving this on refuses every upload with "ainda está sendo
+  # verificado" forever.
+  #
+  # Set this back to "1" the day that endpoint answers. Until then a job can be
+  # dispatched against bytes nothing has inspected, which is how the product
+  # behaved before commit 2bf3408 and is the deliberate trade documented in
+  # docs/runbook-runpod-bootstrap.md. The app logs an error at boot whenever
+  # this is on and the pool is absent.
+  HIDEVIDEO_REQUIRE_UPLOAD_VALIDATION = "0"
+
+  # Off, because the edge still sends `/api/desktop/` to the Python monolith
+  # (`deploy/local-edge/nginx.conf`, and the Cloudflare routing that mirrors
+  # it). Turning it on here would mount a second, unreachable copy of the
+  # pairing surface. Flip it to "1" in the same change that moves the edge.
+  HIDEVIDEO_DESKTOP_PAIRING = "0"
+
+  # Shadow. The only flag in config.go whose default is *on*, because the two
+  # mistakes are not comparable: a webhook that shadowed when it meant to apply
+  # leaves a row saying so, and one that applied when it meant to shadow has
+  # written entitlements nobody has diffed. Stated explicitly so that flipping
+  # it to "0" is a visible edit to this file and not an omission.
+  HIDEVIDEO_BILLING_SHADOW = "1"
+
+  # Labels `job_results.storage_backend`. The worker does not know which bucket
+  # this deployment points at, so the control plane supplies the label.
+  OBJECT_STORAGE_BACKEND = "r2"
+
+  # R2 requires the literal region "auto"; an empty value and "us-east-1" alias
+  # to it, and anything else fails the SigV4 check. It is also the default in
+  # config.go — written here so nobody sets it to a real AWS region while
+  # copying an S3 example.
+  R2_REGION = "auto"
+
+  # TLS to Postgres, in two halves that have to agree.
+  #
+  # config.go refuses a remote DATABASE_URL unless sslmode is verify-full and
+  # PGSSLROOTCERT is non-empty. It reads sslmode from the DSN's query string
+  # first and falls back to PGSSLMODE, and pgx does the same — it maps
+  # PGSSLMODE and PGSSLROOTCERT onto sslmode and sslrootcert for any DSN that
+  # does not carry them. Setting PGSSLMODE here means a DSN pasted straight
+  # from the Supabase dashboard, which omits sslmode, is still verified. A DSN
+  # that carries its own sslmode wins, and should also say verify-full.
+  PGSSLMODE = "verify-full"
+
+  # The CA the [[files]] entry below installs. It has to be named, because
+  # verify-full against Supabase does not work from the OS trust store: the
+  # chain is a self-signed "Supabase Root 2021 CA" and the pooler leaf is
+  # CN=*.pooler.supabase.com. With sslrootcert unset, pgx leaves RootCAs nil
+  # and Go falls back to the system pool, which rejects it.
+  PGSSLROOTCERT = "/etc/ssl/supabase/prod-ca-2021.crt"
+
+  # The stored secret may be Supabase's canonical direct DSN. Fly's outbound
+  # path to that IPv6-only endpoint is not reliable for this app, so the Go
+  # control plane rewrites an exact db.<ref>.supabase.co DSN to this IPv4
+  # Supavisor session pooler. Password, database, query parameters and verified
+  # TLS are preserved. A secret already using a pooler is left untouched.
+  HIDEVIDEO_SUPABASE_POOLER_HOST = "aws-0-us-west-2.pooler.supabase.com"
+
+# The Supabase root certificate, placed into the machine at deploy time.
+#
+# It is here rather than in the image because `go/Dockerfile` is shared with
+# local development and carries no CA, and because a certificate that expires
+# on a date (2031-04-26) should be visible in the deployment configuration
+# rather than buried in a layer.
+#
+# `../` is not a typo. flyctl reads local_path with a plain os.ReadFile from
+# its own working directory, which the `fly deploy ./go` invocation has already
+# changed to `go/`. The documentation describes local_path as relative to the
+# fly.toml directory; flyctl's source does not agree, and the source is what
+# runs. If a deploy fails here with "could not read file", that is the
+# disagreement, and the fix is the path, not the certificate.
+#
+# The alternative, if you would rather not depend on the checkout: base64 the
+# file into a Fly secret and use `secret_name` instead. deploy/fly/README.md
+# has the command.
+[[files]]
+  guest_path = "/etc/ssl/supabase/prod-ca-2021.crt"
+  local_path = "../deploy/fly/prod-ca-2021.crt"
+
+[http_service]
+  # Matches the ":8080" default in `go/internal/config/config.go`. See the note
+  # about HIDEVIDEO_API_ADDR above.
+  internal_port = 8080
+
+  # Redirect plain HTTP to HTTPS at the proxy. The cookie is Secure, so a
+  # request that arrived on port 80 could never carry a session anyway; this
+  # turns that into a redirect instead of a mystery 401.
+  force_https = true
+
+  # Scale-to-zero is off, and this is the load-bearing decision in this file.
+  #
+  # `internal/reconciler` runs on a 60-second ticker inside this process. It is
+  # the only thing that notices a Runpod callback that never arrived: a job stuck
+  # in `queued` because the container never started, a `processing` job whose
+  # worker went quiet, an upload whose validation verdict was lost. Fly's
+  # autostop decides idleness from inbound traffic and, in Fly's own words,
+  # "does not look inside the container" — background work "doesn't count".
+  #
+  # So under autostop the reconciler would run only while somebody happened to
+  # be holding a request open. A safety net that exists only while traffic is
+  # in flight is not a safety net: the case it exists for is precisely the case
+  # where the user has closed the tab and nothing is arriving. The failure is
+  # silent — jobs sit in `queued` forever and no error is emitted anywhere.
+  #
+  # An always-on shared-cpu-1x/512MB machine in gru is $5.16/month. That is the
+  # whole price of the argument.
+  auto_stop_machines = "off"
+  auto_start_machines = false
+
+  # A no-op today, and kept anyway. Fly documents min_machines_running as
+  # having no effect unless auto_stop_machines is "stop" or "suspend", so under
+  # "off" this value does nothing. It is here as the tripwire for the day
+  # somebody switches autostop on to save money: the floor is already 1, so
+  # that change cannot take the reconciler to zero as a side effect.
+  # `tests/test_fly_config.py` pins it non-zero for the same reason.
+  min_machines_running = 1
+
+  # No [http_service.http_options] block, and specifically no idle_timeout.
+  #
+  # Fly's proxy closes a connection after 60 seconds with no bytes in either
+  # direction. This app streams Server-Sent Events on
+  # /api/progress/{job_id}/events and holds WebSockets on
+  # /ws/progress/{job_id}, and both already heartbeat every 15 seconds
+  # (`heartbeatInterval` in `internal/httpapi/progress_stream.go`: an SSE
+  # comment frame, a WebSocket ping). Four beats inside the window is the
+  # margin, and it is the app's own margin rather than the platform's.
+  #
+  # Raising idle_timeout would only widen the fuse on a heartbeat regression:
+  # if that ticker ever breaks, a 60-second timeout surfaces it in the first
+  # minute of the first quiet job, and a 600-second one surfaces it ten minutes
+  # later in something harder to reproduce. Leave the platform strict and let
+  # the app be the thing that keeps the stream alive.
+
+  [http_service.concurrency]
+    # "requests" rather than the default "connections". An SSE stream is one
+    # request in flight for the entire life of a job, which is exactly the load
+    # this app cares about; a pooled idle TCP connection from the edge is not.
+    type = "requests"
+
+    # The default soft_limit is 20. That is below the 30-user burst this
+    # deployment is meant to survive, and every one of those users holds a
+    # progress stream open for minutes — so the default would report the
+    # machine as over capacity while it was doing nothing but heartbeating.
+    # hard_limit is where the proxy stops routing and starts queueing, then
+    # 503ing; 400 concurrent streams is far more than 512 MB of Go will
+    # struggle with, and it is a ceiling rather than a target.
+    soft_limit = 200
+    hard_limit = 400
+
+  # The proxy's routing check: is there a process on 8080.
+  #
+  # /health/live and not /health/ready, deliberately. /health/ready answers 503
+  # when the database is unreachable or on a schema revision this build does
+  # not expect, and in that state the process is still the best thing to route
+  # to: it serves its own maintenance 503 with Retry-After on the API routes,
+  # which the SPA can read, and it keeps /health/ready itself reachable through
+  # the public hostname so the state can be diagnosed from outside. Taking the
+  # only machine out of rotation would replace all of that with Fly's own edge
+  # error page.
+  [[http_service.checks]]
+    method = "GET"
+    path = "/health/live"
+    # The process binds and answers /health/live before it has ever spoken to
+    # Postgres — `db.Open` connects lazily on purpose — so it is ready to be
+    # probed within a second of boot.
+    grace_period = "5s"
+    interval = "10s"
+    timeout = "2s"
+
+# The schema interlock, as a top-level check rather than a service check.
+#
+# Top-level checks do not affect proxy routing, and a failing check does not
+# restart a machine — but flyctl counts them when it waits for a machine to
+# become healthy, so this one *does* gate a rollout. That is the whole point:
+# a deploy of a build that expects a schema revision the database is not on
+# will fail instead of going green, and the migration order in
+# `.github/workflows/deploy.yml` is enforced by the platform rather than by
+# remembering.
+#
+# The cost of that interlock is real and belongs in the runbook: a database
+# outage during a deploy also fails the deploy. deploy/fly/README.md covers
+# what a 503 here means and how to tell the two apart.
+[checks.schema]
+  type = "http"
+  port = 8080
+  method = "GET"
+  path = "/health/ready"
+  # The handler bounds its own database probe at 3 seconds and caches the
+  # result for 5, so a 5-second timeout on a 30-second interval never queues
+  # probes behind a slow database.
+  grace_period = "15s"
+  interval = "30s"
+  timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  # 512 MB, not the cheaper 256. The binary is ~20 MB and nothing is written to
+  # disk — uploads go straight to R2 and job state to Postgres — but the
+  # resident cost scales with open streams: a goroutine, a broker subscription
+  # and write buffers per SSE or WebSocket client, plus a pgx pool of 8. At 256
+  # MB a 30-user burst is close enough to the edge that an OOM kill is
+  # plausible, and an OOM kill here takes the reconciler down with the API.
+  # $5.16/month against $3.14 in gru.
+  memory = "512mb"

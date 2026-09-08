@@ -38,13 +38,13 @@ class _Writer:
 
 
 class StreamingProgressTests(unittest.TestCase):
-    @patch("backend.pipeline.video_reconstructor.reencode_to_h264")
-    @patch("backend.pipeline.video_reconstructor.cv2.VideoWriter", return_value=_Writer())
-    @patch("backend.pipeline.video_reconstructor.cv2.VideoCapture", return_value=_Capture())
+    @patch("engine.pipeline.video_reconstructor.reencode_to_h264")
+    @patch("engine.pipeline.video_reconstructor.cv2.VideoWriter", return_value=_Writer())
+    @patch("engine.pipeline.video_reconstructor.cv2.VideoCapture", return_value=_Capture())
     def test_reports_slow_frame_progress_before_one_hundred_frames(
         self, _capture, _writer, reencode
     ):
-        from backend.pipeline.video_reconstructor import reconstruct_streaming
+        from engine.pipeline.video_reconstructor import reconstruct_streaming
 
         reencode.return_value = "output.mp4"
         progress = Mock()

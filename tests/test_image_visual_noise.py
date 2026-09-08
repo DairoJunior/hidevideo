@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
-from backend.pipeline.orchestrator import run_pipeline
+from engine.pipeline.orchestrator import run_pipeline
 
 
 class FakeImageJob:
@@ -36,14 +36,14 @@ class ImageVisualNoiseTests(unittest.TestCase):
             with self.subTest(mode=mode), TemporaryDirectory() as root:
                 attack = Mock()
                 attack.perturb_frames.return_value = [attacked]
-                with patch("backend.pipeline.orchestrator.cv2.imread", return_value=original), patch(
-                    "backend.pipeline.orchestrator.cv2.imwrite", return_value=True
+                with patch("engine.pipeline.orchestrator.cv2.imread", return_value=original), patch(
+                    "engine.pipeline.orchestrator.cv2.imwrite", return_value=True
                 ) as write_image, patch(
-                    "backend.pipeline.orchestrator.create_attack", return_value=attack
+                    "engine.pipeline.orchestrator.create_attack", return_value=attack
                 ), patch(
-                    "backend.pipeline.orchestrator.visual_noise_from_config",
+                    "engine.pipeline.orchestrator.visual_noise_from_config",
                     return_value=noised,
-                ) as apply_noise, patch("backend.pipeline.orchestrator.job_manager"):
+                ) as apply_noise:
                     result = run_pipeline(FakeImageJob(root, mode), "/tmp/input.png")
 
                 apply_noise.assert_called_once_with(attacked, unittest.mock.ANY)

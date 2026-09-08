@@ -22,12 +22,12 @@ def local_environment(**overrides):
 
 class LocalEnvironmentPolicyTests(unittest.TestCase):
     def test_local_environment_accepts_only_local_resources(self):
-        from backend.environment_policy import validate_environment
+        from engine.environment_policy import validate_environment
 
         validate_environment(local_environment())
 
     def test_local_environment_accepts_expected_internal_proxy_aliases(self):
-        from backend.environment_policy import validate_environment
+        from engine.environment_policy import validate_environment
 
         validate_environment(
             local_environment(
@@ -38,7 +38,7 @@ class LocalEnvironmentPolicyTests(unittest.TestCase):
         )
 
     def test_non_local_environment_is_not_subject_to_local_policy(self):
-        from backend.environment_policy import validate_environment
+        from engine.environment_policy import validate_environment
 
         validate_environment(
             {
@@ -50,7 +50,7 @@ class LocalEnvironmentPolicyTests(unittest.TestCase):
         )
 
     def test_local_environment_rejects_supabase_without_leaking_value(self):
-        from backend.environment_policy import EnvironmentIsolationError, validate_environment
+        from engine.environment_policy import EnvironmentIsolationError, validate_environment
 
         secret_url = "postgresql://secret-value@aws.pooler.supabase.com/db"
         with self.assertRaises(EnvironmentIsolationError) as raised:
@@ -59,7 +59,7 @@ class LocalEnvironmentPolicyTests(unittest.TestCase):
         self.assertNotIn("secret-value", str(raised.exception))
 
     def test_local_environment_rejects_production_capabilities(self):
-        from backend.environment_policy import EnvironmentIsolationError, validate_environment
+        from engine.environment_policy import EnvironmentIsolationError, validate_environment
 
         cases = [
             ("MIGRATION_DATABASE_URL", "postgresql://user@db.example.com/hidevideo"),

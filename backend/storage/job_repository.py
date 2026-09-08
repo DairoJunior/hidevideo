@@ -1,5 +1,6 @@
 """PostgreSQL job, progress, event, and result persistence."""
 
+import os
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -14,6 +15,7 @@ from backend.workers.lease import (
     complete_owned_statement,
     renew_lease_statement,
     requeue_expired_statement,
+    update_progress_statement,
 )
 from backend.config import (
     MAX_ACTIVE_JOBS_PER_USER,
@@ -26,6 +28,21 @@ class JobQueueFull(RuntimeError):
     pass
 
 
+# The states in which a job still owns resources: it counts against quotas, it
+# blocks a second job on the same upload, it stops that upload being deleted,
+# and a restart has to account for it.
+#
+# One tuple rather than a literal repeated per call site — the list gained
+# 'queued' in migration 0009, and a site that had been missed would have let a
+# user exceed their quota or delete an upload out from under a running job.
+ACTIVE_JOB_STATES = (
+    JobStatus.PENDING.value,
+    JobStatus.QUEUED.value,
+    JobStatus.PROCESSING.value,
+)
+
+# The states a job stops moving from. 'blocked' is HV5's policy refusal —
+# terminal like a failure, but a decision rather than a fault.
 TERMINAL_JOB_STATUSES = frozenset({
     JobStatus.COMPLETED,
     JobStatus.FAILED,
@@ -37,10 +54,30 @@ def _timestamp(value):
     return value.timestamp() if value else None
 
 
+# What `save()` stamps on a job it moves to `processing`.
+#
+# This path is the in-process one — the CLI and the desktop bundle, which run
+# the pipeline in the same process that owns the job. A distributed worker never
+# reaches it: since `8e892e9` those go through the lease-guarded statements in
+# `backend/workers/lease.py` and write their real claimed id.
+#
+# It used to stamp `"gpu-primary"` unconditionally, which was issue "c" on the
+# original risk list. That is not a neutral placeholder: it names a worker that
+# is not running the job, and the admin queue view reads this column, so a
+# desktop run showed up as the GPU box being busy. `HIDEVIDEO_WORKER_ID` is the
+# same override the Beam handlers honour.
+DEFAULT_INPROCESS_WORKER_ID = "in-process"
+
+
 class PostgresJobRepository:
-    def __init__(self, database, retention_hours=24):
+    def __init__(self, database, retention_hours=24, worker_id=None):
         self.database = database
         self.retention = timedelta(hours=retention_hours)
+        self.worker_id = (
+            worker_id
+            or os.environ.get("HIDEVIDEO_WORKER_ID")
+            or DEFAULT_INPROCESS_WORKER_ID
+        )
 
     def _load(self, row):
         if not row:
@@ -77,7 +114,7 @@ class PostgresJobRepository:
         now = datetime.now(timezone.utc)
         with self.database.get_session() as session:
             session.execute(select(func.pg_advisory_xact_lock(884211)))
-            active_states = ("pending", "processing")
+            active_states = ACTIVE_JOB_STATES
             owner_active = session.execute(select(func.count()).select_from(jobs).where(
                 jobs.c.owner_id == uuid.UUID(job.owner_id), jobs.c.state.in_(active_states)
             )).scalar_one()
@@ -135,7 +172,7 @@ class PostgresJobRepository:
                 jobs.c.state, jobs.c.progress_percent, jobs.c.started_at
             ).where(jobs.c.id == job_uuid)).mappings().one()
             if job.status == JobStatus.PROCESSING:
-                values.update(worker_id="gpu-primary", lease_expires_at=now + timedelta(minutes=5))
+                values.update(worker_id=self.worker_id, lease_expires_at=now + timedelta(minutes=5))
                 if previous["started_at"] is None:
                     values["started_at"] = now
             session.execute(update(jobs).where(jobs.c.id == job_uuid).values(**values))
@@ -166,7 +203,7 @@ class PostgresJobRepository:
         now = datetime.now(timezone.utc)
         with self.database.get_session() as session:
             stale_ids = session.execute(select(jobs.c.id).where(
-                jobs.c.state.in_((JobStatus.PENDING.value, JobStatus.PROCESSING.value))
+                jobs.c.state.in_(ACTIVE_JOB_STATES)
             )).scalars().all()
             if not stale_ids:
                 return 0
@@ -202,6 +239,20 @@ class PostgresJobRepository:
             record = dict(row)
             record["result_payload"] = None
             return self._load(record)
+
+    def update_progress(self, job_id: str, worker_id: str, percent: float, stage: str = "", message: str = None) -> bool:
+        """Write intermediate progress for a job a worker currently owns.
+
+        Returns True if the write landed (the worker still holds an unexpired
+        lease), False if the lease was lost — the caller should stop reporting
+        progress for a job it no longer owns.
+        """
+        now = datetime.now(timezone.utc)
+        with self.database.get_session() as session:
+            result = session.execute(
+                update_progress_statement(job_id, worker_id, now, percent, stage, message)
+            )
+            return result.rowcount == 1
 
     def renew_lease(self, job_id: str, worker_id: str, lease_seconds: int) -> bool:
         if lease_seconds <= 0:

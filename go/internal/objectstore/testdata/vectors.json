@@ -1,0 +1,141 @@
+{
+  "_comment": "Signing vectors emitted by go/internal/objectstore/testdata/generate.py from botocore. Test data only; the credentials are AWS's documentation examples.",
+  "access_key_id": "AKIAIOSFODNN7EXAMPLE",
+  "secret_access_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+  "endpoint": "http://local-object-store:9000",
+  "bucket": "hidevideo-local",
+  "region": "auto",
+  "presign": [
+    {
+      "operation": "upload_part",
+      "key": "uploads/83da1ef5/source.mp4",
+      "upload_id": "upload-id-abc123",
+      "part_number": 3,
+      "expires": 900,
+      "url": "http://local-object-store:9000/hidevideo-local/uploads/83da1ef5/source.mp4?uploadId=upload-id-abc123&partNumber=3&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20260824%2Fauto%2Fs3%2Faws4_request&X-Amz-Date=20260824T145714Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=fef71e1423e32179207fc7986f597ebf5adb1b9eb10c2aab564fb0666614ff6b"
+    },
+    {
+      "operation": "get_object",
+      "key": "uploads/83da1ef5/source.mp4",
+      "expires": 3600,
+      "url": "http://local-object-store:9000/hidevideo-local/uploads/83da1ef5/source.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20260824%2Fauto%2Fs3%2Faws4_request&X-Amz-Date=20260824T145714Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Signature=cda370044e771118d274fe2507ad365e4fb488362c0cfbc425261460b21820e9"
+    },
+    {
+      "operation": "upload_part",
+      "key": "uploads/83da1ef5/my video (final).mp4",
+      "upload_id": "upload-id-abc123",
+      "part_number": 3,
+      "expires": 900,
+      "url": "http://local-object-store:9000/hidevideo-local/uploads/83da1ef5/my%20video%20%28final%29.mp4?uploadId=upload-id-abc123&partNumber=3&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20260824%2Fauto%2Fs3%2Faws4_request&X-Amz-Date=20260824T145714Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=6f161bc45f44400401b889ee24d231e5677ebb3a5790895c9841fbbb475ed55d"
+    },
+    {
+      "operation": "get_object",
+      "key": "uploads/83da1ef5/my video (final).mp4",
+      "expires": 3600,
+      "url": "http://local-object-store:9000/hidevideo-local/uploads/83da1ef5/my%20video%20%28final%29.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20260824%2Fauto%2Fs3%2Faws4_request&X-Amz-Date=20260824T145714Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Signature=79f620aaeb8526ed2bf68536ebfce1ae54b893ea51b65487ca73468a15e02b19"
+    },
+    {
+      "operation": "upload_part",
+      "key": "uploads/83da1ef5/a+b=c&d.png",
+      "upload_id": "upload-id-abc123",
+      "part_number": 3,
+      "expires": 900,
+      "url": "http://local-object-store:9000/hidevideo-local/uploads/83da1ef5/a%2Bb%3Dc%26d.png?uploadId=upload-id-abc123&partNumber=3&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20260824%2Fauto%2Fs3%2Faws4_request&X-Amz-Date=20260824T145714Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=19ff4a80b923f63c5844bfccb0e14a01567cc6532938fad37bdc5ca4e8f5b98f"
+    },
+    {
+      "operation": "get_object",
+      "key": "uploads/83da1ef5/a+b=c&d.png",
+      "expires": 3600,
+      "url": "http://local-object-store:9000/hidevideo-local/uploads/83da1ef5/a%2Bb%3Dc%26d.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20260824%2Fauto%2Fs3%2Faws4_request&X-Amz-Date=20260824T145714Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Signature=ea21cd2f531026d2a7739c49fcaacfd73cda411d8277f77abcb4946d79a8ff98"
+    },
+    {
+      "operation": "upload_part",
+      "key": "results/owner/job/attempt-1/output~v2.-_.mp4",
+      "upload_id": "upload-id-abc123",
+      "part_number": 3,
+      "expires": 900,
+      "url": "http://local-object-store:9000/hidevideo-local/results/owner/job/attempt-1/output~v2.-_.mp4?uploadId=upload-id-abc123&partNumber=3&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20260824%2Fauto%2Fs3%2Faws4_request&X-Amz-Date=20260824T145714Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=1c29088094dcbfd7abe3619d6f99d47cd2503a46cdc2000068eeea9ad1474a39"
+    },
+    {
+      "operation": "get_object",
+      "key": "results/owner/job/attempt-1/output~v2.-_.mp4",
+      "expires": 3600,
+      "url": "http://local-object-store:9000/hidevideo-local/results/owner/job/attempt-1/output~v2.-_.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20260824%2Fauto%2Fs3%2Faws4_request&X-Amz-Date=20260824T145714Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Signature=b76ff73266d24c4bd5ed1fff5030b993d5fdcff783b3c6730201e996fd688645"
+    },
+    {
+      "operation": "upload_part",
+      "key": "uploads/83da1ef5/vídeo-çãõ.mp4",
+      "upload_id": "upload-id-abc123",
+      "part_number": 3,
+      "expires": 900,
+      "url": "http://local-object-store:9000/hidevideo-local/uploads/83da1ef5/v%C3%ADdeo-%C3%A7%C3%A3%C3%B5.mp4?uploadId=upload-id-abc123&partNumber=3&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20260824%2Fauto%2Fs3%2Faws4_request&X-Amz-Date=20260824T145714Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=df7f3e07bc75dc45361cfc68ed01a413b2ac91553d12176535ba9c6d207c5f7a"
+    },
+    {
+      "operation": "get_object",
+      "key": "uploads/83da1ef5/vídeo-çãõ.mp4",
+      "expires": 3600,
+      "url": "http://local-object-store:9000/hidevideo-local/uploads/83da1ef5/v%C3%ADdeo-%C3%A7%C3%A3%C3%B5.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20260824%2Fauto%2Fs3%2Faws4_request&X-Amz-Date=20260824T145714Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Signature=21aa408c3f51e1f7cdc960d7674ea378d844effa96c5a7abf9f1a01540e0ee61"
+    },
+    {
+      "operation": "upload_part",
+      "key": "uploads/83da1ef5/100%.mp4",
+      "upload_id": "upload-id-abc123",
+      "part_number": 3,
+      "expires": 900,
+      "url": "http://local-object-store:9000/hidevideo-local/uploads/83da1ef5/100%25.mp4?uploadId=upload-id-abc123&partNumber=3&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20260824%2Fauto%2Fs3%2Faws4_request&X-Amz-Date=20260824T145714Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=924733d3f14135b1122fe07e2a31f2fd8e7dee1304c31a44069c71d446e1d611"
+    },
+    {
+      "operation": "get_object",
+      "key": "uploads/83da1ef5/100%.mp4",
+      "expires": 3600,
+      "url": "http://local-object-store:9000/hidevideo-local/uploads/83da1ef5/100%25.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20260824%2Fauto%2Fs3%2Faws4_request&X-Amz-Date=20260824T145714Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Signature=b3d5ed6cefcdc0931f885c22d3fc9c92b7d65bf1cc790a176fd0f41082f12eb3"
+    }
+  ],
+  "header_signed": [
+    {
+      "method": "POST",
+      "url": "http://local-object-store:9000/hidevideo-local/uploads/83da1ef5/source.mp4?uploadId=abc123",
+      "body": "<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>d41d8cd98f00b204e9800998ecf8427e</ETag></Part></CompleteMultipartUpload>",
+      "content_type": "application/xml",
+      "authorization": "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20260824/auto/s3/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date, Signature=45473bbbe29e8e88892c4037e5419de749a28560c5e70bfa0627298bdbd9f138",
+      "amz_date": "20260824T145714Z",
+      "content_sha256": "49d6aaa5b1a7b1f0db14c382b8aadd82f9af7b9f74e0aa2d8c1903515d19c290"
+    },
+    {
+      "method": "POST",
+      "url": "http://local-object-store:9000/hidevideo-local/uploads/83da1ef5/my%20video%20%28final%29.mp4?uploads=",
+      "body": "",
+      "content_type": "video/mp4",
+      "authorization": "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20260824/auto/s3/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date, Signature=aeea05101d79a1667ef278fa365e5404a8615987cf18661daee2fc47dab2d4ae",
+      "amz_date": "20260824T145714Z",
+      "content_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "method": "GET",
+      "url": "http://local-object-store:9000/hidevideo-local/uploads/83da1ef5/source.mp4?part-number-marker=2&uploadId=abc123",
+      "body": "",
+      "content_type": "",
+      "authorization": "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20260824/auto/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=1963fe7acf5f81279be14145c6858a3d99a993730405422edef11a81aa78eef5",
+      "amz_date": "20260824T145714Z",
+      "content_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "method": "DELETE",
+      "url": "http://local-object-store:9000/hidevideo-local/uploads/83da1ef5/source.mp4?uploadId=abc123",
+      "body": "",
+      "content_type": "",
+      "authorization": "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20260824/auto/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=c6d7b838cc30e8736f991fa12e8a3244d013edaee87c6d6221a9b791e71ce28b",
+      "amz_date": "20260824T145714Z",
+      "content_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "method": "HEAD",
+      "url": "http://local-object-store:9000/hidevideo-local/results/owner/job/attempt-1/output~v2.-_.mp4",
+      "body": "",
+      "content_type": "",
+      "authorization": "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20260824/auto/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=790a025b5d1eff49bb107e0d43d6f3d520522e63ce844a24a81182bc16e7696d",
+      "amz_date": "20260824T145714Z",
+      "content_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ]
+}

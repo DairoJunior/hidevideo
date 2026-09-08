@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HideVideo Supabase Runbook</title><link rel="stylesheet" href="provider-runbooks.css"></head>
+<body><main>
+<nav><a href="provider-runbooks.html">All providers</a><a href="owner-action-checklist-2026-08-30.html">Owner checklist</a><a href="../deploy/fly/README.md">Full database rules</a></nav>
+<header><p class="eyebrow">Provider 1 · stateful data</p><h1>Supabase</h1><p>Create and migrate the production Postgres database before deploying any binary that expects revision <code>0011</code>.</p></header>
+<div class="notice danger"><b>Protect the existing authentication data.</b> Preserve the current <code>AUTH_SECRET_KEY</code> and <code>TOTP_ENCRYPTION_KEY</code>; changing them logs users out or locks out 2FA accounts.</div>
+<section><h2>Official help</h2><ul><li><a href="https://supabase.com/dashboard/new" target="_blank" rel="noopener">Create a Supabase project</a></li><li><a href="https://supabase.com/docs/guides/platform/regions" target="_blank" rel="noopener">Supabase regions</a></li><li><a href="https://supabase.com/docs/guides/database/connecting-to-postgres" target="_blank" rel="noopener">Connect to Postgres</a></li><li><a href="https://supabase.com/docs/guides/platform/backups" target="_blank" rel="noopener">Database backups</a></li><li><a href="https://supabase.com/changelog" target="_blank" rel="noopener">Supabase changelog</a></li></ul></section>
+<section><h2>Create and record</h2><ul class="checks"><li>Create or select a project in <code>sa-east-1</code>.</li><li>Record project reference, plan, region, and backup policy.</li><li>Obtain the shared pooler connection in <b>session mode</b>, port <code>5432</code>.</li><li>Require TLS with <code>sslmode=verify-full</code>.</li><li>Save the DSN as Fly's <code>DATABASE_URL</code> and GitHub's <code>MIGRATION_DATABASE_URL</code>.</li></ul><pre><code>postgresql+psycopg://postgres.PROJECTREF:PASSWORD@aws-0-sa-east-1.pooler.supabase.com:5432/postgres?sslmode=verify-full</code></pre><p class="muted">Do not use transaction-pooler port 6543. Do not commit the real DSN.</p></section>
+<section><h2>Back up before migration</h2><ul class="checks"><li>Create or verify a recoverable backup.</li><li>Record its identifier and timestamp.</li><li>Write down the restoration procedure and who can authorize it.</li></ul></section>
+<section><h2>Migrate from the immutable release commit</h2><pre><code>export MIGRATION_DATABASE_URL='&lt;session-pooler DSN&gt;'
+export DATABASE_URL="$MIGRATION_DATABASE_URL"
+python -m alembic current
+python -m alembic upgrade head
+python -m alembic current</code></pre><div class="notice success"><b>Expected:</b> the final revision is <code>0011</code>. Stop if it is different or the connection is not TLS-verified.</div></section>
+<section><h2>Security check</h2><ul class="checks"><li>Do not expose database secrets to the SPA or any <code>NEXT_PUBLIC_*</code> variable.</li><li>Runpod receives no database credential.</li><li>Review RLS on every table exposed through Supabase's Data API.</li><li>Run current Supabase database advisors before launch when tooling is available.</li></ul></section>
+<footer>Next: <a href="runbook-cloudflare.html">Cloudflare and R2 →</a> · Authority: <a href="../deploy/fly/README.md">deploy/fly/README.md</a></footer>
+</main></body></html>

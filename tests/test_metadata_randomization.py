@@ -5,8 +5,8 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from backend.core.image_metadata import process_image_metadata
-from backend.core.metadata_cleaner import spoof_metadata
+from engine.core.image_metadata import process_image_metadata
+from engine.core.metadata_cleaner import spoof_metadata
 
 
 PROFILES = [
@@ -79,7 +79,7 @@ class MetadataRandomizationTests(unittest.TestCase):
             commands.append(command)
             return type("Result", (), {"returncode": 0, "stderr": ""})()
 
-        with patch("backend.core.metadata_cleaner.subprocess.run", side_effect=run_ffmpeg):
+        with patch("engine.core.metadata_cleaner.subprocess.run", side_effect=run_ffmpeg):
             self.assertTrue(
                 spoof_metadata("source.mp4", "first.mp4", profile_factory=factory)
             )

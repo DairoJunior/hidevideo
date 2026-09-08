@@ -1,0 +1,296 @@
+{
+  "_comment": "Execution-routing decisions emitted by go/internal/execpolicy/testdata/generate.py from backend/core/execution_policy.py, against the web capability report. Test data only.",
+  "policy_version": 1,
+  "web_report": {
+    "schema_version": 1,
+    "client_type": "web",
+    "cpu_class": 0,
+    "memory_class_gib": 0,
+    "disk_class_gib": 0,
+    "accelerator": "unknown",
+    "vram_class_gib": 0,
+    "ffmpeg": false,
+    "encoders": [],
+    "models": []
+  },
+  "cases": [
+    {
+      "module_id": "hide_video_1",
+      "requested_route": "auto",
+      "decision": {
+        "policy_version": 1,
+        "requested_route": "auto",
+        "selected_route": "cloud",
+        "local_supported": false,
+        "reasons": [
+          "O processamento nativo requer o aplicativo HideVideo Desktop.",
+          "Memória local abaixo de 16 GiB.",
+          "Espaço temporário abaixo de 8 GiB.",
+          "Acelerador compatível não foi detectado.",
+          "VRAM local abaixo de 6 GiB.",
+          "Modelos locais necessários ainda não estão instalados."
+        ]
+      }
+    },
+    {
+      "module_id": "hide_video_1",
+      "requested_route": "local",
+      "decision": {
+        "policy_version": 1,
+        "requested_route": "local",
+        "selected_route": "unavailable",
+        "local_supported": false,
+        "reasons": [
+          "O processamento nativo requer o aplicativo HideVideo Desktop.",
+          "Memória local abaixo de 16 GiB.",
+          "Espaço temporário abaixo de 8 GiB.",
+          "Acelerador compatível não foi detectado.",
+          "VRAM local abaixo de 6 GiB.",
+          "Modelos locais necessários ainda não estão instalados."
+        ]
+      }
+    },
+    {
+      "module_id": "hide_video_1",
+      "requested_route": "cloud",
+      "decision": {
+        "policy_version": 1,
+        "requested_route": "cloud",
+        "selected_route": "cloud",
+        "local_supported": false,
+        "reasons": [
+          "Nuvem selecionada pelo usuário."
+        ]
+      }
+    },
+    {
+      "module_id": "hide_video_2",
+      "requested_route": "auto",
+      "decision": {
+        "policy_version": 1,
+        "requested_route": "auto",
+        "selected_route": "cloud",
+        "local_supported": false,
+        "reasons": [
+          "O processamento nativo requer o aplicativo HideVideo Desktop.",
+          "Memória local abaixo de 4 GiB.",
+          "Espaço temporário abaixo de 2 GiB.",
+          "FFmpeg local não está disponível."
+        ]
+      }
+    },
+    {
+      "module_id": "hide_video_2",
+      "requested_route": "local",
+      "decision": {
+        "policy_version": 1,
+        "requested_route": "local",
+        "selected_route": "unavailable",
+        "local_supported": false,
+        "reasons": [
+          "O processamento nativo requer o aplicativo HideVideo Desktop.",
+          "Memória local abaixo de 4 GiB.",
+          "Espaço temporário abaixo de 2 GiB.",
+          "FFmpeg local não está disponível."
+        ]
+      }
+    },
+    {
+      "module_id": "hide_video_2",
+      "requested_route": "cloud",
+      "decision": {
+        "policy_version": 1,
+        "requested_route": "cloud",
+        "selected_route": "cloud",
+        "local_supported": false,
+        "reasons": [
+          "Nuvem selecionada pelo usuário."
+        ]
+      }
+    },
+    {
+      "module_id": "hide_video_3",
+      "requested_route": "auto",
+      "decision": {
+        "policy_version": 1,
+        "requested_route": "auto",
+        "selected_route": "cloud",
+        "local_supported": false,
+        "reasons": [
+          "O processamento nativo requer o aplicativo HideVideo Desktop.",
+          "Memória local abaixo de 16 GiB.",
+          "Espaço temporário abaixo de 8 GiB.",
+          "Acelerador compatível não foi detectado.",
+          "VRAM local abaixo de 8 GiB.",
+          "Modelos locais necessários ainda não estão instalados."
+        ]
+      }
+    },
+    {
+      "module_id": "hide_video_3",
+      "requested_route": "local",
+      "decision": {
+        "policy_version": 1,
+        "requested_route": "local",
+        "selected_route": "unavailable",
+        "local_supported": false,
+        "reasons": [
+          "O processamento nativo requer o aplicativo HideVideo Desktop.",
+          "Memória local abaixo de 16 GiB.",
+          "Espaço temporário abaixo de 8 GiB.",
+          "Acelerador compatível não foi detectado.",
+          "VRAM local abaixo de 8 GiB.",
+          "Modelos locais necessários ainda não estão instalados."
+        ]
+      }
+    },
+    {
+      "module_id": "hide_video_3",
+      "requested_route": "cloud",
+      "decision": {
+        "policy_version": 1,
+        "requested_route": "cloud",
+        "selected_route": "cloud",
+        "local_supported": false,
+        "reasons": [
+          "Nuvem selecionada pelo usuário."
+        ]
+      }
+    },
+    {
+      "module_id": "hide_video_4",
+      "requested_route": "auto",
+      "decision": {
+        "policy_version": 1,
+        "requested_route": "auto",
+        "selected_route": "cloud",
+        "local_supported": false,
+        "reasons": [
+          "O processamento nativo requer o aplicativo HideVideo Desktop.",
+          "Memória local abaixo de 8 GiB.",
+          "Espaço temporário abaixo de 4 GiB.",
+          "Acelerador compatível não foi detectado.",
+          "VRAM local abaixo de 4 GiB.",
+          "Modelos locais necessários ainda não estão instalados."
+        ]
+      }
+    },
+    {
+      "module_id": "hide_video_4",
+      "requested_route": "local",
+      "decision": {
+        "policy_version": 1,
+        "requested_route": "local",
+        "selected_route": "unavailable",
+        "local_supported": false,
+        "reasons": [
+          "O processamento nativo requer o aplicativo HideVideo Desktop.",
+          "Memória local abaixo de 8 GiB.",
+          "Espaço temporário abaixo de 4 GiB.",
+          "Acelerador compatível não foi detectado.",
+          "VRAM local abaixo de 4 GiB.",
+          "Modelos locais necessários ainda não estão instalados."
+        ]
+      }
+    },
+    {
+      "module_id": "hide_video_4",
+      "requested_route": "cloud",
+      "decision": {
+        "policy_version": 1,
+        "requested_route": "cloud",
+        "selected_route": "cloud",
+        "local_supported": false,
+        "reasons": [
+          "Nuvem selecionada pelo usuário."
+        ]
+      }
+    },
+    {
+      "module_id": "hide_image_1",
+      "requested_route": "auto",
+      "decision": {
+        "policy_version": 1,
+        "requested_route": "auto",
+        "selected_route": "cloud",
+        "local_supported": false,
+        "reasons": [
+          "O processamento nativo requer o aplicativo HideVideo Desktop.",
+          "Memória local abaixo de 2 GiB.",
+          "Espaço temporário abaixo de 1 GiB."
+        ]
+      }
+    },
+    {
+      "module_id": "hide_image_1",
+      "requested_route": "local",
+      "decision": {
+        "policy_version": 1,
+        "requested_route": "local",
+        "selected_route": "unavailable",
+        "local_supported": false,
+        "reasons": [
+          "O processamento nativo requer o aplicativo HideVideo Desktop.",
+          "Memória local abaixo de 2 GiB.",
+          "Espaço temporário abaixo de 1 GiB."
+        ]
+      }
+    },
+    {
+      "module_id": "hide_image_1",
+      "requested_route": "cloud",
+      "decision": {
+        "policy_version": 1,
+        "requested_route": "cloud",
+        "selected_route": "cloud",
+        "local_supported": false,
+        "reasons": [
+          "Nuvem selecionada pelo usuário."
+        ]
+      }
+    },
+    {
+      "module_id": "hide_image_2",
+      "requested_route": "auto",
+      "decision": {
+        "policy_version": 1,
+        "requested_route": "auto",
+        "selected_route": "cloud",
+        "local_supported": false,
+        "reasons": [
+          "O processamento nativo requer o aplicativo HideVideo Desktop.",
+          "Memória local abaixo de 2 GiB.",
+          "Espaço temporário abaixo de 1 GiB."
+        ]
+      }
+    },
+    {
+      "module_id": "hide_image_2",
+      "requested_route": "local",
+      "decision": {
+        "policy_version": 1,
+        "requested_route": "local",
+        "selected_route": "unavailable",
+        "local_supported": false,
+        "reasons": [
+          "O processamento nativo requer o aplicativo HideVideo Desktop.",
+          "Memória local abaixo de 2 GiB.",
+          "Espaço temporário abaixo de 1 GiB."
+        ]
+      }
+    },
+    {
+      "module_id": "hide_image_2",
+      "requested_route": "cloud",
+      "decision": {
+        "policy_version": 1,
+        "requested_route": "cloud",
+        "selected_route": "cloud",
+        "local_supported": false,
+        "reasons": [
+          "Nuvem selecionada pelo usuário."
+        ]
+      }
+    }
+  ]
+}

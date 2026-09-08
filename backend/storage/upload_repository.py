@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import case, func, insert, select, update
+from sqlalchemy import case, func, insert, or_, select, update
 
 from backend.persistence.database import Database
 from backend.persistence.models import jobs, uploads
@@ -12,6 +12,18 @@ from backend.config import (
     MAX_TOTAL_STORAGE_MB,
     get_object_storage_backend,
 )
+
+
+def _within_retention():
+    """Rows a quota should still be charged for.
+
+    Anything already past ``expires_at`` is excluded, so a row that the
+    retention sweeps below cannot match stops occupying a slot rather than
+    holding one permanently. Defence in depth against a stranded upload — the
+    incident that motivated it was an upload left awaiting a verdict from a
+    worker pool that did not exist, which no sweep here could see.
+    """
+    return or_(uploads.c.expires_at.is_(None), uploads.c.expires_at > func.now())
 
 
 def _record(row):
@@ -55,9 +67,13 @@ class UploadRepository:
             reserved = session.execute(select(func.coalesce(func.sum(case(
                 (uploads.c.state == "missing", uploads.c.expected_size),
                 else_=uploads.c.byte_size,
-            )), 0)).where(uploads.c.state.in_(("missing", "available")))).scalar_one()
+            )), 0)).where(
+                uploads.c.state.in_(("missing", "available")),
+                _within_retention(),
+            )).scalar_one()
             incomplete = session.execute(select(func.count()).select_from(uploads).where(
-                uploads.c.owner_id == uuid.UUID(owner_id), uploads.c.state == "missing"
+                uploads.c.owner_id == uuid.UUID(owner_id), uploads.c.state == "missing",
+                _within_retention(),
             )).scalar_one()
             if incomplete >= MAX_INCOMPLETE_UPLOADS_PER_USER:
                 raise ValueError("Too many incomplete uploads for this account")
@@ -102,10 +118,14 @@ class UploadRepository:
             reserved = session.execute(select(func.coalesce(func.sum(case(
                 (uploads.c.state == "missing", uploads.c.expected_size),
                 else_=uploads.c.byte_size,
-            )), 0)).where(uploads.c.state.in_(("missing", "available")))).scalar_one()
+            )), 0)).where(
+                uploads.c.state.in_(("missing", "available")),
+                _within_retention(),
+            )).scalar_one()
             incomplete = session.execute(select(func.count()).select_from(uploads).where(
                 uploads.c.owner_id == owner_uuid,
                 uploads.c.state == "missing",
+                _within_retention(),
             )).scalar_one()
             if incomplete >= MAX_INCOMPLETE_UPLOADS_PER_USER:
                 raise ValueError("Too many incomplete uploads for this account")
@@ -187,6 +207,13 @@ class UploadRepository:
                 received_size=size,
                 multipart_parts=parts,
                 multipart_state="uploaded_unverified",
+                # The object is assembled, so `state` says the bytes are there;
+                # `multipart_state` is what still says nobody has opened them.
+                # Leaving this 'missing' charged the row against the account's
+                # upload quota forever, because no retention sweep below matches
+                # that shape. Mirrors MarkUploadedUnverified in
+                # go/internal/uploads/uploads.go.
+                state="available",
                 upload_completed_at=datetime.now(timezone.utc),
                 updated_at=datetime.now(timezone.utc),
             ).returning(uploads)).mappings().first()
