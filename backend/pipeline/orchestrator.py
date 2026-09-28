@@ -12,12 +12,20 @@ from backend.config import QUALITY_PRESETS, DEFAULT_CLIP_PROMPTS, PROCESSING_MAX
 from backend.core.video_io import extract_frames, get_video_info
 from backend.core.visual_noise import visual_noise_from_config
 from backend.core.image_metadata import process_image_metadata
-from backend.core.metadata_cleaner import process_metadata
+from backend.core.metadata_cleaner import (
+    metadata_processing_report,
+    metadata_processing_succeeded,
+    process_metadata,
+)
 from backend.core.job_manager import job_manager, Job
 from backend.pipeline.classifier import classify_frames, format_classification_summary
 from backend.pipeline.perturbation_engine import create_attack, perturb_frames_batch
 from backend.pipeline.video_reconstructor import reconstruct_from_frames, reconstruct_streaming
+from backend.pipeline.hv2_delivery import reconstruct_hv2_streaming, validate_hv2_delivery
 from backend.pipeline.hv5_pipeline import run_hv5_pipeline as _run_hv5_pipeline
+from backend.pipeline.hv6_pipeline import run_hv6_pipeline as _run_hv6_pipeline
+from backend.pipeline.hv7_pipeline import run_hv7_pipeline as _run_hv7_pipeline
+from backend.pipeline.media_tools_pipeline import run_media_tools_pipeline as _run_media_tools_pipeline
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +99,11 @@ def run_pipeline(
         hide_mode = config.get("hide_mode", "hide_video_1")
         is_hv3 = hide_mode == "hide_video_3"
 
+        if hide_mode == "media_tools":
+            return _run_media_tools_pipeline(
+                job, video_path, progress, manage_job_lifecycle
+            )
+
         # HV4: adversarial ASR audio attack — audio-only, bypasses frame pipeline.
         if hide_mode == "hide_video_4":
             return _run_hv4_pipeline(
@@ -101,6 +114,16 @@ def run_pipeline(
         # legacy pipeline that retains every decoded frame in memory.
         if hide_mode == "hide_video_5":
             return _run_hv5_pipeline(
+                job, video_path, progress, manage_job_lifecycle
+            )
+
+        if hide_mode == "hide_video_6":
+            return _run_hv6_pipeline(
+                job, video_path, progress, manage_job_lifecycle
+            )
+
+        if hide_mode == "hide_video_7":
+            return _run_hv7_pipeline(
                 job, video_path, progress, manage_job_lifecycle
             )
 
@@ -201,6 +224,7 @@ def run_pipeline(
                 "enabled": True,
                 "intensity": config.get("audio_intensity", 0.5),
                 "mode": config.get("audio_mode", "combined"),
+                "seed": config.get("seed"),
             }
 
         # HV3: force audio perturbation on (core feature of this mode)
@@ -225,8 +249,9 @@ def run_pipeline(
         # stream the actual transform directly into the output video.
         if (
             hide_mode == "hide_video_2"
-            and not attack_config.get("ocr_attack")
-            and not attack_config.get("face_attack")
+            and (config.get("hv2_robustness", "classic") != "classic" or (
+                not attack_config.get("ocr_attack") and not attack_config.get("face_attack")
+            ))
         ):
             return _run_hv2_streaming_pipeline(
                 job=job,
@@ -495,19 +520,25 @@ def run_pipeline(
             progress(98, f"Processing metadata ({metadata_mode})...")
             import tempfile
             temp_meta = output_path + ".meta_tmp.mp4"
-            success = process_metadata(output_path, temp_meta, mode=metadata_mode)
-            if success:
+            evidence = process_metadata(output_path, temp_meta, mode=metadata_mode)
+            if metadata_processing_succeeded(evidence):
                 import shutil
                 shutil.move(temp_meta, output_path)
                 logger.info(f"Metadata {metadata_mode} applied to {output_path}")
-                metadata_result = {"enabled": True, "mode": metadata_mode, "success": True}
+                metadata_result = {
+                    "enabled": True,
+                    **metadata_processing_report(evidence, metadata_mode),
+                }
             else:
                 # Clean up temp file if it exists
                 import os
                 if os.path.exists(temp_meta):
                     os.remove(temp_meta)
                 logger.warning("Metadata processing failed, keeping original")
-                metadata_result = {"enabled": True, "mode": metadata_mode, "success": False}
+                metadata_result = {
+                    "enabled": True,
+                    **metadata_processing_report(evidence, metadata_mode),
+                }
 
         progress(100, "Complete!")
 
@@ -555,41 +586,31 @@ def _run_hv2_streaming_pipeline(
 ) -> dict:
     """Run plain LSB HV2 without retaining the decoded video in memory."""
     video_info = get_video_info(video_path)
-    total_frames = max(int(video_info.get("total_frames") or 0), 1)
-    max_classify_frames = max(int(config.get("max_classify_frames", 30)), 1)
-    sample_step = max(total_frames // max_classify_frames, 1)
-    sample_frames = []
+    original_results = {"yolo": [], "clip": []}
+    original_summary = {
+        "status": "not_applicable",
+        "note": "Plain HV2 does not load YOLO or CLIP",
+    }
+    progress(0, "Preparing streaming HV2...")
 
-    progress(0, "Sampling frames...")
-    for idx, frame in extract_frames(video_path):
-        if idx % sample_step == 0:
-            sample_frames.append(frame)
-        if len(sample_frames) >= max_classify_frames:
-            break
+    signature = None
+    profile_name = config.get("hv2_robustness", "classic")
+    if profile_name != "classic":
+        from backend.core.hv2_signature import SignatureTransform
+        signature = SignatureTransform(profile_name)
+        apply_hv2 = signature
+    else:
+        attack = create_attack(attack_config)
 
-    progress(10, f"Classifying {len(sample_frames)} sampled frames...")
-    original_results = classify_frames(
-        sample_frames,
-        text_prompts=text_prompts,
-        batch_size=batch_size * 2,
-        progress_callback=lambda p, m: progress(p, m),
-        progress_base=10,
-        progress_range=15,
-    )
-    original_summary = format_classification_summary(original_results)
-    del sample_frames
-
-    attack = create_attack(attack_config)
-
-    def apply_hv2(frame):
-        perturbed = attack.perturb_frames([frame])[0]
-        if config.get("visual_noise_enabled", False):
-            perturbed = visual_noise_from_config(perturbed, config)
-        return perturbed
+        def apply_hv2(frame):
+            perturbed = attack.perturb_frames([frame])[0]
+            if config.get("visual_noise_enabled", False):
+                perturbed = visual_noise_from_config(perturbed, config)
+            return perturbed
 
     progress(25, "Applying LSB steganography (streaming)...")
     output_path = str(job.output_video_path)
-    reconstruct_streaming(
+    _, intended_samples, sample_indices = reconstruct_hv2_streaming(
         video_path=video_path,
         output_path=output_path,
         fps=video_info["fps"],
@@ -599,6 +620,7 @@ def _run_hv2_streaming_pipeline(
         progress_base=25,
         progress_range=70,
         audio_perturb_config=audio_perturb_config,
+        video_profile="h264_signature_v1" if signature else "h264",
     )
 
     metadata_result = {"enabled": False}
@@ -606,33 +628,54 @@ def _run_hv2_streaming_pipeline(
         metadata_mode = config.get("metadata_mode", "strip")
         progress(96, f"Processing metadata ({metadata_mode})...")
         temp_meta = output_path + ".meta_tmp.mp4"
-        success = process_metadata(output_path, temp_meta, mode=metadata_mode)
-        if success:
+        evidence = process_metadata(output_path, temp_meta, mode=metadata_mode)
+        if metadata_processing_succeeded(evidence):
             shutil.move(temp_meta, output_path)
         else:
             from pathlib import Path
             Path(temp_meta).unlink(missing_ok=True)
         metadata_result = {
             "enabled": True,
-            "mode": metadata_mode,
-            "success": bool(success),
+            **metadata_processing_report(evidence, metadata_mode),
         }
+
+    progress(98, "Validating delivered HV2 file...")
+    delivery_validation = validate_hv2_delivery(
+        original_path=video_path,
+        output_path=output_path,
+        sample_indices=sample_indices,
+        intended_samples=intended_samples,
+        affect_bits=attack_config.get("lsb_affect_bits", 1),
+    )
+
+    signature_report = None
+    if signature:
+        from backend.pipeline.hv2_delivery import select_hv2_sample_indices
+        signature_report = signature.evaluate_video(
+            output_path, select_hv2_sample_indices(video_info["total_frames"], 48),
+        )
 
     progress(100, "Complete!")
     results = {
         "video_info": video_info,
         "hide_mode": "hide_video_2",
         "streaming": True,
+        "video_encode_passes": 1,
         "original": {
             "summary": original_summary,
             "per_frame": _sample_results(original_results, max_frames=100),
         },
         "perturbed": {
-            "summary": {"note": "Verification skipped for streaming HV2"},
+            "summary": {
+                "note": "Measured on the decoded final MP4",
+                "delivery_effect_status": delivery_validation.get("effect_status"),
+            },
             "per_frame": {"yolo": [], "clip": []},
         },
         "attack_config": attack_config,
         "metadata": metadata_result,
+        "delivery_validation": delivery_validation,
+        "hv2_robustness": signature_report,
         "output_video": output_path,
     }
     if manage_job_lifecycle:
@@ -857,14 +900,21 @@ def _run_hv4_pipeline(
         metadata_mode = config.get("metadata_mode", "strip")
         import os
         temp_meta = output_path + ".meta_tmp.mp4"
-        if process_metadata(output_path, temp_meta, mode=metadata_mode):
+        evidence = process_metadata(output_path, temp_meta, mode=metadata_mode)
+        if metadata_processing_succeeded(evidence):
             import shutil
             shutil.move(temp_meta, output_path)
-            metadata_result = {"enabled": True, "mode": metadata_mode, "success": True}
+            metadata_result = {
+                "enabled": True,
+                **metadata_processing_report(evidence, metadata_mode),
+            }
         else:
             if os.path.exists(temp_meta):
                 os.remove(temp_meta)
-            metadata_result = {"enabled": True, "mode": metadata_mode, "success": False}
+            metadata_result = {
+                "enabled": True,
+                **metadata_processing_report(evidence, metadata_mode),
+            }
 
     video_info = get_video_info(video_path)
     results = {
@@ -1023,16 +1073,22 @@ def _run_uap_pipeline(
         progress(99, f"Processing metadata ({metadata_mode})...")
         import tempfile, shutil, os
         temp_meta = output_path + ".meta_tmp.mp4"
-        success = process_metadata(output_path, temp_meta, mode=metadata_mode)
-        if success:
+        evidence = process_metadata(output_path, temp_meta, mode=metadata_mode)
+        if metadata_processing_succeeded(evidence):
             shutil.move(temp_meta, output_path)
             logger.info(f"Metadata {metadata_mode} applied to {output_path}")
-            metadata_result = {"enabled": True, "mode": metadata_mode, "success": True}
+            metadata_result = {
+                "enabled": True,
+                **metadata_processing_report(evidence, metadata_mode),
+            }
         else:
             if os.path.exists(temp_meta):
                 os.remove(temp_meta)
             logger.warning("Metadata processing failed, keeping original")
-            metadata_result = {"enabled": True, "mode": metadata_mode, "success": False}
+            metadata_result = {
+                "enabled": True,
+                **metadata_processing_report(evidence, metadata_mode),
+            }
 
     progress(100, "Complete!")
 

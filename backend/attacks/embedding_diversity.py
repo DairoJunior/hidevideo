@@ -1,7 +1,7 @@
 """Embedding diversity loss for anti-clustering defense.
 
 Maximizes cosine distance between perturbed and original frame embeddings,
-countering Google's embedding-based clustering and label propagation pipeline.
+supporting controlled, local embedding and clustering comparisons.
 
 Also provides inter-frame diversity to prevent perturbed frames from forming
 a detectable cluster themselves.

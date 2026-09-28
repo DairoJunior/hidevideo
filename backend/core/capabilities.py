@@ -47,6 +47,12 @@ def collect_capability_report(client_type=None):
         data_root = Path(
             os.environ.get("ADVERSARIAL_VIDEO_DATA_DIR") or tempfile.gettempdir()
         )
+        if not data_root.exists():
+            # ``tempfile`` caches its selected directory process-wide. A test,
+            # launcher, or removable volume may disappear after that cache was
+            # populated, so capability discovery must fall back to a portable
+            # existing path instead of reporting a false zero-disk machine.
+            data_root = Path.cwd()
         disk_gib = shutil.disk_usage(data_root).free / (1024 ** 3)
     except OSError:
         disk_gib = 0

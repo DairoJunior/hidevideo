@@ -8,7 +8,7 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-from backend.config import UPLOAD_DIR, get_object_storage_backend
+from backend.config import SUPPORTED_AUDIO_FORMATS, UPLOAD_DIR, get_object_storage_backend
 from backend.persistence.database import get_database
 from backend.storage.upload_repository import UploadRepository
 
@@ -59,7 +59,7 @@ class FileStore:
                 digest.update(chunk)
         return digest.hexdigest()
 
-    def register_disk_upload(self, video_id, file_path, filename, owner_id=None):
+    def register_disk_upload(self, video_id, file_path, filename, owner_id=None, kind=None):
         path = Path(file_path).resolve()
         if self._root not in path.parents:
             raise ValueError("Upload path escapes configured storage root")
@@ -69,7 +69,12 @@ class FileStore:
             self.repository.create_pending(
                 upload_id=video_id, owner_id=owner_id, filename=filename,
                 media_type=mimetypes.guess_type(filename)[0] or "application/octet-stream",
-                path=relative, kind="image" if Path(filename).suffix.lower() in {".jpg", ".jpeg", ".png"} else "video",
+                path=relative,
+                kind=kind or (
+                    "image" if Path(filename).suffix.lower() in {".jpg", ".jpeg", ".png"}
+                    else "audio" if Path(filename).suffix.lower() in SUPPORTED_AUDIO_FORMATS
+                    else "video"
+                ),
             )
         object_key = None
         storage_backend = None

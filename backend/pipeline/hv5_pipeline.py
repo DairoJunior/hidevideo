@@ -8,7 +8,11 @@ from backend.audio.hv5_audio import build_hv5_audio_config
 from backend.core.content_safety import screen_video_content
 from backend.core.device import empty_cache
 from backend.core.job_manager import Job, job_manager
-from backend.core.metadata_cleaner import process_metadata
+from backend.core.metadata_cleaner import (
+    metadata_processing_report,
+    metadata_processing_succeeded,
+    process_metadata,
+)
 from backend.core.hv5_visual_noise import hv5_visual_noise_from_config
 from backend.core.video_io import get_video_info, has_audio_stream
 from backend.pipeline.video_reconstructor import reconstruct_streaming
@@ -74,8 +78,12 @@ def run_hv5_pipeline(
         audio_perturb_config = build_hv5_audio_config(config)
 
         def apply_hv5(frame):
-            protected = attack.perturb_frames([frame])[0]
-            return hv5_visual_noise_from_config(protected, visual_noise_config)
+            return attack.perturb_frames(
+                [frame],
+                intermediate_transform=lambda protected: hv5_visual_noise_from_config(
+                    protected, visual_noise_config
+                ),
+            )[0]
 
         progress(10, "Inserindo elementos de proteção")
         reconstruct_streaming(
@@ -98,15 +106,14 @@ def run_hv5_pipeline(
             metadata_mode = config.get("metadata_mode", "strip")
             metadata_temp = output_path + ".metadata.mp4"
             try:
-                success = process_metadata(
+                evidence = process_metadata(
                     output_path, metadata_temp, mode=metadata_mode
                 )
-                if success:
+                if metadata_processing_succeeded(evidence):
                     Path(metadata_temp).replace(output_path)
                 metadata_result = {
                     "enabled": True,
-                    "mode": metadata_mode,
-                    "success": bool(success),
+                    **metadata_processing_report(evidence, metadata_mode),
                 }
             finally:
                 Path(metadata_temp).unlink(missing_ok=True)

@@ -20,6 +20,8 @@ from typing import List, Tuple
 
 import numpy as np
 
+from backend.audio.transform_registry import normalize_audio_modes
+
 logger = logging.getLogger(__name__)
 
 # Valid perturbation modes
@@ -50,6 +52,11 @@ _MODE_DISPATCH = {
     "notch": "_apply_spectral_notch_injection",
     "room": "_apply_room_impulse_response",
 }
+
+
+def _normalize_mode_list(modes: List[str]) -> List[str]:
+    """Expand aggregate modes and remove duplicate transforms in stable order."""
+    return list(normalize_audio_modes(modes))
 
 
 class AudioPerturber:
@@ -84,6 +91,7 @@ class AudioPerturber:
         if not self.modes:
             logger.warning("No valid audio modes, falling back to 'combined'")
             self.modes = ["combined"]
+        self.modes = _normalize_mode_list(self.modes)
 
         # Backward compat: self.mode = single string
         self.mode = self.modes[0] if len(self.modes) == 1 else "multi"

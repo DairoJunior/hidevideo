@@ -37,6 +37,8 @@ def compute_ensemble_gradient(
     clip_target_features: torch.Tensor = None,
     clip_original_features: torch.Tensor = None,
     keep_loaded: bool = False,
+    yolo_weight: float = 1.0,
+    clip_weight: float = 1.0,
 ) -> torch.Tensor:
     """Compute combined gradient from multiple models for better transferability.
 
@@ -59,6 +61,7 @@ def compute_ensemble_gradient(
     B, C, H, W = images_01.shape
     combined_grad = torch.zeros_like(images_01)
     n_successful = 0
+    total_weight = 0.0
     use_amp = supports_amp() and device.type != "cpu"
 
     # Precompute normalization tensors on device
@@ -75,6 +78,19 @@ def compute_ensemble_gradient(
         info = ENSEMBLE_MODELS[name]
         model_type = info["type"]
         input_size = info["input_size"]
+        if model_type == "yolo":
+            model_weight = max(0.0, float(yolo_weight))
+        elif model_type == "clip":
+            model_weight = max(0.0, float(clip_weight))
+        else:
+            model_weight = max(
+                0.0, (float(yolo_weight) + float(clip_weight)) / 2
+            )
+        if model_weight == 0:
+            logger.debug(
+                "Ensemble: skipping %s because its family weight is zero", name
+            )
+            continue
 
         try:
             grad = _compute_single_model_gradient(
@@ -96,8 +112,9 @@ def compute_ensemble_gradient(
 
             # L2-normalize
             grad_norm = grad.norm(p=2) + 1e-8
-            combined_grad = combined_grad + grad / grad_norm
+            combined_grad = combined_grad + model_weight * grad / grad_norm
             n_successful += 1
+            total_weight += model_weight
 
             logger.debug(f"Ensemble: gradient from {name} computed (norm={grad_norm.item():.4f})")
 
@@ -114,7 +131,10 @@ def compute_ensemble_gradient(
         return combined_grad
 
     # Average over successful models
-    combined_grad = combined_grad / n_successful
+    if total_weight <= 0:
+        logger.error("Ensemble: all family weights are zero, returning zero gradient")
+        return torch.zeros_like(images_01)
+    combined_grad = combined_grad / total_weight
     logger.info(f"Ensemble: combined gradient from {n_successful}/{len(model_names)} models")
 
     return combined_grad

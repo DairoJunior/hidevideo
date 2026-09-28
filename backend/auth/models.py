@@ -12,8 +12,9 @@ VALID_ROLES = {ROLE_ADMIN, ROLE_USER}
 # HIDE VIDEO / HIDE IMAGE modules a regular user may be granted access to.
 ALL_MODULES = [
     "hide_video_1", "hide_video_2", "hide_video_3", "hide_video_4",
-    "hide_video_5",
+    "hide_video_5", "hide_video_6", "hide_video_7",
     "hide_image_1", "hide_image_2",
+    "media_tools",
 ]
 
 

@@ -15,6 +15,27 @@
         };
     }
 
+    function buildHV4Request(videoId, executionRoute, config) {
+        const sharedKeys = new Set([
+            'visual_noise_enabled',
+            'visual_noise_type',
+            'visual_noise_intensity',
+            'metadata_clean',
+            'metadata_mode',
+        ]);
+        const fields = Object.fromEntries(
+            Object.entries(config || {}).filter(([key]) => (
+                key.startsWith('hv4_') || sharedKeys.has(key)
+            )),
+        );
+        return {
+            ...fields,
+            video_id: String(videoId),
+            hide_mode: 'hide_video_4',
+            execution_route: String(executionRoute || 'auto'),
+        };
+    }
+
     function validateHV4Config(config) {
         if (!String(config.hv4_target_text || '').trim()) {
             return 'Informe o Texto B para executar o experimento local.';
@@ -46,5 +67,5 @@
         ];
     }
 
-    return { buildHV4Fields, buildHV4Summary, validateHV4Config };
+    return { buildHV4Fields, buildHV4Request, buildHV4Summary, validateHV4Config };
 }));

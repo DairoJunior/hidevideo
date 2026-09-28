@@ -16,9 +16,13 @@ fi
 install -m 0644 -o root -g root \
   deploy/systemd/hidevideo-gpu-worker-container.service \
   /etc/systemd/system/hidevideo-gpu-worker-container.service
+install -m 0644 -o root -g root \
+  deploy/systemd/hidevideo-cpu-worker-container@.service \
+  /etc/systemd/system/hidevideo-cpu-worker-container@.service
 install -m 0700 -o root -g root \
   deploy/configure-container-worker-secrets.sh \
   /usr/local/sbin/hidevideo-configure-worker
 
 systemctl daemon-reload
-echo "Worker instalado, mas desativado. Configure worker.env e valide antes de habilitar."
+echo "Workers instalados, mas desativados. Configure worker.env e valide antes de habilitar."
+echo "Classes CPU disponíveis: hidevideo-cpu-worker-container@cpu-video e @cpu-audio."

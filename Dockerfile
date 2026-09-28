@@ -33,6 +33,7 @@ WORKDIR /app
 # Instala dependências primeiro (camada cacheável).
 COPY requirements.txt ./
 RUN python -m pip install -r requirements.txt
+RUN python -c "import cv2; assert cv2.__version__.startswith('4.13.'), cv2.__version__; assert hasattr(cv2, 'CascadeClassifier'); assert hasattr(cv2, 'dnn')"
 
 # Copia apenas o necessário para servir (o .dockerignore corta o resto).
 COPY alembic.ini ./alembic.ini

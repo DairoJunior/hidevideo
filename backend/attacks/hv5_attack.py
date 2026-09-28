@@ -63,8 +63,12 @@ class HV5Attack:
         self.adversarial_attack = adversarial_attack
         self.lsb_attack = lsb_attack
 
-    def perturb_frames(self, frames_bgr: List[np.ndarray]) -> List[np.ndarray]:
+    def perturb_frames(
+        self, frames_bgr: List[np.ndarray], intermediate_transform=None
+    ) -> List[np.ndarray]:
         protected = self.adversarial_attack.perturb_frames(frames_bgr)
+        if intermediate_transform is not None:
+            protected = [intermediate_transform(frame) for frame in protected]
         return self.lsb_attack.perturb_frames(protected)
 
     def close(self) -> None:

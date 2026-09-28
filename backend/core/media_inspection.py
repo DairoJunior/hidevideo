@@ -8,6 +8,7 @@ from pathlib import Path
 from backend.core.image_safety import validate_image_file
 from backend.core.magic_bytes import is_valid_signature
 from backend.core.video_io import get_video_info, validate_video_facts
+from backend.core.audio_media_io import validate_audio_facts
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,8 @@ def inspect_object(upload: dict, object_store, workspace_root: Path) -> MediaIns
             facts = validate_image_file(local_path)
         elif kind == "video":
             facts = validate_video_facts(get_video_info(str(local_path)))
+        elif kind == "audio":
+            facts = validate_audio_facts(local_path)
         else:
             raise ValueError("Unsupported media kind")
 

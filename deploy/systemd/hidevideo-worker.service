@@ -1,5 +1,5 @@
 [Unit]
-Description=HideVideo private GPU worker
+Description=HideVideo capability-scoped private worker
 After=network-online.target
 Wants=network-online.target
 
@@ -12,7 +12,8 @@ EnvironmentFile=/opt/hidevideo/.env
 Environment=PYTHONUNBUFFERED=1
 Environment=MODEL_OFFLINE_REQUIRED=1
 Environment=MODEL_MANIFEST_PATH=/opt/hidevideo/app/packaging/model_manifest.json
-ExecStart=/opt/hidevideo/venv/bin/python -m backend.workers.cli --worker-id ${HIDEVIDEO_WORKER_ID} --device-index ${HIDEVIDEO_DEVICE_INDEX}
+Environment=WORKER_CLASS=model-lab
+ExecStart=/opt/hidevideo/venv/bin/python -m backend.workers.cli --worker-id ${HIDEVIDEO_WORKER_ID} --worker-class ${WORKER_CLASS} --device-index ${HIDEVIDEO_DEVICE_INDEX}
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=30

@@ -61,15 +61,16 @@ class HV5AttackTests(unittest.TestCase):
         self.assertEqual(mapped["lambda_yolo"], 0.5)
         self.assertEqual(mapped["lambda_clip"], 0.5)
 
-    def test_applies_adversarial_then_lsb(self):
+    def test_applies_visual_layer_between_adversarial_and_lsb(self):
         adversarial = _FakeAttack(1)
         attack = HV5Attack(adversarial, _FakeAttack(2))
 
         result = attack.perturb_frames(
-            [np.zeros((2, 2, 3), dtype=np.uint8)]
+            [np.zeros((2, 2, 3), dtype=np.uint8)],
+            intermediate_transform=lambda frame: frame * 10,
         )
 
-        self.assertTrue((result[0] == 3).all())
+        self.assertTrue((result[0] == 12).all())
 
         attack.close()
         self.assertTrue(adversarial.closed)

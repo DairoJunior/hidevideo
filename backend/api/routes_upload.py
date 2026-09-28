@@ -1,5 +1,6 @@
 """Upload endpoint."""
 
+import asyncio
 import logging
 import subprocess
 from pathlib import Path
@@ -15,6 +16,7 @@ from backend.config import (
     MAX_TOTAL_STORAGE_MB,
     MAX_VIDEO_SIZE_MB,
     SUPPORTED_FORMATS,
+    SUPPORTED_AUDIO_FORMATS,
     UPLOAD_DIR,
 )
 from backend.core.ffmpeg_path import get_ffmpeg
@@ -22,6 +24,7 @@ from backend.core.job_manager import JobStatus, job_manager
 from backend.core.magic_bytes import is_valid_signature
 from backend.core.image_safety import validate_image_bytes, validate_image_file
 from backend.core.video_io import get_video_info, validate_video_facts
+from backend.core.audio_media_io import validate_audio_facts
 from backend.storage.file_store import file_store
 from backend.storage.resumable_upload import OffsetConflict, ResumableUploadService
 
@@ -54,12 +57,13 @@ def _owned_or_404(service, upload_id, owner_id):
 async def start_resumable_upload(payload: StartUploadRequest, user: User = Depends(get_current_user)):
     ext = Path(payload.filename).suffix.lower()
     is_image = ext in {".jpg", ".jpeg", ".png"}
-    if not is_image and ext not in SUPPORTED_FORMATS:
+    is_audio = ext in SUPPORTED_AUDIO_FORMATS
+    if not is_image and not is_audio and ext not in SUPPORTED_FORMATS:
         raise HTTPException(status_code=400, detail="Formato de arquivo nao suportado")
     try:
         row = _resumable_service().start(
             user.id, payload.filename, payload.size, payload.media_type,
-            kind="image" if is_image else "video",
+            kind="image" if is_image else "audio" if is_audio else "video",
         )
         return {"upload_id": row["upload_id"], "chunk_size": row["chunk_size"], "committed_offset": 0}
     except ValueError as exc:
@@ -126,7 +130,7 @@ async def complete_resumable_upload(upload_id: str, user: User = Depends(get_cur
         if kind == "video":
             facts = validate_video_facts(get_video_info(str(path)))
             metadata["video_info"] = facts
-        else:
+        elif kind == "image":
             validate_image_file(path)
             import cv2
             image = cv2.imread(str(path))
@@ -135,6 +139,10 @@ async def complete_resumable_upload(upload_id: str, user: User = Depends(get_cur
             facts = {"width": image.shape[1], "height": image.shape[0]}
             metadata["image_info"] = facts
             metadata["is_image"] = True
+        else:
+            facts = validate_audio_facts(path)
+            metadata["audio_info"] = facts
+            metadata["is_audio"] = True
         file_store.update_media_facts(upload_id, facts)
         shared = file_store.publish_shared(upload_id)
         if shared:
@@ -178,9 +186,10 @@ async def _save_upload_streaming(
     store,
     owner_id: str,
     max_bytes: int,
+    kind: str = "video",
 ):
     """Stream an upload to disk in bounded chunks and return its signature."""
-    video_id, destination = store.allocate_upload(upload.filename, owner_id)
+    video_id, destination = store.allocate_upload(upload.filename, owner_id, kind=kind)
     total = 0
     signature = bytearray()
     try:
@@ -196,7 +205,7 @@ async def _save_upload_streaming(
                     signature.extend(chunk[: 32 - len(signature)])
                 output.write(chunk)
         metadata = store.register_disk_upload(
-            video_id, destination, upload.filename, owner_id=owner_id
+            video_id, destination, upload.filename, owner_id=owner_id, kind=kind
         )
         return metadata, bytes(signature)
     except Exception:
@@ -227,10 +236,11 @@ async def upload_video(
     """
     # Validate file extension
     ext = "." + file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else ""
-    if ext not in SUPPORTED_FORMATS:
+    is_audio = ext in SUPPORTED_AUDIO_FORMATS
+    if ext not in SUPPORTED_FORMATS and not is_audio:
         raise HTTPException(
             status_code=400,
-            detail=f"Unsupported format '{ext}'. Supported: {SUPPORTED_FORMATS}",
+            detail=f"Unsupported format '{ext}'. Supported: {SUPPORTED_FORMATS | SUPPORTED_AUDIO_FORMATS}",
         )
 
     # Storage quota and streaming upload. The browser/server never holds the
@@ -255,6 +265,7 @@ async def upload_video(
             file_store,
             owner_id=user.id,
             max_bytes=min(max_file_bytes, available_bytes),
+            kind="audio" if is_audio else "video",
         )
     except ValueError:
         raise HTTPException(
@@ -262,18 +273,23 @@ async def upload_video(
             detail=f"File too large. Max: {MAX_VIDEO_SIZE_MB} MB",
         )
 
-    if not is_valid_signature(ext, signature, "video"):
+    media_kind = "audio" if is_audio else "video"
+    if not is_valid_signature(ext, signature, media_kind):
         file_store.delete_file(metadata["video_id"])
         raise HTTPException(
             status_code=400,
-            detail="O conteudo do arquivo nao corresponde a um video valido.",
+            detail="O conteudo do arquivo nao corresponde ao formato declarado.",
         )
 
     # Get video info
     try:
-        video_info = validate_video_facts(get_video_info(metadata["path"]))
-        metadata["video_info"] = video_info
-        file_store.update_media_facts(metadata["video_id"], video_info)
+        media_info = (
+            validate_audio_facts(Path(metadata["path"]))
+            if is_audio
+            else validate_video_facts(get_video_info(metadata["path"]))
+        )
+        metadata["audio_info" if is_audio else "video_info"] = media_info
+        file_store.update_media_facts(metadata["video_id"], media_info)
     except Exception as e:
         file_store.delete_file(metadata["video_id"])
         raise HTTPException(status_code=400, detail=f"Invalid video file: {e}")
@@ -320,7 +336,12 @@ async def compress_video(video_id: str, user: User = Depends(get_current_user)):
     ]
 
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        # FFmpeg is CPU/disk bound and must not run on the event-loop thread.
+        # Keeping the route responsive prevents concurrent uploads from turning
+        # into browser-level ``Failed to fetch`` errors while compression runs.
+        result = await asyncio.to_thread(
+            subprocess.run, cmd, capture_output=True, text=True, timeout=600
+        )
     except subprocess.TimeoutExpired:
         out_path.unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail="Timeout ao compactar o video")

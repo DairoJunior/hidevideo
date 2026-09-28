@@ -113,7 +113,9 @@
             }
             if (saved && saved.fingerprint !== fileFingerprint(file)) saved = null;
             const idempotencyKey = saved && saved.idempotencyKey || randomId();
-            const kind = file.type === 'image/jpeg' || file.type === 'image/png' ? 'image' : 'video';
+            const kind = file.type === 'image/jpeg' || file.type === 'image/png'
+                ? 'image'
+                : file.type.startsWith('audio/') ? 'audio' : 'video';
             const started = await jsonResponse(await fetchImpl('/api/multipart/start', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },

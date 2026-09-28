@@ -26,6 +26,7 @@ async function restoreRecentUpload() {
     rememberUpload(upload.upload_id);
     SINGLE_UPLOAD.videoId = upload.upload_id;
     const isImage = upload.kind === 'image';
+    const isAudio = upload.kind === 'audio';
     const info = upload.media_info || {};
     const uploadInfo = document.getElementById('upload-info');
     uploadInfo?.classList.remove('hidden');
@@ -42,7 +43,7 @@ async function restoreRecentUpload() {
     if (fill) fill.style.width = '100%';
     document.getElementById('upload-progress')?.classList.remove('hidden');
     const compress = document.getElementById('btn-compress');
-    if (compress) compress.classList.toggle('hidden', isImage);
+    if (compress) compress.classList.toggle('hidden', isImage || isAudio);
     document.getElementById('btn-remove-upload')?.classList.remove('hidden');
     const original = document.getElementById('video-original');
     if (original) original.src = `/api/video/original/${upload.upload_id}`;
@@ -55,15 +56,19 @@ function _isImageFile(file) {
     return file.type === 'image/jpeg' || file.type === 'image/png';
 }
 
-// Accept a file if it is a supported video OR a supported image.
-function _isAcceptedFile(file) {
-    return file.type.startsWith('video/') || _isImageFile(file);
+function _isAudioFile(file) {
+    return file.type.startsWith('audio/') || /\.(wav|mp3|m4a|aac|flac|ogg)$/i.test(file.name || '');
 }
 
-function readVideoDuration(file) {
+// Accept a file if it is a supported video OR a supported image.
+function _isAcceptedFile(file) {
+    return file.type.startsWith('video/') || _isImageFile(file) || _isAudioFile(file);
+}
+
+function readMediaDuration(file) {
     return new Promise((resolve, reject) => {
         const videoUrl = URL.createObjectURL(file);
-        const video = document.createElement('video');
+        const video = document.createElement(_isAudioFile(file) ? 'audio' : 'video');
         const cleanup = () => {
             video.removeAttribute('src');
             URL.revokeObjectURL(videoUrl);
@@ -73,32 +78,28 @@ function readVideoDuration(file) {
             const duration = Number(video.duration);
             cleanup();
             if (!Number.isFinite(duration) || duration <= 0) {
-                reject(new Error('Não foi possível identificar a duração do vídeo.'));
+                reject(new Error('Não foi possível identificar a duração da mídia.'));
                 return;
             }
             resolve(duration);
         };
         video.onerror = () => {
             cleanup();
-            reject(new Error('Não foi possível ler os metadados do vídeo.'));
+            reject(new Error('Não foi possível ler os metadados da mídia.'));
         };
         video.src = videoUrl;
     });
 }
 
 async function validateFileBeforeUpload(file) {
-    if (!_isAcceptedFile(file)) {
-        throw new Error('Selecione um arquivo de vídeo ou imagem JPG/PNG.');
-    }
-    if (_isImageFile(file)) return { isImage: true, duration: null };
-    if (file.size > MAX_VIDEO_SIZE_BYTES) {
-        throw new Error('O vídeo excede o limite de 300 MB.');
-    }
-    const duration = await readVideoDuration(file);
-    if (duration > MAX_VIDEO_DURATION_SECONDS) {
-        throw new Error('O vídeo excede o limite de 10 minutos.');
-    }
-    return { isImage: false, duration };
+    return window.HideVideoUploadValidation.validateUploadCandidate(file, {
+        isAcceptedFile: _isAcceptedFile,
+        isImageFile: _isImageFile,
+        isAudioFile: _isAudioFile,
+        readDuration: readMediaDuration,
+        maxSize: MAX_VIDEO_SIZE_BYTES,
+        maxDuration: MAX_VIDEO_DURATION_SECONDS,
+    });
 }
 
 // Batch state — accessible from app.js
@@ -132,7 +133,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const files = Array.from(e.dataTransfer.files).filter(_isAcceptedFile);
         if (files.length === 0) {
-            alert('Nenhum arquivo de vídeo ou imagem encontrado.');
+            alert('Nenhum arquivo de mídia compatível encontrado.');
             return;
         }
         handleFiles(files);
@@ -192,7 +193,7 @@ function renderBatchList() {
     container.classList.remove('hidden');
     const total = BATCH_STATE.files.length;
     const uploaded = BATCH_STATE.files.filter(f => f.status === 'uploaded' || f.status === 'done').length;
-    countEl.textContent = `${total} vídeos selecionados${uploaded > 0 ? ` (${uploaded} enviados)` : ''}`;
+    countEl.textContent = `${total} mídias selecionadas${uploaded > 0 ? ` (${uploaded} enviadas)` : ''}`;
 
     itemsEl.innerHTML = BATCH_STATE.files.map((f, i) => {
         const sizeMB = (f.size / 1024 / 1024).toFixed(1);
@@ -219,7 +220,7 @@ function renderBatchList() {
         }
         // Show a Compactar button only for successfully uploaded items
         let compressBtn = '';
-        if (f.status === 'uploaded' && f.videoId) {
+        if (f.status === 'uploaded' && f.videoId && !_isAudioFile(f.file) && !_isImageFile(f.file)) {
             const label = f.compressState === 'compressing' ? 'Compactando...'
                 : f.compressState === 'done' ? 'Compactado'
                 : 'Compactar';
@@ -322,6 +323,7 @@ async function uploadBatch() {
             // Keep the per-file metadata (dimensions, frames, duration) so the
             // time estimate can be computed for the batch preview below.
             entry.videoInfo = result.videoInfo || null;
+            entry.mediaKind = _isAudioFile(entry.file) ? 'audio' : _isImageFile(entry.file) ? 'image' : 'video';
             entry.status = 'uploaded';
         } catch (err) {
             entry.status = 'failed';
@@ -334,7 +336,9 @@ async function uploadBatch() {
     // Check how many uploaded successfully
     const uploadedCount = BATCH_STATE.files.filter(f => f.status === 'uploaded').length;
     if (uploadedCount === 0) {
-        alert('Nenhum vídeo foi enviado com sucesso.');
+        const message = window.HideVideoUploadValidation.summarizeUploadFailures(BATCH_STATE.files);
+        if (typeof showProcessError === 'function') showProcessError(message);
+        else alert(message);
         return;
     }
 
@@ -342,6 +346,7 @@ async function uploadBatch() {
     const first = BATCH_STATE.files.find(f => f.status === 'uploaded');
     rememberUpload(first.videoId);
     APP_STATE.videoId = first.videoId;
+    APP_STATE.uploadMediaKind = first.mediaKind || 'video';
 
     const videoOriginal = document.getElementById('video-original');
     if (videoOriginal) {
@@ -368,6 +373,7 @@ async function retryBatchUpload(index) {
         entry.videoId = result.videoId;
         rememberUpload(entry.videoId);
         entry.videoInfo = result.videoInfo;
+        entry.mediaKind = _isAudioFile(entry.file) ? 'audio' : _isImageFile(entry.file) ? 'image' : 'video';
         entry.status = 'uploaded';
         onUploadComplete(entry.videoId, entry.videoInfo);
     } catch (error) {
@@ -426,7 +432,7 @@ async function uploadFileResumable(file, onProgress = () => {}) {
     }
     onProgress(100, 'finalizing');
     const completed = await _jsonResponse(await fetch(`/api/uploads/${started.upload_id}/complete`, { method: 'POST' }));
-    return { videoId: completed.upload_id || completed.video_id, videoInfo: completed.video_info || completed.image_info || null };
+    return { videoId: completed.upload_id || completed.video_id, videoInfo: completed.video_info || completed.audio_info || completed.image_info || completed.media_info || null };
 }
 
 function uploadSingleFileLegacy(file, onProgress = () => {}) {
@@ -448,7 +454,7 @@ function uploadSingleFileLegacy(file, onProgress = () => {}) {
                 // time estimate. Images expose image_info instead of video_info.
                 resolve({
                     videoId: data.video_id,
-                    videoInfo: data.video_info || data.image_info || null,
+                    videoInfo: data.video_info || data.audio_info || data.image_info || data.media_info || null,
                 });
             } else {
                 try {
@@ -496,6 +502,7 @@ async function handleFile(file) {
         return;
     }
     const isImage = validation.isImage;
+    const isAudio = validation.isAudio;
 
     // Show file info
     const uploadInfo = document.getElementById('upload-info');
@@ -513,9 +520,13 @@ async function handleFile(file) {
         // Images have no duration.
         if (fileDuration) fileDuration.textContent = '\u2014';
     } else {
-        const mins = Math.floor(validation.duration / 60);
-        const secs = Math.floor(validation.duration % 60);
-        if (fileDuration) fileDuration.textContent = `${mins}:${secs.toString().padStart(2, '0')}`;
+        if (Number.isFinite(validation.duration)) {
+            const mins = Math.floor(validation.duration / 60);
+            const secs = Math.floor(validation.duration % 60);
+            if (fileDuration) fileDuration.textContent = `${mins}:${secs.toString().padStart(2, '0')}`;
+        } else if (fileDuration) {
+            fileDuration.textContent = 'Validação no servidor';
+        }
     }
 
     // Show progress bar
@@ -528,6 +539,7 @@ async function handleFile(file) {
             if (fileDuration && phase === 'finalizing') fileDuration.textContent = 'Finalizando…';
         });
         const response = { video_id: result.videoId, video_info: result.videoInfo };
+        APP_STATE.uploadMediaKind = isAudio ? 'audio' : isImage ? 'image' : 'video';
 
         if (uploadFill) uploadFill.style.width = '100%';
 
@@ -538,7 +550,7 @@ async function handleFile(file) {
         // Compression is a video-only (ffmpeg) feature. Hide it for images.
         const compressBtn = document.getElementById('btn-compress');
         if (compressBtn) {
-            if (isImage) {
+            if (isImage || isAudio) {
                 compressBtn.classList.add('hidden');
             } else {
                 compressBtn.classList.remove('hidden');
@@ -562,7 +574,7 @@ async function handleFile(file) {
         }
 
         // Notify app (image uploads return image_info; videos return video_info)
-        onUploadComplete(response.video_id, response.video_info || response.image_info);
+        onUploadComplete(response.video_id, response.video_info || response.audio_info || response.image_info);
 
     } catch (err) {
         alert(`Erro no upload: ${err.message}`);
@@ -578,7 +590,12 @@ const SINGLE_UPLOAD = { videoId: null };
  * Returns the response object, or throws on error.
  */
 async function requestCompression(videoId) {
-    const resp = await fetch(`/api/compress/${videoId}`, { method: 'POST' });
+    let resp;
+    try {
+        resp = await fetch(`/api/compress/${videoId}`, { method: 'POST' });
+    } catch (_error) {
+        throw new Error('Servidor indisponível durante a compactação; verifique o serviço e tente novamente.');
+    }
     if (!resp.ok) {
         const err = await resp.json().catch(() => ({ detail: 'Erro ao compactar' }));
         throw new Error(err.detail || 'Erro ao compactar');

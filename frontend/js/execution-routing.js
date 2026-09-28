@@ -43,6 +43,17 @@
         if (detail && typeof detail.message === 'string' && detail.message) {
             return detail.message;
         }
+        if (Array.isArray(detail) && detail.length) {
+            const first = detail.find(item => item && typeof item.msg === 'string');
+            if (first) {
+                const location = Array.isArray(first.loc)
+                    ? first.loc.filter(part => part !== 'body').join('.')
+                    : '';
+                return location
+                    ? `Configuração inválida em ${location}: ${first.msg}`
+                    : `Configuração inválida: ${first.msg}`;
+            }
+        }
         return fallback;
     }
 

@@ -14,6 +14,7 @@ from backend.config import (
     MULTIPART_PART_SIZE_BYTES,
     MULTIPART_URL_TTL_SEC,
     SUPPORTED_FORMATS,
+    SUPPORTED_AUDIO_FORMATS,
     UPLOAD_DIR,
 )
 from backend.core.media_inspection import inspect_object
@@ -102,8 +103,12 @@ class MultipartUploadService:
         if not _IDEMPOTENCY_RE.fullmatch(idempotency_key or ""):
             raise ValueError("Idempotency key must contain 8 to 128 safe characters")
         extension = Path(filename).suffix.lower()
-        allowed = _IMAGE_EXTENSIONS if kind == "image" else SUPPORTED_FORMATS
-        if kind not in {"image", "video"} or extension not in allowed:
+        allowed = (
+            _IMAGE_EXTENSIONS if kind == "image"
+            else SUPPORTED_AUDIO_FORMATS if kind == "audio"
+            else SUPPORTED_FORMATS
+        )
+        if kind not in {"image", "video", "audio"} or extension not in allowed:
             raise ValueError("Unsupported media type for multipart upload")
         maximum = (MAX_IMAGE_SIZE_MB if kind == "image" else MAX_VIDEO_SIZE_MB) * 1024 * 1024
         if not 0 < int(size) <= maximum:

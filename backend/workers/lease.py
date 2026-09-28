@@ -8,11 +8,19 @@ from sqlalchemy import case, select, update
 from backend.persistence.models import jobs
 
 
-def claim_candidate_query():
-    return (
+def claim_candidate_query(allowed_modules=None):
+    query = (
         select(jobs)
         .where(jobs.c.state == "pending", jobs.c.attempt_count < jobs.c.max_attempts)
-        .order_by(jobs.c.priority.desc(), jobs.c.queue_sequence)
+    )
+    if allowed_modules is not None:
+        allowed = tuple(dict.fromkeys(str(module) for module in allowed_modules))
+        if not allowed:
+            query = query.where(False)
+        else:
+            query = query.where(jobs.c.module_id.in_(allowed))
+    return (
+        query.order_by(jobs.c.priority.desc(), jobs.c.queue_sequence)
         .limit(1)
         .with_for_update(skip_locked=True)
     )

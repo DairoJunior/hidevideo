@@ -1,0 +1,166 @@
+import numpy as np
+import pytest
+
+
+def test_hv2_lossless_command_uses_ffv1_rgb_and_copies_audio():
+    from backend.pipeline.hv2_delivery import build_hv2_lossless_ffmpeg_command
+
+    command = build_hv2_lossless_ffmpeg_command(
+        ffmpeg_path="ffmpeg",
+        width=16,
+        height=8,
+        fps=25.0,
+        audio_source="original.mp4",
+        output_path="master.mkv",
+        sar="1:1",
+    )
+
+    assert command[command.index("-c:v") + 1] == "ffv1"
+    assert command[command.index("-pix_fmt", command.index("-c:v")) + 1] == "bgr0"
+    assert command[command.index("-c:a") + 1] == "copy"
+    assert "libx264" not in command
+
+
+def test_hv2_delivery_command_transcodes_master_to_one_h264_pass():
+    from backend.pipeline.hv2_delivery import build_hv2_delivery_from_master_command
+
+    command = build_hv2_delivery_from_master_command(
+        ffmpeg_path="ffmpeg",
+        master_path="master.mkv",
+        output_path="delivery.mp4",
+    )
+
+    assert command.count("libx264") == 1
+    assert command[command.index("-c:a") + 1] == "copy"
+    assert "ffv1" not in command
+
+
+def test_hv2_command_encodes_video_once_and_copies_unmodified_audio():
+    from backend.pipeline.hv2_delivery import build_hv2_ffmpeg_command
+
+    command = build_hv2_ffmpeg_command(
+        ffmpeg_path="ffmpeg",
+        width=16,
+        height=8,
+        fps=25.0,
+        audio_source="original.mp4",
+        audio_was_perturbed=False,
+        output_path="output.mp4",
+        sar=None,
+    )
+
+    assert command.count("libx264") == 1
+    assert command[command.index("-c:a") + 1] == "copy"
+    assert "mp4v" not in command
+    assert command.count("pipe:0") == 1
+
+
+def test_hv2_command_encodes_perturbed_audio_once_as_aac():
+    from backend.pipeline.hv2_delivery import build_hv2_ffmpeg_command
+
+    command = build_hv2_ffmpeg_command(
+        ffmpeg_path="ffmpeg",
+        width=16,
+        height=8,
+        fps=25.0,
+        audio_source="perturbed.wav",
+        audio_was_perturbed=True,
+        output_path="output.mp4",
+        sar="1:1",
+    )
+
+    assert command[command.index("-c:a") + 1] == "aac"
+    assert command.count("libx264") == 1
+    assert "setsar=1/1" in command
+
+
+def test_sample_comparison_reports_retained_lsb_and_visible_delta():
+    from backend.pipeline.hv2_delivery import compare_hv2_samples
+
+    original = np.full((2, 2, 3), 101, dtype=np.uint8)
+    intended = np.full((2, 2, 3), 100, dtype=np.uint8)
+    delivered = intended.copy()
+
+    report = compare_hv2_samples(
+        original_samples=[original],
+        intended_samples=[intended],
+        delivered_samples=[delivered],
+        affect_bits=1,
+    )
+
+    assert report["sample_count"] == 1
+    assert report["lsb_retention_ratio"] == 1.0
+    assert report["changed_value_ratio"] == 1.0
+    assert report["mean_absolute_delta"] == 1.0
+    assert report["effect_status"] == "retained"
+    assert report["effect_survived"] is True
+
+
+def test_sample_comparison_does_not_claim_survival_at_random_bit_agreement():
+    from backend.pipeline.hv2_delivery import compare_hv2_samples
+
+    original = np.zeros((1, 4, 3), dtype=np.uint8)
+    intended = np.array([[[0, 0, 0], [0, 0, 0], [1, 1, 1], [1, 1, 1]]], dtype=np.uint8)
+    delivered = np.zeros((1, 4, 3), dtype=np.uint8)
+
+    report = compare_hv2_samples(
+        original_samples=[original],
+        intended_samples=[intended],
+        delivered_samples=[delivered],
+        affect_bits=1,
+    )
+
+    assert report["lsb_retention_ratio"] == 0.5
+    assert report["effect_status"] == "not_retained"
+    assert report["effect_survived"] is False
+
+
+def test_sample_comparison_uses_mean_squared_error_for_psnr():
+    from backend.pipeline.hv2_delivery import compare_hv2_samples
+
+    original = np.zeros((1, 2, 3), dtype=np.uint8)
+    intended = np.zeros((1, 2, 3), dtype=np.uint8)
+    delivered = np.array([[[0, 0, 0], [2, 2, 2]]], dtype=np.uint8)
+
+    report = compare_hv2_samples(
+        original_samples=[original],
+        intended_samples=[intended],
+        delivered_samples=[delivered],
+        affect_bits=1,
+    )
+
+    assert report["mean_absolute_delta"] == 1.0
+    assert report["psnr_db"] == 45.121
+
+
+def test_delivery_validation_rejects_lost_audio(monkeypatch, tmp_path):
+    from backend.pipeline import hv2_delivery
+
+    output_path = tmp_path / "output.mp4"
+    output_path.write_bytes(b"final-mp4")
+
+    monkeypatch.setattr(
+        hv2_delivery,
+        "get_video_info",
+        lambda _path: {
+            "fps": 25.0,
+            "width": 16,
+            "height": 8,
+            "total_frames": 10,
+            "duration_sec": 0.4,
+        },
+    )
+    monkeypatch.setattr(
+        hv2_delivery,
+        "has_audio_stream",
+        lambda path: path == "original.mp4",
+    )
+
+    with pytest.raises(RuntimeError, match="audio stream was not preserved"):
+        hv2_delivery.validate_hv2_delivery(
+            original_path="original.mp4",
+            output_path=str(output_path),
+            sample_indices=[],
+            intended_samples=[],
+            affect_bits=1,
+        )

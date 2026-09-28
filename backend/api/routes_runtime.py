@@ -14,7 +14,7 @@ router = APIRouter(prefix="/api/runtime", tags=["runtime"])
 
 
 class RecommendationRequest(BaseModel):
-    module_id: str = Field(pattern="^(hide_video_[1-5]|hide_image_[12])$")
+    module_id: str = Field(pattern="^(hide_video_[1-7]|hide_image_[12]|media_tools)$")
     requested_route: str = Field(default="auto", pattern="^(auto|local|cloud)$")
 
 

@@ -1,0 +1,35 @@
+(function (root, factory) {
+    const api = factory();
+    if (typeof module === 'object' && module.exports) module.exports = api;
+    if (root) root.ProcessRequest = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+    'use strict';
+
+    const ENVELOPE_KEYS = new Set([
+        'video_id',
+        'hide_mode',
+        'execution_route',
+        'execution_device',
+    ]);
+
+    function isSerializableValue(value) {
+        return value !== undefined && !(typeof value === 'number' && !Number.isFinite(value));
+    }
+
+    function buildLegacyRequest(mediaId, hideMode, executionRoute, config) {
+        const fields = Object.fromEntries(
+            Object.entries(config || {}).filter(([key, value]) => (
+                !ENVELOPE_KEYS.has(key) && isSerializableValue(value)
+                && (key !== 'hv2_robustness' || hideMode === 'hide_video_2')
+            )),
+        );
+        return {
+            ...fields,
+            video_id: String(mediaId),
+            hide_mode: String(hideMode),
+            execution_route: String(executionRoute || 'auto'),
+        };
+    }
+
+    return { buildLegacyRequest };
+});

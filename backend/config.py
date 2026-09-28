@@ -30,6 +30,7 @@ MAX_IMAGE_SIZE_MB = int(os.environ.get("ADVERSARIAL_VIDEO_MAX_IMAGE_MB", "20"))
 MAX_IMAGE_DIMENSION = int(os.environ.get("ADVERSARIAL_VIDEO_MAX_IMAGE_DIMENSION", "8192"))
 MAX_IMAGE_PIXELS = int(os.environ.get("ADVERSARIAL_VIDEO_MAX_IMAGE_PIXELS", "40000000"))
 SUPPORTED_FORMATS = {".mp4", ".avi", ".mov", ".mkv"}
+SUPPORTED_AUDIO_FORMATS = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg"}
 
 # Auto-downscale cap. Videos whose longest side exceeds this are scaled down to
 # fit (aspect ratio preserved) BEFORE frames are loaded into memory. This keeps

@@ -49,6 +49,22 @@ def _looks_like_image(ext: str, data: bytes) -> bool:
     return True
 
 
+def _looks_like_audio(ext: str, data: bytes) -> bool:
+    if ext == ".wav":
+        return len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WAVE"
+    if ext == ".flac":
+        return data[:4] == b"fLaC"
+    if ext == ".ogg":
+        return data[:4] == b"OggS"
+    if ext == ".mp3":
+        return data[:3] == b"ID3" or (len(data) >= 2 and data[0] == 0xFF and data[1] & 0xE0 == 0xE0)
+    if ext == ".m4a":
+        return len(data) >= 8 and data[4:8] == b"ftyp"
+    if ext == ".aac":
+        return len(data) >= 2 and data[0] == 0xFF and data[1] & 0xF0 == 0xF0
+    return True
+
+
 def is_valid_signature(ext: str, data: bytes, kind: str) -> bool:
     """Validate an uploaded file's magic bytes against its extension.
 
@@ -65,4 +81,6 @@ def is_valid_signature(ext: str, data: bytes, kind: str) -> bool:
         return _looks_like_video(ext, data)
     if kind == "image":
         return _looks_like_image(ext, data)
+    if kind == "audio":
+        return _looks_like_audio(ext, data)
     return True

@@ -1,7 +1,12 @@
 'use strict';
 
 const assert = require('assert');
-const { buildHV4Fields, buildHV4Summary, validateHV4Config } = require('../frontend/js/hv4.js');
+const {
+    buildHV4Fields,
+    buildHV4Request,
+    buildHV4Summary,
+    validateHV4Config,
+} = require('../frontend/js/hv4.js');
 
 assert.deepStrictEqual(
     buildHV4Fields({
@@ -29,6 +34,36 @@ assert.strictEqual(validateHV4Config({
     hv4_target_text: 'receitas', hv4_language: 'pt', hv4_model: 'tiny',
     hv4_epsilon: 0.01, hv4_steps: 150,
 }), null);
+
+assert.deepStrictEqual(buildHV4Request('video-current', 'local', {
+    video_id: 'video-stale',
+    hide_mode: 'hide_video_7',
+    execution_route: 'cloud',
+    hv4_target_text: 'receitas',
+    hv4_language: 'pt',
+    hv4_model: 'tiny',
+    hv4_epsilon: 0.01,
+    hv4_steps: 150,
+    visual_noise_enabled: true,
+    visual_noise_type: 'uniform',
+    visual_noise_intensity: 0.2,
+    metadata_clean: true,
+    metadata_mode: 'strip',
+}), {
+    video_id: 'video-current',
+    hide_mode: 'hide_video_4',
+    execution_route: 'local',
+    hv4_target_text: 'receitas',
+    hv4_language: 'pt',
+    hv4_model: 'tiny',
+    hv4_epsilon: 0.01,
+    hv4_steps: 150,
+    visual_noise_enabled: true,
+    visual_noise_type: 'uniform',
+    visual_noise_intensity: 0.2,
+    metadata_clean: true,
+    metadata_mode: 'strip',
+});
 
 assert.deepStrictEqual(buildHV4Summary({
     target_text: 'receitas',

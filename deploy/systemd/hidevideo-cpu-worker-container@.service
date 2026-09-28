@@ -1,0 +1,19 @@
+[Unit]
+Description=HideVideo CPU capability worker (%i)
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/opt/hidevideo/secrets/worker.env
+ExecStartPre=-/usr/bin/docker rm -f hidevideo-%i-worker
+ExecStart=/usr/bin/docker run --name hidevideo-%i-worker --user 10001:10001 --network bridge --read-only --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 768 --memory 14g --tmpfs /tmp:rw,nosuid,nodev,noexec,size=3g --volume /var/lib/hidevideo/work:/var/lib/hidevideo/work:rw --volume /opt/hidevideo/secrets/prod-ca-2021.crt:/opt/hidevideo/secrets/prod-ca-2021.crt:ro --env-file /opt/hidevideo/secrets/worker.env hidevideo-worker:current python -m backend.workers.cli --worker-id ${HIDEVIDEO_WORKER_ID}-%i --worker-class %i --device-index 0
+ExecStop=/usr/bin/docker stop --time 30 hidevideo-%i-worker
+Restart=always
+RestartSec=5
+TimeoutStartSec=0
+TimeoutStopSec=45
+
+[Install]
+WantedBy=multi-user.target

@@ -24,7 +24,14 @@ class HV5PipelineTests(unittest.TestCase):
                 "hv5_audio_mode": "jitter,psycho",
                 "hv5_audio_intensity": 0.35,
             }),
-            {"enabled": True, "mode": "jitter,psycho", "intensity": 0.35},
+            {
+                "enabled": True,
+                "mode": "jitter,psycho",
+                "intensity": 0.35,
+                "profile": "custom",
+                "cpu_only": True,
+                "seed": None,
+            },
         )
 
     @patch("backend.pipeline.hv5_pipeline.has_audio_stream")
@@ -122,7 +129,10 @@ class HV5PipelineTests(unittest.TestCase):
             "height": 240,
         }
         attack = Mock()
-        attack.perturb_frames.side_effect = lambda frames: frames
+        attack.perturb_frames.side_effect = lambda frames, intermediate_transform=None: [
+            intermediate_transform(frame) if intermediate_transform else frame
+            for frame in frames
+        ]
         create_attack.return_value = attack
         validate_output.return_value = video_info.return_value
         applied = []
@@ -167,7 +177,10 @@ class HV5PipelineTests(unittest.TestCase):
             "width": 320, "height": 240,
         }
         attack = Mock()
-        attack.perturb_frames.side_effect = lambda frames: frames
+        attack.perturb_frames.side_effect = lambda frames, intermediate_transform=None: [
+            intermediate_transform(frame) if intermediate_transform else frame
+            for frame in frames
+        ]
         create_attack.return_value = attack
         visual_noise.side_effect = lambda frame, config: frame
         validate_output.return_value = video_info.return_value
@@ -200,6 +213,9 @@ class HV5PipelineTests(unittest.TestCase):
             "enabled": True,
             "mode": "jitter,psycho",
             "intensity": 0.35,
+            "profile": "custom",
+            "cpu_only": True,
+            "seed": None,
         })
 
 

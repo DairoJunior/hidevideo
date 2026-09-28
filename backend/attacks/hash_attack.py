@@ -1,7 +1,7 @@
 """Anti-perceptual-hash attack using differentiable pHash/dHash.
 
 Maximizes Hamming distance between perceptual hashes of original and
-perturbed frames, countering Meta's Media Matching Service and TikTok's
+perturbed frames for controlled, local perceptual-signature comparisons and
 similarity-based detection.
 
 Uses soft (differentiable) hash implementations with sigmoid approximations

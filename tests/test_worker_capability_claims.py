@@ -1,0 +1,81 @@
+from datetime import datetime, timezone
+from pathlib import Path
+
+from sqlalchemy.dialects import postgresql
+
+from backend.core.job_manager import Job
+from backend.workers.lease import claim_candidate_query
+from backend.workers.runner import WorkerCapabilities, WorkerRunner, resolve_worker_capabilities
+
+
+def _sql(statement):
+    return str(statement.compile(
+        dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
+    )).lower()
+
+
+def test_claim_query_filters_modules_without_losing_skip_locked_fifo():
+    sql = _sql(claim_candidate_query(("hide_video_7",)))
+    assert "module_id in ('hide_video_7')" in sql
+    assert "for update skip locked" in sql
+    assert "priority desc" in sql
+
+
+def test_worker_classes_are_closed_and_cpu_workers_need_no_gpu():
+    audio = resolve_worker_capabilities("cpu-audio")
+    video = resolve_worker_capabilities("cpu-video")
+    models = resolve_worker_capabilities("model-lab")
+    assert audio == WorkerCapabilities("cpu-audio", ("hide_video_7",), False)
+    assert "hide_video_6" in video.allowed_modules
+    assert "media_tools" in video.allowed_modules
+    assert models.requires_gpu is True
+
+
+def test_runner_passes_capability_allowlist_and_persists_worker_class(tmp_path):
+    class Jobs:
+        def __init__(self):
+            self.claim = None
+            self.artifact = None
+
+        def claim_next(self, worker_id, lease_seconds, allowed_modules=None, worker_class=None):
+            self.claim = (allowed_modules, worker_class)
+            return Job(
+                job_id="00000000-0000-0000-0000-000000000020",
+                video_id="00000000-0000-0000-0000-000000000010",
+                owner_id="00000000-0000-0000-0000-000000000001",
+                config={"schema_version": 1, "hide_mode": "hide_video_7"},
+            )
+
+        def renew_lease(self, *_): return True
+        def complete_owned(self, *_, **artifact):
+            self.artifact = artifact
+            return True
+
+    class Uploads:
+        def get(self, _): return {"object_key": "input.wav"}
+
+    class Store:
+        def download_file(self, _, destination): Path(destination).write_bytes(b"input")
+        def put_file(self, _, __): return None
+
+    jobs = Jobs()
+    capabilities = resolve_worker_capabilities("cpu-audio")
+
+    def pipeline(_job, _source, workspace):
+        output = Path(workspace) / "output.mp4"
+        output.write_bytes(b"result")
+        return {"output_path": str(output)}
+
+    runner = WorkerRunner(
+        worker_id="cpu-audio-1",
+        worker_class=capabilities.worker_class,
+        allowed_modules=capabilities.allowed_modules,
+        job_repository=jobs,
+        upload_repository=Uploads(),
+        object_store=Store(),
+        pipeline=pipeline,
+        workspace_root=tmp_path,
+    )
+    assert runner.run_once() is True
+    assert jobs.claim == (("hide_video_7",), "cpu-audio")
+    assert jobs.artifact["payload"]["worker_class"] == "cpu-audio"

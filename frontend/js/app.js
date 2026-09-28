@@ -112,6 +112,7 @@ const APP_STATE = {
         face_freq_attack: false,
         face_makeup_attack: false,
         // Hide Video 2
+        hv2_robustness: 'classic',
         lsb_mode: 'cloak',
         lsb_intensity: 0.8,
         lsb_affect_bits: 1,
@@ -137,6 +138,13 @@ const APP_STATE = {
         hv5_audio_perturb: false,
         hv5_audio_mode: 'combined',
         hv5_audio_intensity: 0.5,
+        hv7_audio_profile: 'balanced',
+        hv7_audio_modes: 'noise,jitter,psycho',
+        hv7_audio_intensity: 0.35,
+        hv7_seed: 7,
+        hv7_ab_enabled: false,
+        hv7_ab_layout: 'dual_track',
+        hv7_metadata_mode: 'preserve',
     },
 };
 
@@ -152,7 +160,18 @@ const QUALITY_PRESETS = {
 // === Time Estimation ===
 function estimateProcessingTime() {
     const info = APP_STATE.videoInfo;
-    if (!info || !info.total_frames) return null;
+    if (!info) return null;
+
+    if (APP_STATE.hideMode === 'hide_video_7') {
+        return HV7.estimateHV7Time({
+            durationSec: info.duration_sec || info.duration || 1,
+            profile: APP_STATE.config.hv7_audio_profile || 'balanced',
+            modes: APP_STATE.config.hv7_audio_modes,
+            abEnabled: APP_STATE.config.hv7_ab_enabled,
+            metadataMode: APP_STATE.config.hv7_metadata_mode,
+        });
+    }
+    if (!info.total_frames) return null;
 
     const cfg = APP_STATE.config;
     const totalFrames = info.total_frames;
@@ -160,6 +179,7 @@ function estimateProcessingTime() {
     const isHV2 = APP_STATE.hideMode === 'hide_video_2';
     const isHV3 = APP_STATE.hideMode === 'hide_video_3';
     const isHV5 = APP_STATE.hideMode === 'hide_video_5';
+    const isHV6 = APP_STATE.hideMode === 'hide_video_6';
 
     let batchCount = 1;
     if (typeof BATCH_STATE !== 'undefined' && BATCH_STATE.isBatch) {
@@ -185,6 +205,18 @@ function estimateProcessingTime() {
             reconstructTime: Math.max(12, Math.round(durationSec * 1.2)),
             overheadTime: 8,
         };
+    }
+
+    if (isHV6) {
+        const durationSec = (info.duration_sec && isFinite(info.duration_sec))
+            ? info.duration_sec
+            : totalFrames / 30;
+        return HV6.estimateHV6Time({
+            totalFrames,
+            durationSec,
+            batchCount,
+            config: cfg,
+        });
     }
 
     // === Per-step costs (seconds per PGD step per keyframe batch) ===
@@ -350,26 +382,45 @@ function formatTimeRange(minSec, maxSec) {
 }
 
 function updateTimeEstimate() {
-    const est = estimateProcessingTime();
+    const est = APP_STATE.hideMode === 'media_tools'
+        ? MediaTools.estimateSeconds({
+            mediaKind: APP_STATE.uploadMediaKind || 'video',
+            duration: APP_STATE.videoInfo?.duration || 1,
+            visualNoiseEnabled: APP_STATE.config.visual_noise_enabled,
+            metadataEnabled: APP_STATE.config.metadata_clean,
+        })
+        : estimateProcessingTime();
 
     const panelHV1 = document.getElementById('time-estimate-hv1');
     const panelHV2 = document.getElementById('time-estimate-hv2');
     const panelHV3 = document.getElementById('time-estimate-hv3');
     const panelHV5 = document.getElementById('time-estimate-hv5');
+    const panelHV6 = document.getElementById('time-estimate-hv6');
+    const panelHV7 = document.getElementById('time-estimate-hv7');
+    const panelMediaTools = document.getElementById('time-estimate-media-tools');
     const valueHV1 = document.getElementById('time-estimate-value-hv1');
     const valueHV2 = document.getElementById('time-estimate-value-hv2');
     const valueHV3 = document.getElementById('time-estimate-value-hv3');
     const valueHV5 = document.getElementById('time-estimate-value-hv5');
+    const valueHV6 = document.getElementById('time-estimate-value-hv6');
+    const valueHV7 = document.getElementById('time-estimate-value-hv7');
+    const valueMediaTools = document.getElementById('time-estimate-value-media-tools');
     const breakdownHV1 = document.getElementById('time-estimate-breakdown-hv1');
     const breakdownHV2 = document.getElementById('time-estimate-breakdown-hv2');
     const breakdownHV3 = document.getElementById('time-estimate-breakdown-hv3');
     const breakdownHV5 = document.getElementById('time-estimate-breakdown-hv5');
+    const breakdownHV6 = document.getElementById('time-estimate-breakdown-hv6');
+    const breakdownHV7 = document.getElementById('time-estimate-breakdown-hv7');
+    const breakdownMediaTools = document.getElementById('time-estimate-breakdown-media-tools');
 
     if (!est) {
         if (panelHV1) panelHV1.classList.add('hidden');
         if (panelHV2) panelHV2.classList.add('hidden');
         if (panelHV3) panelHV3.classList.add('hidden');
         if (panelHV5) panelHV5.classList.add('hidden');
+        if (panelHV6) panelHV6.classList.add('hidden');
+        if (panelHV7) panelHV7.classList.add('hidden');
+        if (panelMediaTools) panelMediaTools.classList.add('hidden');
         return;
     }
 
@@ -381,6 +432,9 @@ function updateTimeEstimate() {
     if (est.audioTime > 0) parts.push(`Audio: ~${Math.round(est.audioTime)}s`);
     if (est.reconstructTime > 1) parts.push(`Reconstrucao: ~${Math.round(est.reconstructTime)}s`);
     if (est.overheadTime > 1) parts.push(`Overhead: ~${Math.round(est.overheadTime)}s`);
+    if (est.transformSec > 0) parts.push(`Transformações de áudio (${est.transformCount}): ~${Math.round(est.transformSec)}s`);
+    if (est.muxSec > 0) parts.push(`Codificação/mux (empacotamento do arquivo): ~${Math.round(est.muxSec)}s`);
+    if (est.metadataSec > 0) parts.push(`Metadados (reescrita das informações): ~${Math.round(est.metadataSec)}s`);
     if (est.batchCount > 1) parts.push(`x${est.batchCount} videos`);
     const breakdownHTML = parts.map(p => `<span>${p}</span>`).join('');
 
@@ -405,6 +459,26 @@ function updateTimeEstimate() {
         panelHV5.classList.toggle('hidden', mode !== 'hide_video_5');
         if (valueHV5) valueHV5.textContent = timeStr;
         if (breakdownHV5) breakdownHV5.innerHTML = breakdownHTML;
+    }
+    if (panelHV6) {
+        panelHV6.classList.toggle('hidden', mode !== 'hide_video_6');
+        if (valueHV6) valueHV6.textContent = timeStr;
+        if (breakdownHV6) breakdownHV6.innerHTML = breakdownHTML;
+    }
+    if (panelHV7) {
+        panelHV7.classList.toggle('hidden', mode !== 'hide_video_7');
+        if (valueHV7) valueHV7.textContent = timeStr;
+        if (breakdownHV7) breakdownHV7.innerHTML = `<span>Transformação em CPU: ~${est.transformSec || 0}s</span><span>Montagem e validação: ~${est.muxSec || 0}s</span>`;
+    }
+    if (panelMediaTools) {
+        panelMediaTools.classList.toggle('hidden', mode !== 'media_tools');
+        if (valueMediaTools) valueMediaTools.textContent = timeStr;
+        if (breakdownMediaTools) {
+            const operations = [];
+            if (APP_STATE.config.visual_noise_enabled) operations.push('ruído visual em streaming');
+            if (APP_STATE.config.metadata_clean) operations.push('reescrita de metadados');
+            breakdownMediaTools.innerHTML = `<span>${operations.join(' + ')}</span>`;
+        }
     }
 }
 
@@ -634,10 +708,11 @@ function syncUIFromConfig() {
     updateConfigVisibility();
 }
 
-// === Platform Presets ===
-const PLATFORM_PRESETS = {
-    meta: {
-        name: 'Meta Ads',
+// === Local laboratory presets ===
+const LAB_PRESETS = {
+    balanced: {
+        adminName: 'PGD + UAP multimodelo',
+        userName: 'Equilibrado',
         target_model: 'both',
         method: 'pgd',
         quality: 'vps_cpu',
@@ -659,22 +734,25 @@ const PLATFORM_PRESETS = {
         audio_intensity: 0.7,
         audio_mode: 'psycho,pitch,notch,room',
         metadata_clean: true,
-        metadata_mode: 'spoof',
-        summary: [
-            'Anti-Compressao ativada (Meta recomprime a ~70%)',
-            'Anti-Hash ativado com peso alto (contra ObjectDNA / Media Matching)',
-            'Anti-Similaridade ativada (contra SimSearchNet++ / clustering)',
-            'Ensemble ativado (YOLOv8 + CLIP + ResNet50 — ataque multi-modelo)',
-            'Epsilon 8/255 (mais forte para sobreviver ao pipeline Meta)',
-            'YOLO 60% / CLIP 40% | Diversidade 0.4',
-            'Audio: Psicoacustico + Pitch + Notch + Reverb (otimizado para Meta)',
-            'Metadados falsificados (dispositivo + GPS + data aleatorios)',
-            'Suavizacao temporal automatica (anti-analise de ruido)',
-            'Dica: Ative Anti-OCR se tiver texto, Anti-Face se tiver rostos',
+        metadata_mode: 'simulate_mobile',
+        adminSummary: [
+            'PGD/UAP (perturbação iterativa e universal)',
+            'YOLO + CLIP + pHash + ensemble (objetivos multimodelo)',
+            'Embedding diversity (variação das representações internas)',
+            'Psychoacoustic masking (mascaramento sonoro) + pitch + notch + room',
+            'Metadata simulation (perfil móvel explicitamente sintético)',
+        ],
+        userSummary: [
+            'Recodificação robusta ativada para comparação local',
+            'Variação estatística e temporal moderada',
+            'Execução multimodelo disponível no laboratório',
+            'Áudio: mascaramento, pitch, notch e ambiente',
+            'Perfil de celular explicitamente simulado',
         ],
     },
-    tiktok: {
-        name: 'TikTok Ads',
+    audio_text: {
+        adminName: 'CLIP/NSFW + áudio',
+        userName: 'Áudio e texto',
         target_model: 'both',
         method: 'pgd',
         quality: 'vps_cpu',
@@ -697,20 +775,24 @@ const PLATFORM_PRESETS = {
         audio_intensity: 0.6,
         audio_mode: 'psycho,pitch,formant,notch',
         metadata_clean: true,
-        metadata_mode: 'spoof',
-        summary: [
-            'Anti-NSFW ativado (ataque dedicado contra classificador de conteudo adulto)',
-            'CLIP 70% / YOLO 30% + NSFW 50% (multi-objetivo)',
-            'Anti-Compressao + Anti-Hash + Anti-Similaridade ativados',
-            'Epsilon 8/255 (mais agressivo contra pipeline TikTok)',
-            'Audio: Psicoacustico + Pitch + Formantes + Notch (contra ASR TikTok)',
-            'Metadados falsificados (dispositivo + GPS + data aleatorios)',
-            'Dica: Ative Anti-OCR/Anti-Face se o video tiver texto ou rostos',
+        metadata_mode: 'simulate_mobile',
+        adminSummary: [
+            'PGD/UAP com λCLIP 0,7 (ênfase no objetivo semântico)',
+            'CLIP + NSFW (classificação semântica e conteúdo sensível)',
+            'Embedding diversity (variação das representações internas)',
+            'Psychoacoustic masking (mascaramento sonoro) + pitch + formant + notch',
+            'Metadata simulation (perfil móvel explicitamente sintético)',
+        ],
+        userSummary: [
+            'Prioridade para áudio e texto em teste local',
+            'Mascaramento, pitch, formantes e notch',
+            'Recodificação e variação estatística ativadas',
+            'Perfil de celular explicitamente simulado',
         ],
     },
-    google: {
-        name: 'Google / YouTube',
-        beta: true,
+    reencode: {
+        adminName: 'Robustez H.264',
+        userName: 'Recodificação',
         target_model: 'both',
         method: 'pgd',
         quality: 'vps_cpu',
@@ -733,51 +815,62 @@ const PLATFORM_PRESETS = {
         audio_intensity: 0.5,
         audio_mode: 'noise,psycho,pitch,room',
         metadata_clean: true,
-        metadata_mode: 'spoof',
-        summary: [
-            'BETA — Ainda nao testado em producao',
-            'Ensemble ativado (YOLOv8 + CLIP + ResNet50) para transferibilidade',
-            'Anti-Compressao ativada (YouTube recodifica H.264)',
-            'Anti-Similaridade + Anti-NSFW ativados',
-            'CLIP peso maior 70% (Google foca em analise semantica)',
-            'Perturbacao de audio ativada (Content ID)',
-            'Metadados falsificados (dispositivo + GPS + data aleatorios)',
+        metadata_mode: 'simulate_mobile',
+        adminSummary: [
+            'PGD/UAP com ε 4/255 (limite de perturbação visual)',
+            'Compression robustness H.264 (teste após nova codificação)',
+            'Embedding diversity (variação das representações internas)',
+            'Noise + psychoacoustic masking + pitch + room (cadeia de áudio)',
+            'Metadata simulation (perfil móvel explicitamente sintético)',
+        ],
+        userSummary: [
+            'Perfil destinado a medir nova codificação H.264',
+            'Variação de similaridade e conteúdo ativada',
+            'Áudio com ruído, mascaramento, pitch e ambiente',
+            'Perfil de celular explicitamente simulado',
         ],
     },
     custom: {
-        name: 'Personalizado',
-        summary: [
+        adminName: 'Configuração manual',
+        userName: 'Personalizado',
+        adminSummary: [
+            'Configuração manual (controle individual dos parâmetros técnicos).',
+        ],
+        userSummary: [
             'Configure manualmente cada opção nas Opções Avançadas abaixo.',
             'Use se nenhum preset atende sua necessidade.',
         ],
     },
 };
 
-let currentPlatform = 'meta';
+let currentLabPreset = 'balanced';
 
-function applyPlatformPreset(platform) {
-    currentPlatform = platform;
-    const preset = PLATFORM_PRESETS[platform];
+function applyLabPreset(presetId) {
+    currentLabPreset = presetId;
+    const preset = LAB_PRESETS[presetId];
+    const isAdmin = window.CURRENT_USER?.role === 'admin';
+    const displayName = isAdmin ? preset.adminName : preset.userName;
+    const displaySummary = isAdmin ? preset.adminSummary : preset.userSummary;
 
-    // Update platform cards
+    // Update laboratory preset cards
     document.querySelectorAll('.platform-card').forEach(card => {
-        card.classList.toggle('active', card.dataset.platform === platform);
+        card.classList.toggle('active', card.dataset.labPreset === presetId);
     });
 
     // Update display name
     const nameEl = document.getElementById('platform-name-display');
-    if (nameEl) nameEl.textContent = preset.name;
+    if (nameEl) nameEl.textContent = displayName;
 
     // Update summary
     const itemsEl = document.getElementById('platform-summary-items');
     if (itemsEl) {
-        itemsEl.innerHTML = preset.summary
+        itemsEl.innerHTML = displaySummary
             .map(s => `<div class="platform-summary-item">${s}</div>`)
             .join('');
     }
 
     // Apply config (skip for custom)
-    if (platform !== 'custom') {
+    if (presetId !== 'custom') {
         const cfg = APP_STATE.config;
         cfg.target_model = preset.target_model;
         cfg.method = preset.method;
@@ -814,19 +907,21 @@ function applyPlatformPreset(platform) {
 
     // Auto-open advanced for custom
     const advEl = document.getElementById('advanced-config');
-    if (platform === 'custom' && advEl && advEl.classList.contains('hidden')) {
+    if (presetId === 'custom' && advEl && advEl.classList.contains('hidden')) {
         toggleAdvanced();
     }
 }
 
+window.refreshLabPresetPresentation = () => applyLabPreset(currentLabPreset);
+
 function initPlatformSelector() {
     document.querySelectorAll('.platform-card').forEach(card => {
         card.addEventListener('click', () => {
-            applyPlatformPreset(card.dataset.platform);
+            applyLabPreset(card.dataset.labPreset);
         });
     });
     // Apply default preset on load
-    applyPlatformPreset('meta');
+    applyLabPreset('balanced');
 }
 
 // === Advanced Toggle ===
@@ -952,6 +1047,7 @@ function initVisualNoiseControls() {
             intensity,
         });
         Object.assign(APP_STATE.config, fields);
+        updateTimeEstimate();
     };
     toggle.addEventListener('change', sync);
     document.getElementById('visual-noise-intensity')?.addEventListener('input', sync);
@@ -1003,14 +1099,97 @@ function initHV5LayerControls() {
     });
 }
 
+function initHV6Controls() {
+    const syncEstimateConfig = () => {
+        const activeStrategy = document.querySelector('[data-hv6-strategy].active');
+        Object.assign(APP_STATE.config, HV6.buildHV6Fields({
+            strategy: activeStrategy?.dataset.hv6Strategy || 'hybrid',
+            strength: document.getElementById('hv6-strength')?.value,
+            facePolicy: document.getElementById('hv6-face-policy')?.value,
+            faceEnabled: document.getElementById('hv6-face-toggle')?.checked ?? true,
+            ocrEnabled: document.getElementById('hv6-ocr-toggle')?.checked ?? true,
+            contentEnabled: document.getElementById('hv6-content-toggle')?.checked ?? true,
+            hashEnabled: document.getElementById('hv6-hash-toggle')?.checked ?? true,
+            visualEnabled: document.getElementById('hv6-visual-toggle')?.checked,
+            visualType: document.getElementById('hv6-visual-type')?.value,
+            visualIntensity: document.getElementById('hv6-visual-intensity')?.value,
+            audioEnabled: document.getElementById('hv6-audio-toggle')?.checked,
+            audioProfile: document.getElementById('hv6-audio-mode')?.value,
+            audioIntensity: document.getElementById('hv6-audio-intensity')?.value,
+            metadataEnabled: document.getElementById('hv6-metadata-toggle')?.checked,
+            metadataMode: document.getElementById('hv6-metadata-mode')?.value,
+        }));
+        updateTimeEstimate();
+    };
+
+    document.querySelectorAll('[data-hv6-strategy]').forEach(button => {
+        button.addEventListener('click', () => {
+            document.querySelectorAll('[data-hv6-strategy]').forEach(item => {
+                const selected = item === button;
+                item.classList.toggle('active', selected);
+                item.setAttribute('aria-pressed', String(selected));
+            });
+            APP_STATE.config.hv6_strategy = button.dataset.hv6Strategy;
+            syncEstimateConfig();
+        });
+    });
+    [
+        'hv6-strength', 'hv6-visual-toggle', 'hv6-visual-type', 'hv6-visual-intensity',
+        'hv6-audio-toggle', 'hv6-audio-mode', 'hv6-audio-intensity',
+        'hv6-metadata-toggle', 'hv6-metadata-mode', 'hv6-face-toggle',
+        'hv6-ocr-toggle', 'hv6-content-toggle', 'hv6-hash-toggle', 'hv6-face-policy',
+    ].forEach(id => {
+        const control = document.getElementById(id);
+        control?.addEventListener(control.type === 'range' ? 'input' : 'change', syncEstimateConfig);
+    });
+    syncEstimateConfig();
+}
+
+function initHV7Controls() {
+    const sync = () => {
+        const profile = document.getElementById('hv7-audio-profile')?.value || 'balanced';
+        const fields = HV7.buildHV7Fields({
+            profile,
+            intensity: document.getElementById('hv7-audio-intensity')?.value,
+            modes: profile === 'custom' ? document.getElementById('hv7-audio-modes')?.value : '',
+            seed: document.getElementById('hv7-seed')?.value,
+            abEnabled: document.getElementById('hv7-ab-enabled')?.checked,
+            abLayout: document.getElementById('hv7-ab-layout')?.value,
+            metadataMode: document.getElementById('hv7-metadata-mode')?.value,
+        });
+        Object.assign(APP_STATE.config, fields);
+        const profileCopy = AudioProfiles.PROFILES[profile] || AudioProfiles.PROFILES.balanced;
+        const description = document.getElementById('hv7-profile-description');
+        if (description) description.textContent = window.CURRENT_USER?.role === 'admin'
+            ? `${profileCopy.userDescription} (${profileCopy.adminDetail})`
+            : profileCopy.userDescription;
+        const intensity = document.getElementById('hv7-audio-intensity');
+        const intensityValue = document.getElementById('hv7-audio-intensity-value');
+        if (intensity && intensityValue) intensityValue.textContent = `${intensity.value}%`;
+        document.getElementById('hv7-ab-layouts')?.classList.toggle('hidden', !fields.hv7_ab_enabled);
+        updateTimeEstimate();
+    };
+    ['hv7-audio-profile', 'hv7-audio-intensity', 'hv7-audio-modes', 'hv7-seed', 'hv7-ab-enabled', 'hv7-ab-layout', 'hv7-metadata-mode'].forEach(id => {
+        const control = document.getElementById(id);
+        control?.addEventListener(control.type === 'range' ? 'input' : 'change', sync);
+    });
+    sync();
+}
+
 function mountVisualNoisePanel(mode) {
     const panel = document.getElementById('visual-noise-section');
     if (!panel) return;
-    if (mode === 'hide_video_5') {
+    if (mode === 'hide_video_5' || mode === 'hide_video_6' || mode === 'hide_video_7') {
         panel.classList.add('hidden');
         return;
     }
-    const match = /^hide_(video|image)_([1-5])$/.exec(mode || '');
+    if (mode === 'media_tools') {
+        const slot = document.querySelector('[data-visual-noise-mode="media-tools"]');
+        if (slot && panel.parentElement !== slot) slot.appendChild(panel);
+        panel.classList.remove('hidden');
+        return;
+    }
+    const match = /^hide_(video|image)_([1-6])$/.exec(mode || '');
     if (!match) {
         panel.classList.add('hidden');
         return;
@@ -1021,12 +1200,24 @@ function mountVisualNoisePanel(mode) {
     panel.classList.remove('hidden');
 }
 
+function mountMetadataPanel(mode) {
+    const panel = document.getElementById('metadata-section');
+    if (!panel) return;
+    const target = mode === 'media_tools'
+        ? document.querySelector('[data-metadata-mode="media-tools"]')
+        : document.getElementById('metadata-section-home');
+    if (!target || panel.parentElement === target) return;
+    if (mode === 'media_tools') target.appendChild(panel);
+    else target.insertAdjacentElement('afterend', panel);
+}
+
 // === Initialize ===
 document.addEventListener('DOMContentLoaded', () => {
     initModeSelector();
     ExecutionRouting.initExecutionRouting(APP_STATE.hideMode);
     initPlatformSelector();
     initToggleButtons();
+    HV2Robustness.init(APP_STATE, updateConfigVisibility);
     initSliders();
     initEnsembleControls();
     initRobustnessControls();
@@ -1035,6 +1226,8 @@ document.addEventListener('DOMContentLoaded', () => {
     initHV3Controls();
     initHV4Controls();
     initHV5LayerControls();
+    initHV6Controls();
+    initHV7Controls();
     initVisualNoiseControls();
     mountVisualNoisePanel(APP_STATE.hideMode);
     initProcessButtons();
@@ -1045,6 +1238,10 @@ document.addEventListener('DOMContentLoaded', () => {
 function initModeSelector() {
     document.querySelectorAll('.mode-card').forEach(card => {
         card.addEventListener('click', () => {
+            if (card.classList.contains('media-unavailable')) {
+                alert(card.getAttribute('title') || 'Envie uma mídia compatível para usar este módulo.');
+                return;
+            }
             document.querySelectorAll('.mode-card').forEach(c => c.classList.remove('active'));
             card.classList.add('active');
 
@@ -1054,19 +1251,23 @@ function initModeSelector() {
             // Show/hide config sections based on mode
             const mode = APP_STATE.hideMode;
             mountVisualNoisePanel(mode);
+            mountMetadataPanel(mode);
             document.getElementById('config-hv1')?.classList.toggle('hidden', mode !== 'hide_video_1');
             document.getElementById('config-hv2')?.classList.toggle('hidden', mode !== 'hide_video_2');
             document.getElementById('config-hv3')?.classList.toggle('hidden', mode !== 'hide_video_3');
             document.getElementById('config-hv4')?.classList.toggle('hidden', mode !== 'hide_video_4');
             document.getElementById('config-hv5')?.classList.toggle('hidden', mode !== 'hide_video_5');
+            document.getElementById('config-hv6')?.classList.toggle('hidden', mode !== 'hide_video_6');
+            document.getElementById('config-hv7')?.classList.toggle('hidden', mode !== 'hide_video_7');
             document.getElementById('config-himg1')?.classList.toggle('hidden', mode !== 'hide_image_1');
             document.getElementById('config-himg2')?.classList.toggle('hidden', mode !== 'hide_image_2');
+            document.getElementById('config-media-tools')?.classList.toggle('hidden', mode !== 'media_tools');
 
             // Image modes have no audio. Metadata is shared by every visual mode.
             // HV4 owns its own audio path; the shared perturbation panel is HV1-3.
             const isImage = mode === 'hide_image_1' || mode === 'hide_image_2';
             if (APP_STATE.videoId) {
-                if (mode === 'hide_video_4' || mode === 'hide_video_5' || isImage) hideSection('audio-section');
+                if (mode === 'hide_video_4' || mode === 'hide_video_5' || mode === 'hide_video_6' || mode === 'hide_video_7' || mode === 'media_tools' || isImage) hideSection('audio-section');
                 else showSection('audio-section');
                 if (MetadataControls.isMetadataAvailableForMode(mode)) {
                     showSection('metadata-section');
@@ -1091,6 +1292,7 @@ function initModeSelector() {
                 applyGuideRestrictions(new Set(window.ALLOWED_MODULES || []));
             }
 
+            HV2Robustness.sync(APP_STATE);
             updateTimeEstimate();
         });
     });
@@ -1317,6 +1519,7 @@ function _handleHV5AudioModeClick(btn, value) {
 }
 
 function updateConfigVisibility() {
+    HV2Robustness.sync(APP_STATE);
     const target = APP_STATE.config.target_model;
     const yoloConfig = document.getElementById('yolo-config');
     const clipConfig = document.getElementById('clip-config');
@@ -1654,6 +1857,7 @@ function initMetadataControls() {
     toggle.addEventListener('change', () => {
         APP_STATE.config.metadata_clean = toggle.checked;
         metaConfig.classList.toggle('hidden', !toggle.checked);
+        updateTimeEstimate();
     });
 
     // Listen to metadata mode button group
@@ -1661,6 +1865,7 @@ function initMetadataControls() {
         btn.addEventListener('click', () => {
             APP_STATE.config.metadata_mode = btn.dataset.value;
             syncMetadataPresentation();
+            updateTimeEstimate();
         });
     });
     syncMetadataPresentation();
@@ -1670,6 +1875,7 @@ function syncMetadataPresentation() {
     const presentation = MetadataControls.buildMetadataPresentation(
         APP_STATE.hideMode,
         APP_STATE.config.metadata_mode,
+        APP_STATE.uploadMediaKind,
     );
     const modeHint = document.getElementById('metadata-mode-hint');
     if (modeHint) modeHint.textContent = presentation.hint;
@@ -1728,6 +1934,11 @@ function initProcessButtons() {
         btnHV5.addEventListener('click', () => startProcessing('hide_video_5'));
     }
 
+    const btnHV6 = document.getElementById('btn-process-hv6');
+    if (btnHV6) btnHV6.addEventListener('click', () => startProcessing('hide_video_6'));
+    const btnHV7 = document.getElementById('btn-process-hv7');
+    if (btnHV7) btnHV7.addEventListener('click', () => startProcessing('hide_video_7'));
+
     // Hide Image 1 button
     const btnHImg1 = document.getElementById('btn-process-himg1');
     if (btnHImg1) {
@@ -1738,6 +1949,11 @@ function initProcessButtons() {
     const btnHImg2 = document.getElementById('btn-process-himg2');
     if (btnHImg2) {
         btnHImg2.addEventListener('click', () => startProcessing('hide_image_2'));
+    }
+
+    const btnMediaTools = document.getElementById('btn-process-media-tools');
+    if (btnMediaTools) {
+        btnMediaTools.addEventListener('click', () => startProcessing('media_tools'));
     }
 
     // Retry button on the error banner: re-run the current mode
@@ -1755,8 +1971,11 @@ function _getProcessButton(hideMode) {
     if (hideMode === 'hide_video_2') return document.getElementById('btn-process-hv2');
     if (hideMode === 'hide_video_3') return document.getElementById('btn-process-hv3');
     if (hideMode === 'hide_video_5') return document.getElementById('btn-process-hv5');
+    if (hideMode === 'hide_video_6') return document.getElementById('btn-process-hv6');
+    if (hideMode === 'hide_video_7') return document.getElementById('btn-process-hv7');
     if (hideMode === 'hide_image_1') return document.getElementById('btn-process-himg1');
     if (hideMode === 'hide_image_2') return document.getElementById('btn-process-himg2');
+    if (hideMode === 'media_tools') return document.getElementById('btn-process-media-tools');
     return document.getElementById('btn-process-hv4');
 }
 
@@ -1764,14 +1983,17 @@ function _getProcessButtonLabel(hideMode) {
     if (hideMode === 'hide_video_2') return 'Processar com Hide Video 2';
     if (hideMode === 'hide_video_4') return 'Executar experimento HV4';
     if (hideMode === 'hide_video_5') return 'Processar com Hide Video 5';
+    if (hideMode === 'hide_video_6') return 'Aplicar proteção por cobertura';
+    if (hideMode === 'hide_video_7') return 'Processar áudio em CPU';
     if (hideMode === 'hide_image_1' || hideMode === 'hide_image_2') return 'Processar Imagem';
+    if (hideMode === 'media_tools') return 'Aplicar metadados e ruído';
     return 'Processar Vídeo(s)';
 }
 
 // Re-enable all process buttons with their correct labels (single source of truth).
 function resetProcessButtons() {
-    ['hide_video_1', 'hide_video_2', 'hide_video_3', 'hide_video_4', 'hide_video_5',
-     'hide_image_1', 'hide_image_2'].forEach(mode => {
+    ['hide_video_1', 'hide_video_2', 'hide_video_3', 'hide_video_4', 'hide_video_5', 'hide_video_6', 'hide_video_7',
+     'hide_image_1', 'hide_image_2', 'media_tools'].forEach(mode => {
         const btn = _getProcessButton(mode);
         if (btn) {
             btn.disabled = false;
@@ -1790,6 +2012,10 @@ function safeDisplayError(value, fallback = 'Erro no processamento') {
 
 // Show a visible error banner in the processing section and re-enable buttons.
 function showProcessError(message) {
+    // Request-validation failures happen before a job exists. In that path the
+    // progress section has not been opened yet, so reveal it before rendering
+    // the error; otherwise the click appears to do nothing.
+    showSection('progress-section');
     const banner = document.getElementById('process-error');
     const msgEl = document.getElementById('process-error-message');
     const stageEl = document.getElementById('progress-stage');
@@ -1812,8 +2038,8 @@ function clearProcessError() {
 }
 
 function _syncModeConfig(hideMode) {
-    if ((hideMode.startsWith('hide_video_') || hideMode.startsWith('hide_image_'))
-        && hideMode !== 'hide_video_5') {
+    if ((hideMode.startsWith('hide_video_') || hideMode.startsWith('hide_image_') || hideMode === 'media_tools')
+        && hideMode !== 'hide_video_5' && hideMode !== 'hide_video_6' && hideMode !== 'hide_video_7') {
         Object.assign(APP_STATE.config, VisualNoise.buildVisualNoiseFields({
             enabled: document.getElementById('visual-noise-toggle')?.checked,
             type: document.querySelector('input[name="visual-noise-type"]:checked')?.value,
@@ -1897,6 +2123,40 @@ function _syncModeConfig(hideMode) {
         });
     }
 
+    if (hideMode === 'hide_video_6') {
+        const activeStrategy = document.querySelector('[data-hv6-strategy].active');
+        Object.assign(APP_STATE.config, HV6.buildHV6Fields({
+            strategy: activeStrategy?.dataset.hv6Strategy || 'hybrid',
+            strength: document.getElementById('hv6-strength')?.value,
+            facePolicy: document.getElementById('hv6-face-policy')?.value,
+            faceEnabled: document.getElementById('hv6-face-toggle')?.checked ?? true,
+            ocrEnabled: document.getElementById('hv6-ocr-toggle')?.checked ?? true,
+            contentEnabled: document.getElementById('hv6-content-toggle')?.checked ?? true,
+            hashEnabled: document.getElementById('hv6-hash-toggle')?.checked ?? true,
+            visualEnabled: document.getElementById('hv6-visual-toggle')?.checked,
+            visualType: document.getElementById('hv6-visual-type')?.value,
+            visualIntensity: document.getElementById('hv6-visual-intensity')?.value,
+            audioEnabled: document.getElementById('hv6-audio-toggle')?.checked,
+            audioProfile: document.getElementById('hv6-audio-mode')?.value,
+            audioIntensity: document.getElementById('hv6-audio-intensity')?.value,
+            metadataEnabled: document.getElementById('hv6-metadata-toggle')?.checked,
+            metadataMode: document.getElementById('hv6-metadata-mode')?.value,
+        }));
+    }
+
+    if (hideMode === 'hide_video_7') {
+        const profile = document.getElementById('hv7-audio-profile')?.value || 'balanced';
+        Object.assign(APP_STATE.config, HV7.buildHV7Fields({
+            profile,
+            intensity: document.getElementById('hv7-audio-intensity')?.value,
+            modes: profile === 'custom' ? document.getElementById('hv7-audio-modes')?.value : '',
+            seed: document.getElementById('hv7-seed')?.value,
+            abEnabled: document.getElementById('hv7-ab-enabled')?.checked,
+            abLayout: document.getElementById('hv7-ab-layout')?.value,
+            metadataMode: document.getElementById('hv7-metadata-mode')?.value,
+        }));
+    }
+
     // Hide Image 1: adversarial perturbation on a single image (YOLO + CLIP).
     if (hideMode === 'hide_image_1') {
         APP_STATE.config.target_model = 'both';
@@ -1932,7 +2192,7 @@ async function startProcessing(hideMode) {
         console.log('[startProcessing] called with', hideMode, 'videoId:', APP_STATE.videoId, 'isBatch:', typeof BATCH_STATE !== 'undefined' ? BATCH_STATE.isBatch : 'BATCH_STATE undefined');
 
         if (!APP_STATE.videoId) {
-            alert('Faça upload de um vídeo primeiro.');
+            alert('Envie uma mídia primeiro.');
             return;
         }
 
@@ -1958,7 +2218,20 @@ async function startProcessing(hideMode) {
             }
         }
 
-        const visualNoiseError = VisualNoise.validateVisualNoiseConfig(APP_STATE.config);
+        if (hideMode === 'hide_video_6') {
+            const hv6Error = HV6.validateHV6Config(APP_STATE.config);
+            if (hv6Error) { alert(hv6Error); return; }
+        }
+        if (hideMode === 'hide_video_7') {
+            const hv7Error = HV7.validateHV7Config(APP_STATE.config);
+            if (hv7Error) { alert(hv7Error); return; }
+        }
+        if (hideMode === 'media_tools') {
+            const mediaToolsError = MediaTools.validate(APP_STATE.config);
+            if (mediaToolsError) { alert(mediaToolsError); return; }
+        }
+
+        const visualNoiseError = hideMode === 'hide_video_7' ? null : VisualNoise.validateVisualNoiseConfig(APP_STATE.config);
         if (visualNoiseError) {
             alert(visualNoiseError);
             return;
@@ -1984,7 +2257,8 @@ async function startProcessing(hideMode) {
 
         // Get CLIP target text (video modes only; image modes read their own
         // #himg1-clip-target in _syncModeConfig, so don't overwrite it here).
-        const isImageMode = hideMode === 'hide_image_1' || hideMode === 'hide_image_2';
+        const isImageMode = hideMode === 'hide_image_1' || hideMode === 'hide_image_2'
+            || (hideMode === 'media_tools' && APP_STATE.uploadMediaKind === 'image');
         if (!isImageMode) {
             const clipInput = document.getElementById('clip-target');
             if (clipInput) {
@@ -2000,18 +2274,34 @@ async function startProcessing(hideMode) {
             btn.textContent = 'Processando...';
         }
 
-        let body = {
-            video_id: APP_STATE.videoId,
-            hide_mode: hideMode,
-            execution_route: ExecutionRouting.routing.requestedRoute,
-            ...APP_STATE.config,
-        };
+        let body = ProcessRequest.buildLegacyRequest(
+            APP_STATE.videoId,
+            hideMode,
+            ExecutionRouting.routing.requestedRoute,
+            APP_STATE.config,
+        );
+        if (hideMode === 'hide_video_4') {
+            body = HV4.buildHV4Request(
+                APP_STATE.videoId,
+                ExecutionRouting.routing.requestedRoute,
+                APP_STATE.config,
+            );
+        }
         if (hideMode === 'hide_video_5') {
             body = HV5.buildHV5Request(
                 APP_STATE.videoId,
                 ExecutionRouting.routing.requestedRoute,
                 APP_STATE.config,
             );
+        }
+        if (hideMode === 'hide_video_6') {
+            body = HV6.buildHV6Request(APP_STATE.videoId, ExecutionRouting.routing.requestedRoute, APP_STATE.config);
+        }
+        if (hideMode === 'hide_video_7') {
+            body = HV7.buildHV7Request(APP_STATE.videoId, ExecutionRouting.routing.requestedRoute, APP_STATE.config);
+        }
+        if (hideMode === 'media_tools') {
+            body = MediaTools.buildRequest(APP_STATE.videoId, ExecutionRouting.routing.requestedRoute, APP_STATE.config);
         }
 
         console.log('[startProcessing] sending request:', JSON.stringify(body).substring(0, 500));
@@ -2138,18 +2428,34 @@ async function startBatchProcessing(hideMode) {
 }
 
 async function processSingleVideo(videoId, hideMode) {
-    let body = {
-        video_id: videoId,
-        hide_mode: hideMode,
-        execution_route: ExecutionRouting.routing.requestedRoute,
-        ...APP_STATE.config,
-    };
+    let body = ProcessRequest.buildLegacyRequest(
+        videoId,
+        hideMode,
+        ExecutionRouting.routing.requestedRoute,
+        APP_STATE.config,
+    );
+    if (hideMode === 'hide_video_4') {
+        body = HV4.buildHV4Request(
+            videoId,
+            ExecutionRouting.routing.requestedRoute,
+            APP_STATE.config,
+        );
+    }
     if (hideMode === 'hide_video_5') {
         body = HV5.buildHV5Request(
             videoId,
             ExecutionRouting.routing.requestedRoute,
             APP_STATE.config,
         );
+    }
+    if (hideMode === 'hide_video_6') {
+        body = HV6.buildHV6Request(videoId, ExecutionRouting.routing.requestedRoute, APP_STATE.config);
+    }
+    if (hideMode === 'hide_video_7') {
+        body = HV7.buildHV7Request(videoId, ExecutionRouting.routing.requestedRoute, APP_STATE.config);
+    }
+    if (hideMode === 'media_tools') {
+        body = MediaTools.buildRequest(videoId, ExecutionRouting.routing.requestedRoute, APP_STATE.config);
     }
 
     const response = await fetch('/api/process', {
@@ -2571,6 +2877,25 @@ function onUploadComplete(videoId, videoInfo) {
     // This removes disallowed cards and syncs APP_STATE.hideMode to an allowed one.
     if (typeof applyModuleAccess === 'function') applyModuleAccess();
 
+    // Keep every module visible so switching media types remains understandable.
+    // Incompatible choices are disabled with a clear next action instead of
+    // disappearing from the selector.
+    const mediaKind = APP_STATE.uploadMediaKind || 'video';
+    document.querySelectorAll('.mode-card').forEach(card => {
+        const cardMode = card.dataset.mode;
+        const availability = HideVideoUploadValidation.moduleAvailabilityForMedia(mediaKind, cardMode);
+        HideVideoUploadValidation.applyModuleAvailability(card, availability);
+    });
+    if (mediaKind === 'audio') {
+        const hv7Card = document.getElementById('mode-hv7');
+        if (hv7Card && !hv7Card.classList.contains('hidden')) hv7Card.click();
+    } else {
+        const activeCard = document.querySelector('.mode-card.active');
+        if (!activeCard || activeCard.classList.contains('media-unavailable')) {
+            document.querySelector('.mode-card:not(.media-unavailable)')?.click();
+        }
+    }
+
     // Show the config for current mode
     const mode = APP_STATE.hideMode;
     document.getElementById('config-hv1')?.classList.toggle('hidden', mode !== 'hide_video_1');
@@ -2578,13 +2903,19 @@ function onUploadComplete(videoId, videoInfo) {
     document.getElementById('config-hv3')?.classList.toggle('hidden', mode !== 'hide_video_3');
     document.getElementById('config-hv4')?.classList.toggle('hidden', mode !== 'hide_video_4');
     document.getElementById('config-hv5')?.classList.toggle('hidden', mode !== 'hide_video_5');
+    document.getElementById('config-hv6')?.classList.toggle('hidden', mode !== 'hide_video_6');
+    document.getElementById('config-hv7')?.classList.toggle('hidden', mode !== 'hide_video_7');
+    document.getElementById('config-himg1')?.classList.toggle('hidden', mode !== 'hide_image_1');
+    document.getElementById('config-himg2')?.classList.toggle('hidden', mode !== 'hide_image_2');
+    document.getElementById('config-media-tools')?.classList.toggle('hidden', mode !== 'media_tools');
 
     // Visual noise is shared by all video modes, including HV4.
     mountVisualNoisePanel(mode);
+    mountMetadataPanel(mode);
 
     // HV4 has a dedicated audio path; other modes keep the existing shared panel.
     const isImage = mode === 'hide_image_1' || mode === 'hide_image_2';
-    if (mode === 'hide_video_4' || mode === 'hide_video_5' || isImage) hideSection('audio-section');
+    if (mode === 'hide_video_4' || mode === 'hide_video_5' || mode === 'hide_video_6' || mode === 'hide_video_7' || mode === 'media_tools' || isImage) hideSection('audio-section');
     else showSection('audio-section');
     if (MetadataControls.isMetadataAvailableForMode(mode)) {
         showSection('metadata-section');
@@ -2644,6 +2975,12 @@ async function fetchAndDisplayResults(jobId) {
                     badge.innerHTML = '<span class="badge badge-hv1">Hide Video 1 — Adversarial Perturbation</span>';
                 } else if (mode === 'hide_video_3') {
                     badge.innerHTML = '<span class="badge badge-hv3">Hide Video 3 — Audio + OCR Attack</span>';
+                } else if (mode === 'hide_video_6') {
+                    badge.innerHTML = '<span class="badge badge-hv3">Hide Video 6 — Proteção por cobertura</span>';
+                } else if (mode === 'hide_video_7') {
+                    badge.innerHTML = '<span class="badge badge-hv3">Laboratório de áudio — CPU</span>';
+                } else if (mode === 'media_tools') {
+                    badge.innerHTML = '<span class="badge badge-hv2">Metadados + Ruído — sem modelos</span>';
                 } else {
                     badge.innerHTML = '<span class="badge badge-hv2">Hide Video 2 — LSB Steganography</span>';
                 }
@@ -2657,15 +2994,32 @@ async function fetchAndDisplayResults(jobId) {
             // Label the export button for the correct medium.
             const btnExport = document.getElementById('btn-export');
             if (btnExport && !btnExport.classList.contains('downloaded')) {
+                const isAudioResult = (data.results.hide_mode || APP_STATE.hideMode) === 'hide_video_7' && data.results.media_kind === 'audio';
                 btnExport.innerHTML = APP_STATE.isImageResult
                     ? 'Baixar Imagem Processada <span class="info-icon" data-tooltip="Baixa a imagem PNG com as perturbacoes aplicadas.">i</span>'
-                    : 'Baixar Video Processado <span class="info-icon" data-tooltip="Baixa o video processado com as perturbacoes aplicadas.">i</span>';
+                    : isAudioResult
+                        ? 'Baixar Áudio Processado <span class="info-icon" data-tooltip="Baixa o áudio processado e validado.">i</span>'
+                        : 'Baixar Vídeo Processado <span class="info-icon" data-tooltip="Baixa o vídeo processado e validado.">i</span>';
             }
+
+            const evidence = document.getElementById('media-result-report');
+            if (evidence) evidence.innerHTML = MediaResultReport.render(data.results, window.CURRENT_USER?.role || 'user');
+
+            const resultMode = data.results.hide_mode || APP_STATE.hideMode;
+            const isStandaloneTool = resultMode === 'media_tools';
+            const resultsTitle = document.querySelector('#results-section > h2');
+            if (resultsTitle) {
+                resultsTitle.textContent = isStandaloneTool
+                    ? '5. Arquivo processado'
+                    : '5. Comparação: Humano vs. IA';
+            }
+            document.getElementById('summary-container')?.classList.toggle('hidden', isStandaloneTool);
+            document.querySelector('#results-section .comparison-container')?.classList.toggle('hidden', isStandaloneTool);
 
             // Show processing time info
             displayProcessingTimeInfo();
 
-            displayComparison(data.results);
+            if (!isStandaloneTool) displayComparison(data.results);
         } else if (data.status === 'failed' || data.status === 'blocked') {
             alert(`Processamento falhou: ${safeDisplayError(data.error, 'Falha no processamento')}`);
         }

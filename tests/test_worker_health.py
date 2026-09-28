@@ -51,6 +51,18 @@ class WorkerHealthTests(unittest.TestCase):
         self.assertNotIn("--host", worker_command)
         self.assertNotIn("--port", worker_command)
 
+    def test_container_workers_are_explicitly_scoped_by_capability(self):
+        from pathlib import Path
+
+        gpu = Path("deploy/systemd/hidevideo-gpu-worker-container.service").read_text(encoding="utf-8")
+        cpu = Path("deploy/systemd/hidevideo-cpu-worker-container@.service").read_text(encoding="utf-8")
+        installer = Path("deploy/install-container-worker.sh").read_text(encoding="utf-8")
+
+        self.assertIn("--worker-class model-lab", gpu)
+        self.assertIn("--worker-class %i", cpu)
+        self.assertNotIn("--gpus", cpu)
+        self.assertIn("hidevideo-cpu-worker-container@.service", installer)
+
 
 if __name__ == "__main__":
     unittest.main()

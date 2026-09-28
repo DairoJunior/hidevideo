@@ -1,7 +1,0 @@
-"use client";
-import type { Dispatch } from "react";
-import { Button } from "@/components/ui/Button";
-import type { Strength, WorkflowAction, WorkflowState } from "./types";
-import styles from "./steps.module.css";
-const choices: { value: Strength; label: string; outcome: string; time: string }[] = [{ value: "essential", label: "Essencial", outcome: "Proteção leve para entregas rápidas.", time: "Mais rápida" }, { value: "reinforced", label: "Reforçada", outcome: "Equilíbrio entre cobertura e tempo.", time: "Recomendada" }, { value: "advanced", label: "Avançada", outcome: "Camadas adicionais para mídia importante.", time: "Mais detalhada" }, { value: "maximum", label: "Máxima", outcome: "Cobertura completa disponível para a mídia.", time: "Mais demorada" }];
-export function StrengthStep({ state, dispatch }: { state: WorkflowState; dispatch: Dispatch<WorkflowAction> }) { return <section className={styles.section}><h2 className={styles.heading}>Escolha a força da proteção</h2><p className={styles.subheading}>Cada nível aplica uma configuração fiel e versionada. Você poderá personalizar depois.</p><div className={styles.strengthGrid}>{choices.map((choice) => <Button type="button" key={choice.value} aria-pressed={state.strength === choice.value} className={`${styles.choice} ${state.strength === choice.value ? styles.choiceSelected : ""}`} onClick={() => dispatch({ type: "selectStrength", strength: choice.value })}><strong>{choice.label}</strong><span>{choice.outcome}</span><span>{choice.time}</span></Button>)}</div></section>; }

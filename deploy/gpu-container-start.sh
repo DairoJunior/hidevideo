@@ -24,7 +24,7 @@ cloudflared tunnel --config /etc/cloudflared/config.yml run \
 tunnel_pid=$!
 
 runuser --login hidevideo-worker --shell /bin/bash --command \
-  "set -a; . $worker_env; set +a; cd $app_root; exec $venv_root/bin/python -m backend.workers.cli --worker-id \${HIDEVIDEO_WORKER_ID:-gpu-a4500-01} --device-index \${HIDEVIDEO_DEVICE_INDEX:-0}" \
+  "set -a; . $worker_env; set +a; cd $app_root; exec $venv_root/bin/python -m backend.workers.cli --worker-id \${HIDEVIDEO_WORKER_ID:-gpu-a4500-01} --worker-class model-lab --device-index \${HIDEVIDEO_DEVICE_INDEX:-0}" \
   >>/var/log/hidevideo-worker.log 2>&1 &
 worker_pid=$!
 

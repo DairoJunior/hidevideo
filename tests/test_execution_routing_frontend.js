@@ -54,5 +54,9 @@ test('structured API errors render their message instead of object Object', () =
     'Processamento local indisponível.',
   );
   assert.equal(apiErrorMessage({ detail: 'Arquivo inválido.' }, 'Falhou'), 'Arquivo inválido.');
+  assert.equal(
+    apiErrorMessage({ detail: [{ loc: ['body', 'hide_mode'], msg: 'Input should match pattern' }] }, 'Falhou'),
+    'Configuração inválida em hide_mode: Input should match pattern',
+  );
   assert.equal(apiErrorMessage({}, 'Falhou'), 'Falhou');
 });

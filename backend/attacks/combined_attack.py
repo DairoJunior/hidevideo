@@ -255,6 +255,8 @@ class CombinedAttack:
             clip_target_features=self.target_features,
             clip_original_features=self.original_features,
             keep_loaded=True,  # Keep loaded during PGD steps
+            yolo_weight=self.lambda_yolo,
+            clip_weight=self.lambda_clip,
         )
 
     def _compute_hash_gradient(

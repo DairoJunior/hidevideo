@@ -50,7 +50,7 @@ class ExecutionPolicyTests(unittest.TestCase):
         from backend.core.execution_policy import recommend_route
 
         report = self._report(memory=8, disk=16, accelerator="cpu", ffmpeg=True)
-        for module in ("hide_image_1", "hide_image_2", "hide_video_2"):
+        for module in ("hide_image_1", "hide_image_2", "hide_video_2", "media_tools"):
             decision = recommend_route(module, report, requested="auto")
             self.assertEqual(decision["selected_route"], "local", module)
             self.assertTrue(decision["local_supported"])

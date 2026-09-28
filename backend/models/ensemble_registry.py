@@ -110,6 +110,12 @@ def _load_yolo_model(name: str):
 
 def _load_clip_model(name: str):
     """Load a CLIP variant for ensemble."""
+    from backend.config import CLIP_MODEL
+    if name == CLIP_MODEL:
+        from backend.models.model_cache import get_clip_model
+        model, _ = get_clip_model()
+        return model
+
     import clip
     from backend.core.model_paths import clip_download_root
 

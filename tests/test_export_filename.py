@@ -1,0 +1,19 @@
+import unittest
+
+
+class ExportFilenameTests(unittest.TestCase):
+    def test_filename_includes_video_module_before_extension(self):
+        from backend.api.routes_export import build_export_filename
+
+        self.assertEqual(
+            build_export_filename("MVS_VID_VENDA022", "hide_video_2"),
+            "approved_MVS_VID_VENDA022-hv2.mp4",
+        )
+        self.assertEqual(
+            build_export_filename("MVS_VID_VENDA022", "hide_video_2", "720x1280"),
+            "approved_MVS_VID_VENDA022-hv2-720x1280.mp4",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

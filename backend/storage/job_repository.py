@@ -182,12 +182,17 @@ class PostgresJobRepository:
             } for job_id in stale_ids])
             return len(stale_ids)
 
-    def claim_next(self, worker_id: str, lease_seconds: int):
+    def claim_next(
+        self, worker_id: str, lease_seconds: int,
+        allowed_modules=None, worker_class=None,
+    ):
         if not worker_id.strip() or lease_seconds <= 0:
             raise ValueError("worker_id and a positive lease_seconds are required")
         now = datetime.now(timezone.utc)
         with self.database.get_session() as session:
-            candidate = session.execute(claim_candidate_query()).mappings().first()
+            candidate = session.execute(
+                claim_candidate_query(allowed_modules)
+            ).mappings().first()
             if candidate is None:
                 return None
             row = session.execute(
@@ -195,6 +200,7 @@ class PostgresJobRepository:
                     jobs.c.id == candidate["id"], jobs.c.state == "pending"
                 ).values(
                     state="processing", worker_id=worker_id,
+                    claimed_worker_class=worker_class,
                     lease_expires_at=now + timedelta(seconds=lease_seconds),
                     started_at=func.coalesce(jobs.c.started_at, now), updated_at=now,
                 ).returning(jobs)

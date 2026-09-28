@@ -1,6 +1,7 @@
 """Export endpoints: stream and download perturbed video."""
 
 import logging
+import re
 import subprocess
 from pathlib import Path
 from typing import Optional
@@ -17,6 +18,19 @@ from backend.storage.file_store import file_store
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+def build_export_filename(original_name: str, hide_mode: str, resolution: Optional[str] = None) -> str:
+    """Build a stable download name that identifies the processing module."""
+    match = re.fullmatch(r"hide_(video|image)_(\d+)", str(hide_mode or ""))
+    module_slug = (
+        f"h{'v' if match.group(1) == 'video' else 'i'}{match.group(2)}"
+        if match
+        else str(hide_mode or "media-tools").replace("_", "-")
+    )
+    suffix = f"-{resolution}" if resolution else ""
+    extension = ".png" if match and match.group(1) == "image" else ".mp4"
+    return f"approved_{original_name}-{module_slug}{suffix}{extension}"
 
 
 def _cleanup_after_download(job_id: str, video_id: str):
@@ -137,7 +151,7 @@ async def export_video(
         return FileResponse(
             path=str(output_path),
             media_type="image/png",
-            filename=f"approved_{original_name}.png",
+            filename=build_export_filename(original_name, job.config.get("hide_mode", "hide_image_1")),
         )
 
     # Rescale if resolution requested
@@ -148,9 +162,9 @@ async def export_video(
                 detail=f"Resolucao invalida: {resolution}. Validas: {sorted(_VALID_RESOLUTIONS)}",
             )
         output_path = _rescale_video(output_path, resolution, job_id)
-        filename = f"approved_{original_name}_{resolution}.mp4"
+        filename = build_export_filename(original_name, job.config.get("hide_mode"), resolution)
     else:
-        filename = f"approved_{original_name}.mp4"
+        filename = build_export_filename(original_name, job.config.get("hide_mode"))
 
     return FileResponse(
         path=str(output_path),

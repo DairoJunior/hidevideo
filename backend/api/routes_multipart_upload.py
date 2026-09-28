@@ -30,7 +30,7 @@ class StartMultipartRequest(BaseModel):
     filename: str = Field(min_length=1, max_length=512)
     size: int = Field(gt=0, le=MAX_VIDEO_SIZE_MB * 1024 * 1024)
     media_type: str = Field(default="application/octet-stream", max_length=128)
-    kind: Literal["video", "image"]
+    kind: Literal["video", "image", "audio"]
     idempotency_key: str = Field(min_length=8, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
 
 

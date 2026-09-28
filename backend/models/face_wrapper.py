@@ -331,14 +331,29 @@ def detect_faces_cv(frame_bgr: np.ndarray) -> List[Tuple[int, int, int, int]]:
     except Exception:
         pass
 
-    # Fallback: Haar cascade
-    gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
-    cascade = cv2.CascadeClassifier(
-        cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-    )
-    faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5)
-    for (fx, fy, fw, fh) in faces:
-        boxes.append((fx, fy, fx + fw, fy + fh))
+    # Fallback: Haar cascade. OpenCV 5 no longer exposes this API and mixed
+    # OpenCV wheels can also leave the cv2 namespace partially initialized.
+    # Detection is optional at this boundary, so report no regions instead of
+    # aborting the whole video pipeline.
+    cascade_factory = getattr(cv2, "CascadeClassifier", None)
+    cv2_data = getattr(cv2, "data", None)
+    haar_root = getattr(cv2_data, "haarcascades", None)
+    if not callable(cascade_factory) or not haar_root:
+        logger.warning("OpenCV Haar face detector is unavailable")
+        return boxes
+    try:
+        gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
+        cascade = cascade_factory(
+            haar_root + "haarcascade_frontalface_default.xml"
+        )
+        if cascade.empty():
+            logger.warning("OpenCV Haar face detector could not be loaded")
+            return boxes
+        faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5)
+        for (fx, fy, fw, fh) in faces:
+            boxes.append((fx, fy, fx + fw, fy + fh))
+    except Exception as exc:
+        logger.warning("OpenCV Haar face detection failed: %s", exc)
 
     return boxes
 

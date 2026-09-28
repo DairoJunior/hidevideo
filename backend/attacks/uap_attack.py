@@ -397,6 +397,8 @@ class UAPAttack:
             clip_target_features=self.target_features,
             clip_original_features=self.original_features,
             keep_loaded=True,
+            yolo_weight=self.lambda_yolo,
+            clip_weight=self.lambda_clip,
         )
 
     def compute_universal_perturbation(

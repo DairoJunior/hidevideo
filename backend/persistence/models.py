@@ -136,7 +136,7 @@ uploads = Table(
     Column("state", String(16), nullable=False, server_default="available"),
     Column("expires_at", DateTime(timezone=True)),
     *timestamps(),
-    CheckConstraint("kind in ('video', 'image', 'face_reference')", name="ck_uploads_kind"),
+    CheckConstraint("kind in ('video', 'audio', 'image', 'face_reference')", name="ck_uploads_kind"),
     CheckConstraint("state in ('available', 'expired', 'deleted', 'missing')", name="ck_uploads_state"),
     CheckConstraint("byte_size >= 0", name="ck_uploads_byte_size"),
     CheckConstraint(
@@ -175,6 +175,7 @@ jobs = Table(
     Column("priority", Integer, nullable=False, server_default="0"),
     Column("queue_sequence", BigInteger, nullable=False, autoincrement=True),
     Column("worker_id", Text),
+    Column("claimed_worker_class", String(32)),
     Column("lease_expires_at", DateTime(timezone=True)),
     Column("attempt_count", Integer, nullable=False, server_default="0"),
     Column("max_attempts", Integer, nullable=False, server_default="3"),
@@ -195,6 +196,7 @@ Index("ix_jobs_owner_id", jobs.c.owner_id)
 Index("ix_jobs_upload_id", jobs.c.upload_id)
 Index("ix_jobs_claimable", jobs.c.priority.desc(), jobs.c.queue_sequence, postgresql_where=text("state = 'pending'"))
 Index("ix_jobs_expired_lease", jobs.c.lease_expires_at, postgresql_where=text("state = 'processing' and lease_expires_at is not null"))
+Index("ix_jobs_claimed_worker_class", jobs.c.claimed_worker_class)
 
 job_events = Table(
     "job_events", metadata,

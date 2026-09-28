@@ -1,18 +1,27 @@
 'use strict'
 
-const CACHE_NAME = 'hidevideo-shell-v9'
+const CACHE_NAME = 'hidevideo-shell-v26'
 const PUBLIC_ASSETS = Object.freeze([
-  '/css/styles.css?v=3546b13cf090',
-  '/js/app.js?v=a9d5b26d6b04',
+  '/css/styles.css?v=e22ef6d550c1',
+  '/js/app.js?v=b80befbdad81',
+  '/js/hv2-robustness.js?v=e67ff386eb84',
+  '/js/audio-profiles.js?v=a23105ed5ba2',
   '/js/comparison.js?v=72f800521e77',
-  '/js/execution-routing.js?v=9f0474c84aaf',
-  '/js/hv4.js?v=05459e258e74',
+  '/js/execution-routing.js?v=d15ba07e1d77',
+  '/js/process-request.js?v=1cbbeb035e50',
+  '/js/hv4.js?v=3716371942c0',
   '/js/hv5.js?v=b00f6336c981',
-  '/js/metadata-controls.js?v=8b41cbb19bc2',
-  '/js/multipart-upload.js?v=b9604710c46d',
-  '/js/upload.js?v=2d52f4a8138d',
+  '/js/hv6.js?v=d5c1d3e997ef',
+  '/js/hv7.js?v=5991096a708d',
+  '/js/media-result-report.js?v=7e488fdca763',
+  '/js/media-tools.js?v=ff6e4ac6885a',
+  '/js/metadata-controls.js?v=dcfad3875a01',
+  '/js/mode-card-details.js?v=3ddf3cadd6af',
+  '/js/multipart-upload.js?v=c53cf4171cab',
+  '/js/upload-validation.js?v=d100df1048a4',
+  '/js/upload.js?v=d041ce1e87de',
   '/js/visual-noise.js?v=d0a1005eae83',
-  '/js/websocket.js?v=2be410c67a59',
+  '/js/websocket.js?v=6c8427f2ff8d',
 ])
 const PUBLIC_URLS = new Set(PUBLIC_ASSETS.map(path => new URL(path, self.location.origin).href))
 

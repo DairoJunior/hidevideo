@@ -77,6 +77,25 @@ class DependencyContractTests(unittest.TestCase):
         self.assertIn("dependency-audit", jobs)
         self.assertIn("container-build", jobs)
 
+    def test_ci_installs_a_pinned_pytest_dependency(self):
+        dev_manifest = ROOT / "requirements-dev.txt"
+        self.assertTrue(dev_manifest.exists(), "CI needs a dedicated test dependency manifest")
+        active = [
+            line.strip()
+            for line in dev_manifest.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        self.assertIn("-r requirements.txt", active)
+        self.assertTrue(
+            any(re.fullmatch(r"pytest==\d+\.\d+\.\d+", line) for line in active),
+            "pytest must be pinned for reproducible CI",
+        )
+
+        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("python -m pip install -r requirements-dev.txt", workflow)
+
     def test_dependabot_tracks_python_docker_and_actions(self):
         config_path = ROOT / ".github" / "dependabot.yml"
         self.assertTrue(config_path.exists())
