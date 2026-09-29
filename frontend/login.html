@@ -120,6 +120,8 @@
             border-radius: 12px;
             font-size: 13px;
             display: none;
+            overflow-wrap: anywhere;
+            word-break: break-word;
         }
         .hidden { display: none; }
         .hint { font-size: 12px; line-height: 1.5; color: var(--muted); margin-top: 8px; }
@@ -171,6 +173,7 @@
         const submitBtn = document.getElementById('submit-btn');
         const turnstileWidget = document.getElementById('turnstile-widget');
         let turnstileToken = '';
+        let turnstileWidgetId = null;
         let twofaMode = false;
 
         function configureTurnstile() {
@@ -183,11 +186,20 @@
             script.defer = true;
             script.onload = () => {
                 if (!window.turnstile) return;
-                window.turnstile.render(turnstileWidget, {
+                turnstileWidgetId = window.turnstile.render(turnstileWidget, {
                     sitekey: siteKey,
-                    callback: (token) => { turnstileToken = token; },
-                    'expired-callback': () => { turnstileToken = ''; },
-                    'error-callback': () => { turnstileToken = ''; },
+                    callback: (token) => {
+                        turnstileToken = token;
+                        if (twofaMode) submitBtn.disabled = false;
+                    },
+                    'expired-callback': () => {
+                        turnstileToken = '';
+                        if (twofaMode) submitBtn.disabled = true;
+                    },
+                    'error-callback': () => {
+                        turnstileToken = '';
+                        if (twofaMode) submitBtn.disabled = true;
+                    },
                 });
             };
             document.head.appendChild(script);
@@ -231,7 +243,13 @@
                     step2fa.classList.remove('hidden');
                     submitBtn.textContent = 'Verificar';
                     totpInput.focus();
-                    submitBtn.disabled = false;
+                    if (window.turnstile && turnstileWidgetId !== null) {
+                        turnstileToken = '';
+                        submitBtn.disabled = true;
+                        window.turnstile.reset(turnstileWidgetId);
+                    } else {
+                        submitBtn.disabled = false;
+                    }
                     return;
                 }
 

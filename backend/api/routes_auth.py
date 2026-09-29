@@ -13,8 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 import qrcode
 
-from backend.auth import settings, totp
-from backend.auth.turnstile import verify_turnstile_token
+from backend.auth import settings, totp, turnstile
 from backend.auth.dependencies import (
     _extract_token,
     get_current_user,
@@ -95,7 +94,7 @@ def _validate_turnstile(token: Optional[str], remote_ip: str) -> None:
     required = os.environ.get("TURNSTILE_REQUIRED", "0").strip().lower() in {
         "1", "true", "yes",
     }
-    if required and not verify_turnstile_token(token or "", remote_ip or None):
+    if required and not turnstile.verify_turnstile_token(token or "", remote_ip or None):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Não foi possível validar a verificação.",
@@ -142,7 +141,8 @@ async def login(payload: LoginRequest, request: Request, response: Response):
         rate_limiter.record_failure(username, ip)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
     if not user.active:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account disabled")
+        rate_limiter.record_failure(username, ip)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
 
     # Second factor, if enabled for this user.
     if user.totp_enabled and user.totp_secret:

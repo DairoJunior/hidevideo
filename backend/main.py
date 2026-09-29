@@ -139,11 +139,12 @@ _r2_connect_origin = (
 )
 _CSP = (
     "default-src 'self'; "
-    "script-src 'self' 'unsafe-inline'; "
+    "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; "
     "style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: blob:; "
     "media-src 'self' blob:; "
-    f"connect-src 'self'{_r2_connect_origin}; "
+    f"connect-src 'self' https://challenges.cloudflare.com{_r2_connect_origin}; "
+    "frame-src https://challenges.cloudflare.com; "
     "font-src 'self' data:; "
     "object-src 'none'; "
     "base-uri 'self'; "
@@ -239,7 +240,10 @@ if frontend_dir.exists():
         if get_optional_user(request):
             return RedirectResponse(url="/", status_code=302)
         site_key = os.environ.get("TURNSTILE_SITE_KEY", "").strip()
-        if not site_key:
+        turnstile_required = os.environ.get("TURNSTILE_REQUIRED", "0").strip().lower() in {
+            "1", "true", "yes",
+        }
+        if not site_key or not turnstile_required:
             return FileResponse(_login_page)
         page = _login_page.read_text(encoding="utf-8")
         page = page.replace(

@@ -46,3 +46,17 @@ def test_required_turnstile_rejects_missing_token(monkeypatch):
     with pytest.raises(Exception) as exc_info:
         _validate_turnstile(None, "127.0.0.1")
     assert getattr(exc_info.value, "status_code", None) == 403
+
+
+def test_required_turnstile_uses_module_verifier(monkeypatch):
+    from backend.api.routes_auth import _validate_turnstile
+
+    monkeypatch.setenv("TURNSTILE_REQUIRED", "1")
+    monkeypatch.setattr("backend.auth.turnstile.verify_turnstile_token", lambda *args: True)
+    _validate_turnstile("token", "127.0.0.1")
+
+
+def test_turnstile_csp_allows_widget_origins():
+    source = open("backend/main.py", encoding="utf-8").read()
+    assert "https://challenges.cloudflare.com" in source
+    assert "frame-src" in source

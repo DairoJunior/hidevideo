@@ -13,3 +13,12 @@ def test_login_contains_glass_layout_and_turnstile_hook():
 
 def test_login_does_not_contain_admin_navigation():
     assert "/admin" not in LOGIN
+
+
+def test_login_refreshes_single_use_turnstile_for_totp_step():
+    assert "turnstile.reset" in LOGIN
+    assert "turnstileWidgetId" in LOGIN
+
+
+def test_login_error_wraps_long_messages():
+    assert "overflow-wrap: anywhere" in LOGIN
