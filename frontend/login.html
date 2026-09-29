@@ -4,15 +4,16 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Entrar — Hide Video &amp; Image</title>
+    <meta name="turnstile-site-key" content="">
     <style>
         :root {
-            --bg: #0f1117;
-            --card: #1a1d27;
-            --border: #2a2e3a;
-            --text: #e5e7eb;
-            --muted: #9ca3af;
-            --accent: #6366f1;
-            --accent-hover: #4f46e5;
+            --bg: #060815;
+            --card: rgba(19, 24, 45, .62);
+            --border: rgba(164, 180, 255, .22);
+            --text: #f4f7ff;
+            --muted: #aab5d3;
+            --accent: #7c8cff;
+            --accent-hover: #9aa6ff;
             --danger: #ef4444;
         }
         * { box-sizing: border-box; }
@@ -22,45 +23,93 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            background: radial-gradient(1200px 600px at 50% -10%, #1b1f2e, var(--bg));
+            overflow-x: hidden;
+            background:
+                radial-gradient(700px 480px at 12% 12%, rgba(58, 105, 255, .28), transparent 70%),
+                radial-gradient(620px 500px at 88% 82%, rgba(202, 69, 255, .23), transparent 68%),
+                linear-gradient(145deg, #050713 0%, #0b1023 48%, #070914 100%);
             color: var(--text);
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            padding: 24px;
+        }
+        body::before, body::after {
+            content: "";
+            position: fixed;
+            width: 42vw;
+            height: 42vw;
+            min-width: 280px;
+            min-height: 280px;
+            border-radius: 999px;
+            filter: blur(80px);
+            opacity: .34;
+            pointer-events: none;
+        }
+        body::before { background: #3d62ff; top: -22vw; left: -18vw; }
+        body::after { background: #bd4bff; right: -20vw; bottom: -22vw; }
+        .shell {
+            width: 100%;
+            max-width: 430px;
+            position: relative;
         }
         .login-card {
             width: 100%;
-            max-width: 380px;
             background: var(--card);
             border: 1px solid var(--border);
-            border-radius: 16px;
-            padding: 32px;
-            box-shadow: 0 20px 60px rgba(0,0,0,.4);
+            border-radius: 28px;
+            padding: 42px 38px 36px;
+            box-shadow: 0 26px 90px rgba(0,0,0,.48), inset 0 1px rgba(255,255,255,.08);
+            backdrop-filter: blur(26px) saturate(135%);
+            -webkit-backdrop-filter: blur(26px) saturate(135%);
         }
-        h1 { font-size: 20px; margin: 0 0 4px; }
-        .subtitle { color: var(--muted); font-size: 13px; margin: 0 0 24px; }
-        label { display: block; font-size: 13px; margin: 16px 0 6px; color: var(--muted); }
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 30px;
+        }
+        .brand-mark {
+            width: 38px;
+            height: 38px;
+            display: grid;
+            place-items: center;
+            border: 1px solid rgba(180, 192, 255, .45);
+            border-radius: 12px;
+            background: linear-gradient(140deg, rgba(115, 133, 255, .85), rgba(168, 73, 255, .65));
+            font-size: 17px;
+            font-weight: 800;
+            box-shadow: 0 8px 24px rgba(94, 112, 255, .35);
+        }
+        .brand-name { font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: #d9ddff; }
+        h1 { font-size: clamp(28px, 6vw, 36px); letter-spacing: -.04em; margin: 0 0 8px; }
+        .subtitle { color: var(--muted); font-size: 14px; line-height: 1.55; margin: 0 0 30px; }
+        label { display: block; font-size: 12px; margin: 18px 0 8px; color: #cad2ef; letter-spacing: .03em; }
         input {
             width: 100%;
-            padding: 11px 12px;
-            background: #12151d;
-            border: 1px solid var(--border);
-            border-radius: 8px;
+            padding: 14px 15px;
+            background: rgba(4, 8, 23, .42);
+            border: 1px solid rgba(187, 198, 255, .24);
+            border-radius: 13px;
             color: var(--text);
-            font-size: 14px;
+            font-size: 15px;
+            transition: border-color .2s, box-shadow .2s, background .2s;
         }
-        input:focus { outline: none; border-color: var(--accent); }
+        input::placeholder { color: #7f8bad; }
+        input:focus { outline: none; border-color: var(--accent); background: rgba(6, 11, 32, .62); box-shadow: 0 0 0 4px rgba(124, 140, 255, .13); }
         button {
             width: 100%;
-            margin-top: 24px;
-            padding: 12px;
-            background: var(--accent);
+            margin-top: 28px;
+            padding: 14px;
+            background: linear-gradient(110deg, #7082ff, #a56bff);
             color: #fff;
             border: none;
-            border-radius: 8px;
+            border-radius: 13px;
             font-size: 15px;
             font-weight: 600;
             cursor: pointer;
+            box-shadow: 0 12px 26px rgba(103, 105, 255, .28);
+            transition: transform .2s, filter .2s;
         }
-        button:hover:not(:disabled) { background: var(--accent-hover); }
+        button:hover:not(:disabled) { filter: brightness(1.12); transform: translateY(-1px); }
         button:disabled { opacity: .6; cursor: not-allowed; }
         .error {
             margin-top: 16px;
@@ -68,26 +117,38 @@
             background: rgba(239,68,68,.12);
             border: 1px solid rgba(239,68,68,.4);
             color: #fca5a5;
-            border-radius: 8px;
+            border-radius: 12px;
             font-size: 13px;
             display: none;
         }
         .hidden { display: none; }
-        .hint { font-size: 12px; color: var(--muted); margin-top: 8px; }
+        .hint { font-size: 12px; line-height: 1.5; color: var(--muted); margin-top: 8px; }
+        .turnstile-slot { min-height: 0; margin-top: 18px; }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+        }
+        @media (max-width: 460px) {
+            body { padding: 14px; }
+            .login-card { padding: 32px 24px 28px; border-radius: 22px; }
+        }
     </style>
 </head>
 <body>
-    <form class="login-card" id="login-form" autocomplete="off">
-        <h1>Hide Video &amp; Image</h1>
+    <main class="shell">
+      <form class="login-card" id="login-form" autocomplete="off">
+        <div class="brand"><span class="brand-mark" aria-hidden="true">H</span><span class="brand-name">Hide Video &amp; Image</span></div>
+        <h1>Bem-vindo de volta</h1>
         <p class="subtitle">Acesse sua conta para continuar</p>
 
         <div id="step-credentials">
-            <label for="username">Usuário</label>
-            <input id="username" name="username" type="text" autocomplete="username" required>
+            <label for="username">E-mail ou usuário</label>
+            <input id="username" name="username" type="text" autocomplete="username" required placeholder="voce@exemplo.com">
 
             <label for="password">Senha</label>
-            <input id="password" name="password" type="password" autocomplete="current-password" required>
+            <input id="password" name="password" type="password" autocomplete="current-password" required placeholder="Sua senha">
         </div>
+
+        <div id="turnstile-widget" class="turnstile-slot" data-cf-turnstile data-sitekey="" aria-label="Verificação de segurança"></div>
 
         <div id="step-2fa" class="hidden">
             <label for="totp">Código de verificação (2FA)</label>
@@ -99,7 +160,8 @@
         <div class="error" id="error"></div>
 
         <button type="submit" id="submit-btn">Entrar</button>
-    </form>
+      </form>
+    </main>
 
     <script>
         const form = document.getElementById('login-form');
@@ -107,7 +169,30 @@
         const step2fa = document.getElementById('step-2fa');
         const totpInput = document.getElementById('totp');
         const submitBtn = document.getElementById('submit-btn');
+        const turnstileWidget = document.getElementById('turnstile-widget');
+        let turnstileToken = '';
         let twofaMode = false;
+
+        function configureTurnstile() {
+            const siteKey = document.querySelector('meta[name="turnstile-site-key"]')?.content?.trim();
+            if (!siteKey || !turnstileWidget) return;
+            turnstileWidget.dataset.sitekey = siteKey;
+            const script = document.createElement('script');
+            script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+            script.async = true;
+            script.defer = true;
+            script.onload = () => {
+                if (!window.turnstile) return;
+                window.turnstile.render(turnstileWidget, {
+                    sitekey: siteKey,
+                    callback: (token) => { turnstileToken = token; },
+                    'expired-callback': () => { turnstileToken = ''; },
+                    'error-callback': () => { turnstileToken = ''; },
+                });
+            };
+            document.head.appendChild(script);
+        }
+        configureTurnstile();
 
         function showError(msg) {
             errorBox.textContent = msg;
@@ -126,6 +211,7 @@
                 username: document.getElementById('username').value.trim(),
                 password: document.getElementById('password').value,
             };
+            if (turnstileToken) body.turnstile_token = turnstileToken;
             if (twofaMode) {
                 body.totp_code = totpInput.value.trim();
             }
