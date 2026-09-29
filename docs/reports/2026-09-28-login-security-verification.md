@@ -2,10 +2,10 @@
 
 ## Resultado
 
-- Suíte completa: `474 passed, 5 warnings`.
+- Suíte completa: `478 passed, 5 warnings`.
 - Testes direcionados de autenticação/admin: `9 passed`.
-- Testes Turnstile: `4 passed`.
-- Testes da tela de login: `2 passed`.
+- Testes Turnstile: `6 passed`.
+- Testes da tela de login: `4 passed`.
 
 ## Limites HTTP observados
 
@@ -26,3 +26,10 @@
 ## Observações
 
 Os cinco avisos são avisos de compatibilidade do runtime (LibreSSL/urllib3 e APIs de ciclo de vida do FastAPI); não houve falha de teste.
+
+## Revisão final
+
+- CSP atualizado para permitir somente os endpoints necessários do Turnstile.
+- O segundo passo TOTP renova o token Turnstile de uso único antes de enviar o código.
+- Contas desativadas usam a mesma resposta genérica de credenciais inválidas.
+- Mensagens longas de erro quebram em telas estreitas.
