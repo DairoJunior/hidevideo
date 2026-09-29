@@ -1,6 +1,7 @@
 """FastAPI application entry point."""
 
 import asyncio
+import html
 import logging
 import os
 from urllib.parse import urlsplit
@@ -237,7 +238,16 @@ if frontend_dir.exists():
         # Already-authenticated users skip the login screen.
         if get_optional_user(request):
             return RedirectResponse(url="/", status_code=302)
-        return FileResponse(_login_page)
+        site_key = os.environ.get("TURNSTILE_SITE_KEY", "").strip()
+        if not site_key:
+            return FileResponse(_login_page)
+        page = _login_page.read_text(encoding="utf-8")
+        page = page.replace(
+            '<meta name="turnstile-site-key" content="">',
+            f'<meta name="turnstile-site-key" content="{html.escape(site_key, quote=True)}">',
+            1,
+        )
+        return HTMLResponse(page)
 
     @app.get("/", include_in_schema=False)
     @app.get("/index.html", include_in_schema=False)
