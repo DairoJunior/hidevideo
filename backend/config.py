@@ -59,6 +59,12 @@ MULTIPART_MAX_CONCURRENT_VALIDATIONS = int(
 DIRECT_R2_UPLOAD_ENABLED = os.environ.get("HIDEVIDEO_DIRECT_R2_UPLOAD", "0") == "1"
 DESKTOP_PAIRING_ENABLED = os.environ.get("HIDEVIDEO_DESKTOP_PAIRING", "0") == "1"
 
+# Optional production anti-bot verification. The secret is read by the auth
+# adapter at request time and is never exposed to frontend code or logs.
+TURNSTILE_SITE_KEY = os.environ.get("TURNSTILE_SITE_KEY", "").strip()
+TURNSTILE_SECRET_KEY = os.environ.get("TURNSTILE_SECRET_KEY", "").strip()
+TURNSTILE_REQUIRED = os.environ.get("TURNSTILE_REQUIRED", "0") == "1"
+
 # Storage limits (defense against storage-exhaustion DoS). Override via env.
 # Total bytes allowed across uploads + jobs before new uploads are rejected.
 MAX_TOTAL_STORAGE_MB = int(os.environ.get("ADVERSARIAL_VIDEO_MAX_STORAGE_MB", "5000"))

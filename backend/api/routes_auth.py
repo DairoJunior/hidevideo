@@ -4,6 +4,7 @@
 import base64
 import io
 import logging
+import os
 import uuid
 from datetime import datetime, timezone
 from typing import List, Optional
@@ -13,6 +14,7 @@ from pydantic import BaseModel, Field
 import qrcode
 
 from backend.auth import settings, totp
+from backend.auth.turnstile import verify_turnstile_token
 from backend.auth.dependencies import (
     _extract_token,
     get_current_user,
@@ -45,6 +47,7 @@ class LoginRequest(BaseModel):
     username: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=1, max_length=256)
     totp_code: Optional[str] = Field(default=None, max_length=8)
+    turnstile_token: Optional[str] = Field(default=None, max_length=4096)
 
 
 class CreateUserRequest(BaseModel):
@@ -86,6 +89,19 @@ def _client_ip(request: Request) -> str:
     return ""
 
 
+def _validate_turnstile(token: Optional[str], remote_ip: str) -> None:
+    """Enforce Turnstile only when production configuration enables it."""
+
+    required = os.environ.get("TURNSTILE_REQUIRED", "0").strip().lower() in {
+        "1", "true", "yes",
+    }
+    if required and not verify_turnstile_token(token or "", remote_ip or None):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Não foi possível validar a verificação.",
+        )
+
+
 def _set_session_cookie(response: Response, token: str) -> None:
     response.set_cookie(
         key=settings.COOKIE_NAME,
@@ -103,6 +119,8 @@ def _set_session_cookie(response: Response, token: str) -> None:
 async def login(payload: LoginRequest, request: Request, response: Response):
     ip = _client_ip(request)
     username = payload.username.strip()
+
+    _validate_turnstile(payload.turnstile_token, ip)
 
     remaining = rate_limiter.is_locked(username, ip)
     if remaining > 0:
