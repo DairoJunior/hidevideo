@@ -54,6 +54,32 @@ class FrontendReleaseVerifierTests(unittest.TestCase):
         self.assertNotEqual(completed.returncode, 0)
         self.assertIn("botão de processamento ausente", completed.stdout + completed.stderr)
 
+    def test_hv2_release_without_variation_controls_is_rejected(self):
+        temp, root = self._fixture()
+        self.addCleanup(temp.cleanup)
+        html_path = root / "frontend/index.html"
+        html = html_path.read_text(encoding="utf-8")
+        html_path.write_text(html.replace('id="hv2-variation-catalog"', 'id="missing-variation-catalog"'), encoding="utf-8")
+
+        completed = run_verifier(root)
+
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("controle HV2 ausente", completed.stdout + completed.stderr)
+
+    def test_hv2_state_module_must_load_before_app(self):
+        temp, root = self._fixture()
+        self.addCleanup(temp.cleanup)
+        html_path = root / "frontend/index.html"
+        html = html_path.read_text(encoding="utf-8")
+        variation_tag = next(line for line in html.splitlines() if "/js/hv2-variations.js" in line)
+        html = html.replace(variation_tag + "\n", "").replace("</body>", variation_tag + "\n</body>")
+        html_path.write_text(html, encoding="utf-8")
+
+        completed = run_verifier(root)
+
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("deve carregar antes de app.js", completed.stdout + completed.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

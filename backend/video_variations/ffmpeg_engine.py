@@ -120,8 +120,12 @@ _VIDEO_ONLY_SLOW_PROFILES = {"warm_crop", "vibrant_boost", "cinza_suave", "sepia
 
 
 def build_edit_command(profile_id: str, source: Path, destination: Path, probe: MediaProbe, seed: int) -> list:
+    # The manifest intentionally uses 63-bit seeds. FFmpeg's noise filter
+    # accepts a signed 32-bit seed only, so keep determinism while crossing
+    # that narrower command-line boundary.
+    ffmpeg_seed = int(seed) % 2_147_483_647
     try:
-        video_graph = GRAPH_BUILDERS[profile_id](probe, seed)
+        video_graph = GRAPH_BUILDERS[profile_id](probe, ffmpeg_seed)
     except KeyError as exc:
         raise VariationRenderError("unknown_variation_profile", profile_id) from exc
 

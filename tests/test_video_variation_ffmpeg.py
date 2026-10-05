@@ -49,3 +49,14 @@ def test_slow_video_profiles_keep_the_original_audio_timeline():
     assert "atempo" not in joined
     assert "-c:a copy" in joined
     assert "-shortest" not in joined
+
+
+def test_manifest_seed_is_normalized_to_ffmpeg_noise_range():
+    manifest_seed = 6_831_454_145_019_129_197
+    command = build_edit_command(
+        "gelo", Path("in.mp4"), Path("out.mp4"), PROBE_WITH_AUDIO, manifest_seed,
+    )
+    joined = " ".join(command)
+
+    assert f"all_seed={manifest_seed % 2_147_483_647}" in joined
+    assert f"all_seed={manifest_seed}" not in joined
