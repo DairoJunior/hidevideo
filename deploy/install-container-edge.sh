@@ -25,9 +25,9 @@ if [[ ! -s ${web_env} ]]; then
     printf 'AUTH_SECRET_KEY=%s\n' "${auth_secret}"
     printf '%s\n' \
       'AUTH_COOKIE_SECURE=1' \
-      'ADVERSARIAL_VIDEO_ALLOWED_ORIGINS=https://hidevideo.pro,https://www.hidevideo.pro' \
-      'ADVERSARIAL_VIDEO_ALLOWED_HOSTS=hidevideo.pro,www.hidevideo.pro,127.0.0.1,localhost' \
-      'PUBLIC_BASE_URL=https://hidevideo.pro' \
+      'ADVERSARIAL_VIDEO_ALLOWED_ORIGINS=https://app.hidevideo.win,https://hidevideo.pro,https://www.hidevideo.pro' \
+      'ADVERSARIAL_VIDEO_ALLOWED_HOSTS=app.hidevideo.win,hidevideo.pro,www.hidevideo.pro,127.0.0.1,localhost' \
+      'PUBLIC_BASE_URL=https://app.hidevideo.win' \
       'HIDEVIDEO_DIRECT_R2_UPLOAD=1' \
       'HIDEVIDEO_DESKTOP_PAIRING=1' \
       'HIDEVIDEO_DISTRIBUTED_WORKERS=1' \

@@ -1,6 +1,7 @@
 [
   {
     "AllowedOrigins": [
+      "https://app.hidevideo.win",
       "https://hidevideo.pro",
       "https://www.hidevideo.pro"
     ],

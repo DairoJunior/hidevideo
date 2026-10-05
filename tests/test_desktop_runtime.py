@@ -8,6 +8,40 @@ from unittest.mock import patch
 
 
 class DesktopRuntimeTests(unittest.TestCase):
+    def test_desktop_defaults_to_the_official_win_domain(self):
+        from desktop.launcher import authenticate_desktop
+
+        class Paths:
+            data_root = Path("/private/tmp/hidevideo-domain-test")
+
+        observed = {}
+
+        class Client:
+            def __init__(self, base_url, credential_store):
+                observed["base_url"] = base_url
+                self.access_token = None
+
+            def refresh(self):
+                return None
+
+            def current_user(self):
+                return {
+                    "id": "22222222-2222-2222-2222-222222222222",
+                    "username": "owner@example.com",
+                    "role": "user",
+                    "active": True,
+                    "allowed_modules": ["hide_video_2"],
+                }
+
+        with patch.dict(os.environ, {}, clear=True):
+            authenticate_desktop(
+                Paths(),
+                client_factory=Client,
+                store_factory=lambda **_kwargs: object(),
+            )
+
+        self.assertEqual(observed["base_url"], "https://app.hidevideo.win")
+
     def test_authenticate_desktop_refreshes_or_logs_in_and_exports_only_public_user(self):
         from desktop.launcher import authenticate_desktop
 

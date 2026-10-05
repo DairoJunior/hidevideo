@@ -67,7 +67,7 @@ _allowed_hosts = [
     host.strip()
     for host in os.environ.get(
         "ADVERSARIAL_VIDEO_ALLOWED_HOSTS",
-        "hidevideo.pro,www.hidevideo.pro,127.0.0.1,localhost",
+        "app.hidevideo.win,hidevideo.pro,www.hidevideo.pro,127.0.0.1,localhost",
     ).split(",")
     if host.strip()
 ]
