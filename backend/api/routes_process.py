@@ -563,6 +563,7 @@ async def start_processing(
 
     # Create job config
     config = build_job_config(request)
+    config["_source_filename"] = video_meta.get("filename") or "video.mp4"
     if request.hide_mode == "media_tools":
         config["media_kind"] = media_kind
     apply_execution_decision(config, decision)

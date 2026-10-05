@@ -115,7 +115,9 @@ class WorkerRunner:
                 self.store.download_file(upload["object_key"], source)
                 if not self.jobs.renew_lease(job.job_id, self.worker_id, self.lease_seconds):
                     raise LeaseLost(job.job_id)
-                job.workspace_root = workspace
+                # Job.job_dir appends job_id, so anchor it at the workspace's
+                # parent to make the active workspace itself the job directory.
+                job.workspace_root = workspace.parent
                 with _heartbeat(
                     self.jobs, job.job_id, self.worker_id,
                     self.lease_seconds, self.heartbeat_seconds,

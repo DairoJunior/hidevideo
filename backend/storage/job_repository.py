@@ -412,4 +412,7 @@ class PostgresJobRepository:
             session.execute(update(job_results).where(
                 job_results.c.job_id == uuid.UUID(job_id)
             ).values(artifact_state="expired"))
+            session.execute(update(job_artifacts).where(
+                job_artifacts.c.job_id == uuid.UUID(job_id)
+            ).values(state="expired"))
             return result.rowcount == 1
