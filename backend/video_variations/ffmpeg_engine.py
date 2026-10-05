@@ -1,0 +1,197 @@
+"""FFmpeg-backed visual edit intermediates for HV2 variations."""
+
+from dataclasses import dataclass
+import json
+from pathlib import Path
+import subprocess
+
+from backend.core.ffmpeg_path import get_ffmpeg, get_ffprobe
+
+
+@dataclass(frozen=True)
+class MediaProbe:
+    width: int
+    height: int
+    fps: float
+    duration: float
+    has_audio: bool
+
+
+class VariationRenderError(RuntimeError):
+    """Stable public failure code plus diagnostics reserved for administrators."""
+
+    def __init__(self, code: str, admin_detail: str = ""):
+        super().__init__(code)
+        self.code = code
+        self.admin_detail = admin_detail
+
+
+def _even(graph: str) -> str:
+    return f"{graph},scale=trunc(iw/2)*2:trunc(ih/2)*2"
+
+
+def _sutil_clean_graph(probe: MediaProbe, seed: int) -> str:
+    return _even("hflip,pad=iw+6:ih+6:3:3:black,eq=brightness=0.10:saturation=0.95,unsharp=5:5:0.5:5:5:0.0,gblur=sigma=0.4,setpts=PTS/1.1")
+
+
+def _warm_crop_graph(probe: MediaProbe, seed: int) -> str:
+    return _even("crop=iw*0.97:ih*0.97,scale=iw/0.97:ih/0.97,colorbalance=rs=.08:gs=.03:bs=-.05,eq=contrast=1.08:saturation=1.12,vignette=PI/4,setpts=PTS/0.9")
+
+
+def _cool_cinematic_graph(probe: MediaProbe, seed: int) -> str:
+    return _even(f"crop=iw*0.98:ih*0.98,scale=iw/0.98:ih/0.98,colorbalance=rs=-.05:bs=.08,noise=alls=8:allf=t+u:all_seed={seed},eq=contrast=1.10,pad=iw:ih+60:0:30:black,setpts=PTS/1.1")
+
+
+def _vibrant_boost_graph(probe: MediaProbe, seed: int) -> str:
+    return _even("eq=saturation=1.20:brightness=0.05,curves=all='0/0.04 1/1',unsharp=5:5:0.8:5:5:0.0,rotate=0.5*PI/180:fillcolor=black,setpts=PTS/0.9")
+
+
+def _muted_fade_graph(probe: MediaProbe, seed: int) -> str:
+    fade_out = max(0.0, probe.duration - 0.5)
+    return _even(f"eq=saturation=0.85,fade=t=in:st=0:d=0.5,fade=t=out:st={fade_out:.3f}:d=0.5,scale=iw*0.97:ih*0.97,pad=iw/0.97:ih/0.97:(ow-iw)/2:(oh-ih)/2:black,gblur=sigma=0.35,setpts=PTS/1.1")
+
+
+def _zoom_quente_graph(probe: MediaProbe, seed: int) -> str:
+    return _even("crop=iw*0.97:ih*0.97,scale=iw/0.97:ih/0.97,colorbalance=rs=.12:gs=.06:bs=-.08,curves=all='0/0.04 1/1',unsharp=3:3:0.4,setpts=PTS/1.1")
+
+
+def _cinza_suave_graph(probe: MediaProbe, seed: int) -> str:
+    return _even(f"eq=saturation=0.75:contrast=1.15,vignette=PI/3,noise=alls=18:allf=t+u:all_seed={seed},pad=iw+8:ih+8:4:4:white,setpts=PTS/0.9")
+
+
+def _reframe_lateral_graph(probe: MediaProbe, seed: int) -> str:
+    return _even("split=2[base][front];[base]gblur=sigma=14[soft];[soft][front]overlay=x=main_w*0.04:y=0,eq=saturation=1.08:brightness=0.02,setpts=PTS/1.1")
+
+
+def _sepia_leve_graph(probe: MediaProbe, seed: int) -> str:
+    return _even("hue=h=10:s=0.8,eq=saturation=0.90:brightness=0.08,colorbalance=rs=.10:gs=.05:bs=-.08,pad=iw+6:ih+6:3:3:0xC9A84C,fade=t=in:st=0:d=0.3,setpts=PTS/0.9")
+
+
+def _neon_pop_graph(probe: MediaProbe, seed: int) -> str:
+    return _even("eq=saturation=1.35:contrast=1.12:brightness=-0.05,curves=all='0/0 0.7/0.85 1/1',unsharp=5:5:1.0,setpts=PTS/1.1")
+
+
+def _foco_central_graph(probe: MediaProbe, seed: int) -> str:
+    return _even("crop=iw*0.98:ih*0.98,scale=iw/0.98:ih/0.98,gblur=sigma=0.45,eq=brightness=0.05:saturation=0.92,curves=all='0/0 0.25/0.15 1/1',setpts=PTS/0.9")
+
+
+def _gelo_graph(probe: MediaProbe, seed: int) -> str:
+    return _even(f"hue=h=-15:s=0.85,eq=brightness=0.12:contrast=0.95,noise=alls=6:allf=t+u:all_seed={seed},vignette=PI/5,setpts=PTS/1.1")
+
+
+def _dark_moody_graph(probe: MediaProbe, seed: int) -> str:
+    return _even("eq=brightness=-0.15:contrast=1.18:saturation=1.08,curves=all='0/0 0.35/0.18 1/0.92',vignette=PI/2.5,setpts=PTS/0.9")
+
+
+def _retro_vhs_graph(probe: MediaProbe, seed: int) -> str:
+    return _even(f"hue=h=5:s=1.20,eq=brightness=0.05,noise=alls=28:allf=t+u:all_seed={seed},pad=iw+16:ih+16:8:8:black,setpts=PTS/1.1")
+
+
+def _limpo_pro_graph(probe: MediaProbe, seed: int) -> str:
+    return _even("crop=iw*0.985:ih*0.985,scale=iw/0.985:ih/0.985,hqdn3d=1.5:1.5:6:6,unsharp=5:5:1.2:5:5:0.0,eq=brightness=0.03:contrast=1.05,setpts=PTS/1.1")
+
+
+def _blur_entrada_graph(probe: MediaProbe, seed: int) -> str:
+    intro_sigma = 32 if probe.height >= probe.width else 24
+    return _even(f"gblur=sigma=8,gblur=sigma={intro_sigma}:enable='lte(t,5)',eq=contrast=1.02")
+
+
+GRAPH_BUILDERS = {
+    "sutil_clean": _sutil_clean_graph,
+    "warm_crop": _warm_crop_graph,
+    "cool_cinematic": _cool_cinematic_graph,
+    "vibrant_boost": _vibrant_boost_graph,
+    "muted_fade": _muted_fade_graph,
+    "zoom_quente": _zoom_quente_graph,
+    "cinza_suave": _cinza_suave_graph,
+    "reframe_lateral": _reframe_lateral_graph,
+    "sepia_leve": _sepia_leve_graph,
+    "neon_pop": _neon_pop_graph,
+    "foco_central": _foco_central_graph,
+    "gelo": _gelo_graph,
+    "dark_moody": _dark_moody_graph,
+    "retro_vhs": _retro_vhs_graph,
+    "limpo_pro": _limpo_pro_graph,
+    "blur_entrada": _blur_entrada_graph,
+}
+
+_TEMPO_PROFILES = {"sutil_clean", "cool_cinematic", "muted_fade", "zoom_quente", "reframe_lateral", "neon_pop", "gelo", "retro_vhs", "limpo_pro"}
+_VIDEO_ONLY_SLOW_PROFILES = {"warm_crop", "vibrant_boost", "cinza_suave", "sepia_leve", "foco_central", "dark_moody"}
+
+
+def build_edit_command(profile_id: str, source: Path, destination: Path, probe: MediaProbe, seed: int) -> list:
+    try:
+        video_graph = GRAPH_BUILDERS[profile_id](probe, seed)
+    except KeyError as exc:
+        raise VariationRenderError("unknown_variation_profile", profile_id) from exc
+
+    graph = f"[0:v]{video_graph}[v]"
+    audio_map = []
+    if probe.has_audio and profile_id in _TEMPO_PROFILES:
+        graph += ";[0:a]atempo=1.1[a]"
+        audio_map = ["-map", "[a]", "-c:a", "aac", "-b:a", "192k"]
+    elif probe.has_audio and profile_id in _VIDEO_ONLY_SLOW_PROFILES:
+        audio_map = ["-map", "0:a:0", "-c:a", "copy"]
+    elif probe.has_audio:
+        audio_map = ["-map", "0:a:0", "-c:a", "aac", "-b:a", "192k"]
+
+    return [
+        get_ffmpeg(), "-v", "error", "-i", str(source),
+        "-filter_complex", graph, "-map", "[v]", *audio_map,
+        "-c:v", "libx264", "-preset", "slow", "-crf", "18",
+        "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-y",
+        str(destination),
+    ]
+
+
+def probe_media(path: Path) -> MediaProbe:
+    ffprobe = get_ffprobe()
+    if not ffprobe:
+        raise VariationRenderError("media_probe_unavailable", "ffprobe was not found")
+    command = [
+        ffprobe, "-v", "error", "-show_streams", "-show_format",
+        "-of", "json", str(path),
+    ]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=30, shell=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise VariationRenderError("media_probe_failed", str(exc)) from exc
+    if result.returncode != 0:
+        raise VariationRenderError("media_probe_failed", result.stderr[-2000:])
+    try:
+        payload = json.loads(result.stdout)
+        video = next(stream for stream in payload["streams"] if stream.get("codec_type") == "video")
+        rate = video.get("avg_frame_rate") or video.get("r_frame_rate") or "0/1"
+        numerator, denominator = rate.split("/", 1)
+        fps = float(numerator) / float(denominator or 1)
+        duration = float(video.get("duration") or payload.get("format", {}).get("duration") or 0)
+        has_audio = any(stream.get("codec_type") == "audio" for stream in payload["streams"])
+        return MediaProbe(int(video["width"]), int(video["height"]), fps, duration, has_audio)
+    except (KeyError, StopIteration, TypeError, ValueError, ZeroDivisionError) as exc:
+        raise VariationRenderError("media_probe_failed", "invalid ffprobe response") from exc
+
+
+def render_edit_intermediate(profile_id: str, source: Path, destination: Path, seed: int, timeout_seconds: int) -> dict:
+    probe = probe_media(source)
+    command = build_edit_command(profile_id, source, destination, probe, seed)
+    timeout = min(max(30, int(probe.duration * 10 + 30)), timeout_seconds)
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, shell=False)
+    except subprocess.TimeoutExpired as exc:
+        raise VariationRenderError("variation_render_timeout", str(exc)) from exc
+    except OSError as exc:
+        raise VariationRenderError("variation_render_failed", str(exc)) from exc
+    if result.returncode != 0:
+        raise VariationRenderError("variation_render_failed", result.stderr[-4000:])
+    if not destination.is_file() or destination.stat().st_size <= 0:
+        raise VariationRenderError("variation_output_missing", result.stderr[-2000:])
+
+    output_probe = probe_media(destination)
+    if output_probe.width % 2 or output_probe.height % 2 or output_probe.duration <= 0:
+        raise VariationRenderError("variation_output_invalid", repr(output_probe))
+    return {
+        "output_path": str(destination),
+        "byte_size": destination.stat().st_size,
+        "probe": output_probe,
+        "command_summary": f"profile={profile_id}; audio={probe.has_audio}; duration={probe.duration:.3f}s",
+    }
