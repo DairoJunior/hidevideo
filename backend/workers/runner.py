@@ -105,6 +105,29 @@ class WorkerRunner:
             )
         if job is None:
             return False
+        return self._process_claimed_job(job)
+
+    def run_job(self, job_id: str) -> bool:
+        """Claim and process exactly one requested job.
+
+        Serverless invocations carry a job id so a delayed or duplicated
+        request cannot accidentally consume a different user's queued job.
+        The repository performs the atomic pending-state claim.
+        """
+        if self.readiness is not None and not self.readiness.ready:
+            return False
+        job = self.jobs.claim_job(
+            job_id,
+            self.worker_id,
+            self.lease_seconds,
+            allowed_modules=self.allowed_modules,
+            worker_class=self.worker_class,
+        )
+        if job is None:
+            return False
+        return self._process_claimed_job(job)
+
+    def _process_claimed_job(self, job) -> bool:
         try:
             with job_workspace(self.workspace_root, job.job_id) as workspace:
                 upload = self.uploads.get(job.video_id)

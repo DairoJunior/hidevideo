@@ -209,6 +209,47 @@ class PostgresJobRepository:
             record["result_payload"] = None
             return self._load(record)
 
+    def claim_job(
+        self, job_id: str, worker_id: str, lease_seconds: int,
+        allowed_modules=None, worker_class=None,
+    ):
+        """Atomically claim one specific pending job for a worker invocation."""
+        if not worker_id.strip() or lease_seconds <= 0:
+            raise ValueError("worker_id and a positive lease_seconds are required")
+        try:
+            job_uuid = uuid.UUID(str(job_id))
+        except (TypeError, ValueError):
+            return None
+        now = datetime.now(timezone.utc)
+        with self.database.get_session() as session:
+            query = select(jobs).where(
+                jobs.c.id == job_uuid,
+                jobs.c.state == "pending",
+                jobs.c.attempt_count < jobs.c.max_attempts,
+            )
+            if allowed_modules is not None:
+                allowed = tuple(dict.fromkeys(str(module) for module in allowed_modules))
+                query = query.where(jobs.c.module_id.in_(allowed) if allowed else False)
+            candidate = session.execute(
+                query.with_for_update(skip_locked=True)
+            ).mappings().first()
+            if candidate is None:
+                return None
+            row = session.execute(
+                update(jobs).where(
+                    jobs.c.id == job_uuid,
+                    jobs.c.state == "pending",
+                ).values(
+                    state="processing", worker_id=worker_id,
+                    claimed_worker_class=worker_class,
+                    lease_expires_at=now + timedelta(seconds=lease_seconds),
+                    started_at=func.coalesce(jobs.c.started_at, now), updated_at=now,
+                ).returning(jobs)
+            ).mappings().one()
+            record = dict(row)
+            record["result_payload"] = None
+            return self._load(record)
+
     def renew_lease(self, job_id: str, worker_id: str, lease_seconds: int) -> bool:
         if lease_seconds <= 0:
             raise ValueError("lease_seconds must be positive")
