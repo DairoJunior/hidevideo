@@ -2,9 +2,10 @@
 
 import asyncio
 import logging
+import secrets
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -17,6 +18,7 @@ from backend.api.routes_runtime import is_desktop_runtime, resolve_execution_rou
 from backend.storage.job_repository import JobQueueFull
 from backend.storage.file_store import file_store
 from backend.core.metadata_profiles import normalize_metadata_mode
+from backend.video_variations.catalog import CATALOG_BY_ID
 
 logger = logging.getLogger(__name__)
 
@@ -201,6 +203,9 @@ class ProcessRequest(BaseModel):
     face_makeup_attack: bool = Field(default=False)
     # Hide Video 2 (LSB steganography) settings
     hv2_robustness: str = Field(default="classic", pattern="^(classic|lsb_dct|dct_qim_ecc)$")
+    hv2_variation_mode: Literal["none", "manual", "automatic"] = "none"
+    hv2_variation_template_ids: List[str] = Field(default_factory=list)
+    hv2_variation_count: int = Field(default=0, ge=0, le=5)
 
     @model_validator(mode="after")
     def validate_hv2_profile_module(self):
@@ -304,6 +309,13 @@ class ProcessRequest(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
+    def reject_client_variation_seed(cls, value):
+        if isinstance(value, dict) and "_hv2_variation_seed" in value:
+            raise ValueError("_hv2_variation_seed is server-owned")
+        return value
+
+    @model_validator(mode="before")
+    @classmethod
     def reject_unknown_hv5_fields(cls, value):
         """Keep legacy payload compatibility while making HV5 fail closed."""
         if isinstance(value, dict) and value.get("hide_mode") == "hide_video_5":
@@ -338,6 +350,31 @@ class ProcessRequest(BaseModel):
             if disallowed:
                 raise ValueError("fields are not allowed for media_tools")
         return value
+
+    @model_validator(mode="after")
+    def validate_hv2_variations(self):
+        mode = self.hv2_variation_mode
+        template_ids = self.hv2_variation_template_ids
+        count = self.hv2_variation_count
+
+        if mode == "none":
+            if template_ids or count != 0:
+                raise ValueError("disabled HV2 variations cannot include selections")
+        elif mode == "manual":
+            if count != 0:
+                raise ValueError("manual HV2 variations cannot include a count")
+            if not 1 <= len(template_ids) <= 5:
+                raise ValueError("manual HV2 variations require one to five profiles")
+            if len(set(template_ids)) != len(template_ids):
+                raise ValueError("manual HV2 variation profiles must be unique")
+            if any(template_id not in CATALOG_BY_ID for template_id in template_ids):
+                raise ValueError("unknown HV2 variation profile")
+        elif template_ids or not 1 <= count <= 5:
+            raise ValueError("automatic HV2 variations require a count from one to five")
+
+        if mode != "none" and self.hide_mode != "hide_video_2":
+            raise ValueError("video variations are available only in HV2")
+        return self
 
     @model_validator(mode="after")
     def validate_hv5_compression_range(self):
@@ -434,6 +471,8 @@ def apply_execution_decision(config, decision):
 def build_job_config(request: ProcessRequest) -> dict:
     """Persist narrow public contracts for modern modules."""
     config = request.model_dump()
+    if request.hv2_variation_mode != "none":
+        config["_hv2_variation_seed"] = secrets.randbits(63)
     if request.hide_mode == "hide_video_5":
         config = {
             key: config[key]
