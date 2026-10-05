@@ -34,6 +34,9 @@ router = APIRouter()
 
 _UPLOAD_CHUNK_SIZE = 1024 * 1024
 _RESUMABLE_CHUNK_SIZE = 8 * 1024 * 1024
+# Compression is CPU/disk intensive; serialize FFmpeg jobs so concurrent
+# requests do not exhaust resources or make the browser lose the connection.
+_compress_semaphore = asyncio.Semaphore(1)
 
 
 class StartUploadRequest(BaseModel):
@@ -339,9 +342,10 @@ async def compress_video(video_id: str, user: User = Depends(get_current_user)):
         # FFmpeg is CPU/disk bound and must not run on the event-loop thread.
         # Keeping the route responsive prevents concurrent uploads from turning
         # into browser-level ``Failed to fetch`` errors while compression runs.
-        result = await asyncio.to_thread(
-            subprocess.run, cmd, capture_output=True, text=True, timeout=600
-        )
+        async with _compress_semaphore:
+            result = await asyncio.to_thread(
+                subprocess.run, cmd, capture_output=True, text=True, timeout=600
+            )
     except subprocess.TimeoutExpired:
         out_path.unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail="Timeout ao compactar o video")

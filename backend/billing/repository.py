@@ -1,6 +1,7 @@
 """PostgreSQL statements for serialized, idempotent quota accounting."""
 
 import uuid
+from typing import Optional
 
 from sqlalchemy import update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -8,7 +9,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from backend.persistence.models import usage_ledger, usage_periods
 
 
-def increment_period_statement(period_id: str, media_kind: str, limit: int | None):
+def increment_period_statement(period_id: str, media_kind: str, limit: Optional[int]):
     if media_kind not in {"video", "image"}:
         raise ValueError("Unsupported billable media kind")
     if limit is not None and limit < 0:

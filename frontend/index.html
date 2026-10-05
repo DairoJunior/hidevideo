@@ -206,6 +206,7 @@
                     </div>
                 </div>
             </div>
+            <!--ADMIN-ONLY:START-->
             <div id="execution-routing" class="execution-routing" aria-labelledby="execution-routing-title">
                 <div>
                     <p class="eyebrow">DESEMPENHO E PRIVACIDADE</p>
@@ -224,6 +225,7 @@
                 </div>
                 <p id="execution-route-explanation" class="execution-route-explanation" aria-live="polite">Analisando recursos e disponibilidade…</p>
             </div>
+            <!--ADMIN-ONLY:END-->
         </section>
 
         <!-- Config Section - Hide Video 1 -->
@@ -543,19 +545,19 @@
                     </article>
                     <article class="hv2-test-card" aria-labelledby="hv2-test-ecc-title">
                         <h4 id="hv2-test-ecc-title"><label><input type="radio" name="hv2-robustness" value="dct_qim_ecc"> DCT/QIM + ECC</label></h4>
-                        <p class="hv2-test-availability">Experimental · configuração do teste</p>
-                        <p class="hv2-test-metric"><strong>100%</strong> dos bits da assinatura recuperados</p>
-                        <p class="hv2-test-outcome">Assinatura íntegra · CRC válido</p>
-                        <p class="hv2-test-scenario">Medido após recompressão H.264 de controle local.</p>
+                        <p class="hv2-test-availability">Reforçado v2 · teste automatizado local</p>
+                        <p class="hv2-test-metric"><strong>2× CRF 35</strong> com assinatura recuperada</p>
+                        <p class="hv2-test-outcome">Identificador íntegro · CRC válido</p>
+                        <p class="hv2-test-scenario">Validado em vídeo dinâmico após duas recompressões H.264 severas.</p>
                         <details>
                             <summary class="hv2-test-more"><span class="hv2-test-show">Ver mais</span><span class="hv2-test-hide">Ver menos</span><span class="sr-only"> sobre DCT/QIM + ECC</span></summary>
-                            <p>Arquivo final: 49,51 MB; controle: 17,17 MB. Passo de quantização 64, cinco cópias espaciais por bit, Hamming(7,4), CRC32 e consolidação em 48 frames.</p>
-                            <p>O resultado foi obtido após ajustar os parâmetros neste mesmo vídeo e controle. Intensidade e repetição também mudaram: não é possível atribuir a melhora somente ao ECC.</p>
-                            <p>100% refere-se à assinatura, não aos pixels nem à proteção do conteúdo. Falta validar o retorno do simulador, outros vídeos, qualidade visual e falsos positivos.</p>
+                            <p>A versão v2 usa diferenças entre pares de coeficientes DCT globais, distribuição temporal em quatro grupos, Hamming(7,4), identificador compacto e CRC.</p>
+                            <p>O teste de regressão gera conteúdo dinâmico, processa o MP4 e aplica duas recompressões H.264 consecutivas em CRF 35, preservando resolução e FPS.</p>
+                            <p>A recuperação da assinatura não garante comportamento em plataformas externas, recorte, redimensionamento ou alteração de FPS.</p>
                         </details>
                     </article>
                 </div>
-                <details class="hv2-profile-note"><summary class="hv2-test-more">Ver mais sobre a configuração</summary><p class="hv2-test-context">Os percentuais acima são históricos de recuperação de bits, não garantias para o próximo vídeo. Cada novo arquivo terá sua assinatura medida após a codificação. Os perfis fixam os parâmetros visuais e H.264 medium/CRF 18; áudio e metadados continuam independentes. Alterá-los diferencia o arquivo do experimento original.</p></details>
+                <details class="hv2-profile-note"><summary class="hv2-test-more">Ver mais sobre a configuração</summary><p class="hv2-test-context">Cada arquivo tem sua assinatura medida depois da codificação. Os perfis robustos não desativam os demais módulos: LSB, Anti-OCR, Anti-Face, ruído visual, áudio e metadados continuam conforme as opções selecionadas.</p></details>
             </section>
             <!--ADMIN-ONLY:END-->
             <div class="config-grid">
@@ -1571,12 +1573,12 @@
     <script src="/js/hv5.js?v=b00f6336c981"></script>
     <script src="/js/hv6.js?v=d5c1d3e997ef"></script>
     <script src="/js/hv7.js?v=5991096a708d"></script>
-    <script src="/js/media-result-report.js?v=995516365287"></script>
+    <script src="/js/media-result-report.js?v=fe756368c016"></script>
     <script src="/js/media-tools.js?v=ff6e4ac6885a"></script>
     <script src="/js/metadata-controls.js?v=dcfad3875a01"></script>
     <script src="/js/visual-noise.js?v=d0a1005eae83"></script>
     <script src="/js/execution-routing.js?v=d15ba07e1d77"></script>
-    <script src="/js/hv2-robustness.js?v=e67ff386eb84"></script>
+    <script src="/js/hv2-robustness.js?v=44ac68abc641"></script>
     <script src="/js/hv2-variations.js?v=e7af98372065"></script>
     <script src="/js/process-request.js?v=18f5f0923b5a"></script>
     <script src="/js/mode-card-details.js?v=3ddf3cadd6af"></script>

@@ -97,6 +97,11 @@
             const retention = Number(validation.lsb_retention_ratio || 0) * 100;
             const psnr = validation.psnr_db == null ? 'n/a' : `${Number(validation.psnr_db).toFixed(1)} dB`;
             details.push(`<span class="result-evidence__admin"><strong>Diagnóstico técnico</strong><small>LSB retention=${retention.toFixed(1)}%; effect_status=${escapeHTML(validation.effect_status || 'not_measured')}; mean_delta=${escapeHTML(validation.mean_absolute_delta ?? 'n/a')}; PSNR=${psnr}; video_encode_passes=${escapeHTML(result.video_encode_passes ?? 'n/a')}</small></span>`);
+            const timings = result.processing_times_ms;
+            if (timings) {
+                const seconds = value => `${(Number(value || 0) / 1000).toFixed(2)} s`;
+                details.push(`<span class="result-evidence__admin"><strong>Tempos do processamento</strong><small>módulos + encode=${seconds(timings.frame_modules_and_encode)}; metadados=${seconds(timings.metadata)}; validação=${seconds(timings.delivery_validation)}; assinatura=${seconds(timings.signature_validation)}; total=${seconds(timings.total)}</small></span>`);
+            }
         }
         return `<section class="result-evidence" aria-label="Evidências do processamento"><h3>Resultado observado</h3><div class="result-evidence__grid">${details.join('')}</div></section>${renderHV2Variations(result, options)}`;
     }

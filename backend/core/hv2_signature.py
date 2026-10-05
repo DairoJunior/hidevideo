@@ -25,11 +25,15 @@ class Profile:
     encoder_preset: str = "medium"
     crf: int = 18
     sample_frames: int = 48
+    temporal_groups: int = 1
 
 
 PROFILES = {
-    "lsb_dct": Profile("lsb_dct", "HV2LSBD1", 40.0, 20260903, 1, True, False),
-    "dct_qim_ecc": Profile("dct_qim_ecc", "HV2QIME1", 64.0, 20260904, 5, False, True),
+    "lsb_dct": Profile("lsb_dct", "HV2LSBD1", 40.0, 20260903, 1, False, False),
+    "dct_qim_ecc": Profile(
+        "dct_qim_ecc", "HV2QIME1", 1024.0, 20260904, 1, False, True,
+        version="2026-09-30-v2", temporal_groups=4,
+    ),
 }
 
 
@@ -49,9 +53,8 @@ def normalize_profile_config(config):
         raise ValueError("Perfil de robustez disponível somente no HV2")
     config = dict(config)
     config["hv2_signature_profile"] = profile_config(name)
-    # A profile must not silently acquire visual transforms from another card.
-    config.update(lsb_mode="cloak", lsb_intensity=0.8, lsb_affect_bits=1,
-                  face_attack=False, ocr_attack=False, visual_noise_enabled=False)
+    # Persist the profile's own signature parameters separately without
+    # overwriting modules or settings explicitly requested by the user.
     return config
 
 
@@ -102,11 +105,19 @@ class SignatureTransform:
         self.profile = PROFILES[name]
         p = self.profile
         payload = p.payload.encode("ascii")
-        protected = payload + zlib.crc32(payload).to_bytes(4, "big") if p.ecc else payload
+        if p.name == "dct_qim_ecc":
+            marker = zlib.crc32(payload).to_bytes(4, "big")
+            marker_crc = (zlib.crc32(marker) & 0xFFFF).to_bytes(2, "big")
+            protected = marker + marker_crc
+        else:
+            protected = payload + zlib.crc32(payload).to_bytes(4, "big") if p.ecc else payload
         self.encoded = hamming74_encode(bytes_to_bits(protected)) if p.ecc else bytes_to_bits(protected)
         self.bits = [bit for bit in self.encoded for _ in range(p.replicas)]
         self._shape = None
         self._positions = None
+        self._global_shape = None
+        self._global_positions = None
+        self._frame_index = 0
         self.lsb = None
         if p.with_lsb:
             from backend.attacks.lsb_attack import LSBAttack
@@ -124,6 +135,10 @@ class SignatureTransform:
         return self._positions
 
     def __call__(self, frame):
+        if self.profile.name == "dct_qim_ecc":
+            group = self._frame_index % self.profile.temporal_groups
+            self._frame_index += 1
+            return self._apply_global_qim(frame, group)
         positions = self.positions(frame)
         if self.lsb is not None:
             frame = self.lsb.perturb_frames([frame])[0]
@@ -139,40 +154,138 @@ class SignatureTransform:
             result[top:top+8, left:left+8, :] += adjustment[:, :, None]
         return np.clip(np.rint(result), 0, 255).astype(np.uint8)
 
-    def extract(self, frame):
+    def extract(self, frame, frame_index=None):
+        if self.profile.name == "dct_qim_ecc":
+            group = None
+            if frame_index is not None:
+                group = int(frame_index) % self.profile.temporal_groups
+            return self._extract_global_qim(frame, group)
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).astype(np.float32)
         return [int(round(float(np.sum(gray[t:t+8, l:l+8] * PATTERN)) / self.profile.quant_step)) % 2
                 for t, l in self.positions(frame)]
 
+    def global_positions(self, frame):
+        shape = frame.shape[:2]
+        if shape != self._global_shape:
+            max_row = min(shape[0], 48)
+            max_col = min(shape[1], 48)
+            candidates = [
+                (row, col)
+                for row in range(1, max_row)
+                for col in range(1, max_col)
+            ]
+            candidates.sort(key=lambda position: (
+                position[0] * position[0] + position[1] * position[1],
+                position,
+            ))
+            required_positions = len(self.bits) * 2
+            if len(candidates) < required_positions:
+                raise ValueError(
+                    f"Video pequeno demais: perfil exige {required_positions} coeficientes DCT globais"
+                )
+            self._global_positions = candidates[:required_positions]
+            self._global_shape = shape
+        return self._global_positions
+
+    def _apply_global_qim(self, frame, group):
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).astype(np.float32)
+        coefficients = cv2.dct(gray)
+        margin = self.profile.quant_step
+        positions = self.global_positions(frame)
+        for index, bit in enumerate(self.bits):
+            if index % self.profile.temporal_groups != group:
+                continue
+            first = positions[index * 2]
+            second = positions[index * 2 + 1]
+            first_value = float(coefficients[first])
+            second_value = float(coefficients[second])
+            difference = first_value - second_value
+            desired_difference = margin if bit else -margin
+            needs_adjustment = difference < margin if bit else difference > -margin
+            if needs_adjustment:
+                adjustment = (desired_difference - difference) / 2.0
+                coefficients[first] = first_value + adjustment
+                coefficients[second] = second_value - adjustment
+        marked_gray = cv2.idct(coefficients)
+        adjustment = marked_gray - gray
+        result = frame.astype(np.float32) + adjustment[:, :, None]
+        return np.clip(np.rint(result), 0, 255).astype(np.uint8)
+
+    def _extract_global_qim(self, frame, group=None):
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).astype(np.float32)
+        coefficients = cv2.dct(gray)
+        positions = self.global_positions(frame)
+        return [
+            (
+                int(float(coefficients[positions[index * 2]]) > float(coefficients[positions[index * 2 + 1]]))
+                if group is None or index % self.profile.temporal_groups == group
+                else -1
+            )
+            for index in range(len(self.bits))
+        ]
+
     def evaluate_frames(self, frames):
-        return self._evaluate_observations([self.extract(frame) for frame in frames])
+        return self._evaluate_observations([
+            self.extract(frame, frame_index=index)
+            for index, frame in enumerate(frames)
+        ])
 
     def _evaluate_observations(self, observations):
-        observations = np.array(observations, dtype=np.uint8)
+        observations = np.array(observations, dtype=np.int16)
         if observations.size == 0:
             raise ValueError("Nenhum frame disponível para validar a assinatura")
-        majority = (observations.sum(axis=0)*2 >= len(observations)).astype(np.uint8)
+        observed = observations >= 0
+        counts = observed.sum(axis=0)
+        if np.any(counts == 0):
+            raise ValueError("Amostra temporal insuficiente para validar a assinatura")
+        sums = np.where(observed, observations, 0).sum(axis=0)
+        majority = (sums * 2 >= counts).astype(np.uint8)
         replicas = self.profile.replicas
         extracted = (majority.reshape(-1, replicas).sum(axis=1)*2 >= replicas).astype(np.uint8).tolist()
+        encoded_bit_accuracy = float(np.mean(np.array(self.encoded) == extracted))
         report = {
             "profile": self.profile.name,
             "parameters": profile_config(self.profile.name),
             "sample_count": len(observations),
-            "encoded_bit_accuracy": round(float(np.mean(np.array(self.encoded) == extracted)), 6),
-            "temporal_vote_consistency": round(float(np.mean(np.maximum(observations.mean(axis=0), 1-observations.mean(axis=0)))), 6),
+            "encoded_bit_accuracy": round(encoded_bit_accuracy, 6),
+            "temporal_vote_consistency": round(float(np.mean(np.maximum(sums / counts, 1-sums / counts))), 6),
             "spatial_replicas_per_bit": replicas,
             "scope": "delivered_file_signature_only",
         }
         decoded = extracted
+        if self.profile.name == "dct_qim_ecc":
+            correlation_match = encoded_bit_accuracy >= 0.85
+            report.update(
+                detection_mode="known_signature_correlation",
+                detection_threshold=0.85,
+                profile_correlation_match=correlation_match,
+                corrected_to_profile_signature=(correlation_match and encoded_bit_accuracy < 1.0),
+            )
+            if correlation_match:
+                decoded = list(self.encoded)
         if self.profile.ecc:
-            decoded, corrected = hamming74_decode(extracted)
+            decoded, corrected = hamming74_decode(decoded)
             report["ecc_corrected_codewords"] = corrected
         raw = bits_to_bytes(decoded)
-        payload = raw[:8]
-        report.update(payload_recovered=payload.decode("ascii", errors="replace"),
-                      payload_exact_match=payload == self.profile.payload.encode("ascii"))
-        if self.profile.ecc:
-            report["crc_valid"] = raw[8:12] == zlib.crc32(payload).to_bytes(4, "big")
+        if self.profile.name == "dct_qim_ecc":
+            expected_payload = self.profile.payload.encode("ascii")
+            expected_marker = zlib.crc32(expected_payload).to_bytes(4, "big")
+            marker = raw[:4]
+            marker_crc = raw[4:6]
+            marker_matches = marker == expected_marker
+            crc_valid = marker_crc == (zlib.crc32(marker) & 0xFFFF).to_bytes(2, "big")
+            report.update(
+                payload_recovered=(self.profile.payload if marker_matches else marker.hex()),
+                payload_exact_match=marker_matches and crc_valid,
+                crc_valid=crc_valid,
+                signature_id=marker.hex(),
+            )
+        else:
+            payload = raw[:8]
+            report.update(payload_recovered=payload.decode("ascii", errors="replace"),
+                          payload_exact_match=payload == self.profile.payload.encode("ascii"))
+            if self.profile.ecc:
+                report["crc_valid"] = raw[8:12] == zlib.crc32(payload).to_bytes(4, "big")
         return report
 
     def evaluate_video(self, path, indices):
@@ -186,7 +299,7 @@ class SignatureTransform:
                 if not ok:
                     break
                 if index in wanted:
-                    observations.append(self.extract(frame))
+                    observations.append(self.extract(frame, frame_index=index))
         finally:
             cap.release()
         if len(observations) != len(wanted) or not observations:

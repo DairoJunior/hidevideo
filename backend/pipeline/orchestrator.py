@@ -2,6 +2,7 @@
 
 import logging
 import shutil
+import time
 import traceback
 from typing import Any, Callable, Dict, List, Optional
 
@@ -611,6 +612,8 @@ def _run_hv2_streaming_pipeline(
     manage_job_lifecycle: bool = True,
 ) -> dict:
     """Run plain LSB HV2 without retaining the decoded video in memory."""
+    pipeline_started_at = time.perf_counter()
+    processing_times_ms = {}
     video_info = get_video_info(video_path)
     original_results = {"yolo": [], "clip": []}
     original_summary = {
@@ -620,11 +623,34 @@ def _run_hv2_streaming_pipeline(
     progress(0, "Preparing streaming HV2...")
 
     signature = None
+    composed_attack = None
+    lsb_attack = None
     profile_name = config.get("hv2_robustness", "classic")
     if profile_name != "classic":
         from backend.core.hv2_signature import SignatureTransform
         signature = SignatureTransform(profile_name)
-        apply_hv2 = signature
+        lsb_config = dict(attack_config)
+        lsb_config.update(hide_mode="hide_video_2", face_attack=False, ocr_attack=False)
+        lsb_attack = create_attack(lsb_config)
+        # Robust signature profiles may be combined with the explicitly
+        # requested frame modules.  Previously these options were discarded
+        # during config normalization, which made the UI appear to work while
+        # the runtime silently skipped the requested attack.
+        if attack_config.get("face_attack") or attack_config.get("ocr_attack"):
+            composed_config = dict(attack_config)
+            composed_config["hide_mode"] = "hide_video_1"
+            composed_attack = create_attack(composed_config)
+
+        def apply_hv2(frame):
+            transformed = frame
+            if composed_attack is not None:
+                transformed = composed_attack.perturb_frames([transformed])[0]
+            transformed = lsb_attack.perturb_frames([transformed])[0]
+            if config.get("visual_noise_enabled", False):
+                transformed = visual_noise_from_config(transformed, config)
+            # Write the robust signature last so the requested transforms do
+            # not erase the DCT/QIM/ECC payload before delivery validation.
+            return signature(transformed)
     else:
         attack = create_attack(attack_config)
 
@@ -636,6 +662,7 @@ def _run_hv2_streaming_pipeline(
 
     progress(25, "Applying LSB steganography (streaming)...")
     output_path = str(job.output_video_path)
+    stage_started_at = time.perf_counter()
     _, intended_samples, sample_indices = reconstruct_hv2_streaming(
         video_path=video_path,
         output_path=output_path,
@@ -648,8 +675,12 @@ def _run_hv2_streaming_pipeline(
         audio_perturb_config=audio_perturb_config,
         video_profile="h264_signature_v1" if signature else "h264",
     )
+    processing_times_ms["frame_modules_and_encode"] = round(
+        (time.perf_counter() - stage_started_at) * 1000, 3
+    )
 
     metadata_result = {"enabled": False}
+    stage_started_at = time.perf_counter()
     if config.get("metadata_clean", True):
         metadata_mode = config.get("metadata_mode", "strip")
         progress(96, f"Processing metadata ({metadata_mode})...")
@@ -664,8 +695,12 @@ def _run_hv2_streaming_pipeline(
             "enabled": True,
             **metadata_processing_report(evidence, metadata_mode),
         }
+    processing_times_ms["metadata"] = round(
+        (time.perf_counter() - stage_started_at) * 1000, 3
+    )
 
     progress(98, "Validating delivered HV2 file...")
+    stage_started_at = time.perf_counter()
     delivery_validation = validate_hv2_delivery(
         original_path=video_path,
         output_path=output_path,
@@ -673,15 +708,62 @@ def _run_hv2_streaming_pipeline(
         intended_samples=intended_samples,
         affect_bits=attack_config.get("lsb_affect_bits", 1),
     )
+    processing_times_ms["delivery_validation"] = round(
+        (time.perf_counter() - stage_started_at) * 1000, 3
+    )
 
     signature_report = None
+    stage_started_at = time.perf_counter()
     if signature:
         from backend.pipeline.hv2_delivery import select_hv2_sample_indices
         signature_report = signature.evaluate_video(
             output_path, select_hv2_sample_indices(video_info["total_frames"], 48),
         )
+    processing_times_ms["signature_validation"] = round(
+        (time.perf_counter() - stage_started_at) * 1000, 3
+    )
 
     progress(100, "Complete!")
+    applied_modules = [
+        f"hv2_signature:{profile_name}",
+    ]
+    if composed_attack is not None:
+        applied_modules.append("face_attack" if attack_config.get("face_attack") else "ocr_attack")
+        if attack_config.get("face_attack") and attack_config.get("ocr_attack"):
+            applied_modules[-1] = "face_attack+ocr_attack"
+    if config.get("visual_noise_enabled", False):
+        applied_modules.append("visual_noise")
+    if audio_perturb_config and audio_perturb_config.get("enabled"):
+        applied_modules.append("audio_perturbation")
+    if metadata_result.get("enabled"):
+        applied_modules.append("metadata")
+
+    requested_modules = ["lsb"]
+    executed_modules = ["lsb"]
+    if attack_config.get("ocr_attack"):
+        requested_modules.insert(0, "anti_ocr")
+        executed_modules.insert(0, "anti_ocr")
+    if attack_config.get("face_attack"):
+        insertion = 1 if attack_config.get("ocr_attack") else 0
+        requested_modules.insert(insertion, "anti_face")
+        executed_modules.insert(insertion, "anti_face")
+    if config.get("visual_noise_enabled", False):
+        requested_modules.append("visual_noise")
+        executed_modules.append("visual_noise")
+    if signature is not None:
+        requested_modules.append("robust_signature")
+        executed_modules.append("robust_signature")
+    if audio_perturb_config and audio_perturb_config.get("enabled"):
+        requested_modules.append("audio_perturbation")
+        executed_modules.append("audio_perturbation")
+    if config.get("metadata_clean", True):
+        requested_modules.append("metadata")
+        if metadata_result.get("enabled"):
+            executed_modules.append("metadata")
+    processing_times_ms["total"] = round(
+        (time.perf_counter() - pipeline_started_at) * 1000, 3
+    )
+
     results = {
         "video_info": video_info,
         "hide_mode": "hide_video_2",
@@ -702,6 +784,12 @@ def _run_hv2_streaming_pipeline(
         "metadata": metadata_result,
         "delivery_validation": delivery_validation,
         "hv2_robustness": signature_report,
+        "applied_modules": applied_modules,
+        "module_execution": {
+            "requested": requested_modules,
+            "executed": executed_modules,
+        },
+        "processing_times_ms": processing_times_ms,
         "output_video": output_path,
     }
     if manage_job_lifecycle:

@@ -29,18 +29,18 @@ async (currentPage) => {
     for (const profile of ['lsb_dct', 'dct_qim_ecc']) {
         await page.locator(`[name="hv2-robustness"][value="${profile}"]`).check();
         const sent = await page.evaluate(() => ProcessRequest.buildLegacyRequest(APP_STATE.videoId, APP_STATE.hideMode, 'auto', APP_STATE.config));
-        if (sent.hv2_robustness !== profile || sent.lsb_affect_bits !== 1 || sent.face_attack) throw new Error('Wrong profile payload');
-        if (!await page.locator('#lsb-intensity-slider').isDisabled()) throw new Error('Conflicting visual controls enabled');
+        if (sent.hv2_robustness !== profile || sent.lsb_affect_bits !== 1 || !sent.face_attack || !sent.ocr_attack) throw new Error('Selected modules were not preserved');
+        if (await page.locator('#lsb-intensity-slider').isDisabled()) throw new Error('Profile silently disabled visual controls');
         await classicButton.click();
         if (await page.locator('[name="hv2-robustness"]:checked').count() !== 0) throw new Error('Classic reset left another profile selected');
         if (await page.locator('#lsb-intensity-slider').isDisabled()) throw new Error('In-card reset did not unlock manual controls');
         await page.locator(`[name="hv2-robustness"][value="${profile}"]`).check();
     }
     await page.locator('.mode-card[data-mode="hide_video_1"]').click();
-    if (await page.locator('#face-attack-toggle').isChecked() || await page.locator('#ocr-attack-toggle').isChecked()) throw new Error('HV1 controls disagree with normalized shared state');
-    if (await page.locator('#visual-noise-toggle').isDisabled()) throw new Error('HV2 lock leaked to another mode');
+    if (!await page.locator('#face-attack-toggle').isChecked() || !await page.locator('#ocr-attack-toggle').isChecked()) throw new Error('Shared selected modules were silently cleared');
+    if (await page.locator('#visual-noise-toggle').isDisabled()) throw new Error('HV2 state leaked to another mode');
     await page.locator('.mode-card[data-mode="hide_video_2"]').click();
-    if (!await page.locator('#lsb-intensity-slider').isDisabled()) throw new Error('Profile lock lost on return');
+    if (await page.locator('#lsb-intensity-slider').isDisabled()) throw new Error('Profile disabled controls on return');
     await page.locator('[data-hv2-classic]').click();
     if (await page.locator('#lsb-intensity-slider').isDisabled()) throw new Error('Classic controls did not unlock');
     await page.setViewportSize({ width: 390, height: 844 });

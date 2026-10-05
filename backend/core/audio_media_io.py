@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -29,24 +30,64 @@ def _sha256(path: Path) -> str:
 
 def probe_media(path: Path) -> dict:
     ffprobe = get_ffprobe()
-    if not ffprobe:
-        raise RuntimeError("ffprobe_required_for_audio_lab")
+    if ffprobe:
+        result = subprocess.run(
+            [
+                ffprobe,
+                "-v", "error",
+                "-show_streams",
+                "-show_format",
+                "-of", "json",
+                str(path),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        if result.returncode == 0:
+            return json.loads(result.stdout)
+
+    # imageio-ffmpeg bundles ffmpeg but not ffprobe. Keep the local CPU
+    # runtime functional by extracting the small set of facts this module
+    # needs from ffmpeg's stable human-readable input report.
     result = subprocess.run(
-        [
-            ffprobe,
-            "-v", "error",
-            "-show_streams",
-            "-show_format",
-            "-of", "json",
-            str(path),
-        ],
+        [get_ffmpeg(), "-hide_banner", "-i", str(path), "-map", "0", "-f", "null", "-"],
         capture_output=True,
         text=True,
         timeout=60,
     )
-    if result.returncode != 0:
+    if result.returncode != 0 and "Input #" not in result.stderr:
         raise ValueError("media_probe_failed")
-    return json.loads(result.stdout)
+    return _parse_ffmpeg_probe_report(result.stderr)
+
+
+def _parse_ffmpeg_probe_report(report: str) -> dict:
+    duration_match = re.search(
+        r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", report
+    )
+    if not duration_match:
+        raise ValueError("media_probe_failed")
+    hours, minutes, seconds = duration_match.groups()
+    duration = int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+
+    streams = []
+    for line in report.splitlines():
+        match = re.search(r"Stream #\d+:\d+(?:\([^)]*\))?:\s+(Audio|Video):\s*([^,\s]+)(.*)", line)
+        if not match:
+            continue
+        kind, codec, details = match.groups()
+        stream = {"codec_type": kind.lower(), "codec_name": codec}
+        rate = re.search(r"(\d+)\s*Hz", details)
+        if rate:
+            stream["sample_rate"] = rate.group(1)
+        channel_match = re.search(r",\s*(mono|stereo|quad|4\.0|5\.1|7\.1)(?:,|\s|$)", details)
+        if channel_match:
+            channel_counts = {"mono": 1, "stereo": 2, "quad": 4, "4.0": 4, "5.1": 6, "7.1": 8}
+            stream["channels"] = channel_counts[channel_match.group(1)]
+        streams.append(stream)
+    if not streams:
+        raise ValueError("media_probe_failed")
+    return {"streams": streams, "format": {"duration": str(duration)}}
 
 
 def extract_audio_pcm(source: Path, output_wav: Path) -> None:
