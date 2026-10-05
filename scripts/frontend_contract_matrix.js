@@ -6,6 +6,7 @@ const HV5 = require('../frontend/js/hv5.js')
 const HV6 = require('../frontend/js/hv6.js')
 const HV7 = require('../frontend/js/hv7.js')
 const MediaTools = require('../frontend/js/media-tools.js')
+const HV2Variations = require('../frontend/js/hv2-variations.js')
 
 const poisonedEnvelope = Object.freeze({
   video_id: 'stale-upload',
@@ -106,6 +107,12 @@ function buildMatrix() {
       lsb_mode: 'cloak',
       lsb_intensity: 0.8,
       lsb_affect_bits: 1,
+      ...HV2Variations.buildFields(
+        HV2Variations.setAutomaticCount(
+          HV2Variations.selectMode(HV2Variations.defaultState(), 'automatic'),
+          5,
+        ),
+      ),
     }),
     hide_video_3: legacyPayload('hide_video_3', {
       audio_perturb: true,

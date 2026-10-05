@@ -39,6 +39,11 @@ class FrontendBackendContractTests(unittest.TestCase):
                 self.assertEqual(request.hide_mode, expected_mode)
                 self.assertEqual(request.execution_route, "local")
                 self.assertEqual(request.video_id, f"contract-{expected_mode}")
+                if expected_mode == "hide_video_2":
+                    self.assertEqual(request.hv2_variation_mode, "automatic")
+                    self.assertEqual(request.hv2_variation_count, 5)
+                else:
+                    self.assertEqual(request.hv2_variation_mode, "none")
 
 
 if __name__ == "__main__":

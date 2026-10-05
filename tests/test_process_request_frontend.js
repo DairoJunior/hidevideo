@@ -35,3 +35,21 @@ test('non-finite stale values are omitted instead of becoming JSON null', () => 
   assert.equal('visual_noise_intensity' in request, false);
   assert.equal(request.eps, 4 / 255);
 });
+
+test('HV2 variation fields survive only the HV2 request envelope', () => {
+  const variationFields = {
+    hv2_variation_mode: 'automatic',
+    hv2_variation_template_ids: [],
+    hv2_variation_count: 5,
+  };
+  const hv2 = ProcessRequest.buildLegacyRequest('upload-2', 'hide_video_2', 'auto', variationFields);
+  assert.equal(hv2.hv2_variation_mode, 'automatic');
+  assert.equal(hv2.hv2_variation_count, 5);
+
+  for (const mode of ['hide_video_1', 'hide_video_3', 'hide_image_1', 'media_tools']) {
+    const request = ProcessRequest.buildLegacyRequest('upload-other', mode, 'auto', variationFields);
+    assert.equal('hv2_variation_mode' in request, false);
+    assert.equal('hv2_variation_template_ids' in request, false);
+    assert.equal('hv2_variation_count' in request, false);
+  }
+});
