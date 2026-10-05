@@ -6,8 +6,9 @@
 
 Add optional video variations directly to the existing Hide Video 2 (HV2)
 workflow. A person configures protection and variations together before
-starting processing. Internally, HV2 protects each uploaded video once and
-then derives up to five edited outputs from that protected base.
+starting processing. Internally, HV2 creates one protected base, derives up to
+five visual edits from it, and reapplies the selected HV2 protection layer to
+each edited artifact before delivery.
 
 This is an HV2 pilot, not a separate product module. The interface must keep
 the current HideVideo visual language and must not use the name or visual
@@ -48,21 +49,26 @@ For every uploaded video, one HV2 job performs these phases in order:
 2. Run the selected HV2 protection profile once and preserve its normal
    `output.mp4` as the base artifact.
 3. Resolve a deterministic variation manifest for that video.
-4. Process the manifest sequentially from the protected base artifact.
-5. Validate every completed MP4 and measure whether the HV2 protection signal
-   survived the edit.
-6. Persist the base result, per-variation result states, and download metadata.
+4. Process the manifest sequentially from the protected base artifact, writing
+   each visual edit to a temporary intermediate.
+5. Reapply the selected Cloak, Embed, or robust-signature HV2 layer to each
+   intermediate, writing that protection last into the delivered variation.
+6. Validate every completed MP4 and measure the HV2 protection in the final
+   delivered artifact.
+7. Persist the base result, per-variation result states, and download metadata.
 
 Variation work is sequential inside a job to bound CPU, memory, and FFmpeg
 contention. Existing batch scheduling may continue moving distinct upload
 jobs through the current queue, but no single job fans its variations out into
 parallel FFmpeg processes.
 
-The protected base is never replaced by a variation. Failure of one variation
-does not remove the base or successful sibling variations. The overall job is
-completed with a partial-success result when at least the base artifact is
-valid. A failed variation has a stable error code and a user-safe message;
-technical stderr remains admin-only.
+The protected base is never replaced by a variation. A variation is considered
+complete only after visual editing, HV2 reapplication, media validation, and
+signal measurement have finished. Failure of one variation does not remove the
+base or successful sibling variations. The overall job is completed with a
+partial-success result when at least the base artifact is valid. A failed
+variation has a stable error code and a user-safe message; technical stderr
+remains admin-only.
 
 ## Variation Modes and Determinism
 
@@ -131,12 +137,22 @@ modes. None is presented as an add-on or special secondary operation.
     for the first five seconds and then transition to the normal background
     treatment. Orientation is detected from probed dimensions.
 
-The engine probes the protected base before building a filter graph. It
-normalizes output to MP4 with H.264 video, AAC audio when audio is present,
-`yuv420p`, and fast-start metadata. Filters belonging to one profile should be
-combined into one FFmpeg encode where practical. Inputs without audio must
-remain valid; filters that change audio operate only when an audio stream is
-present. Output dimensions must be even and valid for H.264.
+The engine probes the protected base before building a filter graph. The visual
+stage writes a temporary intermediate with the selected spatial, color, timing,
+and audio changes. The HV2 reapplication stage decodes that intermediate,
+applies the same user-selected LSB mode and intensity (and the selected robust
+signature, when enabled), and produces the final delivery MP4. The existing HV2
+ordering is preserved for the reapplied protection: Cloak or Embed runs first
+and a robust signature is written last. Expensive or cumulative optional
+modules already present in the protected base—OCR, face, audio perturbation,
+visual noise, and classification—are not run a second time. The selected
+metadata policy is finalized after encoding without another pixel re-encode.
+
+Final variations use H.264 video, AAC audio when audio is present, `yuv420p`,
+and fast-start metadata. Inputs without audio must remain valid; filters that
+change audio operate only when an audio stream is present. Output dimensions
+must be even and valid for H.264. Temporary intermediates are removed after the
+final artifact is validated or the variation fails.
 
 The engine records the effective profile ID, seed, probed input properties,
 and sanitized execution diagnostics. Raw command details and FFmpeg errors
@@ -145,12 +161,15 @@ are available only in the admin presentation.
 ## HV2 Signal Validation
 
 Most catalog profiles re-encode or transform pixels and can weaken or destroy
-classic LSB data. The system must not claim that HV2 protection survived an
-edit without measuring it.
+classic LSB data. For that reason, merely editing the protected base is not a
+complete variation: the selected HV2 layer must be reapplied after the visual
+edit. The system still must not claim that final protection survived delivery
+without measuring it.
 
-After each variation is generated, the existing HV2 verification mechanism is
-run against that file when the selected profile supports verification. Each
-manifest entry records a bounded status:
+After HV2 is reapplied to each variation, the existing HV2 delivery verifier is
+run against that final file. Robust profiles additionally evaluate their
+signature against frames sampled from the final variation. Each manifest entry
+records a bounded status:
 
 - `verified`: the expected signal passed the applicable check;
 - `degraded`: a signal was detected but did not meet the full threshold;
@@ -160,8 +179,8 @@ manifest entry records a bounded status:
 
 Regular users receive a plain-language status with no signature parameters.
 Administrators may receive the existing technical evidence values. A weak or
-missing post-edit signal does not delete an otherwise playable variation; it
-is reported accurately.
+missing signal after explicit reapplication does not delete an otherwise
+playable variation; it is reported accurately and never mislabeled as verified.
 
 ## Artifacts and Naming
 
@@ -241,9 +260,9 @@ signal diagnostics are marked and filtered as administrator content.
 - HV2 base failure fails the job and creates no variations.
 - A probe or manifest failure before any variation starts preserves a valid
   base and completes with a user-safe partial-result explanation.
-- A single FFmpeg, timeout, disk, or validation failure marks only that
-  manifest entry failed and processing continues with the next entry when the
-  environment remains healthy.
+- A single visual-edit, HV2-reapplication, FFmpeg, timeout, disk, or validation
+  failure marks only that manifest entry failed and processing continues with
+  the next entry when the environment remains healthy.
 - Process shutdown follows existing interruption behavior; persisted manifest
   order ensures a later recovery path can identify completed artifacts without
   renumbering them.
@@ -260,9 +279,10 @@ limit, automatic sampling without replacement, deterministic manifests,
 per-video seed separation, catalog definitions, output naming, even output
 dimensions, no-audio inputs, and FFmpeg command construction.
 
-Pipeline tests prove that HV2 runs once before variation processing, every
-variation reads the protected base, work is sequential, partial failures do
-not discard siblings, and post-edit HV2 validation is represented accurately.
+Pipeline tests prove that the base HV2 pipeline runs once, every variation reads
+the protected base, every completed variation reapplies the selected HV2 mode
+after editing, work is sequential, partial failures do not discard siblings,
+and final HV2 validation is represented accurately.
 Export tests cover base compatibility, individual variation ownership, ZIP
 contents, filename headers, missing/failed indices, and retention behavior.
 
@@ -277,6 +297,6 @@ authorization, export, worker, and frontend release suites must remain green.
 This delivery integrates variations only with HV2. It does not connect the
 engine to HV1 or HV3–HV7, introduce a separate editing module, redesign the
 HideVideo interface, add a second primary process button, expose special UI
-for Capa Estática or Blur de Entrada, or guarantee that every edit preserves
-an LSB signal. Integration with additional HV pipelines is future work using
-the reusable editing boundary established here.
+for Capa Estática or Blur de Entrada, or report an LSB signal without measuring
+the final delivery. Integration with additional HV pipelines is future work
+using the reusable editing boundary established here.

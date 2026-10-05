@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Add up to five manually selected or automatically chosen video variations to every HV2 upload while protecting each source once, preserving current batch behavior, and exposing secure base, variation, and ZIP downloads.
+**Goal:** Add up to five manually selected or automatically chosen video variations to every HV2 upload while creating one protected base and reapplying the selected HV2 layer after every visual edit.
 
-**Architecture:** A reusable `backend/video_variations` package owns the 17-profile catalog, deterministic manifests, FFmpeg execution, and media validation. The HV2 orchestration paths invoke it only after the protected base is complete, then persist a result manifest and multiple artifacts; frontend state in `hv2-variations.js` drives the existing HV2 panel and is reused unchanged for every item in a batch.
+**Architecture:** A reusable `backend/video_variations` package owns the 17-profile catalog, deterministic manifests, FFmpeg editing, HV2 reapplication, and media validation. The existing HV2 pipeline creates one protected base; each variation then runs visual editing followed by the same selected Cloak, Embed, or robust-signature layer before persistence. Frontend state in `hv2-variations.js` drives the existing HV2 panel and is reused unchanged for every item in a batch.
 
 **Tech Stack:** Python 3.12, FastAPI, Pydantic v2, FFmpeg/ffprobe, SQLAlchemy/Alembic/PostgreSQL, vanilla JavaScript, Node test runner, pytest/unittest.
 
@@ -14,7 +14,7 @@
 
 - The feature is part of HV2 and must not create a new module ID, top-level mode card, or primary process button.
 - The existing HideVideo visual language is authoritative; do not copy the supplied document's design or “VideoForge” name.
-- HV2 protection runs exactly once per uploaded video before any variation is generated.
+- The full HV2 base pipeline runs exactly once per uploaded video; its selected protection transform is then reapplied after the visual edit of every variation.
 - Manual and automatic modes are limited to five distinct variations per video.
 - One batch configuration applies to every uploaded video; ten videos with five variations may create fifty variation artifacts.
 - All 17 profiles participate equally in manual and automatic selection.
@@ -22,6 +22,8 @@
 - Variation files extend the existing name as `approved_<original-stem>-hv2-var01.mp4` through `var05`.
 - User-facing responses must not expose raw FFmpeg commands, filesystem paths, seeds, signature parameters, or exceptions.
 - The protected base remains downloadable even if every variation fails.
+- A variation is not complete until the post-edit HV2 reapplication and final signal measurement finish.
+- Reapplication repeats only Cloak/Embed and the selected robust signature; it does not repeat OCR, face, audio perturbation, visual noise, or model/classification work already present in the base. The selected metadata policy is finalized on each delivered variation.
 - No new Python runtime dependency is allowed; FFmpeg and the standard library implement media processing and ZIP creation.
 
 ## Review Focus
@@ -31,6 +33,7 @@
 - Capa Estática at the seeded 25-minute choice must be rejected before processing when disk capacity is insufficient, while preserving the protected base; Task 3 tests the estimate and failure result.
 - A failed middle variation must not renumber, delete, or block later successful variations; Task 5 tests the complete manifest and partial-success lifecycle.
 - Remote workers must upload every completed artifact, and another user must receive 404 for each individual or ZIP download; Tasks 4 and 6 test multi-artifact publication and ownership.
+- Every completed variation must record an edit event before an HV2 reapplication event using the same mode, intensity, affected-bit count, and robust profile as its base; Task 5 pins this order and config reuse.
 
 ---
 
@@ -219,7 +222,7 @@ git add backend/video_variations backend/api/routes_process.py tests/test_hv2_va
 git commit -m "feat: define HV2 video variation contract"
 ```
 
-### Task 2: Build and execute FFmpeg profiles 1–15 and 17
+### Task 2: Build FFmpeg edit intermediates for profiles 1–15 and 17
 
 **Files:**
 - Create: `backend/video_variations/ffmpeg_engine.py`
@@ -228,8 +231,8 @@ git commit -m "feat: define HV2 video variation contract"
 
 **Interfaces:**
 - Consumes: manifest entries and `backend.core.ffmpeg_path.get_ffmpeg`.
-- Produces: `MediaProbe(width, height, fps, duration, has_audio)`, `build_command(profile_id: str, source: Path, destination: Path, probe: MediaProbe, seed: int) -> list[str]`, and `render_variation(profile_id: str, source: Path, destination: Path, seed: int, timeout_seconds: int) -> dict`.
-- `render_variation` returns `output_path`, `byte_size`, `probe`, and an admin-only `command_summary`; it raises `VariationRenderError(code, admin_detail)` with a stable code.
+- Produces: `MediaProbe(width, height, fps, duration, has_audio)`, `build_edit_command(profile_id: str, source: Path, destination: Path, probe: MediaProbe, seed: int) -> list[str]`, and `render_edit_intermediate(profile_id: str, source: Path, destination: Path, seed: int, timeout_seconds: int) -> dict`.
+- `render_edit_intermediate` returns `output_path`, `byte_size`, `probe`, and an admin-only `command_summary`; it raises `VariationRenderError(code, admin_detail)` with a stable code. The intermediate is never registered as a downloadable artifact.
 
 - [ ] **Step 1: Write failing command-contract tests**
 
@@ -238,7 +241,7 @@ git commit -m "feat: define HV2 video variation contract"
 from pathlib import Path
 import pytest
 
-from backend.video_variations.ffmpeg_engine import MediaProbe, build_command
+from backend.video_variations.ffmpeg_engine import MediaProbe, build_edit_command
 
 PROBE_WITH_AUDIO = MediaProbe(1080, 1920, 30.0, 30.0, True)
 
@@ -262,7 +265,7 @@ PROBE_WITH_AUDIO = MediaProbe(1080, 1920, 30.0, 30.0, True)
     ("blur_entrada", "enable='lte(t,5)'"),
 ])
 def test_each_standard_profile_builds_its_required_filter(profile_id, token):
-    command = build_command(profile_id, Path("in.mp4"), Path("out.mp4"), PROBE_WITH_AUDIO, 9)
+    command = build_edit_command(profile_id, Path("in.mp4"), Path("out.mp4"), PROBE_WITH_AUDIO, 9)
     assert token in " ".join(command)
     assert command[-1] == "out.mp4"
     assert "libx264" in command and "yuv420p" in command and "+faststart" in command
@@ -270,7 +273,7 @@ def test_each_standard_profile_builds_its_required_filter(profile_id, token):
 
 def test_silent_input_omits_audio_map_and_audio_filter():
     silent = MediaProbe(640, 360, 24.0, 5.0, False)
-    command = build_command("sutil_clean", Path("in.mp4"), Path("out.mp4"), silent, 9)
+    command = build_edit_command("sutil_clean", Path("in.mp4"), Path("out.mp4"), silent, 9)
     joined = " ".join(command)
     assert "[0:a]" not in joined
     assert "0:a?" not in joined
@@ -310,7 +313,7 @@ GRAPH_BUILDERS = {
 }
 ```
 
-`render_variation` must run with `shell=False`, a bounded timeout derived from duration with a configured ceiling, captured stderr, and no raw command in raised public text. Probe the output and reject missing, zero-byte, undecodable, odd-dimension, or duration-zero artifacts.
+`render_edit_intermediate` must run with `shell=False`, a bounded timeout derived from duration with a configured ceiling, captured stderr, and no raw command in raised public text. Probe the intermediate and reject missing, zero-byte, undecodable, odd-dimension, or duration-zero media before HV2 reapplication begins.
 
 - [ ] **Step 4: Run the command tests and verify GREEN**
 
@@ -336,7 +339,7 @@ Expected: PASS with no FFmpeg stderr warnings treated as failures.
 
 ```bash
 git add backend/video_variations/ffmpeg_engine.py tests/test_video_variation_ffmpeg.py tests/test_video_variation_media.py
-git commit -m "feat: render standard HV2 video variations"
+git commit -m "feat: render standard video edit intermediates"
 ```
 
 ### Task 3: Implement seeded Capa Estática and disk preflight
@@ -349,7 +352,7 @@ git commit -m "feat: render standard HV2 video variations"
 **Interfaces:**
 - Produces: `StaticCoverPlan(timestamp: float, crop_x_ratio: float, crop_y_ratio: float, duration_seconds: int)` and `plan_static_cover(probe, seed) -> StaticCoverPlan`.
 - Produces: `estimate_required_bytes(source_size: int, probe: MediaProbe, plans: list[dict]) -> int` and `ensure_disk_capacity(job_dir, required_bytes) -> None`.
-- `capa_estatica` is dispatched by `render_variation` but uses its own frame, segment, and concat helpers.
+- `capa_estatica` is dispatched by `render_edit_intermediate` but uses its own frame, segment, and concat helpers.
 
 - [ ] **Step 1: Write failing deterministic and capacity tests**
 
@@ -394,7 +397,7 @@ Use `random.Random(seed)` to choose timestamp from `[0.1 * duration, 0.9 * durat
 
 1. extract one JPEG frame at the chosen timestamp;
 2. loop the zoomed frame with silence into an H.264/AAC segment matching probed FPS and even source dimensions;
-3. normalize the protected base to the same stream parameters and concatenate `[static, base, static]` with the concat filter in one final MP4.
+3. normalize the protected base to the same stream parameters and concatenate `[static, base, static]` into one intermediate MP4, which Task 5 passes through HV2 again before delivery.
 
 Delete intermediates in `finally`. Run `ensure_disk_capacity` once after the manifest is resolved and before any variation starts, using source size, requested profiles, selected static durations, and a 25-percent safety margin.
 
@@ -519,18 +522,21 @@ git add backend/persistence/migrations/versions/0011_job_artifacts.py backend/pe
 git commit -m "feat: persist multiple processing artifacts"
 ```
 
-### Task 5: Integrate variations after both HV2 protection paths
+### Task 5: Integrate editing and final HV2 reapplication after both base-protection paths
 
 **Files:**
 - Create: `backend/video_variations/pipeline.py`
+- Create: `backend/video_variations/hv2_reprotect.py`
 - Modify: `backend/pipeline/orchestrator.py`
 - Modify: `backend/core/job_manager.py`
 - Test: `tests/test_hv2_variation_pipeline.py`
+- Test: `tests/test_hv2_variation_reprotect.py`
 - Test: `tests/test_hv2_variation_batch_capacity.py`
 
 **Interfaces:**
-- Consumes: protected `job.output_video_path`, validated HV2 base results, and request config.
+- Consumes: protected `job.output_video_path`, validated HV2 base results, and the exact persisted HV2 request config.
 - Produces: `run_hv2_variations(job, base_results, progress) -> dict`, adding public-safe `variations`, `variation_summary`, and internal `artifacts`.
+- Produces: `reapply_hv2(source: Path, destination: Path, config: dict, progress_callback=None) -> dict`, which reuses Cloak/Embed intensity, affected bits, and robust-profile selection from the base job and writes robust signatures last.
 - Produces variation files at `job.job_dir / "variations" / "varNN.mp4"` and eagerly builds `job.job_dir / "variations.zip"` from the base plus completed variations so remote workers can publish the bundle before their temporary workspace is removed.
 - Orchestrator calls the variation pipeline after the streaming or materialized HV2 path returns and before `mark_completed`.
 
@@ -544,7 +550,7 @@ from backend.pipeline import orchestrator
 from backend.video_variations import pipeline as variation_pipeline
 
 
-def test_hv2_protects_once_before_variations(monkeypatch, tmp_path):
+def test_hv2_protects_base_once_before_variations(monkeypatch, tmp_path):
     events = []
     job = SimpleNamespace(job_id="job", job_dir=tmp_path,
         output_video_path=tmp_path / "output.mp4",
@@ -557,13 +563,16 @@ def test_hv2_protects_once_before_variations(monkeypatch, tmp_path):
         return {"hide_mode": "hide_video_2", "output_video": str(job.output_video_path)}
 
     def vary(_job, base_results, _progress):
-        events.append(("edit", Path(base_results["output_video"]).name))
+        events.extend([
+            ("edit", Path(base_results["output_video"]).name),
+            ("reprotect", "cloak"),
+        ])
         return {**base_results, "variations": []}
 
     monkeypatch.setattr(orchestrator, "_run_hv2_streaming_pipeline", protect)
     monkeypatch.setattr(orchestrator, "run_hv2_variations", vary)
     orchestrator.run_pipeline(job, str(tmp_path / "source.mp4"), manage_job_lifecycle=False)
-    assert events == ["protect", ("edit", "output.mp4")]
+    assert events == ["protect", ("edit", "output.mp4"), ("reprotect", "cloak")]
 
 
 def test_failed_middle_variation_keeps_indices_and_later_success(monkeypatch, tmp_path):
@@ -587,7 +596,13 @@ def test_failed_middle_variation_keeps_indices_and_later_success(monkeypatch, tm
         destination.write_bytes(profile_id.encode())
         return {"output_path": str(destination), "byte_size": destination.stat().st_size}
 
-    monkeypatch.setattr(variation_pipeline, "render_variation", render)
+    monkeypatch.setattr(variation_pipeline, "render_edit_intermediate", render)
+
+    def reprotect(source, destination, config, progress_callback=None):
+        destination.write_bytes(source.read_bytes())
+        return {"output_path": str(destination), "intended_samples": [], "sample_indices": []}
+
+    monkeypatch.setattr(variation_pipeline, "reapply_hv2", reprotect)
     monkeypatch.setattr(variation_pipeline, "validate_variation", lambda *_args, **_kwargs: {"status": "not_available"})
     result = variation_pipeline.run_hv2_variations(job, {"hide_mode": "hide_video_2"}, lambda *_args: None)
     assert [item["artifact_id"] for item in result["variations"]] == ["var01", "var02", "var03"]
@@ -617,6 +632,16 @@ return results
 
 For distributed workers, retain the internal artifact list in the returned worker payload but strip paths/object keys before persistence. For variation mode `none`, return the old result shape and progress behavior unchanged.
 
+For each manifest entry, render the visual edit from `output.mp4` into
+`variations/.work/varNN-edited.mp4`, then call `reapply_hv2` to create the
+downloadable `variations/varNN.mp4`. Reapplication must construct the same
+`LSBAttack` configuration used by the base (`lsb_mode`, `lsb_intensity`, and
+`lsb_affect_bits`), compose the robust `SignatureTransform` when
+`hv2_robustness != "classic"`, and write that signature after LSB. Do not
+re-run OCR, face, audio perturbation, visual noise, or classification. Use the
+edited intermediate as the audio/timing source, finalize the selected metadata
+policy without another pixel encode, and remove the intermediate in `finally`.
+
 After all manifest entries settle, build `variations.zip` atomically with
 `zipfile.ZipFile(temp_zip, "w", compression=zipfile.ZIP_DEFLATED,
 allowZip64=True)`. Include the protected base and completed variations using
@@ -626,23 +651,23 @@ summary.
 
 Map base progress into 0–60 percent when variations are enabled; divide 60–98 evenly across manifest entries; reserve 98–100 for validation and finalization. Keep regular-user stage masking through the existing results/progress boundary.
 
-- [ ] **Step 4: Implement post-edit HV2 validation**
+- [ ] **Step 4: Implement and test the post-edit HV2 reapplication boundary**
 
-For robust signatures, instantiate the selected `SignatureTransform` and evaluate the edited output using indices selected from the edited file's own frame count. For classic LSB, use the applicable delivery evidence if intended samples remain available; otherwise record `not_available` rather than synthesizing success. Normalize into `verified`, `degraded`, `not_detected`, `not_available`, or `failed`. Keep measurements in an `admin_diagnostics` child that the results sanitizer will remove for non-admin users in Task 6.
+Add focused tests for both `lsb_mode="cloak"` and `lsb_mode="embed"` that pass a frame through `reapply_hv2`, assert the selected attack receives the persisted intensity and affected-bit count, and assert robust profiles execute in the order `lsb`, then signature. Assert OCR, face, audio perturbation, visual noise, and classification are not invoked again. Decode the delivered variation, verify the selected metadata policy, and validate the final file against the intended samples returned by reapplication. Normalize evidence into `verified`, `degraded`, `not_detected`, `not_available`, or `failed`. Keep measurements in an `admin_diagnostics` child that the results sanitizer removes for non-admin users in Task 6.
 
 - [ ] **Step 5: Write and pass the maximum-batch scheduling regression**
 
 Model 20 frontend-created jobs, each resolving five variations, and instrument the renderer with an active-call counter. Assert maximum active renders per job is one and each job has five distinct artifacts. Do not run real FFmpeg in this test.
 
-Run: `pytest -q tests/test_hv2_variation_pipeline.py tests/test_hv2_variation_batch_capacity.py tests/test_hv2_streaming_pipeline.py tests/test_hv2_robustness.py`
+Run: `pytest -q tests/test_hv2_variation_pipeline.py tests/test_hv2_variation_reprotect.py tests/test_hv2_variation_batch_capacity.py tests/test_hv2_streaming_pipeline.py tests/test_hv2_robustness.py`
 
 Expected: PASS; legacy HV2 tests prove `none` mode remains unchanged.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add backend/video_variations/pipeline.py backend/pipeline/orchestrator.py backend/core/job_manager.py tests/test_hv2_variation_pipeline.py tests/test_hv2_variation_batch_capacity.py
-git commit -m "feat: generate variations after HV2 protection"
+git add backend/video_variations/pipeline.py backend/video_variations/hv2_reprotect.py backend/pipeline/orchestrator.py backend/core/job_manager.py tests/test_hv2_variation_pipeline.py tests/test_hv2_variation_reprotect.py tests/test_hv2_variation_batch_capacity.py
+git commit -m "feat: reapply HV2 after video variation edits"
 ```
 
 ### Task 6: Add secure variation, ZIP, and result APIs
@@ -885,7 +910,9 @@ git commit -m "feat: show HV2 video variations in the frontend"
 Create two short videos with FFmpeg (one with audio, one silent). Build two HV2 jobs with `manage_job_lifecycle=False`: one manual (`sutil_clean`, `blur_entrada`) and one automatic count five with a fixed server seed injected through the manifest boundary. Assert:
 
 - each base decodes;
-- HV2 ran once per source;
+- the full base HV2 pipeline ran once per source;
+- every completed variation records visual editing before HV2 reapplication;
+- Cloak/Embed parameters and robust-profile selection match the base job;
 - requested variation counts and distinct IDs are present;
 - every completed variation decodes;
 - names are `approved_<stem>-hv2-varNN.mp4` through the export helper;
@@ -913,6 +940,7 @@ pytest -q \
   tests/test_job_artifact_repository.py \
   tests/test_worker_result_artifacts.py \
   tests/test_hv2_variation_pipeline.py \
+  tests/test_hv2_variation_reprotect.py \
   tests/test_hv2_variation_batch_capacity.py \
   tests/test_hv2_variation_exports.py \
   tests/test_hv2_variation_results.py \
