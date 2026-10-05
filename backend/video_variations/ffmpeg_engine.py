@@ -173,18 +173,25 @@ def probe_media(path: Path) -> MediaProbe:
 
 def render_edit_intermediate(profile_id: str, source: Path, destination: Path, seed: int, timeout_seconds: int) -> dict:
     probe = probe_media(source)
-    command = build_edit_command(profile_id, source, destination, probe, seed)
-    timeout = min(max(30, int(probe.duration * 10 + 30)), timeout_seconds)
-    try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, shell=False)
-    except subprocess.TimeoutExpired as exc:
-        raise VariationRenderError("variation_render_timeout", str(exc)) from exc
-    except OSError as exc:
-        raise VariationRenderError("variation_render_failed", str(exc)) from exc
-    if result.returncode != 0:
-        raise VariationRenderError("variation_render_failed", result.stderr[-4000:])
+    if profile_id == "capa_estatica":
+        from .static_cover import render_static_cover_intermediate
+
+        cover_plan = render_static_cover_intermediate(source, destination, probe, seed, timeout_seconds)
+        command_summary = f"profile={profile_id}; duration={cover_plan.duration_seconds}s"
+    else:
+        command = build_edit_command(profile_id, source, destination, probe, seed)
+        timeout = min(max(30, int(probe.duration * 10 + 30)), timeout_seconds)
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, shell=False)
+        except subprocess.TimeoutExpired as exc:
+            raise VariationRenderError("variation_render_timeout", str(exc)) from exc
+        except OSError as exc:
+            raise VariationRenderError("variation_render_failed", str(exc)) from exc
+        if result.returncode != 0:
+            raise VariationRenderError("variation_render_failed", result.stderr[-4000:])
+        command_summary = f"profile={profile_id}; audio={probe.has_audio}; duration={probe.duration:.3f}s"
     if not destination.is_file() or destination.stat().st_size <= 0:
-        raise VariationRenderError("variation_output_missing", result.stderr[-2000:])
+        raise VariationRenderError("variation_output_missing", profile_id)
 
     output_probe = probe_media(destination)
     if output_probe.width % 2 or output_probe.height % 2 or output_probe.duration <= 0:
@@ -193,5 +200,5 @@ def render_edit_intermediate(profile_id: str, source: Path, destination: Path, s
         "output_path": str(destination),
         "byte_size": destination.stat().st_size,
         "probe": output_probe,
-        "command_summary": f"profile={profile_id}; audio={probe.has_audio}; duration={probe.duration:.3f}s",
+        "command_summary": command_summary,
     }
