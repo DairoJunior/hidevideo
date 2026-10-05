@@ -17,7 +17,7 @@ def test_runpod_image_uses_cuda_and_serverless_handler() -> None:
 
 def test_runpod_entrypoint_execs_handler_without_web_port() -> None:
     entrypoint = (ROOT / "deploy/runpod-entrypoint.sh").read_text()
-    assert "exec python -m backend.runpod.handler" in entrypoint
+    assert "exec /opt/venv/bin/python -m backend.runpod.handler" in entrypoint
 
 
 def test_runpod_requirements_include_runtime_and_handler() -> None:

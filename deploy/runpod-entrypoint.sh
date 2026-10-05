@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-exec python -m backend.runpod.handler
+exec /opt/venv/bin/python -m backend.runpod.handler

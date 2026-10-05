@@ -19,14 +19,14 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         python3.12 \
         python3.12-venv \
-        python3-pip \
         ffmpeg \
         libgl1 \
         libglib2.0-0 \
         git \
     && rm -rf /var/lib/apt/lists/* \
-    && ln -sf /usr/bin/python3.12 /usr/local/bin/python \
-    && python -m pip install --upgrade pip
+    && python3.12 -m venv /opt/venv \
+    && /opt/venv/bin/pip install --upgrade pip \
+    && ln -sf /opt/venv/bin/python /usr/local/bin/python
 
 WORKDIR /app
 COPY requirements-runpod.txt requirements.txt ./
@@ -38,7 +38,7 @@ COPY deploy/runpod-entrypoint.sh ./deploy/runpod-entrypoint.sh
 
 RUN useradd --create-home --uid 10001 worker \
     && mkdir -p /data/model_weights /data/torch /data/huggingface /data/cache /data/work \
-    && chown -R worker:worker /app /data
+    && chown -R worker:worker /app /data /opt/venv
 
 USER worker
 ENTRYPOINT ["/app/deploy/runpod-entrypoint.sh"]
