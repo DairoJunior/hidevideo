@@ -1,0 +1,44 @@
+# Dedicated GPU worker image. It exposes no web port; RunPod invokes
+# backend.runpod.handler through the entrypoint.
+#
+# RunPod invokes the
+# serverless handler and injects DATABASE/R2 settings as endpoint secrets.
+FROM nvidia/cuda:12.6.3-cudnn-runtime-ubuntu24.04
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    ADVERSARIAL_VIDEO_MODEL_DIR=/data/model_weights \
+    TORCH_HOME=/data/torch \
+    HF_HOME=/data/huggingface \
+    XDG_CACHE_HOME=/data/cache \
+    HIDEVIDEO_WORKER_WORKSPACE=/data/work
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        python3.12 \
+        python3.12-venv \
+        python3-pip \
+        ffmpeg \
+        libgl1 \
+        libglib2.0-0 \
+        git \
+    && rm -rf /var/lib/apt/lists/* \
+    && ln -sf /usr/bin/python3.12 /usr/local/bin/python \
+    && python -m pip install --upgrade pip
+
+WORKDIR /app
+COPY requirements-runpod.txt requirements.txt ./
+RUN python -m pip install -r requirements-runpod.txt
+
+COPY backend/ ./backend/
+COPY packaging/ ./packaging/
+COPY deploy/runpod-entrypoint.sh ./deploy/runpod-entrypoint.sh
+
+RUN useradd --create-home --uid 10001 worker \
+    && mkdir -p /data/model_weights /data/torch /data/huggingface /data/cache /data/work \
+    && chown -R worker:worker /app /data
+
+USER worker
+ENTRYPOINT ["/app/deploy/runpod-entrypoint.sh"]

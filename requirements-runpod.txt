@@ -1,0 +1,4 @@
+# RunPod's GPU worker installs the same application dependencies plus its
+# serverless request loop. Secrets and provider configuration stay in env.
+-r requirements.txt
+runpod==1.7.12
