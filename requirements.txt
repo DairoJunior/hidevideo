@@ -79,4 +79,5 @@ psycopg-pool==3.2.6
 boto3==1.43.55
 stripe==11.4.1           # SDK oficial de pagamentos (Fase 2)
 alembic==1.16.4
-cryptography==50.0.0
+# RunPod 1.7.12 constrains cryptography to <46.
+cryptography==45.0.7
