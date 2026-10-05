@@ -17,6 +17,7 @@ from backend.api.routes_runtime import is_desktop_runtime, resolve_execution_rou
 from backend.storage.job_repository import JobQueueFull
 from backend.storage.file_store import file_store
 from backend.core.metadata_profiles import normalize_metadata_mode
+from backend.runpod.dispatcher import RunPodDispatcher
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +62,24 @@ def _pipeline_executor_for_submit() -> ThreadPoolExecutor:
         _pipeline_shutdown_event.clear()
         _pipeline_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pipeline")
     return _pipeline_executor
+
+
+async def _dispatch_runpod_job(job_id: str, worker_class: str = "model-lab"):
+    """Submit a GPU job off the request path; failures leave it pending."""
+    result = await asyncio.to_thread(
+        RunPodDispatcher().submit, job_id, worker_class=worker_class
+    )
+    if not result.submitted and result.error_code not in {"disabled"}:
+        logger.warning(
+            "RunPod dispatch did not submit job %s (reason=%s)",
+            job_id,
+            result.error_code or "unknown",
+        )
+    return result
+
+
+def _schedule_runpod_dispatch(job_id: str, worker_class: str = "model-lab"):
+    return asyncio.create_task(_dispatch_runpod_job(job_id, worker_class))
 
 _HV5_ALLOWED_FIELDS = frozenset({
     "video_id",
@@ -535,6 +554,13 @@ async def start_processing(
         job = job_manager.create_job(request.video_id, config, owner_id=user.id)
     except JobQueueFull as exc:
         raise HTTPException(status_code=429, detail=str(exc))
+
+    # RunPod receives a targeted request only after the durable job exists.
+    # The task is deliberately detached from the HTTP request so API latency
+    # does not depend on the provider's response; a failed submission leaves
+    # the job pending for the existing worker/fallback path.
+    if decision["selected_route"] == "cloud" and USE_DISTRIBUTED_WORKERS:
+        _schedule_runpod_dispatch(job.job_id)
 
     # Run pipeline in the dedicated single-worker executor so only one job runs
     # at a time; additional jobs queue instead of overwhelming the machine.
