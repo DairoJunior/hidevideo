@@ -30,7 +30,7 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY requirements-runpod.txt requirements.txt ./
-RUN python -m pip install -r requirements-runpod.txt
+RUN /opt/venv/bin/pip install -r requirements-runpod.txt
 
 COPY backend/ ./backend/
 COPY packaging/ ./packaging/
