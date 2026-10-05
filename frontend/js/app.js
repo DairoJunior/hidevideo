@@ -116,6 +116,9 @@ const APP_STATE = {
         lsb_mode: 'cloak',
         lsb_intensity: 0.8,
         lsb_affect_bits: 1,
+        hv2_variation_mode: 'none',
+        hv2_variation_template_ids: [],
+        hv2_variation_count: 0,
         // Metadata
         metadata_clean: true,
         metadata_mode: 'strip',
@@ -147,6 +150,16 @@ const APP_STATE = {
         hv7_metadata_mode: 'preserve',
     },
 };
+
+let hv2VariationState = HV2Variations.defaultState();
+
+function freezeProcessingConfig(config) {
+    const copy = { ...config };
+    Object.keys(copy).forEach(key => {
+        if (Array.isArray(copy[key])) copy[key] = Object.freeze([...copy[key]]);
+    });
+    return Object.freeze(copy);
+}
 
 // === Quality Presets (mirrors backend/config.py) ===
 const QUALITY_PRESETS = {
@@ -353,14 +366,20 @@ function estimateProcessingTime() {
     }
 
     // Batch multiplier
-    const perVideoCost = perturbTime + audioTime + reconstructTime + metadataTime + overheadTime;
+    const variationCount = isHV2
+        ? (cfg.hv2_variation_mode === 'manual'
+            ? (cfg.hv2_variation_template_ids || []).length
+            : cfg.hv2_variation_mode === 'automatic' ? Number(cfg.hv2_variation_count || 0) : 0)
+        : 0;
+    const variationTime = variationCount * durationSec * 2.2;
+    const perVideoCost = perturbTime + audioTime + reconstructTime + metadataTime + overheadTime + variationTime;
     const totalSec = perVideoCost * batchCount;
 
     // Range: min = 0.8x (optimistic), max = 1.5x (pessimistic CPU/load)
     const minSec = Math.max(5, Math.round(totalSec * 0.8));
     const maxSec = Math.max(10, Math.round(totalSec * 1.5));
 
-    return { minSec, maxSec, perturbTime, audioTime, reconstructTime, overheadTime, batchCount };
+    return { minSec, maxSec, perturbTime, audioTime, reconstructTime, overheadTime, variationTime, variationCount, batchCount };
 }
 
 function formatTimeRange(minSec, maxSec) {
@@ -435,6 +454,7 @@ function updateTimeEstimate() {
     if (est.transformSec > 0) parts.push(`Transformações de áudio (${est.transformCount}): ~${Math.round(est.transformSec)}s`);
     if (est.muxSec > 0) parts.push(`Codificação/mux (empacotamento do arquivo): ~${Math.round(est.muxSec)}s`);
     if (est.metadataSec > 0) parts.push(`Metadados (reescrita das informações): ~${Math.round(est.metadataSec)}s`);
+    if (est.variationTime > 0) parts.push(`Estimativa para ${est.variationCount} variação(ões) por vídeo: ~${Math.round(est.variationTime)}s`);
     if (est.batchCount > 1) parts.push(`x${est.batchCount} videos`);
     const breakdownHTML = parts.map(p => `<span>${p}</span>`).join('');
 
@@ -1211,6 +1231,76 @@ function mountMetadataPanel(mode) {
     else target.insertAdjacentElement('afterend', panel);
 }
 
+function showHV2VariationError(message = '') {
+    const error = document.getElementById('hv2-variation-error');
+    if (!error) return;
+    error.textContent = message;
+    error.classList.toggle('hidden', !message);
+}
+
+function renderHV2VariationControls() {
+    const mode = hv2VariationState.mode;
+    document.querySelectorAll('[data-hv2-variation-mode]').forEach(button => {
+        const active = button.dataset.hv2VariationMode === mode;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', String(active));
+    });
+
+    const panel = document.getElementById('hv2-variation-manual');
+    const automaticPanel = document.getElementById('hv2-variation-automatic');
+    if (panel) panel.classList.toggle('hidden', mode !== 'manual');
+    if (automaticPanel) automaticPanel.classList.toggle('hidden', mode !== 'automatic');
+
+    document.querySelectorAll('[data-hv2-variation-template]').forEach(input => {
+        input.checked = hv2VariationState.templateIds.includes(input.value);
+    });
+    const selectedCount = document.getElementById('hv2-variation-selected-count');
+    if (selectedCount) selectedCount.textContent = `${hv2VariationState.templateIds.length} de 5 selecionadas`;
+    const automaticCount = document.getElementById('hv2-variation-count');
+    if (automaticCount) automaticCount.value = String(hv2VariationState.automaticCount);
+
+    if (!HV2Variations.validate(hv2VariationState)) {
+        Object.assign(APP_STATE.config, HV2Variations.buildFields(hv2VariationState));
+    } else {
+        APP_STATE.config.hv2_variation_mode = mode;
+        APP_STATE.config.hv2_variation_template_ids = [...hv2VariationState.templateIds];
+        APP_STATE.config.hv2_variation_count = mode === 'automatic' ? hv2VariationState.automaticCount : 0;
+    }
+    updateTimeEstimate();
+}
+
+function initHV2VariationControls() {
+    document.querySelectorAll('[data-hv2-variation-mode]').forEach(button => {
+        button.addEventListener('click', () => {
+            hv2VariationState = HV2Variations.selectMode(hv2VariationState, button.dataset.hv2VariationMode);
+            showHV2VariationError();
+            renderHV2VariationControls();
+        });
+    });
+    document.querySelectorAll('[data-hv2-variation-template]').forEach(input => {
+        input.addEventListener('change', () => {
+            try {
+                hv2VariationState = HV2Variations.toggleTemplate(hv2VariationState, input.value);
+                showHV2VariationError();
+            } catch (error) {
+                showHV2VariationError(error.message);
+            }
+            renderHV2VariationControls();
+        });
+    });
+    const count = document.getElementById('hv2-variation-count');
+    count?.addEventListener('change', () => {
+        try {
+            hv2VariationState = HV2Variations.setAutomaticCount(hv2VariationState, count.value);
+            showHV2VariationError();
+        } catch (error) {
+            showHV2VariationError(error.message);
+        }
+        renderHV2VariationControls();
+    });
+    renderHV2VariationControls();
+}
+
 // === Initialize ===
 document.addEventListener('DOMContentLoaded', () => {
     initModeSelector();
@@ -1218,6 +1308,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initPlatformSelector();
     initToggleButtons();
     HV2Robustness.init(APP_STATE, updateConfigVisibility);
+    initHV2VariationControls();
     initSliders();
     initEnsembleControls();
     initRobustnessControls();
@@ -2048,6 +2139,7 @@ function _syncModeConfig(hideMode) {
     }
     // For HV2, sync toggle states from DOM right before sending
     if (hideMode === 'hide_video_2') {
+        Object.assign(APP_STATE.config, HV2Variations.buildFields(hv2VariationState));
         const hv2Ocr = document.getElementById('hv2-ocr-attack-toggle');
         const hv2Face = document.getElementById('hv2-face-attack-toggle');
         if (hv2Ocr) APP_STATE.config.ocr_attack = hv2Ocr.checked;
@@ -2199,7 +2291,17 @@ async function startProcessing(hideMode) {
         // Clear any error banner from a previous failed run
         clearProcessError();
 
-        // Sync mode-specific config to APP_STATE before processing
+        if (hideMode === 'hide_video_2') {
+            const hv2VariationError = HV2Variations.validate(hv2VariationState);
+            if (hv2VariationError) {
+                showHV2VariationError(hv2VariationError);
+                document.getElementById('hv2-variation-error')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                return;
+            }
+            showHV2VariationError();
+        }
+
+        // Sync mode-specific config to APP_STATE before processing.
         _syncModeConfig(hideMode);
 
         if (hideMode === 'hide_video_4') {
@@ -2243,6 +2345,14 @@ async function startProcessing(hideMode) {
             return;
         }
 
+        // Read shared text before taking an immutable batch configuration.
+        const isImageMode = hideMode === 'hide_image_1' || hideMode === 'hide_image_2'
+            || (hideMode === 'media_tools' && APP_STATE.uploadMediaKind === 'image');
+        if (!isImageMode) {
+            const clipInput = document.getElementById('clip-target');
+            if (clipInput) APP_STATE.config.clip_target_text = clipInput.value.trim() || 'an empty room';
+        }
+
         // Check if batch mode
         if (typeof BATCH_STATE !== 'undefined' && BATCH_STATE.isBatch) {
             const uploaded = BATCH_STATE.files.filter(f => f.status === 'uploaded');
@@ -2251,14 +2361,13 @@ async function startProcessing(hideMode) {
                 alert('Nenhum vídeo pendente no lote. Faça upload novamente.');
                 return;
             }
-            await startBatchProcessing(hideMode);
+            const batchConfig = freezeProcessingConfig(APP_STATE.config);
+            await startBatchProcessing(hideMode, batchConfig);
             return;
         }
 
         // Get CLIP target text (video modes only; image modes read their own
         // #himg1-clip-target in _syncModeConfig, so don't overwrite it here).
-        const isImageMode = hideMode === 'hide_image_1' || hideMode === 'hide_image_2'
-            || (hideMode === 'media_tools' && APP_STATE.uploadMediaKind === 'image');
         if (!isImageMode) {
             const clipInput = document.getElementById('clip-target');
             if (clipInput) {
@@ -2345,13 +2454,8 @@ let batchCompletedCount = 0;
 let batchTotalCount = 0;
 const batchResults = [];
 
-async function startBatchProcessing(hideMode) {
+async function startBatchProcessing(hideMode, configSnapshot) {
     console.log('[startBatchProcessing] called with', hideMode);
-
-    const clipInput = document.getElementById('clip-target');
-    if (clipInput) {
-        APP_STATE.config.clip_target_text = clipInput.value.trim() || 'an empty room';
-    }
 
     const btn = _getProcessButton(hideMode);
     if (btn) {
@@ -2386,12 +2490,13 @@ async function startBatchProcessing(hideMode) {
             updateBatchCard(idx, { status: 'processing', percent: 0, stage: 'Iniciando...' });
 
             try {
-                const jobId = await processSingleVideo(entry.videoId, hideMode);
+                const jobId = await processSingleVideo(entry.videoId, hideMode, configSnapshot);
                 entry.jobId = jobId;
                 await watchJobProgress(jobId, idx);
+                const result = await fetchBatchResult(jobId);
                 entry.status = 'done';
-                updateBatchCard(idx, { status: 'completed', percent: 100, jobId });
-                batchResults.push({ name: entry.name, jobId, status: 'completed' });
+                updateBatchCard(idx, { status: 'completed', percent: 100, jobId, result });
+                batchResults.push({ name: entry.name, jobId, status: 'completed', result });
             } catch (err) {
                 entry.status = 'failed';
                 updateBatchCard(idx, { status: 'failed', error: err.message });
@@ -2427,35 +2532,35 @@ async function startBatchProcessing(hideMode) {
     displayBatchResults(batchResults);
 }
 
-async function processSingleVideo(videoId, hideMode) {
+async function processSingleVideo(videoId, hideMode, configSnapshot = APP_STATE.config) {
     let body = ProcessRequest.buildLegacyRequest(
         videoId,
         hideMode,
         ExecutionRouting.routing.requestedRoute,
-        APP_STATE.config,
+        configSnapshot,
     );
     if (hideMode === 'hide_video_4') {
         body = HV4.buildHV4Request(
             videoId,
             ExecutionRouting.routing.requestedRoute,
-            APP_STATE.config,
+            configSnapshot,
         );
     }
     if (hideMode === 'hide_video_5') {
         body = HV5.buildHV5Request(
             videoId,
             ExecutionRouting.routing.requestedRoute,
-            APP_STATE.config,
+            configSnapshot,
         );
     }
     if (hideMode === 'hide_video_6') {
-        body = HV6.buildHV6Request(videoId, ExecutionRouting.routing.requestedRoute, APP_STATE.config);
+        body = HV6.buildHV6Request(videoId, ExecutionRouting.routing.requestedRoute, configSnapshot);
     }
     if (hideMode === 'hide_video_7') {
-        body = HV7.buildHV7Request(videoId, ExecutionRouting.routing.requestedRoute, APP_STATE.config);
+        body = HV7.buildHV7Request(videoId, ExecutionRouting.routing.requestedRoute, configSnapshot);
     }
     if (hideMode === 'media_tools') {
-        body = MediaTools.buildRequest(videoId, ExecutionRouting.routing.requestedRoute, APP_STATE.config);
+        body = MediaTools.buildRequest(videoId, ExecutionRouting.routing.requestedRoute, configSnapshot);
     }
 
     const response = await fetch('/api/process', {
@@ -2469,6 +2574,18 @@ async function processSingleVideo(videoId, hideMode) {
         throw new Error(ExecutionRouting.apiErrorMessage(data, 'Erro ao processar'));
     }
     return data.job_id;
+}
+
+async function fetchBatchResult(jobId) {
+    try {
+        const response = await fetch(`/api/results/${encodeURIComponent(jobId)}`);
+        if (!response.ok) return null;
+        const data = await response.json();
+        return data.status === 'completed' && data.results ? data.results : null;
+    } catch (error) {
+        console.warn('Não foi possível carregar as variações do item concluído:', error);
+        return null;
+    }
 }
 
 // Watch progress for a specific job, updating its card
@@ -2557,11 +2674,33 @@ function renderBatchProgressGrid(files) {
             <div class="batch-card-stage" id="batch-card-stage-${i}"></div>
             <a class="batch-card-download hidden" id="batch-card-download-${i}"
                target="_blank" rel="noopener" onclick="markDownloaded(this)">Baixar</a>
+            <div class="batch-card-artifacts hidden" id="batch-card-artifacts-${i}"></div>
         </div>
     `).join('');
 }
 
-function updateBatchCard(index, { status, percent, stage, jobId, error }) {
+function escapeBatchHTML(value) {
+    return String(value == null ? '' : value)
+        .replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');
+}
+
+function renderBatchVariationActions(jobId, result) {
+    const variations = Array.isArray(result?.variations) ? result.variations : [];
+    const completed = variations.filter(item => item.state === 'completed' && item.artifact_id);
+    if (!completed.length) return '';
+    const encodedJob = encodeURIComponent(jobId);
+    const links = completed.map(item => {
+        const href = `/api/export/${encodedJob}/variations/${encodeURIComponent(item.artifact_id)}`;
+        return `<a href="${href}" target="_blank" rel="noopener">${escapeBatchHTML(item.filename || item.label || item.artifact_id)}</a>`;
+    });
+    if (result?.variation_summary?.bundle_state === 'completed') {
+        links.unshift(`<a class="batch-variation-zip" href="${`/api/export/${encodedJob}/variations.zip`}" target="_blank" rel="noopener">Baixar base + variações (ZIP)</a>`);
+    }
+    return links.join('');
+}
+
+function updateBatchCard(index, { status, percent, stage, jobId, error, result }) {
     const card = document.getElementById(`batch-card-${index}`);
     if (!card) return;
 
@@ -2574,10 +2713,15 @@ function updateBatchCard(index, { status, percent, stage, jobId, error }) {
     const percentEl = document.getElementById(`batch-card-percent-${index}`);
     const stageEl = document.getElementById(`batch-card-stage-${index}`);
     const downloadEl = document.getElementById(`batch-card-download-${index}`);
+    const artifactsEl = document.getElementById(`batch-card-artifacts-${index}`);
 
     if (downloadEl) {
         downloadEl.classList.add('hidden');
         downloadEl.removeAttribute('href');
+    }
+    if (artifactsEl) {
+        artifactsEl.classList.add('hidden');
+        artifactsEl.innerHTML = '';
     }
 
     if (status === 'processing') {
@@ -2593,6 +2737,10 @@ function updateBatchCard(index, { status, percent, stage, jobId, error }) {
         if (downloadEl && jobId) {
             downloadEl.href = `/api/export/${encodeURIComponent(jobId)}`;
             downloadEl.classList.remove('hidden');
+        }
+        if (artifactsEl && jobId && result) {
+            artifactsEl.innerHTML = renderBatchVariationActions(jobId, result);
+            artifactsEl.classList.toggle('hidden', !artifactsEl.innerHTML);
         }
     } else if (status === 'failed') {
         if (statusEl) statusEl.textContent = 'Falhou';
@@ -2648,7 +2796,7 @@ function displayBatchResults(results) {
             <div class="batch-result-item ${r.status === 'completed' ? 'batch-result-ok' : 'batch-result-err'}">
                 <span class="batch-result-name">${r.name}</span>
                 <span class="batch-result-status">${r.status === 'completed' ? '\u2713 Concluído' : '\u2717 ' + safeDisplayError(r.error, 'Falhou')}</span>
-                ${r.status === 'completed' ? `<a class="batch-result-download" href="/api/export/${r.jobId}" target="_blank" onclick="markDownloaded(this)">Baixar</a>` : ''}
+                ${r.status === 'completed' ? `<a class="batch-result-download" href="/api/export/${encodeURIComponent(r.jobId)}" target="_blank" onclick="markDownloaded(this)">Baixar base</a>${renderBatchVariationActions(r.jobId, r.result)}` : ''}
             </div>
         `).join('')}
     `;
@@ -3003,7 +3151,11 @@ async function fetchAndDisplayResults(jobId) {
             }
 
             const evidence = document.getElementById('media-result-report');
-            if (evidence) evidence.innerHTML = MediaResultReport.render(data.results, window.CURRENT_USER?.role || 'user');
+            if (evidence) evidence.innerHTML = MediaResultReport.render(
+                data.results,
+                window.CURRENT_USER?.role || 'user',
+                { jobId },
+            );
 
             const resultMode = data.results.hide_mode || APP_STATE.hideMode;
             const isStandaloneTool = resultMode === 'media_tools';

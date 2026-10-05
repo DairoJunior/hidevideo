@@ -43,7 +43,31 @@
         return `<section class="result-evidence" aria-label="Evidências do processamento"><h3>Operações realizadas</h3><div class="result-evidence__grid">${details.join('')}</div></section>`;
     }
 
-    function renderHV2(result, role) {
+    function renderHV2Variations(result, options) {
+        const variations = Array.isArray(result.variations) ? result.variations : [];
+        if (!variations.length) return '';
+        const jobId = options && options.jobId != null ? String(options.jobId) : '';
+        const encodedJob = encodeURIComponent(jobId);
+        const items = variations.map(item => {
+            const completed = item.state === 'completed' && item.artifact_id;
+            const label = escapeHTML(item.label || `Variação ${item.index || ''}`);
+            const filename = escapeHTML(item.filename || item.artifact_id || 'Arquivo concluído');
+            if (completed && jobId) {
+                const href = `/api/export/${encodedJob}/variations/${encodeURIComponent(item.artifact_id)}`;
+                return `<li class="result-variation result-variation--completed"><span><strong>${label}</strong><small>${filename}</small></span><a href="${href}" target="_blank" rel="noopener">Baixar</a></li>`;
+            }
+            if (completed) {
+                return `<li class="result-variation result-variation--completed"><span><strong>${label}</strong><small>${filename}</small></span></li>`;
+            }
+            return `<li class="result-variation result-variation--failed"><span><strong>${label}</strong><small>${escapeHTML(item.error || 'Não foi possível concluir esta variação.')}</small></span></li>`;
+        }).join('');
+        const bundle = jobId && result.variation_summary?.bundle_state === 'completed'
+            ? `<a class="result-variations__zip" href="/api/export/${encodedJob}/variations.zip" target="_blank" rel="noopener">Baixar vídeo-base e variações (ZIP)</a>`
+            : '';
+        return `<section class="result-variations" aria-label="Variações do vídeo"><div class="result-variations__header"><h3>Variações do vídeo</h3>${bundle}</div><ul>${items}</ul></section>`;
+    }
+
+    function renderHV2(result, role, options) {
         const validation = result.delivery_validation || {};
         const signature = result.hv2_robustness;
         const duration = Number(validation.duration_sec || 0);
@@ -74,13 +98,13 @@
             const psnr = validation.psnr_db == null ? 'n/a' : `${Number(validation.psnr_db).toFixed(1)} dB`;
             details.push(`<span class="result-evidence__admin"><strong>Diagnóstico técnico</strong><small>LSB retention=${retention.toFixed(1)}%; effect_status=${escapeHTML(validation.effect_status || 'not_measured')}; mean_delta=${escapeHTML(validation.mean_absolute_delta ?? 'n/a')}; PSNR=${psnr}; video_encode_passes=${escapeHTML(result.video_encode_passes ?? 'n/a')}</small></span>`);
         }
-        return `<section class="result-evidence" aria-label="Evidências do processamento"><h3>Resultado observado</h3><div class="result-evidence__grid">${details.join('')}</div></section>`;
+        return `<section class="result-evidence" aria-label="Evidências do processamento"><h3>Resultado observado</h3><div class="result-evidence__grid">${details.join('')}</div></section>${renderHV2Variations(result, options)}`;
     }
 
-    function render(result, role) {
+    function render(result, role, options = {}) {
         if (!result || typeof result !== 'object') return '';
         if (result.hide_mode === 'media_tools') return renderMediaTools(result, role);
-        if (result.hide_mode === 'hide_video_2' && result.delivery_validation) return renderHV2(result, role);
+        if (result.hide_mode === 'hide_video_2' && result.delivery_validation) return renderHV2(result, role, options);
         const validation = result.validation || {};
         const hv7 = result.hv7 || {};
         const execution = hv7.execution || result.execution || {};

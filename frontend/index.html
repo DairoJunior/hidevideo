@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Hide Video &amp; Image</title>
-    <link rel="stylesheet" href="/css/styles.css?v=e22ef6d550c1">
+    <link rel="stylesheet" href="/css/styles.css?v=9140dbf874ed">
 </head>
 <body>
     <header>
@@ -666,6 +666,64 @@
                     </div>
                 </div>
             </div>
+
+            <fieldset class="hv2-variation-section" aria-describedby="hv2-variation-help">
+                <legend>Variações do vídeo</legend>
+                <p id="hv2-variation-help" class="hint">A configuração escolhida será aplicada a todos os vídeos deste envio, depois da proteção principal.</p>
+                <div class="hv2-variation-mode-grid" role="group" aria-label="Modo das variações">
+                    <button id="hv2-variation-mode-none" type="button" class="hv2-variation-mode-card active" data-hv2-variation-mode="none" aria-pressed="true">
+                        <strong>Sem variações</strong>
+                        <span>Entrega somente o vídeo-base protegido.</span>
+                    </button>
+                    <button id="hv2-variation-mode-manual" type="button" class="hv2-variation-mode-card" data-hv2-variation-mode="manual" aria-pressed="false">
+                        <strong>Escolha manual</strong>
+                        <span>Selecione até 5 estilos para cada vídeo.</span>
+                    </button>
+                    <button id="hv2-variation-mode-automatic" type="button" class="hv2-variation-mode-card" data-hv2-variation-mode="automatic" aria-pressed="false">
+                        <strong>Escolha automática</strong>
+                        <span>O sistema combina estilos diferentes para cada vídeo.</span>
+                    </button>
+                </div>
+
+                <div id="hv2-variation-manual" class="hv2-variation-panel hidden">
+                    <div class="hv2-variation-panel-header">
+                        <p class="hint">Escolha entre 1 e 5 variações.</p>
+                        <p id="hv2-variation-selected-count" class="hv2-variation-selected-count" role="status" aria-live="polite">0 de 5 selecionadas</p>
+                    </div>
+                    <div id="hv2-variation-catalog" class="hv2-variation-catalog">
+                        <label class="hv2-variation-option"><input type="checkbox" value="sutil_clean" data-hv2-variation-template="sutil_clean"><!--A--><span><strong>Sutil Clean</strong><small>Recorte e gradação discretos.</small></span><!--/A--><!--U--><span><strong>Ajuste sutil</strong><small>Recorte e cor discretos.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="warm_crop" data-hv2-variation-template="warm_crop"><!--A--><span><strong>Warm Crop</strong><small>Crop com temperatura de cor quente.</small></span><!--/A--><!--U--><span><strong>Recorte quente</strong><small>Recorte com tonalidade quente.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="cool_cinematic" data-hv2-variation-template="cool_cinematic"><!--A--><span><strong>Cool Cinematic</strong><small>Contraste cinematográfico em tons frios.</small></span><!--/A--><!--U--><span><strong>Cinema frio</strong><small>Contraste de cinema em tons frios.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="vibrant_boost" data-hv2-variation-template="vibrant_boost"><!--A--><span><strong>Vibrant Boost</strong><small>Elevação de saturação e contraste.</small></span><!--/A--><!--U--><span><strong>Cores vivas</strong><small>Cores mais vivas.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="muted_fade" data-hv2-variation-template="muted_fade"><!--A--><span><strong>Muted Fade</strong><small>Redução de saturação com fade.</small></span><!--/A--><!--U--><span><strong>Cores suaves</strong><small>Cores suaves e levemente desbotadas.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="zoom_quente" data-hv2-variation-template="zoom_quente"><!--A--><span><strong>Zoom Quente</strong><small>Zoom com gradação quente.</small></span><!--/A--><!--U--><span><strong>Zoom quente</strong><small>Aproximação suave com cor quente.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="cinza_suave" data-hv2-variation-template="cinza_suave"><!--A--><span><strong>Cinza Suave</strong><small>Conversão monocromática leve.</small></span><!--/A--><!--U--><span><strong>Cinza suave</strong><small>Preto e branco leve.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="reframe_lateral" data-hv2-variation-template="reframe_lateral"><!--A--><span><strong>Reframe Lateral</strong><small>Reposicionamento horizontal do frame.</small></span><!--/A--><!--U--><span><strong>Quadro lateral</strong><small>Reposicionamento horizontal da imagem.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="sepia_leve" data-hv2-variation-template="sepia_leve"><!--A--><span><strong>Sépia Leve</strong><small>Gradação sépia de baixa intensidade.</small></span><!--/A--><!--U--><span><strong>Sépia leve</strong><small>Tom clássico e discreto.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="neon_pop" data-hv2-variation-template="neon_pop"><!--A--><span><strong>Neon Pop</strong><small>Contraste e saturação intensos.</small></span><!--/A--><!--U--><span><strong>Neon</strong><small>Contraste e vibração intensos.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="foco_central" data-hv2-variation-template="foco_central"><!--A--><span><strong>Foco Central</strong><small>Máscara central com blur periférico.</small></span><!--/A--><!--U--><span><strong>Foco central</strong><small>Centro nítido com entorno suavizado.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="gelo" data-hv2-variation-template="gelo"><!--A--><span><strong>Gelo</strong><small>Deslocamento para temperatura fria.</small></span><!--/A--><!--U--><span><strong>Tom gelado</strong><small>Temperatura de cor fria.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="dark_moody" data-hv2-variation-template="dark_moody"><!--A--><span><strong>Dark Moody</strong><small>Curva escura de alto contraste.</small></span><!--/A--><!--U--><span><strong>Escuro dramático</strong><small>Sombras mais densas e dramáticas.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="retro_vhs" data-hv2-variation-template="retro_vhs"><!--A--><span><strong>Retrô VHS</strong><small>Tratamento de fita analógica.</small></span><!--/A--><!--U--><span><strong>Retrô VHS</strong><small>Textura inspirada em vídeo antigo.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="limpo_pro" data-hv2-variation-template="limpo_pro"><!--A--><span><strong>Limpo Pro</strong><small>Correção limpa e equilibrada.</small></span><!--/A--><!--U--><span><strong>Limpo profissional</strong><small>Ajuste limpo e equilibrado.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="capa_estatica" data-hv2-variation-template="capa_estatica"><!--A--><span><strong>Capa Estática</strong><small>Frame semeado prolongado automaticamente.</small></span><!--/A--><!--U--><span><strong>Capa estática</strong><small>Uma imagem do vídeo vira uma capa prolongada.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="blur_entrada" data-hv2-variation-template="blur_entrada"><!--A--><span><strong>Blur de Entrada</strong><small>Blur temporal no início do vídeo.</small></span><!--/A--><!--U--><span><strong>Desfoque de entrada</strong><small>Desfoque suave no começo do vídeo.</small></span><!--/U--></label>
+                    </div>
+                </div>
+
+                <div id="hv2-variation-automatic" class="hv2-variation-panel hidden">
+                    <label for="hv2-variation-count">Quantidade de variações por vídeo</label>
+                    <select id="hv2-variation-count" class="config-select">
+                        <option value="1" selected>1 variação</option>
+                        <option value="2">2 variações</option>
+                        <option value="3">3 variações</option>
+                        <option value="4">4 variações</option>
+                        <option value="5">5 variações</option>
+                    </select>
+                    <p class="hint">O limite é de 5 por vídeo. Em um envio com 10 vídeos, por exemplo, serão geradas até 50 variações.</p>
+                </div>
+                <p id="hv2-variation-error" class="form-error hidden" role="alert"></p>
+            </fieldset>
 
             <!-- Estimativa de Tempo HV2 -->
             <div id="time-estimate-hv2" class="time-estimate-panel hidden">
@@ -1513,15 +1571,16 @@
     <script src="/js/hv5.js?v=b00f6336c981"></script>
     <script src="/js/hv6.js?v=d5c1d3e997ef"></script>
     <script src="/js/hv7.js?v=5991096a708d"></script>
-    <script src="/js/media-result-report.js?v=7e488fdca763"></script>
+    <script src="/js/media-result-report.js?v=995516365287"></script>
     <script src="/js/media-tools.js?v=ff6e4ac6885a"></script>
     <script src="/js/metadata-controls.js?v=dcfad3875a01"></script>
     <script src="/js/visual-noise.js?v=d0a1005eae83"></script>
     <script src="/js/execution-routing.js?v=d15ba07e1d77"></script>
     <script src="/js/hv2-robustness.js?v=e67ff386eb84"></script>
-    <script src="/js/process-request.js?v=1cbbeb035e50"></script>
+    <script src="/js/hv2-variations.js?v=e7af98372065"></script>
+    <script src="/js/process-request.js?v=18f5f0923b5a"></script>
     <script src="/js/mode-card-details.js?v=3ddf3cadd6af"></script>
-    <script src="/js/app.js?v=b80befbdad81"></script>
+    <script src="/js/app.js?v=a7107a7f0eb9"></script>
     <script src="/js/multipart-upload.js?v=c53cf4171cab"></script>
     <script src="/js/upload-validation.js?v=d100df1048a4"></script>
     <script src="/js/upload.js?v=d041ce1e87de"></script>

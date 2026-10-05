@@ -3093,6 +3093,95 @@ footer {
 .hv2-test-more:disabled { opacity: 0.55; cursor: default; }
 @media (max-width: 900px) { .hv2-test-grid { grid-template-columns: 1fr; } }
 
+.hv2-variation-section {
+    min-width: 0;
+    margin: 1.5rem 0;
+    padding: 1.1rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-secondary);
+}
+
+.hv2-variation-section legend {
+    padding: 0 0.35rem;
+    color: var(--text-primary);
+    font-size: 1.05rem;
+    font-weight: 700;
+}
+
+.hv2-variation-mode-grid,
+.hv2-variation-catalog {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+}
+
+.hv2-variation-mode-grid { margin-top: 1rem; }
+
+.hv2-variation-mode-card {
+    min-width: 0;
+    padding: 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text-primary);
+    background: var(--bg-primary);
+    cursor: pointer;
+    text-align: left;
+}
+
+.hv2-variation-mode-card strong,
+.hv2-variation-mode-card span { display: block; overflow-wrap: anywhere; }
+.hv2-variation-mode-card span { margin-top: 0.35rem; color: var(--text-secondary); font-size: 0.85rem; line-height: 1.45; }
+.hv2-variation-mode-card.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.hv2-variation-mode-card:focus-visible,
+.hv2-variation-option:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+.hv2-variation-panel { margin-top: 1.1rem; }
+.hv2-variation-panel-header { display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; }
+.hv2-variation-selected-count { margin: 0; color: var(--text-secondary); font-size: 0.85rem; font-weight: 700; }
+.hv2-variation-catalog { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+.hv2-variation-option {
+    display: flex;
+    min-width: 0;
+    gap: 0.7rem;
+    align-items: flex-start;
+    margin: 0;
+    padding: 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-primary);
+    cursor: pointer;
+}
+
+.hv2-variation-option:has(input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.hv2-variation-option input { flex: 0 0 auto; margin-top: 0.2rem; accent-color: var(--accent); }
+.hv2-variation-option span,
+.hv2-variation-option strong,
+.hv2-variation-option small { display: block; min-width: 0; overflow-wrap: anywhere; }
+.hv2-variation-option small { margin-top: 0.25rem; color: var(--text-secondary); font-size: 0.8rem; font-weight: 400; line-height: 1.4; }
+.hv2-variation-panel .config-select { width: min(100%, 18rem); margin-top: 0.45rem; }
+.hv2-variation-section .form-error { margin: 0.85rem 0 0; }
+
+.result-variations { margin-top: 1rem; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-secondary); }
+.result-variations__header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.result-variations__header h3 { margin: 0; }
+.result-variations ul { display: grid; gap: 0.55rem; margin: 0.9rem 0 0; padding: 0; list-style: none; }
+.result-variation { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.7rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-primary); }
+.result-variation span, .result-variation strong, .result-variation small { display: block; min-width: 0; overflow-wrap: anywhere; }
+.result-variation small { margin-top: 0.2rem; color: var(--text-secondary); }
+.result-variation--failed { border-color: var(--danger); }
+.result-variations__zip, .result-variation a, .batch-card-artifacts a { overflow-wrap: anywhere; }
+.batch-card-artifacts { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 0.55rem; }
+.batch-card-artifacts a { font-size: 0.78rem; }
+
+@media (max-width: 760px) {
+    .hv2-variation-mode-grid,
+    .hv2-variation-catalog { grid-template-columns: 1fr; }
+    .hv2-variation-panel-header { align-items: flex-start; flex-direction: column; gap: 0.25rem; }
+    .result-variations__header, .result-variation { align-items: flex-start; flex-direction: column; }
+}
+
 @media (max-width: 768px) {
     .mode-more-button,
     .platform-more-button {
