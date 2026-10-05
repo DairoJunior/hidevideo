@@ -33,6 +33,22 @@ class JobProgress:
     message: str = ""
 
 
+@dataclass(frozen=True)
+class JobArtifact:
+    job_id: str
+    artifact_id: str
+    kind: str
+    filename: str
+    relative_path: Optional[str] = None
+    object_key: Optional[str] = None
+    storage_backend: Optional[str] = None
+    byte_size: int = 0
+    checksum: Optional[str] = None
+    state: str = "available"
+    created_at: Optional[float] = None
+    expires_at: Optional[float] = None
+
+
 @dataclass
 class Job:
     job_id: str

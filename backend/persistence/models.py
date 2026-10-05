@@ -220,6 +220,30 @@ job_results = Table(
 )
 Index("ix_job_results_expiry", job_results.c.expires_at, postgresql_where=text("artifact_state = 'available' and expires_at is not null"))
 
+job_artifacts = Table(
+    "job_artifacts", metadata,
+    Column("job_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.jobs.id", ondelete="CASCADE"), primary_key=True),
+    Column("artifact_id", String(64), primary_key=True),
+    Column("kind", String(24), nullable=False),
+    Column("filename", Text, nullable=False),
+    Column("relative_path", Text),
+    Column("object_key", Text, unique=True),
+    Column("storage_backend", String(16)),
+    Column("byte_size", BigInteger, nullable=False),
+    Column("checksum", String(64)),
+    Column("state", String(16), nullable=False, server_default="available"),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("expires_at", DateTime(timezone=True)),
+    CheckConstraint("state in ('available','expired','deleted','missing')", name="ck_job_artifacts_state"),
+    CheckConstraint("byte_size >= 0", name="ck_job_artifacts_byte_size"),
+    schema=SCHEMA,
+)
+Index(
+    "ix_job_artifacts_expiry",
+    job_artifacts.c.expires_at,
+    postgresql_where=text("state = 'available' and expires_at is not null"),
+)
+
 schema_imports = Table(
     "schema_imports", metadata,
     Column("name", Text, primary_key=True), Column("source_checksum", String(64), nullable=False),

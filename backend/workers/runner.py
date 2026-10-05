@@ -4,6 +4,7 @@ import logging
 import threading
 import hashlib
 import os
+import re
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -137,30 +138,82 @@ class WorkerRunner:
                     if not output_value:
                         raise ValueError("Pipeline result is missing output_path")
                     output = Path(output_value)
+                    artifact_specs = payload.pop("artifacts", [])
                 else:
                     output = Path(pipeline_result)
                     payload = {}
+                    artifact_specs = []
                 payload.setdefault("schema_version", 1)
                 payload.setdefault("worker_class", self.worker_class or "legacy")
-                if not output.is_file():
-                    raise FileNotFoundError(output)
+                workspace_root = workspace.resolve()
+
+                def safe_workspace_file(value, error_code):
+                    candidate = Path(value).resolve()
+                    try:
+                        candidate.relative_to(workspace_root)
+                    except ValueError as exc:
+                        raise ValueError(error_code) from exc
+                    if not candidate.is_file():
+                        raise FileNotFoundError(candidate)
+                    return candidate
+
+                def checksum(path):
+                    digest = hashlib.sha256()
+                    with path.open("rb") as result_file:
+                        for chunk in iter(lambda: result_file.read(1024 * 1024), b""):
+                            digest.update(chunk)
+                    return digest.hexdigest()
+
+                output = safe_workspace_file(output, "output_path_outside_workspace")
                 suffix = output.suffix or ".bin"
-                result_key = (
-                    f"results/{job.owner_id}/{job.job_id}/"
-                    f"attempt-{job.attempt_count}/output{suffix}"
+                result_prefix = (
+                    f"results/{job.owner_id}/{job.job_id}/attempt-{job.attempt_count}"
                 )
-                self.store.put_file(result_key, output)
-                digest = hashlib.sha256()
-                with output.open("rb") as result_file:
-                    for chunk in iter(lambda: result_file.read(1024 * 1024), b""):
-                        digest.update(chunk)
-                if not self.jobs.complete_owned(
-                    job.job_id, self.worker_id, result_key=result_key,
-                    byte_size=output.stat().st_size, checksum=digest.hexdigest(),
-                    payload=payload,
-                ):
-                    self.store.delete(result_key)
-                    raise LeaseLost(job.job_id)
+                result_key = f"{result_prefix}/output{suffix}"
+                uploaded_keys = []
+                artifact_records = []
+                try:
+                    self.store.put_file(result_key, output)
+                    uploaded_keys.append(result_key)
+                    for artifact in artifact_specs:
+                        artifact_id = str(artifact.get("artifact_id", ""))
+                        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", artifact_id):
+                            raise ValueError("invalid_artifact_id")
+                        artifact_path = safe_workspace_file(
+                            artifact.get("path", ""), "artifact_path_outside_workspace"
+                        )
+                        filename = str(artifact.get("filename") or artifact_path.name)
+                        if Path(filename).name != filename:
+                            raise ValueError("invalid_artifact_filename")
+                        artifact_key = (
+                            f"{result_prefix}/artifacts/{artifact_id}"
+                            f"{artifact_path.suffix or '.bin'}"
+                        )
+                        self.store.put_file(artifact_key, artifact_path)
+                        uploaded_keys.append(artifact_key)
+                        artifact_records.append({
+                            "artifact_id": artifact_id,
+                            "kind": str(artifact.get("kind", "variation")),
+                            "filename": filename,
+                            "relative_path": artifact_path.relative_to(workspace_root).as_posix(),
+                            "object_key": artifact_key,
+                            "byte_size": artifact_path.stat().st_size,
+                            "checksum": checksum(artifact_path),
+                            "state": "available",
+                        })
+                    if not self.jobs.complete_owned(
+                        job.job_id, self.worker_id, result_key=result_key,
+                        byte_size=output.stat().st_size, checksum=checksum(output),
+                        payload=payload, artifacts=artifact_records,
+                    ):
+                        raise LeaseLost(job.job_id)
+                except Exception:
+                    for uploaded_key in reversed(uploaded_keys):
+                        try:
+                            self.store.delete(uploaded_key)
+                        except Exception:
+                            logger.warning("Unable to remove incomplete worker artifact %s", uploaded_key)
+                    raise
                 return True
         finally:
             self.empty_device_cache()
