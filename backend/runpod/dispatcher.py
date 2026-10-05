@@ -9,6 +9,8 @@ from typing import Mapping
 
 import requests
 
+from backend.runpod.bridge import make_claim
+
 logger = logging.getLogger(__name__)
 
 
@@ -28,6 +30,8 @@ class RunPodDispatcher:
         self.api_key = values.get("RUNPOD_API_KEY", "").strip()
         self.timeout = _bounded_float(values.get("RUNPOD_DISPATCH_TIMEOUT_SECONDS", "10"), 10.0, 1.0, 60.0)
         self.retries = _bounded_int(values.get("RUNPOD_DISPATCH_RETRIES", "2"), 2, 0, 5)
+        self.bridge_url = values.get("RUNPOD_BRIDGE_URL", "").strip().rstrip("/")
+        self.bridge_secret = values.get("RUNPOD_BRIDGE_SIGNING_SECRET", "").strip()
 
     def submit(self, job_id: str, worker_class: str = "model-lab") -> DispatchResult:
         if not self.endpoint_id and not self.api_key:
@@ -37,7 +41,13 @@ class RunPodDispatcher:
             return DispatchResult(False, error_code="misconfigured")
 
         url = f"https://api.runpod.ai/v2/{self.endpoint_id}/run"
-        payload = {"input": {"job_id": str(job_id), "worker_class": str(worker_class)}}
+        payload_data = {"job_id": str(job_id), "worker_class": str(worker_class)}
+        if self.bridge_url and self.bridge_secret:
+            payload_data.update({
+                "bridge_url": self.bridge_url,
+                "bridge_token": make_claim(self.bridge_secret, job_id, worker_class),
+            })
+        payload = {"input": payload_data}
         headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
         for attempt in range(self.retries + 1):
             try:
