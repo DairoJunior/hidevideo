@@ -26,6 +26,7 @@ from backend.pipeline.hv5_pipeline import run_hv5_pipeline as _run_hv5_pipeline
 from backend.pipeline.hv6_pipeline import run_hv6_pipeline as _run_hv6_pipeline
 from backend.pipeline.hv7_pipeline import run_hv7_pipeline as _run_hv7_pipeline
 from backend.pipeline.media_tools_pipeline import run_media_tools_pipeline as _run_media_tools_pipeline
+from backend.video_variations.pipeline import run_hv2_variations
 
 logger = logging.getLogger(__name__)
 
@@ -84,8 +85,12 @@ def run_pipeline(
         Results dict with original/perturbed classifications and output path.
     """
     config = job.config
+    variations_enabled = (
+        config.get("hide_mode") == "hide_video_2"
+        and config.get("hv2_variation_mode", "none") != "none"
+    )
 
-    def progress(pct, msg):
+    def publish_progress(pct, msg):
         if progress_callback:
             progress_callback(pct, msg)
         if manage_job_lifecycle:
@@ -94,6 +99,9 @@ def run_pipeline(
                 percent=pct,
                 stage=msg,
             )
+
+    def progress(pct, msg):
+        publish_progress(pct * 0.6 if variations_enabled else pct, msg)
 
     try:
         hide_mode = config.get("hide_mode", "hide_video_1")
@@ -253,7 +261,7 @@ def run_pipeline(
                 not attack_config.get("ocr_attack") and not attack_config.get("face_attack")
             ))
         ):
-            return _run_hv2_streaming_pipeline(
+            base_results = _run_hv2_streaming_pipeline(
                 job=job,
                 video_path=video_path,
                 config=config,
@@ -262,7 +270,10 @@ def run_pipeline(
                 batch_size=batch_size,
                 progress=progress,
                 audio_perturb_config=audio_perturb_config,
-                manage_job_lifecycle=manage_job_lifecycle,
+                manage_job_lifecycle=False,
+            )
+            return _complete_hv2_job(
+                job, base_results, publish_progress, manage_job_lifecycle
             )
 
         # Check for UAP mode
@@ -561,6 +572,10 @@ def run_pipeline(
         if robustness_metrics:
             results["robustness_metrics"] = robustness_metrics
 
+        if hide_mode == "hide_video_2":
+            return _complete_hv2_job(
+                job, results, publish_progress, manage_job_lifecycle
+            )
         if manage_job_lifecycle:
             job_manager.mark_completed(job.job_id, results)
         return results
@@ -571,6 +586,17 @@ def run_pipeline(
         if manage_job_lifecycle:
             job_manager.mark_failed(job.job_id, error_msg)
         raise
+
+
+def _complete_hv2_job(job, base_results, progress, manage_job_lifecycle):
+    results = run_hv2_variations(job, base_results, progress)
+    if manage_job_lifecycle:
+        records = results.pop("_artifact_records", [])
+        job_manager.register_artifacts(job.job_id, records)
+        job_manager.mark_completed(job.job_id, results)
+    elif "_artifact_records" in results:
+        results["artifacts"] = results.pop("_artifact_records")
+    return results
 
 
 def _run_hv2_streaming_pipeline(

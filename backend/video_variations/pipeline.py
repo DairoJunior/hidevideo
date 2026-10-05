@@ -1,0 +1,228 @@
+"""Sequential variation execution after the protected HV2 base is complete."""
+
+import hashlib
+from pathlib import Path
+import shutil
+import zipfile
+
+from backend.core.hv2_signature import SignatureTransform
+from backend.core.video_io import get_video_info
+from backend.pipeline.hv2_delivery import select_hv2_sample_indices, validate_hv2_delivery
+from .ffmpeg_engine import MediaProbe, VariationRenderError, probe_media, render_edit_intermediate
+from .hv2_reprotect import reapply_hv2
+from .manifest import resolve_manifest
+from .static_cover import (
+    ensure_disk_capacity,
+    estimate_required_bytes,
+    plan_static_cover,
+)
+
+
+def _checksum(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _source_stem(job) -> str:
+    value = job.config.get("_source_filename") or job.config.get("source_filename") or job.video_id if hasattr(job, "video_id") else "video"
+    stem = Path(str(value)).stem
+    safe = "".join(character for character in stem if character.isalnum() or character in "-_ ").strip()
+    return safe or "video"
+
+
+def _variation_filename(job, index: int) -> str:
+    return f"approved_{_source_stem(job)}-hv2-var{index:02d}.mp4"
+
+
+def validate_variation(source: Path, destination: Path, reprotection: dict, config: dict) -> dict:
+    try:
+        report = validate_hv2_delivery(
+            original_path=str(source),
+            output_path=str(destination),
+            sample_indices=reprotection.get("sample_indices", []),
+            intended_samples=reprotection.get("intended_samples", []),
+            affect_bits=config.get("lsb_affect_bits", 1),
+        )
+    except Exception as exc:
+        return {"status": "failed", "admin_diagnostics": {"error": str(exc)}}
+
+    effect = report.get("effect_status")
+    status = {
+        "verified": "verified",
+        "retained": "verified",
+        "degraded": "degraded",
+        "not_detected": "not_detected",
+        "not_retained": "not_detected",
+        "not_available": "not_available",
+        "not_measured": "not_available",
+    }.get(effect, "verified" if report.get("valid") else "not_detected")
+    diagnostics = dict(report)
+    profile = reprotection.get("signature_profile")
+    if profile:
+        try:
+            info = get_video_info(str(destination))
+            indices = select_hv2_sample_indices(info.get("total_frames", 0), 48)
+            signature_report = SignatureTransform(profile).evaluate_video(str(destination), indices)
+            diagnostics["signature"] = signature_report
+            signature_valid = bool(signature_report.get("payload_exact_match"))
+            if "crc_valid" in signature_report:
+                signature_valid = signature_valid and bool(signature_report["crc_valid"])
+            if not signature_valid and status == "verified":
+                status = "degraded"
+        except Exception as exc:
+            diagnostics["signature"] = {"error": str(exc)}
+            if status == "verified":
+                status = "degraded"
+    return {"status": status, "admin_diagnostics": diagnostics}
+
+
+def _artifact_record(job, artifact_id: str, kind: str, path: Path, filename: str) -> dict:
+    return {
+        "artifact_id": artifact_id,
+        "kind": kind,
+        "path": str(path),
+        "filename": filename,
+        "relative_path": path.relative_to(job.job_dir).as_posix(),
+        "byte_size": path.stat().st_size,
+        "checksum": _checksum(path),
+        "state": "available",
+    }
+
+
+def _build_bundle(job, completed: list, base_path: Path, artifacts: list) -> Path:
+    final_path = job.job_dir / "variations.zip"
+    temp_path = job.job_dir / ".variations.zip.tmp"
+    base_name = f"approved_{_source_stem(job)}-hv2.mp4"
+    try:
+        with zipfile.ZipFile(temp_path, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
+            archive.write(base_path, arcname=base_name)
+            for item in completed:
+                archive.write(Path(item["path"]), arcname=item["filename"])
+        temp_path.replace(final_path)
+    finally:
+        temp_path.unlink(missing_ok=True)
+    artifacts.append(_artifact_record(
+        job, "bundle", "zip", final_path,
+        f"approved_{_source_stem(job)}-hv2-variations.zip",
+    ))
+    return final_path
+
+
+def run_hv2_variations(job, base_results: dict, progress) -> dict:
+    mode = job.config.get("hv2_variation_mode", "none")
+    if mode == "none":
+        return base_results
+
+    manifest = resolve_manifest(
+        mode=mode,
+        template_ids=job.config.get("hv2_variation_template_ids", []),
+        count=job.config.get("hv2_variation_count", 0),
+        root_seed=job.config.get("_hv2_variation_seed", 0),
+    )
+    base_path = Path(base_results.get("output_video") or job.output_video_path)
+    has_static_cover = any(item["template_id"] == "capa_estatica" for item in manifest)
+    if has_static_cover:
+        probe = probe_media(base_path)
+    else:
+        probe = MediaProbe(0, 0, 0.0, 1.0, False)
+    capacity_plans = []
+    for item in manifest:
+        capacity_item = dict(item)
+        if item["template_id"] == "capa_estatica":
+            capacity_item["static_cover_plan"] = plan_static_cover(probe, item["seed"])
+        capacity_plans.append(capacity_item)
+    ensure_disk_capacity(
+        job.job_dir,
+        estimate_required_bytes(base_path.stat().st_size, probe, capacity_plans),
+    )
+
+    variations_dir = job.job_dir / "variations"
+    work_dir = variations_dir / ".work"
+    variations_dir.mkdir(parents=True, exist_ok=True)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    settled = []
+    completed = []
+    artifacts = []
+    step = 38.0 / max(len(manifest), 1)
+
+    for offset, entry in enumerate(manifest):
+        item = dict(entry)
+        edited = work_dir / f"{item['artifact_id']}-edited.mp4"
+        destination = variations_dir / f"{item['artifact_id']}.mp4"
+        start = 60.0 + offset * step
+        progress(start, f"Editing variation {item['index']}/{len(manifest)}")
+        try:
+            render_edit_intermediate(
+                item["template_id"], base_path, edited, item["seed"],
+                timeout_seconds=int(job.config.get("hv2_variation_timeout_seconds", 7200)),
+            )
+            reprotection = reapply_hv2(
+                edited, destination, job.config,
+                progress_callback=lambda _pct, _message: None,
+            )
+            validation = validate_variation(edited, destination, reprotection, job.config)
+            filename = _variation_filename(job, item["index"])
+            item.update(
+                state="completed",
+                filename=filename,
+                validation={"status": validation["status"]},
+                admin_diagnostics={
+                    "seed": item["seed"],
+                    "validation": validation.get("admin_diagnostics", {}),
+                },
+            )
+            completed.append({**item, "path": str(destination)})
+            artifacts.append(_artifact_record(
+                job, item["artifact_id"], "variation", destination, filename,
+            ))
+        except VariationRenderError as exc:
+            destination.unlink(missing_ok=True)
+            item.update(
+                state="failed",
+                error=exc.code,
+                validation={"status": "failed"},
+                admin_diagnostics={"seed": item["seed"], "error": exc.admin_detail},
+            )
+        except Exception as exc:
+            destination.unlink(missing_ok=True)
+            item.update(
+                state="failed",
+                error="variation_processing_failed",
+                validation={"status": "failed"},
+                admin_diagnostics={"seed": item["seed"], "error": str(exc)},
+            )
+        finally:
+            edited.unlink(missing_ok=True)
+        settled.append(item)
+        progress(start + step, f"Variation {item['index']} {item['state']}")
+
+    shutil.rmtree(work_dir, ignore_errors=True)
+    completed_count = len(completed)
+    failed_count = len(settled) - completed_count
+    state = "completed" if failed_count == 0 else "failed" if completed_count == 0 else "partial_success"
+    summary = {
+        "state": state,
+        "requested": len(settled),
+        "completed": completed_count,
+        "failed": failed_count,
+    }
+    if completed:
+        try:
+            _build_bundle(job, completed, base_path, artifacts)
+            summary["bundle_state"] = "completed"
+        except Exception as exc:
+            summary.update(
+                bundle_state="failed",
+                variation_zip_failed=True,
+                admin_diagnostics={"zip_error": str(exc)},
+            )
+    progress(100, "HV2 variations complete")
+    return {
+        **base_results,
+        "variations": settled,
+        "variation_summary": summary,
+        "_artifact_records": artifacts,
+    }

@@ -163,6 +163,12 @@ class JobManager:
             logger.info(f"Job {job_id} completed")
             self.repository.save(job)
 
+    def register_artifacts(self, job_id: str, artifacts: List[Dict[str, Any]]) -> int:
+        """Persist local artifact metadata before completing the owning job."""
+        if not artifacts:
+            return 0
+        return self.repository.upsert_artifacts(job_id, artifacts)
+
     def mark_failed(self, job_id: str, error: str):
         job = self.get_job(job_id)
         if job and job.status != JobStatus.INTERRUPTED:
