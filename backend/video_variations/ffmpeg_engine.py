@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 import json
 from pathlib import Path
+import re
 import subprocess
 
 from backend.core.ffmpeg_path import get_ffmpeg, get_ffprobe
@@ -151,7 +152,7 @@ def build_edit_command(profile_id: str, source: Path, destination: Path, probe: 
 def probe_media(path: Path) -> MediaProbe:
     ffprobe = get_ffprobe()
     if not ffprobe:
-        raise VariationRenderError("media_probe_unavailable", "ffprobe was not found")
+        return _probe_media_with_ffmpeg(path)
     command = [
         ffprobe, "-v", "error", "-show_streams", "-show_format",
         "-of", "json", str(path),
@@ -173,6 +174,43 @@ def probe_media(path: Path) -> MediaProbe:
         return MediaProbe(int(video["width"]), int(video["height"]), fps, duration, has_audio)
     except (KeyError, StopIteration, TypeError, ValueError, ZeroDivisionError) as exc:
         raise VariationRenderError("media_probe_failed", "invalid ffprobe response") from exc
+
+
+def _probe_media_with_ffmpeg(path: Path) -> MediaProbe:
+    """Read the fields needed by variations when bundled FFmpeg has no ffprobe."""
+    command = [
+        get_ffmpeg(), "-hide_banner", "-i", str(path),
+        "-map", "0", "-f", "null", "-",
+    ]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=30, shell=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise VariationRenderError("media_probe_failed", str(exc)) from exc
+    report = result.stderr
+    if result.returncode != 0 and "Input #" not in report:
+        raise VariationRenderError("media_probe_failed", report[-2000:])
+
+    input_report = report.split("Stream mapping:", 1)[0]
+    duration_match = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", input_report)
+    video_match = re.search(r"Stream #\d+:\d+[^\n]*:\s*Video:[^\n]*", input_report)
+    if not duration_match or not video_match:
+        raise VariationRenderError("media_probe_failed", "invalid ffmpeg probe response")
+
+    hours, minutes, seconds = duration_match.groups()
+    duration = int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+    video_line = video_match.group(0)
+    dimensions = re.search(r",\s*(\d+)x(\d+)(?:\s|\[|,)", video_line)
+    frame_rate = re.search(r",\s*(\d+(?:\.\d+)?)\s+fps(?:,|\s)", video_line)
+    if not dimensions or not frame_rate:
+        raise VariationRenderError("media_probe_failed", "incomplete ffmpeg probe response")
+
+    return MediaProbe(
+        width=int(dimensions.group(1)),
+        height=int(dimensions.group(2)),
+        fps=float(frame_rate.group(1)),
+        duration=duration,
+        has_audio=bool(re.search(r"Stream #\d+:\d+[^\n]*:\s*Audio:", input_report)),
+    )
 
 
 def render_edit_intermediate(profile_id: str, source: Path, destination: Path, seed: int, timeout_seconds: int) -> dict:
