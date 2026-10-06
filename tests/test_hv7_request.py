@@ -48,6 +48,15 @@ def test_non_admin_gain_is_forced_to_attenuated():
     assert build_job_config(request, is_admin=True)["hv7_lfe_gain_mode"] == "original"
 
 
+def test_hv7_accepts_the_same_robust_signature_profiles_as_hv2():
+    config = build_job_config(
+        hv7_request(hv2_robustness="lsb_dct"),
+        is_admin=True,
+    )
+
+    assert config["hv2_signature_profile"]["name"] == "lsb_dct"
+
+
 def test_hv7_rejects_old_audio_laboratory_fields():
     with pytest.raises(ValidationError, match="fields are not allowed"):
         ProcessRequest.model_validate({

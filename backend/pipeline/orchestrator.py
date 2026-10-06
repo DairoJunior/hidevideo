@@ -25,7 +25,7 @@ from backend.pipeline.video_reconstructor import reconstruct_from_frames, recons
 from backend.pipeline.hv2_delivery import reconstruct_hv2_streaming, validate_hv2_delivery
 from backend.pipeline.hv5_pipeline import run_hv5_pipeline as _run_hv5_pipeline
 from backend.pipeline.hv6_pipeline import run_hv6_pipeline as _run_hv6_pipeline
-from backend.pipeline.hv7_pipeline import run_hv7_pipeline as _run_hv7_pipeline
+from backend.pipeline.hv7_pipeline import complete_hv7_job
 from backend.pipeline.media_tools_pipeline import run_media_tools_pipeline as _run_media_tools_pipeline
 from backend.video_variations.pipeline import run_hv2_variations
 
@@ -87,7 +87,7 @@ def run_pipeline(
     """
     config = job.config
     variations_enabled = (
-        config.get("hide_mode") == "hide_video_2"
+        config.get("hide_mode") in {"hide_video_2", "hide_video_7"}
         and config.get("hv2_variation_mode", "none") != "none"
     )
 
@@ -128,11 +128,6 @@ def run_pipeline(
 
         if hide_mode == "hide_video_6":
             return _run_hv6_pipeline(
-                job, video_path, progress, manage_job_lifecycle
-            )
-
-        if hide_mode == "hide_video_7":
-            return _run_hv7_pipeline(
                 job, video_path, progress, manage_job_lifecycle
             )
 
@@ -257,22 +252,27 @@ def run_pipeline(
         # perturbation starts, so sample only what classification needs and
         # stream the actual transform directly into the output video.
         if (
-            hide_mode == "hide_video_2"
-            and (config.get("hv2_robustness", "classic") != "classic" or (
+            hide_mode in {"hide_video_2", "hide_video_7"}
+            and (hide_mode == "hide_video_7" or config.get("hv2_robustness", "classic") != "classic" or (
                 not attack_config.get("ocr_attack") and not attack_config.get("face_attack")
             ))
         ):
+            hv2_attack_config = {**attack_config, "hide_mode": "hide_video_2"}
             base_results = _run_hv2_streaming_pipeline(
                 job=job,
                 video_path=video_path,
                 config=config,
-                attack_config=attack_config,
+                attack_config=hv2_attack_config,
                 text_prompts=text_prompts,
                 batch_size=batch_size,
                 progress=progress,
                 audio_perturb_config=audio_perturb_config,
                 manage_job_lifecycle=False,
             )
+            if hide_mode == "hide_video_7":
+                return complete_hv7_job(
+                    job, base_results, publish_progress, manage_job_lifecycle
+                )
             return _complete_hv2_job(
                 job, base_results, publish_progress, manage_job_lifecycle
             )
