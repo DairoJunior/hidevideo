@@ -25,6 +25,8 @@ def test_hv7_uses_one_mp3_dropzone_and_shared_hv2_controls():
     assert html.count('id="hv2-variation-catalog"') == 1
     assert 'value="capa_estatica"' in html
     assert 'value="blur_entrada"' in html
+    primary_picker = html[html.index('id="file-input"') - 120:html.index('id="file-input"') + 220]
+    assert "audio/*" not in primary_picker
 
 
 def test_old_hv7_audio_lab_controls_are_removed():

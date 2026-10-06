@@ -41,6 +41,13 @@ function loadWorker() {
   return { listeners, opened, deleted, network, cacheHits }
 }
 
+test('release cache version and HV7 assets are current', () => {
+  const source = fs.readFileSync('frontend/service-worker.js', 'utf8')
+  assert.match(source, /hidevideo-shell-v28/)
+  assert.match(source, /\/js\/hv7\.js\?v=8c89836ec68d/)
+  assert.match(source, /\/js\/app\.js\?v=f4a851bd3fd1/)
+})
+
 function dispatch(listener, event) {
   let pending
   listener({ ...event, waitUntil: promise => { pending = promise } })

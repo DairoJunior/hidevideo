@@ -1,11 +1,14 @@
 import importlib
 import subprocess
+import time
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
 from backend.core.audio_media_io import probe_media
 from backend.core.ffmpeg_path import get_ffmpeg
+from backend.core.job_manager import Job, JobManager, JobStatus
 
 
 def engine():
@@ -51,6 +54,33 @@ def lfe_peak(path: Path) -> int:
     return max((abs(sample) for sample in samples), default=0)
 
 
+class Jobs:
+    def __init__(self, jobs):
+        self.jobs = {job.job_id: job for job in jobs}
+
+    def get(self, job_id):
+        return self.jobs.get(job_id)
+
+    def list(self):
+        return list(self.jobs.values())
+
+    def list_artifacts(self, _job_id):
+        return []
+
+    def delete(self, job_id):
+        self.jobs.pop(job_id, None)
+
+
+class Uploads:
+    object_store = None
+
+    def __init__(self):
+        self.deleted = []
+
+    def delete_file(self, upload_id):
+        self.deleted.append(upload_id)
+
+
 @pytest.mark.parametrize("gain_mode", ["original", "attenuated"])
 @pytest.mark.parametrize("with_audio", [True, False])
 def test_hide_audio_builds_decodable_51_with_nonzero_lfe(
@@ -77,3 +107,29 @@ def test_hide_audio_builds_decodable_51_with_nonzero_lfe(
     assert audio[0].get("channel_layout") in {"5.1", "5.1(side)"}
     assert abs(duration - 2.0) <= 0.1
     assert lfe_peak(output) > 0
+
+
+def test_cleanup_retains_shared_mp3_until_the_last_referencing_job_expires(tmp_path):
+    expired = Job(
+        job_id="expired", video_id="video-1", workspace_root=tmp_path,
+        status=JobStatus.COMPLETED, completed_at=time.time() - 100,
+        config={"hide_mode": "hide_video_7", "hv7_audio_upload_id": "audio-1"},
+    )
+    pending = Job(
+        job_id="pending", video_id="video-2", workspace_root=tmp_path,
+        status=JobStatus.PENDING,
+        config={"hide_mode": "hide_video_7", "hv7_audio_upload_id": "audio-1"},
+    )
+    repository = Jobs([expired, pending])
+    uploads = Uploads()
+    manager = JobManager(repository)
+
+    with patch("backend.storage.file_store.file_store", uploads):
+        assert manager.cleanup_old_jobs(max_age_sec=10) == 1
+        assert uploads.deleted == ["video-1"]
+
+        pending.status = JobStatus.COMPLETED
+        pending.completed_at = time.time() - 100
+        assert manager.cleanup_old_jobs(max_age_sec=10) == 1
+
+    assert uploads.deleted == ["video-1", "video-2", "audio-1"]

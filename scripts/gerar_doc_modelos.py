@@ -96,7 +96,7 @@ def build() -> Path:
             ["HV4", "Whisper tiny/base/small", "model-lab", "Laboratório ASR local, sem promessa externa"],
             ["HV5", "YOLO + CLIP + ResNet50 + OpenNSFW", "model-lab", "Triagem, streaming, LSB e compressão"],
             ["HV6", "OpenCV + NumPy", "cpu-video", "CPU-only; face tracking e cobertura"],
-            ["HV7", "DSP + FFmpeg", "cpu-audio", "CPU-only; vídeo sem decodificação visual"],
+            ["HV7", "HV2 + AAC 5.1", "cpu-video", "CPU-only; proteção visual e Hide Audio"],
             ["Hide Image 1/2", "Modelos visuais conforme modo", "model-lab", "Processamento de imagem única"],
             ["Media Tools", "OpenCV + FFmpeg", "cpu-video", "Sem modelos; metadados e ruído"],
         ], [2.3, 4.8, 3.1, 5.5],
@@ -121,8 +121,7 @@ def build() -> Path:
     story.append(data_table(
         ["Classe", "Módulos", "Mínimo lógico", "Recomendação"],
         [
-            ["cpu-video", "HV2, HV6, Media Tools", "4-8 GiB RAM, FFmpeg", "CPU moderna e disco temporário rápido"],
-            ["cpu-audio", "HV7", "4 GiB RAM, FFmpeg/ffprobe", "CPU dedicada para previsibilidade"],
+            ["cpu-video", "HV2, HV6, HV7, mídia", "14 GiB RAM, FFmpeg/ffprobe", "CPU para vídeo e composição de mídia"],
             ["model-lab", "HV1, HV3, HV4, HV5, imagens", "CUDA, 8-16 GiB RAM, 4-8 GiB VRAM", "GPU NVIDIA e cache persistente"],
         ], [2.5, 4.5, 4.2, 4.5],
     ))

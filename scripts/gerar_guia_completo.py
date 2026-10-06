@@ -70,7 +70,7 @@ def build() -> Path:
             ["HV4", "Laboratório ASR Whisper", "GPU/MPS", "model-lab"],
             ["HV5", "Proteção adaptativa em streaming", "GPU", "model-lab"],
             ["HV6", "Cobertura visual controlada", "CPU + FFmpeg", "cpu-video"],
-            ["HV7", "Laboratório de áudio", "CPU + FFmpeg", "cpu-audio"],
+            ["HV7", "Proteção visual + Hide Audio 5.1", "CPU + FFmpeg", "cpu-video"],
             ["Hide Image 1", "Perturbação de imagem", "GPU/MPS", "model-lab"],
             ["Hide Image 2", "Imagem multiobjetivo", "GPU/MPS", "model-lab"],
             ["Media Tools", "Metadados e ruído visual", "CPU + FFmpeg", "cpu-video"],
@@ -156,7 +156,7 @@ def build() -> Path:
     module(
         story, "HV7 - Laboratório de áudio", "Áudio-only",
         "Extrai PCM, aplica um perfil fechado e remuxa. Em vídeo, a imagem é copiada sem ser decodificada pelo pipeline visual.",
-        "DSP NumPy + FFmpeg/ffprobe", "CPU, worker cpu-audio",
+        "HV2 visual + AAC 5.1 via FFmpeg/ffprobe", "CPU, worker cpu-video",
         "gentle, balanced, complete ou custom; intensidade, seed e layout A/B",
         "Valida streams, duração e áudio. Comparações A/B são explicitamente rotuladas como dual_track, stereo_split ou discrete_4ch.", GREEN,
     )
@@ -226,8 +226,7 @@ def build() -> Path:
             ["Web/API", "Auth, upload, presigned URLs, jobs, resultados e UI", "Executar modelos pesados no processo web"],
             ["PostgreSQL/Supabase", "Usuários, uploads, jobs, leases, billing, migrations", "Armazenar mídia binária"],
             ["R2", "Uploads, resultados e releases de modelos", "Coordenar estado transacional"],
-            ["cpu-video", "HV2, HV6 e Media Tools", "Reivindicar jobs model-lab ou audio"],
-            ["cpu-audio", "HV7", "Processar frames visuais"],
+            ["cpu-video", "HV2, HV6, HV7 e ferramentas de mídia", "Proteção visual e composição de mídia"],
             ["model-lab GPU", "HV1, HV3, HV4, HV5 e imagens", "Baixar pesos não verificados em runtime"],
         ], [3.1, 7.1, 5.5], BLUE,
     ))

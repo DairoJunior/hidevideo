@@ -39,8 +39,8 @@
         let message = '';
 
         if (kind === 'audio') {
-            compatible = moduleId === 'hide_video_7';
-            if (!compatible) message = 'Envie um vídeo ou uma imagem para usar este módulo.';
+            compatible = false;
+            message = 'Envie um vídeo como mídia principal. O MP3 é adicionado dentro do HV7.';
         } else if (kind === 'image') {
             compatible = moduleId.startsWith('hide_image_') || moduleId === 'media_tools';
             if (!compatible) message = 'Envie um vídeo para usar este módulo.';

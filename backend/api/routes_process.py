@@ -595,7 +595,10 @@ async def start_processing(
 
     media_kind = video_meta.get("kind", "video")
     if media_kind == "audio":
-        raise HTTPException(status_code=400, detail="Audio-only files require HV7")
+        raise HTTPException(
+            status_code=400,
+            detail="Envie um vídeo como mídia principal; o MP3 é adicionado dentro do HV7",
+        )
 
     if request.hide_mode == "hide_video_7":
         resolve_hv7_audio_upload(str(request.hv7_audio_upload_id), user)

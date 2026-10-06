@@ -3092,14 +3092,9 @@ function onUploadComplete(videoId, videoInfo) {
         const availability = HideVideoUploadValidation.moduleAvailabilityForMedia(mediaKind, cardMode);
         HideVideoUploadValidation.applyModuleAvailability(card, availability);
     });
-    if (mediaKind === 'audio') {
-        const hv7Card = document.getElementById('mode-hv7');
-        if (hv7Card && !hv7Card.classList.contains('hidden')) hv7Card.click();
-    } else {
-        const activeCard = document.querySelector('.mode-card.active');
-        if (!activeCard || activeCard.classList.contains('media-unavailable')) {
-            document.querySelector('.mode-card:not(.media-unavailable)')?.click();
-        }
+    const activeCard = document.querySelector('.mode-card.active');
+    if (!activeCard || activeCard.classList.contains('media-unavailable')) {
+        document.querySelector('.mode-card:not(.media-unavailable)')?.click();
     }
 
     // Show the config for current mode
