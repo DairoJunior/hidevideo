@@ -546,7 +546,29 @@ def resolve_hv7_audio_upload(upload_id: str, user: User) -> dict:
     facts = record.get("media_facts") or record.get("audio_info") or {}
     if int(facts.get("audio_streams") or 0) < 1:
         raise HTTPException(status_code=400, detail="Hide Audio MP3 is not decodable")
+    codec = str(
+        facts.get("codec")
+        or facts.get("codec_name")
+        or facts.get("format_name")
+        or ""
+    ).lower()
+    if "mp3" not in {item.strip() for item in codec.split(",")}:
+        raise HTTPException(status_code=400, detail="Hide Audio requires MP3 audio encoding")
     return record
+
+
+def validate_primary_media_kind(hide_mode: str, media_kind: str) -> None:
+    """Keep video-only modules from accepting an image or secondary audio."""
+    if hide_mode == "hide_video_7" and media_kind != "video":
+        raise HTTPException(
+            status_code=400,
+            detail="Envie um vídeo como mídia principal; o MP3 é adicionado dentro do HV7",
+        )
+    if media_kind == "audio":
+        raise HTTPException(
+            status_code=400,
+            detail="Envie um vídeo como mídia principal; o MP3 é adicionado dentro do HV7",
+        )
 
 
 @router.post("/api/process")
@@ -594,11 +616,7 @@ async def start_processing(
         raise HTTPException(status_code=404, detail=f"Video {request.video_id} not found")
 
     media_kind = video_meta.get("kind", "video")
-    if media_kind == "audio":
-        raise HTTPException(
-            status_code=400,
-            detail="Envie um vídeo como mídia principal; o MP3 é adicionado dentro do HV7",
-        )
+    validate_primary_media_kind(request.hide_mode, media_kind)
 
     if request.hide_mode == "hide_video_7":
         resolve_hv7_audio_upload(str(request.hv7_audio_upload_id), user)

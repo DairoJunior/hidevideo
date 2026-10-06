@@ -95,6 +95,7 @@ def test_resolve_hv7_audio_accepts_owned_available_decodable_mp3(monkeypatch):
         ({"filename": "track.wav"}, 400),
         ({"kind": "video"}, 400),
         ({"media_facts": {"audio_streams": 0}}, 400),
+        ({"media_facts": {"audio_streams": 1, "codec": "aac"}}, 400),
     ],
 )
 def test_resolve_hv7_audio_rejects_invalid_secondary_upload(monkeypatch, changes, status_code):
@@ -114,6 +115,18 @@ def test_resolve_hv7_audio_rejects_invalid_secondary_upload(monkeypatch, changes
         routes_process.resolve_hv7_audio_upload("audio-1", user)
 
     assert raised.value.status_code == status_code
+
+
+@pytest.mark.parametrize("media_kind", ["image", "audio", "face_reference"])
+def test_hv7_rejects_non_video_primary_media(media_kind):
+    with pytest.raises(HTTPException) as raised:
+        routes_process.validate_primary_media_kind("hide_video_7", media_kind)
+
+    assert raised.value.status_code == 400
+
+
+def test_hv7_accepts_video_primary_media():
+    routes_process.validate_primary_media_kind("hide_video_7", "video")
 
 
 def test_local_hv7_pipeline_injects_secondary_path_only_during_run(monkeypatch, tmp_path):

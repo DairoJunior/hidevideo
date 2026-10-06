@@ -195,7 +195,8 @@ def run_hv2_variations(
     work_dir.mkdir(parents=True, exist_ok=True)
     settled = []
     completed = []
-    step = 38.0 / max(len(manifest), 1)
+    variation_end = 90.0 if defer_packaging else 98.0
+    step = (variation_end - 60.0) / max(len(manifest), 1)
 
     for offset, entry in enumerate(manifest):
         item = dict(entry)
@@ -256,7 +257,7 @@ def run_hv2_variations(
         "completed": completed_count,
         "failed": failed_count,
     }
-    progress(100, f"{output_module.upper()} variations complete")
+    progress(90 if defer_packaging else 100, f"{output_module.upper()} variations complete")
     results = {
         **base_results,
         "variations": settled,

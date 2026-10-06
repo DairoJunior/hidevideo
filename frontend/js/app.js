@@ -1253,12 +1253,19 @@ function syncSharedHV2Presentation(mode) {
 function mountVisualNoisePanel(mode) {
     const panel = document.getElementById('visual-noise-section');
     if (!panel) return;
-    if (mode === 'hide_video_5' || mode === 'hide_video_6' || mode === 'hide_video_7') {
+    if (mode === 'hide_video_5' || mode === 'hide_video_6') {
         panel.classList.add('hidden');
         return;
     }
     if (mode === 'media_tools') {
         const slot = document.querySelector('[data-visual-noise-mode="media-tools"]');
+        if (slot && panel.parentElement !== slot) slot.appendChild(panel);
+        panel.classList.remove('hidden');
+        return;
+    }
+    const sharedHV2Slot = mode === 'hide_video_7' ? 'hv2' : null;
+    if (sharedHV2Slot) {
+        const slot = document.querySelector(`[data-visual-noise-mode="${sharedHV2Slot}"]`);
         if (slot && panel.parentElement !== slot) slot.appendChild(panel);
         panel.classList.remove('hidden');
         return;
@@ -2185,7 +2192,7 @@ function clearProcessError() {
 
 function _syncModeConfig(hideMode) {
     if ((hideMode.startsWith('hide_video_') || hideMode.startsWith('hide_image_') || hideMode === 'media_tools')
-        && hideMode !== 'hide_video_5' && hideMode !== 'hide_video_6' && hideMode !== 'hide_video_7') {
+        && hideMode !== 'hide_video_5' && hideMode !== 'hide_video_6') {
         Object.assign(APP_STATE.config, VisualNoise.buildVisualNoiseFields({
             enabled: document.getElementById('visual-noise-toggle')?.checked,
             type: document.querySelector('input[name="visual-noise-type"]:checked')?.value,

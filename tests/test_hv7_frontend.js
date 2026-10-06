@@ -95,6 +95,23 @@ test('batch controller freezes one HV7 audio id before iterating ten videos', ()
 });
 
 
+test('HV7 exposes and synchronizes the shared HV2 visual-noise controls', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const source = fs.readFileSync(path.join(__dirname, '../frontend/js/app.js'), 'utf8');
+  const mountStart = source.indexOf('function mountVisualNoisePanel(mode)');
+  const mountEnd = source.indexOf('function mountMetadataPanel(mode)');
+  const syncStart = source.indexOf('function _syncModeConfig(hideMode)');
+  const syncEnd = source.indexOf('// HV7 reuses the exact HV2 visual protection', syncStart);
+  const mountSource = source.slice(mountStart, mountEnd);
+  const syncSource = source.slice(syncStart, syncEnd);
+
+  assert.doesNotMatch(mountSource, /hide_video_7['"]\)\s*\{/);
+  assert.match(mountSource, /mode === ['"]hide_video_7['"] \? ['"]hv2['"]/);
+  assert.doesNotMatch(syncSource, /hideMode !== ['"]hide_video_7['"]/);
+});
+
+
 test('HV7 result shows success and downloads without comparison clutter', () => {
   const html = HV7.renderResult('job-1', {
     hide_mode: 'hide_video_7',

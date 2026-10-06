@@ -1,6 +1,7 @@
 import importlib
 import subprocess
 import time
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -9,6 +10,7 @@ import pytest
 from backend.core.audio_media_io import probe_media
 from backend.core.ffmpeg_path import get_ffmpeg
 from backend.core.job_manager import Job, JobManager, JobStatus
+from backend.pipeline import orchestrator
 
 
 def engine():
@@ -107,6 +109,71 @@ def test_hide_audio_builds_decodable_51_with_nonzero_lfe(
     assert audio[0].get("channel_layout") in {"5.1", "5.1(side)"}
     assert abs(duration - 2.0) <= 0.1
     assert lfe_peak(output) > 0
+
+
+def test_hv7_real_media_runs_hv2_edit_hide_audio_and_bundle(tmp_path):
+    source = tmp_path / "campaign.mp4"
+    layer = tmp_path / "layer.mp3"
+    make_video(source, with_audio=True)
+    make_mp3(layer)
+    job = Job(
+        job_id="hv7-real-media",
+        video_id="campaign",
+        workspace_root=tmp_path / "jobs",
+        config={
+            "hide_mode": "hide_video_7",
+            "quality": "vps_cpu",
+            "ocr_attack": False,
+            "face_attack": False,
+            "metadata_clean": False,
+            "hv2_robustness": "classic",
+            "lsb_mode": "cloak",
+            "lsb_intensity": 0.8,
+            "lsb_affect_bits": 1,
+            "visual_noise_enabled": True,
+            "visual_noise_type": "gaussian",
+            "visual_noise_intensity": 0.05,
+            "hv2_variation_mode": "manual",
+            "hv2_variation_template_ids": ["blur_entrada"],
+            "hv2_variation_count": 0,
+            "_hv2_variation_seed": 17,
+            "_source_filename": source.name,
+            "_hv7_audio_path": str(layer),
+            "hv7_lfe_gain_mode": "attenuated",
+        },
+    )
+    updates = []
+
+    result = orchestrator.run_pipeline(
+        job,
+        str(source),
+        progress_callback=lambda percent, _message: updates.append(percent),
+        manage_job_lifecycle=False,
+    )
+
+    assert updates == sorted(updates)
+    assert updates[-1] == 100
+    assert result["hide_mode"] == "hide_video_7"
+    assert result["variation_summary"]["state"] == "completed"
+    assert result["variation_summary"]["bundle_state"] == "completed"
+    assert result["variations"][0]["filename"] == "approved_campaign-hv7-var01.mp4"
+
+    base_audio = [
+        item for item in probe_media(job.output_video_path)["streams"]
+        if item.get("codec_type") == "audio"
+    ]
+    variation_path = job.job_dir / "variations" / "var01.mp4"
+    variation_audio = [
+        item for item in probe_media(variation_path)["streams"]
+        if item.get("codec_type") == "audio"
+    ]
+    assert int(base_audio[0]["channels"]) == 6
+    assert int(variation_audio[0]["channels"]) == 6
+    with zipfile.ZipFile(job.job_dir / "variations.zip") as archive:
+        assert archive.namelist() == [
+            "approved_campaign-hv7.mp4",
+            "approved_campaign-hv7-var01.mp4",
+        ]
 
 
 def test_cleanup_retains_shared_mp3_until_the_last_referencing_job_expires(tmp_path):
