@@ -26,7 +26,7 @@
         const fields = Object.fromEntries(
             Object.entries(config || {}).filter(([key, value]) => (
                 !ENVELOPE_KEYS.has(key) && isSerializableValue(value)
-                && (!HV2_ONLY_KEYS.has(key) || hideMode === 'hide_video_2')
+                && (!HV2_ONLY_KEYS.has(key) || ['hide_video_2', 'hide_video_7'].includes(hideMode))
             )),
         );
         return {

@@ -2369,20 +2369,48 @@ header {
 @media (max-width: 760px) { .hv6-strategy-grid { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .hv6-strategy { transition: none; } }
 
-/* HV7 keeps the legacy visual language while making the A/B signal path tangible. */
+/* HV7 keeps the product's visual language and makes the processing order explicit. */
 .hv7-route { display: grid; grid-template-columns: auto minmax(36px, 1fr) auto minmax(36px, 1fr) auto; align-items: center; gap: .7rem; margin: 1.25rem 0; padding: 1rem; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-secondary); }
 .hv7-route span { padding: .65rem .8rem; border: 1px solid var(--border); border-radius: 9px; font-weight: 700; text-align: center; }
 .hv7-route i { height: 2px; background: linear-gradient(90deg, var(--border), var(--primary)); position: relative; }
 .hv7-route i::after { content: ''; position: absolute; right: 0; top: -3px; width: 8px; height: 8px; border-top: 2px solid var(--primary); border-right: 2px solid var(--primary); transform: rotate(45deg); }
 .hv7-route__branch--accent { color: var(--primary); background: color-mix(in srgb, var(--primary) 9%, var(--bg-secondary)); border-color: var(--primary) !important; }
-.hv7-ab-panel { margin-top: 1rem; padding: 1rem; border-left: 3px solid var(--primary); background: color-mix(in srgb, var(--primary) 5%, transparent); }
+.hv7-audio-dropzone { margin-top: 1rem; padding: 1rem; border: 1px dashed var(--border); border-radius: var(--radius-sm); background: var(--bg-secondary); }
+.hv7-audio-pick { display: grid; gap: .3rem; min-height: 6rem; place-content: center; padding: 1rem; border-radius: calc(var(--radius-sm) - 3px); text-align: center; cursor: pointer; }
+.hv7-audio-pick:hover { background: color-mix(in srgb, var(--primary) 7%, transparent); }
+.hv7-audio-pick:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
+.hv7-audio-pick span, .hv7-audio-status span, .hv7-gain-control small { color: var(--text-secondary); }
+.hv7-audio-status { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 1rem; padding: 1rem; border: 1px solid var(--success); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--success) 7%, var(--bg-secondary)); }
+.hv7-audio-status > div:first-child { display: grid; gap: .25rem; min-width: 0; }
+.hv7-audio-status span { overflow-wrap: anywhere; }
+.hv7-audio-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.hv7-gain-control { margin-top: 1rem; }
+.hv7-compact-result { display: grid; gap: 1rem; }
+.hv7-result-success { display: flex; align-items: center; gap: .9rem; padding: 1rem; border: 1px solid color-mix(in srgb, var(--success) 65%, var(--border)); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--success) 9%, var(--bg-secondary)); animation: hv7-success-pulse 900ms ease-out 1; }
+.hv7-result-success > span { display: grid; width: 2.25rem; height: 2.25rem; flex: 0 0 auto; place-items: center; border-radius: 50%; background: var(--success); color: #07130b; font-size: 1.25rem; font-weight: 900; }
+.hv7-result-success div { display: grid; gap: .15rem; }
+.hv7-result-success small { color: var(--text-secondary); }
+.hv7-result-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .75rem; }
+.hv7-result-download { display: inline-flex; min-height: 3.25rem; align-items: center; justify-content: center; padding: .8rem 1.2rem; border: 1px solid #f97316; border-radius: var(--radius-sm); color: #fff; font-weight: 800; text-decoration: none; }
+.hv7-result-download--base { background: #f97316; box-shadow: 0 8px 24px rgba(249, 115, 22, .22); }
+.hv7-result-download--base:hover { background: #ea580c; }
+.hv7-result-download--bundle { background: transparent; color: #fb923c; }
+.hv7-result-variations { display: grid; gap: .5rem; padding: 0; list-style: none; }
+.hv7-result-variation { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 1rem; padding: .75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-secondary); }
+.hv7-result-variation span { min-width: 0; overflow-wrap: anywhere; }
+.hv7-result-variation a { color: #fb923c; font-weight: 700; }
+.hv7-result-variation--failed { border-color: color-mix(in srgb, var(--danger) 55%, var(--border)); }
+.hv7-result-variation--failed strong { color: var(--danger); font-size: .85rem; }
+.hv7-result-diagnostics { padding-top: .75rem; border-top: 1px solid var(--border); }
+@keyframes hv7-success-pulse { 0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, .42); } 100% { box-shadow: 0 0 0 18px rgba(34, 197, 94, 0); } }
 .result-evidence { margin: 1rem 0; padding: 1rem; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-secondary); }
 .result-evidence__grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem; }
 .result-evidence__item, .result-evidence__warning, .result-evidence__admin { display: grid; gap: .25rem; padding: .75rem; border-radius: 9px; background: var(--bg-primary); }
 .result-evidence small { color: var(--text-secondary); overflow-wrap: anywhere; }
 .result-evidence__warning, .result-evidence__admin { grid-column: 1 / -1; }
 .result-evidence__warning { color: var(--warning); }
-@media (max-width: 760px) { .hv7-route { grid-template-columns: 1fr; } .hv7-route i { width: 2px; height: 24px; justify-self: center; } .result-evidence__grid { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 760px) { .hv7-route { grid-template-columns: 1fr; } .hv7-route i { width: 2px; height: 24px; justify-self: center; } .hv7-audio-status { align-items: flex-start; flex-direction: column; } .hv7-result-actions { grid-template-columns: 1fr; } .hv7-result-variation { align-items: flex-start; flex-direction: column; } .result-evidence__grid { grid-template-columns: 1fr 1fr; } }
+@media (prefers-reduced-motion: reduce) { .hv7-result-success { animation: none; } }
 @media (max-width: 480px) { .result-evidence__grid { grid-template-columns: 1fr; } }
 .mode-card.media-unavailable {
     opacity: .58;

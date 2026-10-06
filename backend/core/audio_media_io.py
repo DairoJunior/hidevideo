@@ -14,10 +14,16 @@ from backend.core.ffmpeg_path import get_ffmpeg, get_ffprobe
 AB_LAYOUTS = {"dual_track", "stereo_split", "discrete_4ch"}
 
 
-def _run_ffmpeg(command) -> None:
-    result = subprocess.run(command, capture_output=True, text=True, timeout=600)
+def run_ffmpeg(command, timeout_seconds: int = 600) -> None:
+    result = subprocess.run(
+        command, capture_output=True, text=True, timeout=timeout_seconds
+    )
     if result.returncode != 0:
         raise RuntimeError("ffmpeg_audio_processing_failed")
+
+
+def _run_ffmpeg(command) -> None:
+    run_ffmpeg(command)
 
 
 def _sha256(path: Path) -> str:
@@ -71,8 +77,13 @@ def _parse_ffmpeg_probe_report(report: str) -> dict:
     duration = int(hours) * 3600 + int(minutes) * 60 + float(seconds)
 
     streams = []
-    for line in report.splitlines():
-        match = re.search(r"Stream #\d+:\d+(?:\([^)]*\))?:\s+(Audio|Video):\s*([^,\s]+)(.*)", line)
+    input_report = report.split("Stream mapping:", 1)[0]
+    for line in input_report.splitlines():
+        match = re.search(
+            r"Stream #\d+:\d+(?:\[[^]]+\])?(?:\([^)]*\))?:\s+"
+            r"(Audio|Video):\s*([^,\s]+)(.*)",
+            line,
+        )
         if not match:
             continue
         kind, codec, details = match.groups()
@@ -80,10 +91,18 @@ def _parse_ffmpeg_probe_report(report: str) -> dict:
         rate = re.search(r"(\d+)\s*Hz", details)
         if rate:
             stream["sample_rate"] = rate.group(1)
-        channel_match = re.search(r",\s*(mono|stereo|quad|4\.0|5\.1|7\.1)(?:,|\s|$)", details)
+        channel_match = re.search(
+            r",\s*(mono|stereo|quad|4\.0|5\.1\(side\)|5\.1|7\.1)(?:,|\s|$)",
+            details,
+        )
         if channel_match:
-            channel_counts = {"mono": 1, "stereo": 2, "quad": 4, "4.0": 4, "5.1": 6, "7.1": 8}
-            stream["channels"] = channel_counts[channel_match.group(1)]
+            layout = channel_match.group(1)
+            channel_counts = {
+                "mono": 1, "stereo": 2, "quad": 4, "4.0": 4,
+                "5.1": 6, "5.1(side)": 6, "7.1": 8,
+            }
+            stream["channels"] = channel_counts[layout]
+            stream["channel_layout"] = layout
         streams.append(stream)
     if not streams:
         raise ValueError("media_probe_failed")

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Hide Video &amp; Image</title>
-    <link rel="stylesheet" href="/css/styles.css?v=9140dbf874ed">
+    <link rel="stylesheet" href="/css/styles.css?v=edddb719b292">
 </head>
 <body>
     <header>
@@ -40,10 +40,10 @@
                         <polyline points="17 8 12 3 7 8"/>
                         <line x1="12" y1="3" x2="12" y2="15"/>
                     </svg>
-                    <p>Arraste vídeos ou áudios aqui ou <span class="link">clique para selecionar</span> <span class="info-icon" data-tooltip="Vídeos, imagens e arquivos de áudio compatíveis. O tipo de mídia define os módulos disponíveis.">i</span></p>
-                    <p class="small">Suporta até 20 vídeos simultâneos ou arquivos de áudio. Até 20 vídeos | Máx: 300 MB cada | Máx: 10 minutos cada</p>
+                    <p>Arraste vídeos ou imagens aqui ou <span class="link">clique para selecionar</span> <span class="info-icon" data-tooltip="O vídeo é a mídia principal. O MP3 do Hide Audio é enviado dentro do HV7.">i</span></p>
+                    <p class="small">Suporta até 20 vídeos simultâneos. Até 20 vídeos | Máx: 300 MB cada | Máx: 10 minutos cada</p>
                 </div>
-                <input type="file" id="file-input" accept="video/*,audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,image/jpeg,image/png" multiple hidden>
+                <input type="file" id="file-input" accept="video/*,image/jpeg,image/png" multiple hidden>
             </div>
             <!-- Single upload info (used when 1 file) -->
             <div id="upload-info" class="upload-info hidden">
@@ -509,8 +509,8 @@
         </section>
 
         <!-- Config Section - Hide Video 2 -->
-        <section id="config-hv2" class="card hidden">
-            <!--A--><h2>3. Configuração — Hide Video 2 (LSB Steganography)</h2><!--/A--><!--U--><h2>3. Configuração — Hide Video 2</h2><!--/U-->
+        <section id="config-hv2" class="card hidden" data-shared-hv2-controls>
+            <!--A--><h2 id="shared-hv2-heading">3. Configuração — Hide Video 2 (LSB Steganography)</h2><!--/A--><!--U--><h2 id="shared-hv2-heading-user">3. Configuração — Hide Video 2</h2><!--/U-->
             <!--ADMIN-ONLY:START-->
             <section id="hv2-test-evidence" class="hv2-test-evidence" aria-labelledby="hv2-test-evidence-title">
                 <h3 id="hv2-test-evidence-title">Escolha o nível de robustez</h3>
@@ -1025,32 +1025,42 @@
         </section>
 
         <section id="config-hv7" class="card hidden hv7-panel">
-            <!--A--><h2>3. Hide Video 7 — Laboratório de áudio em CPU</h2><!--/A--><!--U--><h2>3. Configure o áudio</h2><!--/U-->
-            <p class="hint">Escolha um perfil sonoro. Em arquivos de vídeo, a imagem permanece intacta e somente o áudio é processado.</p>
-            <div class="hv7-route" aria-label="Rota de sinais da comparação">
+            <h2>3. Hide Audio</h2>
+            <p class="hint">Envie o MP3 que será inserido no canal de graves da faixa 5.1. O mesmo áudio será aplicado ao vídeo-base e a todas as variações deste envio.</p>
+            <div class="hv7-route" aria-label="Ordem de processamento do Hide Video 7">
                 <span class="hv7-route__source">Mídia original</span><i aria-hidden="true"></i>
-                <span class="hv7-route__branch">A · original</span><i aria-hidden="true"></i>
-                <span class="hv7-route__branch hv7-route__branch--accent">B · processado</span>
+                <span class="hv7-route__branch">Proteção visual</span><i aria-hidden="true"></i>
+                <span class="hv7-route__branch hv7-route__branch--accent">Áudio 5.1</span>
             </div>
-            <div class="config-grid">
-                <div class="config-group">
-                    <label for="hv7-audio-profile">Proteção de áudio</label>
-                    <select id="hv7-audio-profile"><option value="gentle">Suave</option><option value="balanced" selected>Equilibrado</option><option value="complete">Completo</option><!--A--><option value="custom">Personalizado</option><!--/A--></select>
-                    <small id="hv7-profile-description">Combina estabilidade, cobertura e fidelidade para uso geral.</small>
+            <div id="hv7-audio-dropzone" class="hv7-audio-dropzone">
+                <input id="hv7-audio-input" class="sr-only" type="file" accept="audio/mpeg,.mp3">
+                <label for="hv7-audio-input" class="hv7-audio-pick">
+                    <strong>Escolher arquivo MP3</strong>
+                    <span>Use uma faixa MP3 para criar a camada Hide Audio.</span>
+                </label>
+            </div>
+            <div id="hv7-audio-status" class="hv7-audio-status hidden" role="status" aria-live="polite">
+                <div>
+                    <strong id="hv7-audio-state">Áudio carregado</strong>
+                    <span id="hv7-audio-filename"></span>
                 </div>
-                <div class="config-group"><label for="hv7-audio-intensity">Intensidade: <span id="hv7-audio-intensity-value">35%</span></label><input type="range" id="hv7-audio-intensity" min="10" max="100" value="35" step="5"></div>
-                <div class="config-group"><label for="hv7-metadata-mode">Informações do arquivo</label><select id="hv7-metadata-mode"><option value="preserve">Preservar</option><option value="strip">Remover</option><option value="simulate_iphone">iPhone simulado</option><option value="simulate_mobile">Celular simulado</option></select></div>
-            </div>
-            <div class="hv7-ab-panel">
-                <label><input type="checkbox" id="hv7-ab-enabled"> Gerar comparação A/B no arquivo</label>
-                <p class="hint">A comparação é explícita: A é o áudio original e B é o áudio processado. Alguns reprodutores podem reduzir múltiplas faixas para estéreo.</p>
-                <div id="hv7-ab-layouts" class="config-grid hidden">
-                    <div class="config-group"><label for="hv7-ab-layout">Organização das faixas</label><select id="hv7-ab-layout"><option value="dual_track">Duas faixas separadas</option><option value="stereo_split">A à esquerda, B à direita</option><option value="discrete_4ch">Quatro canais discretos</option></select></div>
+                <div class="hv7-audio-actions">
+                    <button id="hv7-audio-replace" type="button" class="btn-secondary">Substituir</button>
+                    <button id="hv7-audio-remove" type="button" class="btn-secondary">Remover</button>
                 </div>
             </div>
-            <!--A--><details class="info-details"><summary><span><strong>Controles técnicos</strong><small>Reprodutibilidade e transformações</small></span></summary><div class="details-content config-grid"><div class="config-group"><label for="hv7-audio-modes">Transformações customizadas</label><input id="hv7-audio-modes" value="noise,jitter,psycho"><small>IDs separados por vírgula.</small></div><div class="config-group"><label for="hv7-seed">Seed</label><input id="hv7-seed" type="number" value="7"></div></div></details><!--/A-->
-            <div id="time-estimate-hv7" class="time-estimate-panel hidden"><div class="time-estimate-header"><span class="time-estimate-icon">&#9201;</span><span class="time-estimate-title">Estimativa de CPU local (faixa aproximada)</span></div><div class="time-estimate-value" id="time-estimate-value-hv7">--</div><div class="time-estimate-breakdown" id="time-estimate-breakdown-hv7"></div></div>
-            <div class="process-buttons-row"><button id="btn-process-hv7" class="btn-primary">Processar áudio em CPU</button></div>
+            <p id="hv7-audio-error" class="form-error hidden" role="alert"></p>
+            <!--ADMIN-ONLY:START-->
+            <div class="config-group hv7-gain-control">
+                <label for="hv7-lfe-gain-mode">Nível da camada no canal de graves</label>
+                <select id="hv7-lfe-gain-mode" class="config-select">
+                    <option value="attenuated" selected>Atenuado (-18 dB)</option>
+                    <option value="original">Original (0 dB)</option>
+                </select>
+                <small>Disponível para comparação administrativa. Usuários comuns sempre recebem o modo atenuado.</small>
+            </div>
+            <!--ADMIN-ONLY:END-->
+            <div id="time-estimate-hv7" class="time-estimate-panel hidden"><div class="time-estimate-header"><span class="time-estimate-icon">&#9201;</span><span class="time-estimate-title">Estimativa de processamento</span></div><div class="time-estimate-value" id="time-estimate-value-hv7">--</div><div class="time-estimate-breakdown" id="time-estimate-breakdown-hv7"></div></div>
         </section>
 
         <!-- Config Section - Hide Image 1 (single-image adversarial perturbation) -->
@@ -1340,6 +1350,7 @@
         <!-- Results Section -->
         <section id="results-section" class="card hidden">
             <h2>5. Comparação: Humano vs. IA</h2>
+            <div id="hv7-compact-result" class="hv7-compact-result hidden"></div>
             <div id="results-mode-badge" class="mode-badge"></div>
             <div id="media-result-report"></div>
 
@@ -1572,7 +1583,7 @@
     <script src="/js/hv4.js?v=3716371942c0"></script>
     <script src="/js/hv5.js?v=b00f6336c981"></script>
     <script src="/js/hv6.js?v=d5c1d3e997ef"></script>
-    <script src="/js/hv7.js?v=5991096a708d"></script>
+    <script src="/js/hv7.js?v=8c89836ec68d"></script>
     <script src="/js/media-result-report.js?v=fe756368c016"></script>
     <script src="/js/media-tools.js?v=ff6e4ac6885a"></script>
     <script src="/js/metadata-controls.js?v=dcfad3875a01"></script>
@@ -1580,12 +1591,12 @@
     <script src="/js/execution-routing.js?v=d15ba07e1d77"></script>
     <script src="/js/hv2-robustness.js?v=44ac68abc641"></script>
     <script src="/js/hv2-variations.js?v=e7af98372065"></script>
-    <script src="/js/process-request.js?v=18f5f0923b5a"></script>
+    <script src="/js/process-request.js?v=1866126f4993"></script>
     <script src="/js/mode-card-details.js?v=3ddf3cadd6af"></script>
-    <script src="/js/app.js?v=a7107a7f0eb9"></script>
+    <script src="/js/app.js?v=af4ac601e62c"></script>
     <script src="/js/multipart-upload.js?v=c53cf4171cab"></script>
-    <script src="/js/upload-validation.js?v=d100df1048a4"></script>
-    <script src="/js/upload.js?v=d041ce1e87de"></script>
+    <script src="/js/upload-validation.js?v=d7310cab03e8"></script>
+    <script src="/js/upload.js?v=2fcb3acdab4f"></script>
     <script src="/js/websocket.js?v=6c8427f2ff8d"></script>
     <script src="/js/comparison.js?v=72f800521e77"></script>
 </body>

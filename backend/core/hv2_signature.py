@@ -49,8 +49,8 @@ def normalize_profile_config(config):
     name = config.get("hv2_robustness", "classic")
     if name == "classic":
         return config
-    if config.get("hide_mode") != "hide_video_2":
-        raise ValueError("Perfil de robustez disponível somente no HV2")
+    if config.get("hide_mode") not in {"hide_video_2", "hide_video_7"}:
+        raise ValueError("Perfil de robustez disponível somente no HV2 e HV7")
     config = dict(config)
     config["hv2_signature_profile"] = profile_config(name)
     # Persist the profile's own signature parameters separately without

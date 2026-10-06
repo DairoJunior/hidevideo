@@ -62,7 +62,7 @@ function _isAudioFile(file) {
 
 // Accept a file if it is a supported video OR a supported image.
 function _isAcceptedFile(file) {
-    return file.type.startsWith('video/') || _isImageFile(file) || _isAudioFile(file);
+    return file.type.startsWith('video/') || _isImageFile(file);
 }
 
 function readMediaDuration(file) {
