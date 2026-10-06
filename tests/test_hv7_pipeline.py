@@ -100,6 +100,38 @@ def test_hv7_without_variations_still_finalizes_base(monkeypatch, tmp_path):
     assert result["hv7"]["audio"]["gain_mode"] == "attenuated"
 
 
+def test_hv7_without_variations_keeps_orchestrator_progress_monotonic(monkeypatch, tmp_path):
+    job = hv7_job(tmp_path, variation_mode="none", variation_count=0)
+    updates = []
+
+    def protect(**kwargs):
+        job.output_video_path.write_bytes(b"protected")
+        kwargs["progress"](100, "Proteção visual concluída")
+        return {"output_video": str(job.output_video_path)}
+
+    monkeypatch.setattr(orchestrator, "_run_hv2_streaming_pipeline", protect)
+    monkeypatch.setattr(
+        hv7_pipeline,
+        "run_hv2_variations",
+        lambda _job, base, _progress, **_options: base,
+    )
+    monkeypatch.setattr(
+        hv7_pipeline,
+        "apply_hide_audio_51",
+        lambda *_args, **_kwargs: {"decodable": True},
+    )
+
+    orchestrator.run_pipeline(
+        job,
+        str(tmp_path / "input.mp4"),
+        progress_callback=lambda percent, _message: updates.append(percent),
+        manage_job_lifecycle=False,
+    )
+
+    assert updates == sorted(updates)
+    assert updates == [90, 91, 100]
+
+
 def test_partial_variation_failure_excludes_failed_file_from_bundle(monkeypatch, tmp_path):
     job = hv7_job(tmp_path, variation_count=2)
     job.output_video_path.write_bytes(b"protected")

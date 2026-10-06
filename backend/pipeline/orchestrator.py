@@ -86,6 +86,7 @@ def run_pipeline(
         Results dict with original/perturbed classifications and output path.
     """
     config = job.config
+    is_hv7 = config.get("hide_mode") == "hide_video_7"
     variations_enabled = (
         config.get("hide_mode") in {"hide_video_2", "hide_video_7"}
         and config.get("hv2_variation_mode", "none") != "none"
@@ -102,7 +103,8 @@ def run_pipeline(
             )
 
     def progress(pct, msg):
-        publish_progress(pct * 0.6 if variations_enabled else pct, msg)
+        scale = 0.6 if variations_enabled else 0.9 if is_hv7 else 1.0
+        publish_progress(pct * scale, msg)
 
     try:
         hide_mode = config.get("hide_mode", "hide_video_1")
