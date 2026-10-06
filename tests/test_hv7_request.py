@@ -1,44 +1,106 @@
 import pytest
+from fastapi import HTTPException
 from pydantic import ValidationError
 
-from backend.api.routes_process import ProcessRequest, build_job_config
+from backend.api import routes_process
+from backend.api.routes_process import (
+    ProcessRequest,
+    build_job_config,
+)
+from backend.auth.models import User
 
 
-def test_hv7_accepts_audio_contract_and_rejects_visual_fields():
-    valid = ProcessRequest(
-        video_id="audio-1",
-        hide_mode="hide_video_7",
-        hv7_audio_profile="balanced",
+def hv7_request(**overrides):
+    values = {
+        "video_id": "video-1",
+        "hide_mode": "hide_video_7",
+        "hv7_audio_upload_id": "audio-1",
+        "hv7_lfe_gain_mode": "attenuated",
+    }
+    values.update(overrides)
+    return ProcessRequest(**values)
+
+
+def test_hv7_requires_mp3_and_accepts_hv2_variations():
+    request = hv7_request(
+        hv2_variation_mode="automatic",
+        hv2_variation_count=5,
     )
-    config = build_job_config(valid)
-    assert config["hide_mode"] == "hide_video_7"
-    assert config["hv7_audio_profile"] == "balanced"
-    assert not any("visual" in key for key in config)
 
-    with pytest.raises(ValidationError):
+    config = build_job_config(request, is_admin=False)
+
+    assert config["hv7_audio_upload_id"] == "audio-1"
+    assert config["hv2_variation_mode"] == "automatic"
+    assert config["hv2_variation_count"] == 5
+    assert "_hv2_variation_seed" in config
+
+
+def test_hv7_requires_secondary_audio_identifier():
+    with pytest.raises(ValidationError, match="HV7 requires an MP3 upload"):
+        ProcessRequest(video_id="video-1", hide_mode="hide_video_7")
+
+
+def test_non_admin_gain_is_forced_to_attenuated():
+    request = hv7_request(hv7_lfe_gain_mode="original")
+
+    assert build_job_config(request, is_admin=False)["hv7_lfe_gain_mode"] == "attenuated"
+    assert build_job_config(request, is_admin=True)["hv7_lfe_gain_mode"] == "original"
+
+
+def test_hv7_rejects_old_audio_laboratory_fields():
+    with pytest.raises(ValidationError, match="fields are not allowed"):
         ProcessRequest.model_validate({
-            "video_id": "audio-1",
+            "video_id": "video-1",
             "hide_mode": "hide_video_7",
+            "hv7_audio_upload_id": "audio-1",
             "hv7_audio_profile": "balanced",
-            "hv6_visual_enabled": True,
         })
 
 
-@pytest.mark.parametrize("layout", ["dual_track", "stereo_split", "discrete_4ch"])
-def test_hv7_accepts_closed_ab_layouts(layout):
-    request = ProcessRequest(
-        video_id="audio-1",
-        hide_mode="hide_video_7",
-        hv7_ab_enabled=True,
-        hv7_ab_layout=layout,
-    )
-    assert build_job_config(request)["hv7_ab_layout"] == layout
+def test_other_modules_do_not_require_hv7_audio():
+    request = ProcessRequest(video_id="video-1", hide_mode="hide_video_2")
+    assert request.hv7_audio_upload_id is None
 
 
-def test_hv7_rejects_unknown_ab_layout():
-    with pytest.raises(ValidationError):
-        ProcessRequest(
-            video_id="audio-1",
-            hide_mode="hide_video_7",
-            hv7_ab_layout="hidden_listener",
-        )
+def test_resolve_hv7_audio_accepts_owned_available_decodable_mp3(monkeypatch):
+    user = User(id="owner-1", username="owner", password_hash="hash")
+    record = {
+        "upload_id": "audio-1",
+        "owner_id": "owner-1",
+        "state": "available",
+        "kind": "audio",
+        "filename": "track.mp3",
+        "media_facts": {"audio_streams": 1, "format_name": "mp3"},
+    }
+    monkeypatch.setattr(routes_process.file_store, "get_file", lambda _upload_id: record)
+
+    assert routes_process.resolve_hv7_audio_upload("audio-1", user) is record
+
+
+@pytest.mark.parametrize(
+    ("changes", "status_code"),
+    [
+        ({"owner_id": "owner-2"}, 404),
+        ({"state": "pending"}, 400),
+        ({"filename": "track.wav"}, 400),
+        ({"kind": "video"}, 400),
+        ({"media_facts": {"audio_streams": 0}}, 400),
+    ],
+)
+def test_resolve_hv7_audio_rejects_invalid_secondary_upload(monkeypatch, changes, status_code):
+    user = User(id="owner-1", username="owner", password_hash="hash")
+    record = {
+        "upload_id": "audio-1",
+        "owner_id": "owner-1",
+        "state": "available",
+        "kind": "audio",
+        "filename": "track.mp3",
+        "media_facts": {"audio_streams": 1, "format_name": "mp3"},
+        **changes,
+    }
+    monkeypatch.setattr(routes_process.file_store, "get_file", lambda _upload_id: record)
+
+    with pytest.raises(HTTPException) as raised:
+        routes_process.resolve_hv7_audio_upload("audio-1", user)
+
+    assert raised.value.status_code == status_code

@@ -44,6 +44,26 @@ class UploadDeleteApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(raised.exception.status_code, 409)
         delete_file.assert_not_called()
 
+    async def test_secondary_hv7_audio_with_active_job_cannot_be_deleted(self):
+        service = Mock()
+        service.status.return_value = {"upload_id": "audio-1", "state": "available"}
+        active = SimpleNamespace(
+            video_id="video-1",
+            config={"hide_mode": "hide_video_7", "hv7_audio_upload_id": "audio-1"},
+            status=JobStatus.PENDING,
+        )
+
+        with (
+            patch("backend.api.routes_upload._resumable_service", return_value=service),
+            patch("backend.api.routes_upload.job_manager.list_jobs", return_value=[active]),
+            patch("backend.api.routes_upload.file_store.delete_file") as delete_file,
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                await abort_resumable_upload("audio-1", self.user)
+
+        self.assertEqual(raised.exception.status_code, 409)
+        delete_file.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

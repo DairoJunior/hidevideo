@@ -90,16 +90,19 @@ function buildMatrix() {
       metadataMode: 'strip',
     }),
   }
-  const hv7Fields = {
-    ...poisonedEnvelope,
-    ...HV7.buildHV7Fields({
-      profile: 'balanced',
-      intensity: 35,
-      abEnabled: false,
-      abLayout: 'dual_track',
-      metadataMode: 'preserve',
-    }),
-  }
+  let hv7State = HV7.createState()
+  hv7State = HV7.setAudioUpload(hv7State, {
+    uploadId: 'contract-audio-mp3',
+    filename: 'layer.mp3',
+    status: 'available',
+  })
+  const hv7Fields = HV7.buildHV7Fields(hv7State, {
+    hv2_robustness: 'classic',
+    lsb_mode: 'cloak',
+    lsb_intensity: 0.8,
+    lsb_affect_bits: 1,
+    ...HV2Variations.buildFields(HV2Variations.defaultState()),
+  }, false)
 
   return {
     hide_video_1: legacyPayload('hide_video_1'),

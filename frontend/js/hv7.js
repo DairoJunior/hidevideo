@@ -1,34 +1,76 @@
 (function (root, factory) {
-    const api = factory(root && root.AudioProfiles);
+    const api = factory();
     if (typeof module === 'object' && module.exports) module.exports = api;
     if (root) root.HV7 = api;
-}(typeof globalThis !== 'undefined' ? globalThis : this, function (AudioProfilesGlobal) {
+}(typeof globalThis !== 'undefined' ? globalThis : this, function () {
     'use strict';
 
-    const AudioProfiles = AudioProfilesGlobal || (typeof require === 'function' ? require('./audio-profiles.js') : null);
-    const LAYOUTS = new Set(['dual_track', 'stereo_split', 'discrete_4ch']);
-    const METADATA_MODES = new Set(['preserve', 'strip', 'simulate_iphone', 'simulate_mobile']);
+    const SHARED_HV2_KEYS = new Set([
+        'hv2_robustness',
+        'hv2_variation_mode',
+        'hv2_variation_template_ids',
+        'hv2_variation_count',
+        'lsb_mode',
+        'lsb_intensity',
+        'lsb_affect_bits',
+        'visual_noise_enabled',
+        'visual_noise_type',
+        'visual_noise_intensity',
+        'audio_perturb',
+        'audio_intensity',
+        'audio_mode',
+        'metadata_clean',
+        'metadata_mode',
+        'metadata_seed',
+        'metadata_include_location',
+        'ocr_attack',
+        'lambda_ocr',
+        'ocr_feature_weight',
+        'face_attack',
+        'lambda_face',
+        'face_feature_weight',
+        'face_mode',
+        'face_reference_id',
+        'face_ensemble',
+        'face_freq_attack',
+        'face_makeup_attack',
+    ]);
 
-    function buildHV7Fields(values) {
-        const profile = Object.hasOwn(AudioProfiles.PROFILES, values.profile) ? values.profile : 'balanced';
-        const modes = AudioProfiles.normalizeModes(values.modes, profile);
-        const layout = LAYOUTS.has(values.abLayout) ? values.abLayout : 'dual_track';
-        const metadataMode = METADATA_MODES.has(values.metadataMode) ? values.metadataMode : 'preserve';
+    function createState() {
+        return { upload: null, gainMode: 'attenuated' };
+    }
+
+    function setAudioUpload(state, upload) {
         return {
-            hv7_audio_profile: profile,
-            hv7_audio_modes: modes.join(','),
-            hv7_audio_intensity: AudioProfiles.clampIntensity(values.intensity),
-            hv7_seed: values.seed == null || values.seed === '' ? null : Number.parseInt(values.seed, 10),
-            hv7_ab_enabled: Boolean(values.abEnabled),
-            hv7_ab_layout: layout,
-            hv7_metadata_mode: metadataMode,
-            hv7_metadata_seed: values.metadataSeed == null || values.metadataSeed === '' ? null : Number.parseInt(values.metadataSeed, 10),
-            hv7_metadata_include_location: Boolean(values.metadataIncludeLocation),
+            ...state,
+            upload: upload ? {
+                uploadId: String(upload.uploadId || ''),
+                filename: String(upload.filename || ''),
+                status: String(upload.status || 'available'),
+            } : null,
+        };
+    }
+
+    function buildHV7Fields(state, hv2Fields, isAdmin) {
+        const shared = Object.fromEntries(
+            Object.entries(hv2Fields || {}).filter(([key]) => SHARED_HV2_KEYS.has(key)),
+        );
+        const requestedGain = state && state.gainMode === 'original' ? 'original' : 'attenuated';
+        return {
+            ...shared,
+            hv7_audio_upload_id: String(state?.upload?.uploadId || ''),
+            hv7_lfe_gain_mode: isAdmin ? requestedGain : 'attenuated',
         };
     }
 
     function buildHV7Request(mediaId, executionRoute, fields) {
-        const allowed = Object.fromEntries(Object.entries(fields || {}).filter(([key]) => key.startsWith('hv7_')));
+        const allowed = Object.fromEntries(
+            Object.entries(fields || {}).filter(([key]) => (
+                key === 'hv7_audio_upload_id'
+                || key === 'hv7_lfe_gain_mode'
+                || SHARED_HV2_KEYS.has(key)
+            )),
+        );
         return {
             video_id: String(mediaId),
             hide_mode: 'hide_video_7',
@@ -37,41 +79,33 @@
         };
     }
 
-    function estimateHV7Time(values) {
-        const duration = Math.max(1, Number(values.durationSec) || 1);
-        const profile = Object.hasOwn(AudioProfiles.PROFILES, values.profile) ? values.profile : 'balanced';
-        const modes = AudioProfiles.normalizeModes(values.modes, profile);
-        const transformCount = Math.max(1, modes.length);
-
-        // Calibrated from completed CPU-local jobs. These transforms operate on
-        // decoded PCM arrays and run much faster than media real time; the old
-        // formula incorrectly multiplied duration by near-real-time factors.
-        const transform = Math.max(0.8, duration * (0.0035 + transformCount * 0.0025));
-        const abCost = values.abEnabled ? Math.max(0.6, duration * 0.006) : 0;
-        const muxCost = Math.max(0.6, duration * 0.004);
-        const metadataCost = values.metadataMode && values.metadataMode !== 'preserve'
-            ? Math.max(0.35, duration * 0.001)
-            : 0;
-        const total = transform + abCost + muxCost + metadataCost + 1.4;
-        return {
-            minSec: Math.max(2, Math.floor(total * 0.75)),
-            maxSec: Math.max(5, Math.ceil(total * 2.1)),
-            perMediaSec: Math.ceil(total),
-            transformSec: Math.max(1, Math.round(transform)),
-            transformCount,
-            muxSec: Math.max(1, Math.round(muxCost + abCost)),
-            metadataSec: metadataCost > 0 ? Math.max(1, Math.round(metadataCost)) : 0,
-            calibration: 'local_cpu_observed_v1',
-        };
-    }
-
-    function validateHV7Config(fields) {
-        if (!Object.hasOwn(AudioProfiles.PROFILES, fields.hv7_audio_profile)) return 'Selecione um perfil de áudio válido.';
-        if (!Number.isFinite(fields.hv7_audio_intensity) || fields.hv7_audio_intensity < 0.1 || fields.hv7_audio_intensity > 1) return 'Revise a intensidade do áudio.';
-        if (!LAYOUTS.has(fields.hv7_ab_layout)) return 'Selecione uma disposição A/B válida.';
-        if (!METADATA_MODES.has(fields.hv7_metadata_mode)) return 'Selecione um modo de metadados válido.';
+    function validate(state) {
+        if (!state?.upload?.uploadId) return 'Envie um arquivo MP3 para usar o Hide Audio.';
+        if (state.upload.status !== 'available') return 'Aguarde o upload do MP3 concluir.';
+        if (!String(state.upload.filename || '').toLowerCase().endsWith('.mp3')) {
+            return 'O Hide Audio aceita somente arquivos MP3.';
+        }
         return null;
     }
 
-    return { buildHV7Fields, buildHV7Request, estimateHV7Time, validateHV7Config };
+    function estimateHV7Time(values) {
+        const duration = Math.max(1, Number(values?.durationSec) || 1);
+        const variations = Math.max(0, Math.min(5, Number(values?.variationCount) || 0));
+        const total = Math.max(4, duration * 0.08 * (1 + variations));
+        return {
+            minSec: Math.max(3, Math.floor(total * 0.75)),
+            maxSec: Math.max(6, Math.ceil(total * 1.5)),
+            perMediaSec: Math.ceil(total),
+        };
+    }
+
+    return {
+        createState,
+        setAudioUpload,
+        buildHV7Fields,
+        buildHV7Request,
+        validate,
+        validateHV7Config: validate,
+        estimateHV7Time,
+    };
 }));
