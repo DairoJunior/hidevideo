@@ -2749,7 +2749,10 @@ function renderBatchVariationActions(jobId, result) {
         return `<a href="${href}" target="_blank" rel="noopener">${escapeBatchHTML(item.filename || item.label || item.artifact_id)}</a>`;
     });
     if (result?.variation_summary?.bundle_state === 'completed') {
-        links.unshift(`<a class="batch-variation-zip" href="${`/api/export/${encodedJob}/variations.zip`}" target="_blank" rel="noopener">Baixar base + variações (ZIP)</a>`);
+        const bundleLabel = result?.hide_mode === 'hide_video_7'
+            ? 'Baixar todos'
+            : 'Baixar base + variações (ZIP)';
+        links.unshift(`<a class="batch-variation-zip" href="${`/api/export/${encodedJob}/variations.zip`}" target="_blank" rel="noopener">${bundleLabel}</a>`);
     }
     return links.join('');
 }
@@ -2790,6 +2793,7 @@ function updateBatchCard(index, { status, percent, stage, jobId, error, result }
         if (stageEl) stageEl.textContent = '';
         if (downloadEl && jobId) {
             downloadEl.href = `/api/export/${encodeURIComponent(jobId)}`;
+            downloadEl.textContent = result?.hide_mode === 'hide_video_7' ? 'Baixar vídeo' : 'Baixar';
             downloadEl.classList.remove('hidden');
         }
         if (artifactsEl && jobId && result) {
@@ -2850,7 +2854,7 @@ function displayBatchResults(results) {
             <div class="batch-result-item ${r.status === 'completed' ? 'batch-result-ok' : 'batch-result-err'}">
                 <span class="batch-result-name">${r.name}</span>
                 <span class="batch-result-status">${r.status === 'completed' ? '\u2713 Concluído' : '\u2717 ' + safeDisplayError(r.error, 'Falhou')}</span>
-                ${r.status === 'completed' ? `<a class="batch-result-download" href="/api/export/${encodeURIComponent(r.jobId)}" target="_blank" onclick="markDownloaded(this)">Baixar base</a>${renderBatchVariationActions(r.jobId, r.result)}` : ''}
+                ${r.status === 'completed' ? `<a class="batch-result-download" href="/api/export/${encodeURIComponent(r.jobId)}" target="_blank" onclick="markDownloaded(this)">${r.result?.hide_mode === 'hide_video_7' ? 'Baixar vídeo' : 'Baixar base'}</a>${renderBatchVariationActions(r.jobId, r.result)}` : ''}
             </div>
         `).join('')}
     `;
@@ -3156,6 +3160,31 @@ function onProcessingComplete(jobId) {
     fetchAndDisplayResults(jobId);
 }
 
+function setHV7ResultPresentation(enabled) {
+    document.getElementById('hv7-compact-result')?.classList.toggle('hidden', !enabled);
+    [
+        '#results-mode-badge',
+        '#media-result-report',
+        '#processing-time-info',
+        '#summary-container',
+        '#results-section .comparison-container',
+        '#results-section > .export-resolution-section',
+        '#results-section > .export-buttons',
+    ].forEach(selector => document.querySelector(selector)?.classList.toggle('hidden', enabled));
+}
+
+function renderHV7Result(jobId, results) {
+    const container = document.getElementById('hv7-compact-result');
+    if (!container) return;
+    container.innerHTML = HV7.renderResult(jobId, results);
+    if (window.CURRENT_USER?.role === 'admin') {
+        const diagnostics = document.createElement('details');
+        diagnostics.className = 'hv7-result-diagnostics';
+        diagnostics.innerHTML = `<summary>Detalhes técnicos</summary><div>${MediaResultReport.render(results, 'admin', { jobId })}</div>`;
+        container.appendChild(diagnostics);
+    }
+}
+
 async function fetchAndDisplayResults(jobId) {
     try {
         const response = await fetch(`/api/results/${jobId}`);
@@ -3163,6 +3192,17 @@ async function fetchAndDisplayResults(jobId) {
 
         if (data.status === 'completed' && data.results) {
             showSection('results-section');
+            const resultMode = data.results.hide_mode || APP_STATE.hideMode;
+            const resultsTitle = document.querySelector('#results-section > h2');
+
+            if (resultMode === 'hide_video_7') {
+                APP_STATE.isImageResult = false;
+                setHV7ResultPresentation(true);
+                if (resultsTitle) resultsTitle.textContent = '5. Vídeo pronto';
+                renderHV7Result(jobId, data.results);
+                return;
+            }
+            setHV7ResultPresentation(false);
 
             // Remember whether this result is a still image (PNG) so the
             // export button knows to skip resolution and label it correctly.
@@ -3214,9 +3254,7 @@ async function fetchAndDisplayResults(jobId) {
                 { jobId },
             );
 
-            const resultMode = data.results.hide_mode || APP_STATE.hideMode;
             const isStandaloneTool = resultMode === 'media_tools';
-            const resultsTitle = document.querySelector('#results-section > h2');
             if (resultsTitle) {
                 resultsTitle.textContent = isStandaloneTool
                     ? '5. Arquivo processado'

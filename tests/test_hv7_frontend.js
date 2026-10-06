@@ -93,3 +93,34 @@ test('batch controller freezes one HV7 audio id before iterating ten videos', ()
   assert.match(source, /processSingleVideo\(entry\.videoId, hideMode, configSnapshot\)/);
   assert.match(source, /hv7_audio_upload_id/);
 });
+
+
+test('HV7 result shows success and downloads without comparison clutter', () => {
+  const html = HV7.renderResult('job-1', {
+    hide_mode: 'hide_video_7',
+    variations: [{
+      artifact_id: 'var01', state: 'completed',
+      filename: 'approved_sale-hv7-var01.mp4',
+    }],
+    variation_summary: { bundle_state: 'completed' },
+  });
+  assert.match(html, /Vídeo processado com sucesso/);
+  assert.match(html, /Baixar vídeo/);
+  assert.match(html, /Baixar todos/);
+  assert.match(html, /approved_sale-hv7-var01\.mp4/);
+  assert.doesNotMatch(html, /Humano vs\. IA|JSON|original.*processado/i);
+});
+
+
+test('HV7 result escapes filenames and renders concise failed rows', () => {
+  const html = HV7.renderResult('job/1', {
+    variations: [
+      { artifact_id: 'var01', state: 'failed', label: '<script>', error: 'falhou' },
+    ],
+    variation_summary: { bundle_state: 'failed' },
+  });
+  assert.doesNotMatch(html, /<script>/);
+  assert.match(html, /&lt;script&gt;/);
+  assert.match(html, /Não concluída/);
+  assert.doesNotMatch(html, /Baixar todos/);
+});

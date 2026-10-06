@@ -2,8 +2,8 @@
 
 const CACHE_NAME = 'hidevideo-shell-v27'
 const PUBLIC_ASSETS = Object.freeze([
-  '/css/styles.css?v=e6275aab00b3',
-  '/js/app.js?v=6b0f2333a78d',
+  '/css/styles.css?v=edddb719b292',
+  '/js/app.js?v=16a03edd6813',
   '/js/hv2-robustness.js?v=44ac68abc641',
   '/js/hv2-variations.js?v=e7af98372065',
   '/js/audio-profiles.js?v=a23105ed5ba2',
@@ -13,7 +13,7 @@ const PUBLIC_ASSETS = Object.freeze([
   '/js/hv4.js?v=3716371942c0',
   '/js/hv5.js?v=b00f6336c981',
   '/js/hv6.js?v=d5c1d3e997ef',
-  '/js/hv7.js?v=d71e681a91f5',
+  '/js/hv7.js?v=8c89836ec68d',
   '/js/media-result-report.js?v=fe756368c016',
   '/js/media-tools.js?v=ff6e4ac6885a',
   '/js/metadata-controls.js?v=dcfad3875a01',

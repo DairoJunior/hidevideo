@@ -20,6 +20,13 @@ class BatchCardDownloadFrontendTests(unittest.TestCase):
         self.assertIn("`/api/export/${encodedJob}/variations/${encodeURIComponent(item.artifact_id)}`", source)
         self.assertIn("fetch(`/api/results/${encodeURIComponent(jobId)}`)", source)
 
+    def test_hv7_uses_the_same_compact_download_actions_in_batch_cards(self):
+        source = Path("frontend/js/app.js").read_text(encoding="utf-8")
+
+        self.assertIn("Baixar todos", source)
+        self.assertIn("Baixar vídeo", source)
+        self.assertIn("renderBatchVariationActions(jobId, result)", source)
+
 
 if __name__ == "__main__":
     unittest.main()

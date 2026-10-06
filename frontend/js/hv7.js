@@ -99,6 +99,42 @@
         };
     }
 
+    function escapeHTML(value) {
+        return String(value == null ? '' : value)
+            .replaceAll('&', '&amp;')
+            .replaceAll('<', '&lt;')
+            .replaceAll('>', '&gt;')
+            .replaceAll('"', '&quot;')
+            .replaceAll("'", '&#039;');
+    }
+
+    function renderResult(jobId, results) {
+        const encodedJob = encodeURIComponent(String(jobId));
+        const variations = Array.isArray(results?.variations) ? results.variations : [];
+        const rows = variations.map(item => {
+            const label = escapeHTML(item.filename || item.label || `Variação ${item.index || ''}`);
+            if (item.state !== 'completed' || !item.artifact_id) {
+                return `<li class="hv7-result-variation hv7-result-variation--failed"><span>${label}</span><strong>Não concluída</strong></li>`;
+            }
+            const artifact = encodeURIComponent(String(item.artifact_id));
+            return `<li class="hv7-result-variation"><span>${label}</span><a href="/api/export/${encodedJob}/variations/${artifact}" target="_blank" rel="noopener">Baixar</a></li>`;
+        }).join('');
+        const bundle = results?.variation_summary?.bundle_state === 'completed'
+            ? `<a class="hv7-result-download hv7-result-download--bundle" href="/api/export/${encodedJob}/variations.zip" target="_blank" rel="noopener">Baixar todos</a>`
+            : '';
+        return `
+            <div class="hv7-result-success" role="status">
+                <span aria-hidden="true">✓</span>
+                <div><strong>Vídeo processado com sucesso</strong><small>O arquivo-base e as variações concluídas estão prontos.</small></div>
+            </div>
+            <div class="hv7-result-actions">
+                <a class="hv7-result-download hv7-result-download--base" href="/api/export/${encodedJob}" target="_blank" rel="noopener">Baixar vídeo</a>
+                ${bundle}
+            </div>
+            ${rows ? `<ul class="hv7-result-variations">${rows}</ul>` : ''}
+        `;
+    }
+
     return {
         createState,
         setAudioUpload,
@@ -107,5 +143,6 @@
         validate,
         validateHV7Config: validate,
         estimateHV7Time,
+        renderResult,
     };
 }));
