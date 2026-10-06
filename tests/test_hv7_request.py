@@ -8,6 +8,7 @@ from backend.api.routes_process import (
     build_job_config,
 )
 from backend.auth.models import User
+from backend.core.job_manager import Job
 
 
 def hv7_request(**overrides):
@@ -104,3 +105,33 @@ def test_resolve_hv7_audio_rejects_invalid_secondary_upload(monkeypatch, changes
         routes_process.resolve_hv7_audio_upload("audio-1", user)
 
     assert raised.value.status_code == status_code
+
+
+def test_local_hv7_pipeline_injects_secondary_path_only_during_run(monkeypatch, tmp_path):
+    audio_path = tmp_path / "layer.mp3"
+    audio_path.write_bytes(b"mp3")
+    job = Job(
+        job_id="job-1",
+        video_id="video-1",
+        config={"hide_mode": "hide_video_7", "hv7_audio_upload_id": "audio-1"},
+    )
+    observed = {}
+
+    monkeypatch.setattr(routes_process.job_manager, "get_job", lambda _job_id: job)
+    monkeypatch.setattr(routes_process.job_manager, "mark_processing", lambda _job_id: None)
+    monkeypatch.setattr(routes_process.job_manager, "mark_failed", lambda *_args: None)
+    monkeypatch.setattr(routes_process.file_store, "get_file", lambda _upload_id: {"path": str(audio_path)})
+
+    from backend.pipeline import orchestrator
+    monkeypatch.setattr(
+        orchestrator,
+        "run_pipeline",
+        lambda received, *_args, **_kwargs: observed.update(
+            audio_path=received.config["_hv7_audio_path"]
+        ),
+    )
+
+    routes_process._run_pipeline_sync(job.job_id, str(tmp_path / "video.mp4"), job.config)
+
+    assert observed["audio_path"] == str(audio_path)
+    assert "_hv7_audio_path" not in job.config

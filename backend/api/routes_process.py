@@ -472,11 +472,20 @@ def _run_pipeline_sync(job_id: str, video_path: str, config: dict):
     try:
         if _pipeline_shutdown_event.is_set():
             return
+        if job.config.get("hide_mode") == "hide_video_7":
+            audio_upload = file_store.get_file(
+                str(job.config.get("hv7_audio_upload_id") or "")
+            )
+            if not audio_upload or not audio_upload.get("path"):
+                raise FileNotFoundError("hv7_secondary_audio_missing")
+            job.config["_hv7_audio_path"] = str(audio_upload["path"])
         run_pipeline(job, video_path, progress_callback=progress_callback)
     except PipelineShutdown:
         logger.info("Local pipeline %s stopped during server shutdown.", job_id)
     except Exception as e:
         job_manager.mark_failed(job_id, str(e))
+    finally:
+        job.config.pop("_hv7_audio_path", None)
 
 
 def apply_execution_decision(config, decision):

@@ -25,7 +25,8 @@ def test_worker_classes_are_closed_and_cpu_workers_need_no_gpu():
     audio = resolve_worker_capabilities("cpu-audio")
     video = resolve_worker_capabilities("cpu-video")
     models = resolve_worker_capabilities("model-lab")
-    assert audio == WorkerCapabilities("cpu-audio", ("hide_video_7",), False)
+    assert "hide_video_7" not in audio.allowed_modules
+    assert "hide_video_7" in video.allowed_modules
     assert "hide_video_6" in video.allowed_modules
     assert "media_tools" in video.allowed_modules
     assert models.requires_gpu is True
@@ -59,7 +60,7 @@ def test_runner_passes_capability_allowlist_and_persists_worker_class(tmp_path):
         def put_file(self, _, __): return None
 
     jobs = Jobs()
-    capabilities = resolve_worker_capabilities("cpu-audio")
+    capabilities = resolve_worker_capabilities("cpu-video")
 
     def pipeline(_job, _source, workspace):
         output = Path(workspace) / "output.mp4"
@@ -67,7 +68,7 @@ def test_runner_passes_capability_allowlist_and_persists_worker_class(tmp_path):
         return {"output_path": str(output)}
 
     runner = WorkerRunner(
-        worker_id="cpu-audio-1",
+        worker_id="cpu-video-1",
         worker_class=capabilities.worker_class,
         allowed_modules=capabilities.allowed_modules,
         job_repository=jobs,
@@ -77,5 +78,6 @@ def test_runner_passes_capability_allowlist_and_persists_worker_class(tmp_path):
         workspace_root=tmp_path,
     )
     assert runner.run_once() is True
-    assert jobs.claim == (("hide_video_7",), "cpu-audio")
-    assert jobs.artifact["payload"]["worker_class"] == "cpu-audio"
+    assert "hide_video_7" in jobs.claim[0]
+    assert jobs.claim[1] == "cpu-video"
+    assert jobs.artifact["payload"]["worker_class"] == "cpu-video"
