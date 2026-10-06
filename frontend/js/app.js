@@ -141,17 +141,13 @@ const APP_STATE = {
         hv5_audio_perturb: false,
         hv5_audio_mode: 'combined',
         hv5_audio_intensity: 0.5,
-        hv7_audio_profile: 'balanced',
-        hv7_audio_modes: 'noise,jitter,psycho',
-        hv7_audio_intensity: 0.35,
-        hv7_seed: 7,
-        hv7_ab_enabled: false,
-        hv7_ab_layout: 'dual_track',
-        hv7_metadata_mode: 'preserve',
+        hv7_audio_upload_id: '',
+        hv7_lfe_gain_mode: 'attenuated',
     },
 };
 
 let hv2VariationState = HV2Variations.defaultState();
+let hv7State = HV7.createState();
 
 function freezeProcessingConfig(config) {
     const copy = { ...config };
@@ -178,10 +174,9 @@ function estimateProcessingTime() {
     if (APP_STATE.hideMode === 'hide_video_7') {
         return HV7.estimateHV7Time({
             durationSec: info.duration_sec || info.duration || 1,
-            profile: APP_STATE.config.hv7_audio_profile || 'balanced',
-            modes: APP_STATE.config.hv7_audio_modes,
-            abEnabled: APP_STATE.config.hv7_ab_enabled,
-            metadataMode: APP_STATE.config.hv7_metadata_mode,
+            variationCount: APP_STATE.config.hv2_variation_mode === 'automatic'
+                ? APP_STATE.config.hv2_variation_count
+                : APP_STATE.config.hv2_variation_template_ids?.length,
         });
     }
     if (!info.total_frames) return null;
@@ -488,7 +483,7 @@ function updateTimeEstimate() {
     if (panelHV7) {
         panelHV7.classList.toggle('hidden', mode !== 'hide_video_7');
         if (valueHV7) valueHV7.textContent = timeStr;
-        if (breakdownHV7) breakdownHV7.innerHTML = `<span>Transformação em CPU: ~${est.transformSec || 0}s</span><span>Montagem e validação: ~${est.muxSec || 0}s</span>`;
+        if (breakdownHV7) breakdownHV7.innerHTML = `<span>Proteção visual, edições e áudio 5.1</span><span>${est.variationCount || 0} variação(ões) por vídeo</span>`;
     }
     if (panelMediaTools) {
         panelMediaTools.classList.toggle('hidden', mode !== 'media_tools');
@@ -1166,34 +1161,93 @@ function initHV6Controls() {
 }
 
 function initHV7Controls() {
-    const sync = () => {
-        const profile = document.getElementById('hv7-audio-profile')?.value || 'balanced';
-        const fields = HV7.buildHV7Fields({
-            profile,
-            intensity: document.getElementById('hv7-audio-intensity')?.value,
-            modes: profile === 'custom' ? document.getElementById('hv7-audio-modes')?.value : '',
-            seed: document.getElementById('hv7-seed')?.value,
-            abEnabled: document.getElementById('hv7-ab-enabled')?.checked,
-            abLayout: document.getElementById('hv7-ab-layout')?.value,
-            metadataMode: document.getElementById('hv7-metadata-mode')?.value,
+    const input = document.getElementById('hv7-audio-input');
+    const replace = document.getElementById('hv7-audio-replace');
+    const remove = document.getElementById('hv7-audio-remove');
+    const gain = document.getElementById('hv7-lfe-gain-mode');
+
+    input?.addEventListener('change', async () => {
+        const file = input.files?.[0];
+        if (!file) return;
+        if (!String(file.name || '').toLowerCase().endsWith('.mp3')) {
+            renderHV7AudioState('O Hide Audio aceita somente arquivos MP3.');
+            input.value = '';
+            return;
+        }
+        hv7State = HV7.setAudioUpload(hv7State, {
+            uploadId: '', filename: file.name, status: 'uploading',
         });
-        Object.assign(APP_STATE.config, fields);
-        const profileCopy = AudioProfiles.PROFILES[profile] || AudioProfiles.PROFILES.balanced;
-        const description = document.getElementById('hv7-profile-description');
-        if (description) description.textContent = window.CURRENT_USER?.role === 'admin'
-            ? `${profileCopy.userDescription} (${profileCopy.adminDetail})`
-            : profileCopy.userDescription;
-        const intensity = document.getElementById('hv7-audio-intensity');
-        const intensityValue = document.getElementById('hv7-audio-intensity-value');
-        if (intensity && intensityValue) intensityValue.textContent = `${intensity.value}%`;
-        document.getElementById('hv7-ab-layouts')?.classList.toggle('hidden', !fields.hv7_ab_enabled);
-        updateTimeEstimate();
-    };
-    ['hv7-audio-profile', 'hv7-audio-intensity', 'hv7-audio-modes', 'hv7-seed', 'hv7-ab-enabled', 'hv7-ab-layout', 'hv7-metadata-mode'].forEach(id => {
-        const control = document.getElementById(id);
-        control?.addEventListener(control.type === 'range' ? 'input' : 'change', sync);
+        renderHV7AudioState();
+        try {
+            const result = await uploadFileResumable(file, () => {});
+            hv7State = HV7.setAudioUpload(hv7State, {
+                uploadId: result.videoId, filename: file.name, status: 'available',
+            });
+            renderHV7AudioState();
+        } catch (error) {
+            hv7State = HV7.setAudioUpload(hv7State, {
+                uploadId: '', filename: file.name, status: 'failed',
+            });
+            renderHV7AudioState(error.message || 'Não foi possível enviar o MP3.');
+        }
     });
-    sync();
+    replace?.addEventListener('click', () => input?.click());
+    remove?.addEventListener('click', async () => {
+        const uploadId = hv7State.upload?.uploadId;
+        if (uploadId) {
+            await fetch(`/api/uploads/${encodeURIComponent(uploadId)}`, { method: 'DELETE' }).catch(() => {});
+        }
+        hv7State = HV7.setAudioUpload(hv7State, null);
+        if (input) input.value = '';
+        renderHV7AudioState();
+    });
+    gain?.addEventListener('change', () => {
+        hv7State = { ...hv7State, gainMode: gain.value };
+        renderHV7AudioState();
+    });
+    renderHV7AudioState();
+}
+
+function renderHV7AudioState(errorMessage = '') {
+    const upload = hv7State.upload;
+    const status = document.getElementById('hv7-audio-status');
+    const state = document.getElementById('hv7-audio-state');
+    const filename = document.getElementById('hv7-audio-filename');
+    const error = document.getElementById('hv7-audio-error');
+    const dropzone = document.getElementById('hv7-audio-dropzone');
+    const ready = upload?.status === 'available';
+    status?.classList.toggle('hidden', !upload);
+    dropzone?.classList.toggle('hidden', ready);
+    if (state) state.textContent = ready
+        ? 'Camada Hide Audio ativa'
+        : upload?.status === 'uploading' ? 'Enviando MP3…' : 'Upload não concluído';
+    if (filename) filename.textContent = upload?.filename || '';
+    if (error) {
+        error.textContent = errorMessage;
+        error.classList.toggle('hidden', !errorMessage);
+    }
+    const processButton = document.getElementById('btn-process-hv2');
+    if (processButton && APP_STATE.hideMode === 'hide_video_7') {
+        processButton.disabled = !ready;
+    }
+    updateTimeEstimate();
+}
+
+function syncSharedHV2Presentation(mode) {
+    const isHV7 = mode === 'hide_video_7';
+    const adminHeading = document.getElementById('shared-hv2-heading');
+    const userHeading = document.getElementById('shared-hv2-heading-user');
+    if (adminHeading) adminHeading.textContent = isHV7
+        ? '4. Proteção visual e edições — configuração HV2'
+        : '3. Configuração — Hide Video 2 (LSB Steganography)';
+    if (userHeading) userHeading.textContent = isHV7
+        ? '4. Proteção visual e edições'
+        : '3. Configuração — Hide Video 2';
+    const processButton = document.getElementById('btn-process-hv2');
+    if (processButton) {
+        processButton.textContent = _getProcessButtonLabel(mode);
+        processButton.disabled = isHV7 && HV7.validate(hv7State) !== null;
+    }
 }
 
 function mountVisualNoisePanel(mode) {
@@ -1344,7 +1398,9 @@ function initModeSelector() {
             mountVisualNoisePanel(mode);
             mountMetadataPanel(mode);
             document.getElementById('config-hv1')?.classList.toggle('hidden', mode !== 'hide_video_1');
-            document.getElementById('config-hv2')?.classList.toggle('hidden', mode !== 'hide_video_2');
+            document.getElementById('config-hv2')?.classList.toggle(
+                'hidden', !['hide_video_2', 'hide_video_7'].includes(mode),
+            );
             document.getElementById('config-hv3')?.classList.toggle('hidden', mode !== 'hide_video_3');
             document.getElementById('config-hv4')?.classList.toggle('hidden', mode !== 'hide_video_4');
             document.getElementById('config-hv5')?.classList.toggle('hidden', mode !== 'hide_video_5');
@@ -1353,6 +1409,7 @@ function initModeSelector() {
             document.getElementById('config-himg1')?.classList.toggle('hidden', mode !== 'hide_image_1');
             document.getElementById('config-himg2')?.classList.toggle('hidden', mode !== 'hide_image_2');
             document.getElementById('config-media-tools')?.classList.toggle('hidden', mode !== 'media_tools');
+            syncSharedHV2Presentation(mode);
 
             // Image modes have no audio. Metadata is shared by every visual mode.
             // HV4 owns its own audio path; the shared perturbation panel is HV1-3.
@@ -1996,7 +2053,8 @@ function initProcessButtons() {
         console.log('[init] btn-process-hv2 found, attaching listener');
         btnHV2.addEventListener('click', () => {
             console.log('[click] btn-process-hv2 clicked');
-            startProcessing('hide_video_2');
+            if (APP_STATE.hideMode === 'hide_video_7') startProcessing('hide_video_7');
+            else startProcessing('hide_video_2');
         });
     } else {
         console.warn('[init] btn-process-hv2 NOT found');
@@ -2027,9 +2085,6 @@ function initProcessButtons() {
 
     const btnHV6 = document.getElementById('btn-process-hv6');
     if (btnHV6) btnHV6.addEventListener('click', () => startProcessing('hide_video_6'));
-    const btnHV7 = document.getElementById('btn-process-hv7');
-    if (btnHV7) btnHV7.addEventListener('click', () => startProcessing('hide_video_7'));
-
     // Hide Image 1 button
     const btnHImg1 = document.getElementById('btn-process-himg1');
     if (btnHImg1) {
@@ -2063,7 +2118,7 @@ function _getProcessButton(hideMode) {
     if (hideMode === 'hide_video_3') return document.getElementById('btn-process-hv3');
     if (hideMode === 'hide_video_5') return document.getElementById('btn-process-hv5');
     if (hideMode === 'hide_video_6') return document.getElementById('btn-process-hv6');
-    if (hideMode === 'hide_video_7') return document.getElementById('btn-process-hv7');
+    if (hideMode === 'hide_video_7') return document.getElementById('btn-process-hv2');
     if (hideMode === 'hide_image_1') return document.getElementById('btn-process-himg1');
     if (hideMode === 'hide_image_2') return document.getElementById('btn-process-himg2');
     if (hideMode === 'media_tools') return document.getElementById('btn-process-media-tools');
@@ -2075,7 +2130,7 @@ function _getProcessButtonLabel(hideMode) {
     if (hideMode === 'hide_video_4') return 'Executar experimento HV4';
     if (hideMode === 'hide_video_5') return 'Processar com Hide Video 5';
     if (hideMode === 'hide_video_6') return 'Aplicar proteção por cobertura';
-    if (hideMode === 'hide_video_7') return 'Processar áudio em CPU';
+    if (hideMode === 'hide_video_7') return 'Proteger vídeo com Hide Audio';
     if (hideMode === 'hide_image_1' || hideMode === 'hide_image_2') return 'Processar Imagem';
     if (hideMode === 'media_tools') return 'Aplicar metadados e ruído';
     return 'Processar Vídeo(s)';
@@ -2137,8 +2192,8 @@ function _syncModeConfig(hideMode) {
             intensity: document.getElementById('visual-noise-intensity')?.value || '50',
         }));
     }
-    // For HV2, sync toggle states from DOM right before sending
-    if (hideMode === 'hide_video_2') {
+    // HV7 reuses the exact HV2 visual protection and variation snapshot.
+    if (['hide_video_2', 'hide_video_7'].includes(hideMode)) {
         Object.assign(APP_STATE.config, HV2Variations.buildFields(hv2VariationState));
         const hv2Ocr = document.getElementById('hv2-ocr-attack-toggle');
         const hv2Face = document.getElementById('hv2-face-attack-toggle');
@@ -2237,16 +2292,15 @@ function _syncModeConfig(hideMode) {
     }
 
     if (hideMode === 'hide_video_7') {
-        const profile = document.getElementById('hv7-audio-profile')?.value || 'balanced';
-        Object.assign(APP_STATE.config, HV7.buildHV7Fields({
-            profile,
-            intensity: document.getElementById('hv7-audio-intensity')?.value,
-            modes: profile === 'custom' ? document.getElementById('hv7-audio-modes')?.value : '',
-            seed: document.getElementById('hv7-seed')?.value,
-            abEnabled: document.getElementById('hv7-ab-enabled')?.checked,
-            abLayout: document.getElementById('hv7-ab-layout')?.value,
-            metadataMode: document.getElementById('hv7-metadata-mode')?.value,
-        }));
+        hv7State = {
+            ...hv7State,
+            gainMode: document.getElementById('hv7-lfe-gain-mode')?.value || 'attenuated',
+        };
+        Object.assign(APP_STATE.config, HV7.buildHV7Fields(
+            hv7State,
+            { ...APP_STATE.config, ...HV2Variations.buildFields(hv2VariationState) },
+            window.CURRENT_USER?.role === 'admin',
+        ));
     }
 
     // Hide Image 1: adversarial perturbation on a single image (YOLO + CLIP).
@@ -2291,7 +2345,7 @@ async function startProcessing(hideMode) {
         // Clear any error banner from a previous failed run
         clearProcessError();
 
-        if (hideMode === 'hide_video_2') {
+        if (['hide_video_2', 'hide_video_7'].includes(hideMode)) {
             const hv2VariationError = HV2Variations.validate(hv2VariationState);
             if (hv2VariationError) {
                 showHV2VariationError(hv2VariationError);
@@ -2325,7 +2379,7 @@ async function startProcessing(hideMode) {
             if (hv6Error) { alert(hv6Error); return; }
         }
         if (hideMode === 'hide_video_7') {
-            const hv7Error = HV7.validateHV7Config(APP_STATE.config);
+            const hv7Error = HV7.validateHV7Config(hv7State);
             if (hv7Error) { alert(hv7Error); return; }
         }
         if (hideMode === 'media_tools') {
@@ -3047,7 +3101,9 @@ function onUploadComplete(videoId, videoInfo) {
     // Show the config for current mode
     const mode = APP_STATE.hideMode;
     document.getElementById('config-hv1')?.classList.toggle('hidden', mode !== 'hide_video_1');
-    document.getElementById('config-hv2')?.classList.toggle('hidden', mode !== 'hide_video_2');
+    document.getElementById('config-hv2')?.classList.toggle(
+        'hidden', !['hide_video_2', 'hide_video_7'].includes(mode),
+    );
     document.getElementById('config-hv3')?.classList.toggle('hidden', mode !== 'hide_video_3');
     document.getElementById('config-hv4')?.classList.toggle('hidden', mode !== 'hide_video_4');
     document.getElementById('config-hv5')?.classList.toggle('hidden', mode !== 'hide_video_5');
@@ -3056,6 +3112,7 @@ function onUploadComplete(videoId, videoInfo) {
     document.getElementById('config-himg1')?.classList.toggle('hidden', mode !== 'hide_image_1');
     document.getElementById('config-himg2')?.classList.toggle('hidden', mode !== 'hide_image_2');
     document.getElementById('config-media-tools')?.classList.toggle('hidden', mode !== 'media_tools');
+    syncSharedHV2Presentation(mode);
 
     // Visual noise is shared by all video modes, including HV4.
     mountVisualNoisePanel(mode);

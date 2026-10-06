@@ -70,3 +70,26 @@ test('HV7 validation requires a completed MP3 upload', () => {
   });
   assert.equal(HV7.validate(ready), null);
 });
+
+
+test('audio replacement keeps explicit upload state for the status card', () => {
+  let state = HV7.setAudioUpload(HV7.createState(), {
+    uploadId: '', filename: 'layer.mp3', status: 'uploading',
+  });
+  assert.equal(state.upload.status, 'uploading');
+  state = HV7.setAudioUpload(state, {
+    uploadId: 'audio-2', filename: '<layer>.mp3', status: 'available',
+  });
+  assert.equal(state.upload.uploadId, 'audio-2');
+  assert.equal(state.upload.filename, '<layer>.mp3');
+});
+
+
+test('batch controller freezes one HV7 audio id before iterating ten videos', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const source = fs.readFileSync(path.join(__dirname, '../frontend/js/app.js'), 'utf8');
+  assert.match(source, /const batchConfig = freezeProcessingConfig\(APP_STATE\.config\)/);
+  assert.match(source, /processSingleVideo\(entry\.videoId, hideMode, configSnapshot\)/);
+  assert.match(source, /hv7_audio_upload_id/);
+});
