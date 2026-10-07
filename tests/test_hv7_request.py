@@ -11,10 +11,12 @@ from backend.api.routes_process import ProcessRequest, build_job_config, start_p
 from backend.auth.models import User
 from backend.core.job_manager import JobStatus
 
+SECONDARY_ID = "e17f4df2-dbd9-413a-8642-bbc132cbbf4a"
+
 
 def hv7_request(**fields):
     return ProcessRequest(video_id="video-1", hide_mode="hide_video_7", **{
-        "hv7_audio_upload_id": "audio-1", **fields,
+        "hv7_audio_upload_id": SECONDARY_ID, **fields,
     })
 
 
@@ -27,6 +29,20 @@ def test_hv7_requires_secondary_upload_id():
 def test_hv7_rejects_empty_secondary_upload_id(upload_id):
     with pytest.raises(ValidationError):
         hv7_request(hv7_audio_upload_id=upload_id)
+
+
+@pytest.mark.parametrize("upload_id", ["not-a-uuid", "audio-1", "12345678"])
+def test_hv7_rejects_malformed_secondary_upload_uuid(upload_id):
+    with pytest.raises(ValidationError):
+        hv7_request(hv7_audio_upload_id=upload_id)
+
+
+@pytest.mark.parametrize("upload_id", [
+    SECONDARY_ID.upper(), SECONDARY_ID.replace("-", ""), "{" + SECONDARY_ID + "}",
+])
+def test_hv7_persists_canonical_secondary_upload_uuid(upload_id):
+    config = build_job_config(hv7_request(hv7_audio_upload_id=upload_id))
+    assert config["hv7_audio_upload_id"] == SECONDARY_ID
 
 
 @pytest.mark.parametrize("fields", [
@@ -47,7 +63,7 @@ def test_hv7_rejects_unknown_and_legacy_fields(fields):
 def test_hv7_gain_is_role_normalized(is_admin, gain, want):
     config = build_job_config(hv7_request(hv7_lfe_gain_mode=gain), is_admin=is_admin)
     assert config["hv7_lfe_gain_mode"] == want
-    assert config["hv7_audio_upload_id"] == "audio-1"
+    assert config["hv7_audio_upload_id"] == SECONDARY_ID
     assert "hv7_audio_profile" not in config
     assert "video_id" not in config
 
@@ -82,7 +98,7 @@ def test_hv7_keeps_hv2_variation_limits(fields):
 
 def audio_record(**fields):
     return {
-        "upload_id": "audio-1", "owner_id": "owner-1", "state": "available",
+        "upload_id": SECONDARY_ID, "owner_id": "owner-1", "state": "available",
         "kind": "audio", "filename": "overlay.MP3", "path": "/private/audio.mp3",
         "video_info": {"duration_sec": 4, "channels": 2, "sample_rate": 44100,
                        "codec": "mp3", "audio_streams": 1}, **fields,
@@ -114,10 +130,10 @@ def test_hv7_queues_silent_video_and_publishes_owned_mp3(processing_context):
     get_file.side_effect = [video, audio_record()]
     result = asyncio.run(start_processing(hv7_request(hv7_lfe_gain_mode="original"), user))
     assert result["job_id"] == "job-1"
-    publish.assert_called_once_with("audio-1")
+    publish.assert_called_once_with(SECONDARY_ID)
     config = create.call_args.args[1]
     assert config["hv7_lfe_gain_mode"] == "attenuated"
-    assert config["hv7_audio_upload_id"] == "audio-1"
+    assert config["hv7_audio_upload_id"] == SECONDARY_ID
     assert "/private" not in str(result)
     assert "/private" not in str(config)
 

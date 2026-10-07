@@ -8,6 +8,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import List, Literal, Optional
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -310,6 +311,13 @@ class ProcessRequest(BaseModel):
     # Hide Audio composes HV2 protection with one owned secondary MP3.
     hv7_audio_upload_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
     hv7_lfe_gain_mode: Literal["original", "attenuated"] = "attenuated"
+
+    @field_validator("hv7_audio_upload_id")
+    @classmethod
+    def canonicalize_hv7_audio_upload_id(cls, value):
+        if value is None:
+            return None
+        return str(UUID(value))
 
     @field_validator("metadata_mode", "hv6_metadata_mode")
     @classmethod

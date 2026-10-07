@@ -8,6 +8,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 
 from backend.api.routes_upload import abort_resumable_upload
+from backend.api.routes_process import ProcessRequest, build_job_config
 from backend.auth.models import User
 from backend.core.job_manager import JobStatus
 from backend.storage.upload_repository import UploadRepository
@@ -46,10 +47,17 @@ class UploadRetentionTests(unittest.TestCase):
                     media_facts={},
                 ))
             for state in ("pending", "processing", "completed"):
+                # Equivalent client spellings must persist as canonical
+                # references so the production retention predicate sees them.
+                alias = (audio_ids[state].upper() if state == "pending"
+                         else "{" + audio_ids[state].replace("-", "") + "}")
+                config = build_job_config(ProcessRequest(
+                    video_id=primary_id, hide_mode="hide_video_7", hv7_audio_upload_id=alias,
+                ))
                 connection.execute(fixture_tables["jobs"].insert().values(
                     id=str(uuid4()), owner_id=owner_id, upload_id=primary_id,
                     module_id="hide_video_7", state=state,
-                    config={"hv7_audio_upload_id": audio_ids[state]},
+                    config=config,
                 ))
 
             @contextmanager
@@ -119,6 +127,34 @@ class UploadDeleteApiTests(unittest.IsolatedAsyncioTestCase):
                         await abort_resumable_upload("audio-1", self.user)
                 self.assertEqual(raised.exception.status_code, 409)
                 delete_file.assert_not_called()
+
+    async def test_secondary_upload_alias_delete_urls_cannot_bypass_active_reference(self):
+        upload_id = "e17f4df2-dbd9-413a-8642-bbc132cbbf4a"
+        for alias in (upload_id.upper(), upload_id.replace("-", ""), "{" + upload_id + "}"):
+            with self.subTest(alias=alias):
+                service = Mock()
+                service.status.return_value = {"upload_id": upload_id, "state": "available"}
+                active = SimpleNamespace(
+                    video_id="video-1", status=JobStatus.PROCESSING,
+                    config={"hide_mode": "hide_video_7", "hv7_audio_upload_id": upload_id},
+                )
+                with (
+                    patch("backend.api.routes_upload._resumable_service", return_value=service),
+                    patch("backend.api.routes_upload.job_manager.list_jobs", return_value=[active]),
+                    patch("backend.api.routes_upload.file_store.delete_file") as delete_file,
+                ):
+                    with self.assertRaises(HTTPException) as raised:
+                        await abort_resumable_upload(alias, self.user)
+                self.assertEqual(raised.exception.status_code, 409)
+                delete_file.assert_not_called()
+
+    async def test_malformed_delete_upload_id_returns_clean_bad_request(self):
+        service = Mock()
+        service.status.side_effect = ValueError("badly formed hexadecimal UUID string")
+        with patch("backend.api.routes_upload._resumable_service", return_value=service):
+            with self.assertRaises(HTTPException) as raised:
+                await abort_resumable_upload("not-a-uuid", self.user)
+        self.assertEqual(raised.exception.status_code, 400)
 
     async def test_finished_hv7_secondary_deletion_keeps_completed_video_results(self):
         service = Mock()

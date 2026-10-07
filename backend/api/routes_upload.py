@@ -50,7 +50,10 @@ def _resumable_service():
 
 
 def _owned_or_404(service, upload_id, owner_id):
-    row = service.status(upload_id, owner_id)
+    try:
+        row = service.status(upload_id, owner_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="ID de upload invalido")
     if not row:
         raise HTTPException(status_code=404, detail="Upload nao encontrado")
     return row
@@ -168,6 +171,7 @@ async def complete_resumable_upload(upload_id: str, user: User = Depends(get_cur
 async def abort_resumable_upload(upload_id: str, user: User = Depends(get_current_user)):
     service = _resumable_service()
     row = _owned_or_404(service, upload_id, user.id)
+    upload_id = row["upload_id"]
     jobs = job_manager.list_jobs()
     related_jobs = [job for job in jobs if job.video_id == upload_id]
     referenced_jobs = [
