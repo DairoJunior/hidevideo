@@ -35,15 +35,22 @@ class FakeJobRepository:
 
 
 class FakeUploadRepository:
+    def __init__(self, records=None):
+        self.records = records
+
     def get(self, upload_id):
+        if self.records is not None:
+            return self.records.get(upload_id)
         return {"object_key": f"uploads/{upload_id}/source.mp4"}
 
 
 class FakeObjectStore:
     def __init__(self):
         self.uploaded = []
+        self.downloaded = []
 
     def download_file(self, key, destination):
+        self.downloaded.append((key, Path(destination)))
         Path(destination).parent.mkdir(parents=True, exist_ok=True)
         Path(destination).write_bytes(b"input")
 
@@ -52,6 +59,129 @@ class FakeObjectStore:
 
 
 class WorkerRunnerTests(unittest.TestCase):
+    def _hv7_job(self):
+        job = self._job()
+        job.config = {
+            "hide_mode": "hide_video_7",
+            "hv7_audio_upload_id": "00000000-0000-0000-0000-000000000011",
+            "_hv7_audio_path": "/stale/previous-attempt.mp3",
+        }
+        return job
+
+    def _hv7_uploads(self, job, **audio_changes):
+        return FakeUploadRepository({
+            job.video_id: {"object_key": "primary.mp4"},
+            job.config["hv7_audio_upload_id"]: {
+                "object_key": "secondary.mp3", "owner_id": job.owner_id,
+                "state": "available", "kind": "audio", "filename": "overlay.mp3",
+                **audio_changes,
+            },
+        })
+
+    def test_hv7_downloads_both_inputs_and_cleans_private_path_on_retry(self):
+        from backend.workers.runner import WorkerRunner
+
+        job = self._hv7_job()
+        repository = FakeJobRepository(job)
+        store = FakeObjectStore()
+        observed = []
+
+        def pipeline(received, source, workspace):
+            audio = Path(received.config["_hv7_audio_path"])
+            self.assertEqual(audio, workspace / "hide-audio.mp3")
+            self.assertEqual(source.read_bytes(), b"input")
+            self.assertEqual(audio.read_bytes(), b"input")
+            self.assertEqual(set(workspace.iterdir()), {source, audio})
+            observed.append(audio)
+            output = workspace / "output.mp4"
+            output.write_bytes(b"result")
+            return output
+
+        with tempfile.TemporaryDirectory() as root:
+            runner = WorkerRunner(
+                worker_id="cpu-video-1", job_repository=repository,
+                upload_repository=self._hv7_uploads(job), object_store=store,
+                pipeline=pipeline, workspace_root=Path(root),
+            )
+            for attempt in range(2):
+                job.attempt_count = attempt
+                repository.job = job
+                self.assertTrue(runner.run_once())
+                self.assertNotIn("_hv7_audio_path", job.config)
+                self.assertFalse(observed[-1].exists())
+                self.assertEqual(list(Path(root).iterdir()), [])
+        self.assertEqual([key for key, _ in store.downloaded], [
+            "primary.mp4", "secondary.mp3", "primary.mp4", "secondary.mp3",
+        ])
+
+    def test_hv7_missing_or_unowned_secondary_fails_before_pipeline(self):
+        from backend.workers.runner import WorkerRunner
+
+        for changes in ({"object_key": None}, {"owner_id": "another-user"}, {"state": "deleted"}):
+            with self.subTest(changes=changes), tempfile.TemporaryDirectory() as root:
+                job = self._hv7_job()
+                runner = WorkerRunner(
+                    worker_id="cpu-video-1", job_repository=FakeJobRepository(job),
+                    upload_repository=self._hv7_uploads(job, **changes),
+                    object_store=FakeObjectStore(),
+                    pipeline=lambda *_: self.fail("pipeline must not run without an owned MP3"),
+                    workspace_root=Path(root),
+                )
+                with self.assertRaisesRegex(FileNotFoundError, "hv7_secondary_audio_missing"):
+                    runner.run_once()
+                self.assertNotIn("_hv7_audio_path", job.config)
+                self.assertEqual(list(Path(root).iterdir()), [])
+
+    def test_hv7_pipeline_failure_removes_secondary_and_private_config(self):
+        from backend.workers.runner import WorkerRunner
+
+        job = self._hv7_job()
+        observed = []
+
+        def pipeline(received, *_):
+            observed.append(Path(received.config["_hv7_audio_path"]))
+            raise RuntimeError("pipeline failed")
+
+        with tempfile.TemporaryDirectory() as root:
+            runner = WorkerRunner(
+                worker_id="cpu-video-1", job_repository=FakeJobRepository(job),
+                upload_repository=self._hv7_uploads(job), object_store=FakeObjectStore(),
+                pipeline=pipeline, workspace_root=Path(root),
+            )
+            with self.assertRaisesRegex(RuntimeError, "pipeline failed"):
+                runner.run_once()
+            self.assertNotIn("_hv7_audio_path", job.config)
+            self.assertFalse(observed[0].exists())
+            self.assertEqual(list(Path(root).iterdir()), [])
+
+    def test_hv7_retry_uses_fresh_workspace_beside_crash_leftovers(self):
+        from backend.workers.runner import WorkerRunner
+
+        job = self._hv7_job()
+        with tempfile.TemporaryDirectory() as root:
+            stale_workspace = Path(root) / job.job_id
+            stale_workspace.mkdir()
+            stale_audio = stale_workspace / "hide-audio.mp3"
+            stale_audio.write_bytes(b"old attempt")
+            job.config["_hv7_audio_path"] = str(stale_audio)
+
+            def pipeline(received, source, workspace):
+                self.assertNotEqual(workspace, stale_workspace)
+                self.assertEqual(received.job_dir, workspace)
+                self.assertEqual(Path(received.config["_hv7_audio_path"]).read_bytes(), b"input")
+                output = workspace / "output.mp4"
+                output.write_bytes(b"result")
+                return output
+
+            runner = WorkerRunner(
+                worker_id="cpu-video-1", job_repository=FakeJobRepository(job),
+                upload_repository=self._hv7_uploads(job), object_store=FakeObjectStore(),
+                pipeline=pipeline, workspace_root=Path(root),
+            )
+            self.assertTrue(runner.run_once())
+            self.assertEqual(stale_audio.read_bytes(), b"old attempt")
+            self.assertEqual(list(Path(root).iterdir()), [stale_workspace])
+
     def _job(self):
         return Job(
             job_id="00000000-0000-0000-0000-000000000020",

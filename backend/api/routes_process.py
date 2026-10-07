@@ -4,6 +4,8 @@ import asyncio
 import logging
 import math
 import secrets
+import shutil
+import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -473,14 +475,30 @@ def _run_pipeline_sync(job_id: str, video_path: str, config: dict):
     def progress_callback(_percent, _message):
         _check_pipeline_shutdown()
 
+    job.config.pop("_hv7_audio_path", None)
+    audio_workspace = None
     try:
         if _pipeline_shutdown_event.is_set():
             return
+        if job.config.get("hide_mode") == "hide_video_7":
+            audio_upload = _resolve_hv7_audio_record(
+                str(job.config.get("hv7_audio_upload_id") or ""), job.owner_id
+            )
+            if not audio_upload.get("path") or not Path(audio_upload["path"]).is_file():
+                raise FileNotFoundError("hv7_secondary_audio_missing")
+            audio_workspace = tempfile.TemporaryDirectory(prefix="hv7-audio-", dir=job.job_dir)
+            audio_path = Path(audio_workspace.name) / "hide-audio.mp3"
+            shutil.copyfile(audio_upload["path"], audio_path)
+            job.config["_hv7_audio_path"] = str(audio_path)
         run_pipeline(job, video_path, progress_callback=progress_callback)
     except PipelineShutdown:
         logger.info("Local pipeline %s stopped during server shutdown.", job_id)
     except Exception as e:
         job_manager.mark_failed(job_id, str(e))
+    finally:
+        job.config.pop("_hv7_audio_path", None)
+        if audio_workspace is not None:
+            audio_workspace.cleanup()
 
 
 def apply_execution_decision(config, decision):
@@ -528,8 +546,12 @@ def build_job_config(request: ProcessRequest, *, is_admin: bool = False) -> dict
 
 def resolve_hv7_audio_upload(upload_id: str, user: User) -> dict:
     """Resolve a completed, owner-scoped MP3 using validated catalog facts."""
+    return _resolve_hv7_audio_record(upload_id, user.id)
+
+
+def _resolve_hv7_audio_record(upload_id: str, owner_id: str) -> dict:
     record = file_store.get_file(upload_id)
-    if not record or record.get("owner_id") != user.id:
+    if not record or not owner_id or record.get("owner_id") != owner_id:
         raise HTTPException(status_code=404, detail="Hide Audio MP3 not found")
     if record.get("state") != "available":
         raise HTTPException(status_code=400, detail="Hide Audio MP3 is not available")

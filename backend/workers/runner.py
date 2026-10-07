@@ -27,9 +27,9 @@ class WorkerCapabilities:
 
 _WORKER_CLASSES = {
     "cpu-video": WorkerCapabilities(
-        "cpu-video", ("hide_video_2", "hide_video_6", "media_tools"), False
+        "cpu-video", ("hide_video_2", "hide_video_6", "hide_video_7", "media_tools"), False
     ),
-    "cpu-audio": WorkerCapabilities("cpu-audio", ("hide_video_7",), False),
+    "cpu-audio": WorkerCapabilities("cpu-audio", (), False),
     "model-lab": WorkerCapabilities(
         "model-lab",
         (
@@ -92,6 +92,23 @@ class WorkerRunner:
             tuple(allowed_modules) if allowed_modules is not None else None
         )
 
+    def _stage_hv7_audio(self, job, workspace):
+        if job.config.get("hide_mode") != "hide_video_7":
+            return
+        upload_id = str(job.config.get("hv7_audio_upload_id") or "")
+        record = self.uploads.get(upload_id)
+        if (
+            not record or not record.get("object_key")
+            or not job.owner_id or record.get("owner_id") != job.owner_id
+            or record.get("state") != "available"
+            or record.get("kind") != "audio"
+            or Path(str(record.get("filename", ""))).suffix.lower() != ".mp3"
+        ):
+            raise FileNotFoundError("hv7_secondary_audio_missing")
+        destination = workspace / "hide-audio.mp3"
+        self.store.download_file(record["object_key"], destination)
+        job.config["_hv7_audio_path"] = str(destination)
+
     def run_once(self) -> bool:
         if self.readiness is not None and not self.readiness.ready:
             return False
@@ -106,6 +123,9 @@ class WorkerRunner:
             )
         if job is None:
             return False
+        # A reclaimed attempt must resolve its own inputs, never a path from
+        # another worker or a previously removed workspace.
+        job.config.pop("_hv7_audio_path", None)
         try:
             with job_workspace(self.workspace_root, job.job_id) as workspace:
                 upload = self.uploads.get(job.video_id)
@@ -113,6 +133,7 @@ class WorkerRunner:
                     raise FileNotFoundError(f"Upload {job.video_id} has no shared object")
                 source = workspace / "input"
                 self.store.download_file(upload["object_key"], source)
+                self._stage_hv7_audio(job, workspace)
                 if not self.jobs.renew_lease(job.job_id, self.worker_id, self.lease_seconds):
                     raise LeaseLost(job.job_id)
                 # Job.job_dir appends job_id, so anchor it at the workspace's
@@ -218,6 +239,7 @@ class WorkerRunner:
                     raise
                 return True
         finally:
+            job.config.pop("_hv7_audio_path", None)
             self.empty_device_cache()
 
 

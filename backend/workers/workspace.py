@@ -1,6 +1,6 @@
 """Bounded per-job temporary workspaces."""
 
-import shutil
+import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -12,8 +12,9 @@ def job_workspace(root: Path, job_id: str):
     path = (base / job_id).resolve()
     if path.parent != base:
         raise ValueError("Unsafe workspace job id")
-    path.mkdir(mode=0o700)
-    try:
+    # Keep the job id as the leaf directory (Job.job_dir relies on it), while
+    # isolating each claim from crash leftovers and other concurrent attempts.
+    with tempfile.TemporaryDirectory(prefix="attempt-", dir=base) as attempt:
+        path = Path(attempt) / job_id
+        path.mkdir(mode=0o700)
         yield path
-    finally:
-        shutil.rmtree(path, ignore_errors=True)
