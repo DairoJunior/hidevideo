@@ -14,10 +14,15 @@ from backend.core.ffmpeg_path import get_ffmpeg, get_ffprobe
 AB_LAYOUTS = {"dual_track", "stereo_split", "discrete_4ch"}
 
 
-def _run_ffmpeg(command) -> None:
-    result = subprocess.run(command, capture_output=True, text=True, timeout=600)
+def run_ffmpeg(command, *, timeout_seconds: int = 600) -> None:
+    """Execute an argument array without a shell, rejecting processing failures."""
+    result = subprocess.run(command, capture_output=True, text=True, timeout=timeout_seconds)
     if result.returncode != 0:
         raise RuntimeError("ffmpeg_audio_processing_failed")
+
+
+def _run_ffmpeg(command) -> None:
+    run_ffmpeg(command)
 
 
 def _sha256(path: Path) -> str:
@@ -51,17 +56,28 @@ def probe_media(path: Path) -> dict:
     # runtime functional by extracting the small set of facts this module
     # needs from ffmpeg's stable human-readable input report.
     result = subprocess.run(
-        [get_ffmpeg(), "-hide_banner", "-i", str(path), "-map", "0", "-f", "null", "-"],
+        [get_ffmpeg(), "-hide_banner", "-nostats", "-progress", "pipe:1",
+         "-i", str(path), "-map", "0:v:0?", "-an", "-f", "null", "-"],
         capture_output=True,
         text=True,
         timeout=60,
     )
     if result.returncode != 0 and "Input #" not in result.stderr:
         raise ValueError("media_probe_failed")
-    return _parse_ffmpeg_probe_report(result.stderr)
+    facts = _parse_ffmpeg_probe_report(result.stderr)
+    # In the FFprobe-free runtime, video-only progress supplies picture
+    # duration instead of mistaking a longer soundtrack for video duration.
+    times = re.findall(r"^out_time_us=(\d+)$", result.stdout, re.MULTILINE)
+    if result.returncode == 0 and times and int(times[-1]) > 0:
+        video = next((s for s in facts["streams"] if s["codec_type"] == "video"), None)
+        if video is not None:
+            video["duration"] = str(int(times[-1]) / 1_000_000)
+    return facts
 
 
 def _parse_ffmpeg_probe_report(report: str) -> dict:
+    # The fallback command also prints its decoded output; only inspect input.
+    report = report.split("Output #", 1)[0]
     duration_match = re.search(
         r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", report
     )
@@ -72,7 +88,7 @@ def _parse_ffmpeg_probe_report(report: str) -> dict:
 
     streams = []
     for line in report.splitlines():
-        match = re.search(r"Stream #\d+:\d+(?:\([^)]*\))?:\s+(Audio|Video):\s*([^,\s]+)(.*)", line)
+        match = re.search(r"Stream #\d+:\d+(?:\[[^]]*\])?(?:\([^)]*\))?:\s+(Audio|Video):\s*([^,\s]+)(.*)", line)
         if not match:
             continue
         kind, codec, details = match.groups()
@@ -80,10 +96,11 @@ def _parse_ffmpeg_probe_report(report: str) -> dict:
         rate = re.search(r"(\d+)\s*Hz", details)
         if rate:
             stream["sample_rate"] = rate.group(1)
-        channel_match = re.search(r",\s*(mono|stereo|quad|4\.0|5\.1|7\.1)(?:,|\s|$)", details)
+        channel_match = re.search(r",\s*(mono|stereo|quad|4\.0|5\.1(?:\(side\))?|7\.1)(?:,|\s|$)", details)
         if channel_match:
-            channel_counts = {"mono": 1, "stereo": 2, "quad": 4, "4.0": 4, "5.1": 6, "7.1": 8}
+            channel_counts = {"mono": 1, "stereo": 2, "quad": 4, "4.0": 4, "5.1": 6, "5.1(side)": 6, "7.1": 8}
             stream["channels"] = channel_counts[channel_match.group(1)]
+            stream["channel_layout"] = channel_match.group(1)
         streams.append(stream)
     if not streams:
         raise ValueError("media_probe_failed")
