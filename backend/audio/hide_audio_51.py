@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+import re
+import subprocess
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -28,6 +30,18 @@ def _video_duration(facts: dict) -> float:
     return _positive_duration(video.get("duration") or facts.get("format", {}).get("duration"))
 
 
+def _decoded_audio_duration(path: Path) -> float:
+    """Count decoded samples when the FFprobe-free report lacks stream duration."""
+    result = subprocess.run([
+        get_ffmpeg(), "-v", "error", "-xerror", "-nostats", "-progress", "pipe:1",
+        "-i", str(path), "-map", "0:a:0", "-af", "asetpts=N/SR/TB", "-f", "null", "-",
+    ], capture_output=True, text=True, timeout=7200)
+    if result.returncode != 0:
+        raise RuntimeError("ffmpeg_audio_processing_failed")
+    times = re.findall(r"^out_time_us=(\d+)$", result.stdout, re.MULTILINE)
+    return _positive_duration(int(times[-1]) / 1_000_000 if times else 0)
+
+
 def build_hide_audio_command(
     source: Path,
     mp3_path: Path,
@@ -42,7 +56,9 @@ def build_hide_audio_command(
         raise ValueError("unsupported_hv7_gain_mode")
     exact = f"{_positive_duration(duration):.6f}"
     front = (
-        "[0:a:0]aresample=48000,aformat=channel_layouts=stereo,apad,"
+        # Materialize timestamp gaps (including a delayed audio start) before
+        # resetting timestamps. Otherwise source samples shift ahead of video.
+        "[0:a:0]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,apad,"
         if has_source_audio else "anullsrc=channel_layout=stereo:sample_rate=48000,"
     ) + f"atrim=duration={exact},asetpts=N/SR/TB[src]"
     graph = ";".join([
@@ -92,7 +108,12 @@ def validate_hide_audio_51(source: Path, output_path: Path) -> dict:
     ):
         raise ValueError("output_audio_layout_invalid")
     duration = _positive_duration(facts.get("format", {}).get("duration") or videos[0].get("duration"))
-    if abs(duration - source_duration) > 0.1:
+    picture_duration = _video_duration(facts)
+    audio_duration = (
+        _positive_duration(stream["duration"])
+        if stream.get("duration") else _decoded_audio_duration(output)
+    )
+    if any(abs(value - source_duration) > 0.1 for value in (duration, picture_duration, audio_duration)):
         raise ValueError("output_duration_invalid")
     run_ffmpeg([
         get_ffmpeg(), "-v", "error", "-xerror", "-i", str(output),

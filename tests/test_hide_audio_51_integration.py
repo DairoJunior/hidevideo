@@ -133,3 +133,42 @@ def test_validation_uses_video_duration_not_long_source_soundtrack(tmp_path):
     _encode(["-f", "lavfi", "-i", "sine=frequency=60:duration=0.25", "-c:a", "libmp3lame", "-y", str(mp3)])
     report = finalizer.apply_hide_audio_51(source, mp3, tmp_path / "output.mp4")
     assert abs(report["duration"] - 1.2) < 0.1
+
+
+def test_finalizer_preserves_delayed_source_soundtrack_timing(tmp_path):
+    finalizer = _finalizer()
+    source = tmp_path / "delayed-soundtrack.mp4"
+    mp3 = tmp_path / "owned.mp3"
+    _encode(["-f", "lavfi", "-i", "color=s=64x64:d=1.2:r=10", "-itsoffset", "0.4",
+             "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=0.6",
+             "-c:v", "mpeg4", "-c:a", "aac", "-y", str(source)])
+    _encode(["-f", "lavfi", "-i", "sine=frequency=60:duration=0.25",
+             "-c:a", "libmp3lame", "-y", str(mp3)])
+    output = tmp_path / "output.mp4"
+    finalizer.apply_hide_audio_51(source, mp3, output)
+    front = _pcm(output)[:, :2]
+    assert np.sqrt(np.mean(front[4800:14400] ** 2)) < 0.001
+    assert np.sqrt(np.mean(front[24000:33600] ** 2)) > 0.03
+    assert np.sqrt(np.mean(front[52800:] ** 2)) < 0.001
+
+
+def test_validator_rejects_short_picture_even_when_audio_matches_container_duration(tmp_path):
+    finalizer = _finalizer()
+    source, _ = _fixtures(tmp_path, False)
+    output = tmp_path / "truncated-picture.mp4"
+    _encode(["-f", "lavfi", "-i", "color=s=64x64:d=0.6:r=10", "-f", "lavfi",
+             "-i", "anullsrc=r=48000:cl=5.1:d=1.2", "-c:v", "mpeg4", "-c:a", "aac",
+             "-y", str(output)])
+    with pytest.raises(ValueError, match="output_duration_invalid"):
+        finalizer.validate_hide_audio_51(source, output)
+
+
+def test_validator_rejects_short_audio_even_when_picture_matches_container_duration(tmp_path):
+    finalizer = _finalizer()
+    source, _ = _fixtures(tmp_path, False)
+    output = tmp_path / "truncated-audio.mp4"
+    _encode(["-i", str(source), "-f", "lavfi", "-i", "anullsrc=r=48000:cl=5.1:d=0.5",
+             "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
+             "-y", str(output)])
+    with pytest.raises(ValueError, match="output_duration_invalid"):
+        finalizer.validate_hide_audio_51(source, output)
