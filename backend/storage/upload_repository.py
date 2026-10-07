@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import case, func, insert, select, update
+from sqlalchemy import String, cast, case, func, insert, select, update
 
 from backend.persistence.database import Database
 from backend.persistence.models import jobs, uploads
@@ -282,13 +282,19 @@ class UploadRepository:
             return [_record(row) for row in rows]
 
     def expired_unreferenced(self, now):
-        """Find completed uploads past retention that were never used by a job."""
+        """Find expired uploads without a primary or active secondary reference."""
         has_job = select(jobs.c.id).where(jobs.c.upload_id == uploads.c.id).exists()
+        has_active_secondary = select(jobs.c.id).where(
+            jobs.c.module_id == "hide_video_7",
+            jobs.c.state.in_(("pending", "processing")),
+            jobs.c.config["hv7_audio_upload_id"].as_string() == cast(uploads.c.id, String),
+        ).exists()
         with self._database.get_session() as session:
             rows = session.execute(select(uploads).where(
                 uploads.c.state == "available",
                 uploads.c.expires_at <= now,
                 ~has_job,
+                ~has_active_secondary,
             )).mappings().all()
             return [_record(row) for row in rows]
 

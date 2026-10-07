@@ -2,9 +2,11 @@
 
 import asyncio
 import logging
+import math
 import secrets
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -116,15 +118,36 @@ _HV7_ALLOWED_FIELDS = frozenset({
     "video_id",
     "hide_mode",
     "execution_route",
-    "hv7_audio_profile",
-    "hv7_audio_modes",
-    "hv7_audio_intensity",
-    "hv7_seed",
-    "hv7_ab_enabled",
-    "hv7_ab_layout",
-    "hv7_metadata_mode",
-    "hv7_metadata_seed",
-    "hv7_metadata_include_location",
+    "hv7_audio_upload_id",
+    "hv7_lfe_gain_mode",
+    "hv2_robustness",
+    "hv2_variation_mode",
+    "hv2_variation_template_ids",
+    "hv2_variation_count",
+    "lsb_mode",
+    "lsb_intensity",
+    "lsb_affect_bits",
+    "visual_noise_enabled",
+    "visual_noise_type",
+    "visual_noise_intensity",
+    "audio_perturb",
+    "audio_intensity",
+    "audio_mode",
+    "metadata_clean",
+    "metadata_mode",
+    "metadata_seed",
+    "metadata_include_location",
+    "ocr_attack",
+    "lambda_ocr",
+    "ocr_feature_weight",
+    "face_attack",
+    "lambda_face",
+    "face_feature_weight",
+    "face_mode",
+    "face_reference_id",
+    "face_ensemble",
+    "face_freq_attack",
+    "face_makeup_attack",
 })
 
 _MEDIA_TOOLS_ALLOWED_FIELDS = frozenset({
@@ -209,8 +232,8 @@ class ProcessRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_hv2_profile_module(self):
-        if self.hv2_robustness != "classic" and self.hide_mode != "hide_video_2":
-            raise ValueError("Perfil de robustez disponível somente no HV2")
+        if self.hv2_robustness != "classic" and self.hide_mode not in {"hide_video_2", "hide_video_7"}:
+            raise ValueError("Perfil de robustez disponível somente no HV2 e HV7")
         return self
 
     lsb_mode: str = Field(default="cloak", pattern="^(cloak|embed)$")
@@ -284,25 +307,11 @@ class ProcessRequest(BaseModel):
     )
     hv6_metadata_seed: Optional[int] = None
     hv6_metadata_include_location: bool = False
-    # Hide Video 7 processes audio only and never accepts visual controls.
-    hv7_audio_profile: str = Field(
-        default="balanced", pattern="^(gentle|balanced|complete|custom)$"
-    )
-    hv7_audio_modes: str = ""
-    hv7_audio_intensity: float = Field(default=0.35, ge=0.1, le=1)
-    hv7_seed: Optional[int] = None
-    hv7_ab_enabled: bool = False
-    hv7_ab_layout: str = Field(
-        default="dual_track", pattern="^(dual_track|stereo_split|discrete_4ch)$"
-    )
-    hv7_metadata_mode: str = Field(
-        default="preserve",
-        pattern="^(preserve|strip|spoof|simulate_iphone|simulate_mobile)$",
-    )
-    hv7_metadata_seed: Optional[int] = None
-    hv7_metadata_include_location: bool = False
+    # Hide Audio composes HV2 protection with one owned secondary MP3.
+    hv7_audio_upload_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    hv7_lfe_gain_mode: Literal["original", "attenuated"] = "attenuated"
 
-    @field_validator("metadata_mode", "hv6_metadata_mode", "hv7_metadata_mode")
+    @field_validator("metadata_mode", "hv6_metadata_mode")
     @classmethod
     def normalize_metadata_profiles(cls, value):
         return normalize_metadata_mode(value)
@@ -372,8 +381,14 @@ class ProcessRequest(BaseModel):
         elif template_ids or not 1 <= count <= 5:
             raise ValueError("automatic HV2 variations require a count from one to five")
 
-        if mode != "none" and self.hide_mode != "hide_video_2":
-            raise ValueError("video variations are available only in HV2")
+        if mode != "none" and self.hide_mode not in {"hide_video_2", "hide_video_7"}:
+            raise ValueError("video variations are available only in HV2 and HV7")
+        return self
+
+    @model_validator(mode="after")
+    def validate_hv7_secondary_upload(self):
+        if self.hide_mode == "hide_video_7" and not (self.hv7_audio_upload_id or "").strip():
+            raise ValueError("hv7_audio_upload_id is required for hide_video_7")
         return self
 
     @model_validator(mode="after")
@@ -468,11 +483,11 @@ def apply_execution_decision(config, decision):
     return config
 
 
-def build_job_config(request: ProcessRequest) -> dict:
+def build_job_config(request: ProcessRequest, *, is_admin: bool = False) -> dict:
     """Persist narrow public contracts for modern modules."""
     config = request.model_dump()
-    if request.hv2_variation_mode != "none":
-        config["_hv2_variation_seed"] = secrets.randbits(63)
+    if request.hide_mode == "hide_video_7" and not is_admin:
+        config["hv7_lfe_gain_mode"] = "attenuated"
     if request.hide_mode == "hide_video_5":
         config = {
             key: config[key]
@@ -497,8 +512,32 @@ def build_job_config(request: ProcessRequest) -> dict:
             for key in _MEDIA_TOOLS_ALLOWED_FIELDS
             if key != "video_id"
         }
+    if request.hv2_variation_mode != "none":
+        config["_hv2_variation_seed"] = secrets.randbits(63)
     from backend.core.hv2_signature import normalize_profile_config
     return normalize_profile_config(config)
+
+
+def resolve_hv7_audio_upload(upload_id: str, user: User) -> dict:
+    """Resolve a completed, owner-scoped MP3 using validated catalog facts."""
+    record = file_store.get_file(upload_id)
+    if not record or record.get("owner_id") != user.id:
+        raise HTTPException(status_code=404, detail="Hide Audio MP3 not found")
+    if record.get("state") != "available":
+        raise HTTPException(status_code=400, detail="Hide Audio MP3 is not available")
+    if record.get("kind") != "audio" or Path(str(record.get("filename", ""))).suffix.lower() != ".mp3":
+        raise HTTPException(status_code=400, detail="Hide Audio requires an MP3 file")
+    facts = record.get("video_info") or {}
+    try:
+        valid = facts.get("codec") == "mp3" and all(
+            math.isfinite(float(facts.get(key) or 0)) and float(facts.get(key) or 0) > 0
+            for key in ("duration_sec", "channels", "sample_rate", "audio_streams")
+        )
+    except (TypeError, ValueError, OverflowError, AttributeError):
+        valid = False
+    if not valid:
+        raise HTTPException(status_code=400, detail="Hide Audio MP3 has invalid audio facts")
+    return record
 
 
 @router.post("/api/process")
@@ -546,9 +585,13 @@ async def start_processing(
         raise HTTPException(status_code=404, detail=f"Video {request.video_id} not found")
 
     media_kind = video_meta.get("kind", "video")
+    video_path = video_meta["path"]
     if request.hide_mode == "hide_video_7":
-        if media_kind not in {"audio", "video"}:
-            raise HTTPException(status_code=400, detail="HV7 requires audio or video with audio")
+        if media_kind != "video":
+            raise HTTPException(status_code=400, detail="HV7 requires a primary video")
+        resolve_hv7_audio_upload(request.hv7_audio_upload_id, user)
+        if USE_DISTRIBUTED_WORKERS:
+            file_store.publish_shared(request.hv7_audio_upload_id)
     elif media_kind == "audio":
         raise HTTPException(status_code=400, detail="Audio-only files require HV7")
 
@@ -559,10 +602,8 @@ async def start_processing(
         if reference.get("kind") not in {"image", "face_reference"}:
             raise HTTPException(status_code=400, detail="Invalid face reference")
 
-    video_path = video_meta["path"]
-
     # Create job config
-    config = build_job_config(request)
+    config = build_job_config(request, is_admin=user.is_admin)
     config["_source_filename"] = video_meta.get("filename") or "video.mp4"
     if request.hide_mode == "media_tools":
         config["media_kind"] = media_kind

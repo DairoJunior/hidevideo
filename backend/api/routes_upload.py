@@ -168,8 +168,14 @@ async def complete_resumable_upload(upload_id: str, user: User = Depends(get_cur
 async def abort_resumable_upload(upload_id: str, user: User = Depends(get_current_user)):
     service = _resumable_service()
     row = _owned_or_404(service, upload_id, user.id)
-    related_jobs = [job for job in job_manager.list_jobs() if job.video_id == upload_id]
-    if any(job.status in {JobStatus.PENDING, JobStatus.PROCESSING} for job in related_jobs):
+    jobs = job_manager.list_jobs()
+    related_jobs = [job for job in jobs if job.video_id == upload_id]
+    referenced_jobs = [
+        job for job in jobs
+        if job.video_id == upload_id
+        or (getattr(job, "config", {}) or {}).get("hv7_audio_upload_id") == upload_id
+    ]
+    if any(job.status in {JobStatus.PENDING, JobStatus.PROCESSING} for job in referenced_jobs):
         raise HTTPException(
             status_code=409,
             detail="Este arquivo esta sendo processado e nao pode ser removido agora",
