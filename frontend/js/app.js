@@ -149,6 +149,7 @@ const APP_STATE = {
 let hv2VariationState = HV2Variations.defaultState();
 let hv7State = HV7.createState();
 let hv7UploadController = null;
+let hv7Processing = false;
 
 function freezeProcessingConfig(config) {
     const copy = { ...config };
@@ -1223,7 +1224,7 @@ function renderHV7AudioState(errorMessage = '') {
         error.classList.toggle('hidden', !errorMessage);
     }
     const button = document.getElementById('btn-process-hv7');
-    if (button) button.disabled = !ready;
+    if (button) button.disabled = hv7Processing || !ready;
     Object.assign(APP_STATE.config, HV7.buildHV7Fields(hv7State, {}, isAdmin));
     updateHV7ReviewSummary();
     updateTimeEstimate();
@@ -2129,6 +2130,7 @@ function _getProcessButtonLabel(hideMode) {
 
 // Re-enable all process buttons with their correct labels (single source of truth).
 function resetProcessButtons() {
+    hv7Processing = false;
     ['hide_video_1', 'hide_video_2', 'hide_video_3', 'hide_video_4', 'hide_video_5', 'hide_video_6', 'hide_video_7',
      'hide_image_1', 'hide_image_2', 'media_tools'].forEach(mode => {
         const btn = _getProcessButton(mode);
@@ -2320,6 +2322,9 @@ function _syncModeConfig(hideMode) {
 }
 
 async function startProcessing(hideMode) {
+    // The form may re-render while the request or job is still in flight.
+    // Keep this guard independent of the button's transient DOM state.
+    if (hideMode === 'hide_video_7' && hv7Processing) return;
     try {
         console.log('[startProcessing] called with', hideMode, 'videoId:', APP_STATE.videoId, 'isBatch:', typeof BATCH_STATE !== 'undefined' ? BATCH_STATE.isBatch : 'BATCH_STATE undefined');
 
@@ -2421,6 +2426,7 @@ async function startProcessing(hideMode) {
 
         // Disable buttons
         const btn = _getProcessButton(hideMode);
+        if (hideMode === 'hide_video_7') hv7Processing = true;
 
         if (btn) {
             btn.disabled = true;
@@ -2500,6 +2506,7 @@ const batchResults = [];
 
 async function startBatchProcessing(hideMode, configSnapshot) {
     console.log('[startBatchProcessing] called with', hideMode);
+    if (hideMode === 'hide_video_7') hv7Processing = true;
 
     const btn = _getProcessButton(hideMode);
     if (btn) {
@@ -2567,8 +2574,9 @@ async function startBatchProcessing(hideMode, configSnapshot) {
     }
 
     // Re-enable buttons
+    if (hideMode === 'hide_video_7') hv7Processing = false;
     if (btn) {
-        btn.disabled = false;
+        btn.disabled = hideMode === 'hide_video_7' && HV7.validate(hv7State) !== null;
         btn.textContent = _getProcessButtonLabel(hideMode);
     }
 

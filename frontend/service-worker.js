@@ -1,9 +1,9 @@
 'use strict'
 
-const CACHE_NAME = 'hidevideo-shell-v30'
+const CACHE_NAME = 'hidevideo-shell-v31'
 const PUBLIC_ASSETS = Object.freeze([
   '/css/styles.css?v=30c4f7e5a1f5',
-  '/js/app.js?v=4822cbdfe610',
+  '/js/app.js?v=a94bd376b91f',
   '/js/hv2-robustness.js?v=250dd53b6e91',
   '/js/hv2-variations.js?v=e7af98372065',
   '/js/audio-profiles.js?v=a23105ed5ba2',

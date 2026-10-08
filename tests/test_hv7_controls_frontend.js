@@ -43,6 +43,9 @@ function loadApp(role = 'user') {
     HV7: require('../frontend/js/hv7.js'),
     AudioProfiles: require('../frontend/js/audio-profiles.js'),
     HV2Variations: require('../frontend/js/hv2-variations.js'),
+    ProcessRequest: require('../frontend/js/process-request.js'),
+    ExecutionRouting: { routing: { requestedRoute: 'local' }, apiErrorMessage: data => data.detail },
+    connectProgress() {},
     VisualNoise: require('../frontend/js/visual-noise.js'),
     uploadFileResumable: async () => ({ videoId: 'owned-audio' }),
   });
@@ -109,4 +112,92 @@ test('HV7 result recovery retains session job and compact download view', async 
   assert.equal(app.storage.get('hidevideo:last-completed-job'), 'saved-job');
   assert.match(app.nodes.get('hv7-compact-result').innerHTML, /\/api\/export\/saved-job/);
   assert.equal(app.nodes.get('summary-container').classList.contains('hidden'), true);
+});
+
+test('HV7 gain changes and completed replacement cannot unlock an in-flight single job or submit twice', async () => {
+  const app = loadApp('admin');
+  app.run('initHV7Controls()');
+  app.nodes.get('hv7-audio-input').files = [{ name: 'first.mp3', size: 100 }];
+  await app.nodes.get('hv7-audio-input').emit('change');
+  const requests = [];
+  let accept;
+  app.context.fetch = (url, options) => {
+    if (url !== '/api/process') return Promise.resolve({ ok: true, json: async () => ({ status: 'completed', results: { hide_mode: 'hide_video_7' } }) });
+    requests.push(JSON.parse(options.body));
+    return new Promise(resolve => { accept = resolve; });
+  };
+  const started = app.run("startProcessing('hide_video_7')");
+  assert.equal(requests.length, 1);
+  app.nodes.get('hv7-lfe-gain-mode').value = 'original';
+  app.nodes.get('hv7-lfe-gain-mode').emit('change');
+  assert.equal(app.nodes.get('btn-process-hv7').disabled, true, 'pending request stays locked after gain change');
+  await app.run("startProcessing('hide_video_7')");
+  assert.equal(requests.length, 1, 'programmatic reentry is rejected as well as button clicks');
+  accept({ ok: true, json: async () => ({ job_id: 'running-job' }) });
+  await started;
+  let finishUpload;
+  app.context.uploadFileResumable = () => new Promise(resolve => { finishUpload = resolve; });
+  app.nodes.get('hv7-audio-input').files = [{ name: 'replacement.mp3', size: 100 }];
+  const replacement = app.nodes.get('hv7-audio-input').emit('change');
+  assert.equal(app.nodes.get('btn-process-hv7').disabled, true);
+  finishUpload({ videoId: 'replacement-audio' });
+  await replacement;
+  assert.equal(app.nodes.get('btn-process-hv7').disabled, true, 'running job stays locked after replacement completes');
+  await app.run("startProcessing('hide_video_7')");
+  assert.equal(requests.length, 1);
+  app.run("onProcessingComplete('running-job')");
+  assert.equal(app.nodes.get('btn-process-hv7').disabled, false, 'completion permits a new job with the new MP3');
+});
+
+test('HV7 failed submission releases processing lock but still requires a ready MP3', async () => {
+  const app = loadApp();
+  app.run('initHV7Controls()');
+  app.nodes.get('hv7-audio-input').files = [{ name: 'first.mp3', size: 100 }];
+  await app.nodes.get('hv7-audio-input').emit('change');
+  let rejectRequest;
+  let requests = 0;
+  app.context.fetch = () => { requests++; return new Promise((_resolve, reject) => { rejectRequest = reject; }); };
+  const started = app.run("startProcessing('hide_video_7')");
+  app.nodes.get('hv7-audio-remove').emit('click');
+  rejectRequest(new Error('Network failure'));
+  await started;
+  assert.equal(app.nodes.get('btn-process-hv7').disabled, true);
+  await app.nodes.get('hv7-audio-input').emit('change');
+  assert.equal(app.nodes.get('btn-process-hv7').disabled, false);
+  const retry = app.run("startProcessing('hide_video_7')");
+  assert.equal(requests, 2);
+  rejectRequest(new Error('Network failure'));
+  await retry;
+});
+
+test('HV7 batch stays locked across MP3 changes and releases on batch completion', async () => {
+  const app = loadApp('admin');
+  app.context.BATCH_STATE = { isBatch: true, files: [{ videoId: 'video-one', status: 'uploaded', name: 'one.mp4' }] };
+  app.run('initHV7Controls()');
+  app.nodes.get('hv7-audio-input').files = [{ name: 'first.mp3', size: 100 }];
+  await app.nodes.get('hv7-audio-input').emit('change');
+  let accept;
+  let finishJob;
+  let requests = 0;
+  app.context.fetch = url => {
+    if (url !== '/api/process') return Promise.resolve({ ok: true, json: async () => ({ status: 'completed', results: {} }) });
+    requests++;
+    return new Promise(resolve => { accept = resolve; });
+  };
+  app.context.watchJobProgress = () => new Promise(resolve => { finishJob = resolve; });
+  const started = app.run("startProcessing('hide_video_7')");
+  assert.equal(requests, 1);
+  app.nodes.get('hv7-lfe-gain-mode').value = 'original';
+  app.nodes.get('hv7-lfe-gain-mode').emit('change');
+  assert.equal(app.nodes.get('btn-process-hv7').disabled, true);
+  await app.run("startProcessing('hide_video_7')");
+  assert.equal(requests, 1);
+  accept({ ok: true, json: async () => ({ job_id: 'batch-job' }) });
+  await new Promise(resolve => setImmediate(resolve));
+  app.nodes.get('hv7-audio-remove').emit('click');
+  finishJob();
+  await started;
+  assert.equal(app.nodes.get('btn-process-hv7').disabled, true, 'missing MP3 remains disabled after batch completion');
+  await app.nodes.get('hv7-audio-input').emit('change');
+  assert.equal(app.nodes.get('btn-process-hv7').disabled, false);
 });
