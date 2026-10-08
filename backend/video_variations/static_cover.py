@@ -9,6 +9,11 @@ import subprocess
 import tempfile
 
 from backend.core.ffmpeg_path import get_ffmpeg
+from backend.core.ffmpeg_encoder import (
+    gpu_acceleration_enabled,
+    select_video_encoder,
+    video_encoder_options,
+)
 
 
 @dataclass(frozen=True)
@@ -77,6 +82,9 @@ def render_static_cover_intermediate(source: Path, destination: Path, probe, see
     """Render static + protected base + static in a disposable workspace."""
     plan = plan_static_cover(probe, seed)
     ffmpeg = get_ffmpeg()
+    encoder_options = video_encoder_options(
+        select_video_encoder(gpu_enabled=gpu_acceleration_enabled()), cpu_preset="slow",
+    )
     width = probe.width - (probe.width % 2)
     height = probe.height - (probe.height % 2)
     fps = probe.fps if probe.fps > 0 else 30.0
@@ -102,8 +110,8 @@ def render_static_cover_intermediate(source: Path, destination: Path, probe, see
             ffmpeg, "-v", "error", "-loop", "1", "-i", str(frame),
             "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
             "-t", str(plan.duration_seconds), "-r", f"{fps:.6f}",
-            "-vf", f"scale={width}:{height}", "-c:v", "libx264", "-preset", "slow",
-            "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+            "-vf", f"scale={width}:{height}", *encoder_options,
+            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
             "-shortest", "-movflags", "+faststart", "-y", str(static_segment),
         ], command_timeout, "static_cover_segment_failed")
 
@@ -111,14 +119,14 @@ def render_static_cover_intermediate(source: Path, destination: Path, probe, see
         if probe.has_audio:
             normalize += [
                 "-map", "0:v:0", "-map", "0:a:0", "-vf", f"scale={width}:{height},fps={fps:.6f}",
-                "-c:v", "libx264", "-preset", "slow", "-crf", "18", "-pix_fmt", "yuv420p",
+                *encoder_options, "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-ar", "44100", "-ac", "2",
             ]
         else:
             normalize += [
                 "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
                 "-map", "0:v:0", "-map", "1:a:0", "-vf", f"scale={width}:{height},fps={fps:.6f}",
-                "-c:v", "libx264", "-preset", "slow", "-crf", "18", "-pix_fmt", "yuv420p",
+                *encoder_options, "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-t", f"{probe.duration:.6f}", "-shortest",
             ]
         normalize += ["-movflags", "+faststart", "-y", str(normalized_base)]
@@ -128,8 +136,8 @@ def render_static_cover_intermediate(source: Path, destination: Path, probe, see
             ffmpeg, "-v", "error", "-i", str(static_segment), "-i", str(normalized_base),
             "-i", str(static_segment), "-filter_complex",
             "[0:v][0:a][1:v][1:a][2:v][2:a]concat=n=3:v=1:a=1[v][a]",
-            "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "slow",
-            "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+            "-map", "[v]", "-map", "[a]", *encoder_options,
+            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
             "-movflags", "+faststart", "-y", str(destination),
         ], command_timeout, "static_cover_concat_failed")
     return plan
