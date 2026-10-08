@@ -2,11 +2,50 @@
 
 from copy import copy
 from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import Callable, Dict
 
 from backend.audio.hide_audio_51 import apply_hide_audio_51
+from backend.core.audio_media_io import probe_media, run_ffmpeg
+from backend.core.ffmpeg_path import get_ffmpeg
 from backend.core.job_manager import Job, job_manager
+from backend.core.video_io import get_video_info
 from backend.video_variations.pipeline import package_variation_artifacts, run_hv2_variations
+
+
+def _normalize_visual_audio(source: Path, destination: Path) -> Path:
+    """Keep HV2's shortest-stream mux from truncating an HV7 picture.
+
+    Pad the soundtrack losslessly beyond the picture before visual processing.
+    This also covers edits that change picture speed but keep source audio.
+    The source upload is never modified; generated edit intermediates may be
+    normalized atomically in place. Silent sources need no preparation.
+    """
+    facts = probe_media(source)
+    if not any(stream.get("codec_type") == "audio" for stream in facts.get("streams", [])):
+        return source
+    video = next(stream for stream in facts["streams"] if stream.get("codec_type") == "video")
+    duration = float(video.get("duration") or facts.get("format", {}).get("duration") or 0)
+    if duration <= 0:
+        raise ValueError("video_duration_missing")
+    # -shortest also sees the video encoder's delayed B frames. An exact-length
+    # audio input can still stop it before those frames flush. Supply a bounded
+    # silent guard tail; the validated finalizer later trims to picture duration.
+    fps = float(get_video_info(str(source))["fps"])
+    audio_duration = duration + max(1.0, 3.0 / fps)
+    with NamedTemporaryFile(prefix=".hv7-soundtrack-", suffix=destination.suffix, dir=destination.parent, delete=False) as handle:
+        temporary = Path(handle.name)
+    try:
+        run_ffmpeg([
+            get_ffmpeg(), "-v", "error", "-i", str(source),
+            "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy",
+            "-af", f"aresample=48000:async=1:first_pts=0,apad,atrim=duration={audio_duration:.6f},asetpts=N/SR/TB",
+            "-c:a", "alac", "-y", str(temporary),
+        ], timeout_seconds=7200)
+        temporary.replace(destination)
+        return destination
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def run_hv7_pipeline(
@@ -34,15 +73,18 @@ def run_hv7_pipeline(
     }
     has_variations = job.config.get("hv2_variation_mode", "none") != "none"
     base_end = 60 if has_variations else 90
-    base_results = run_pipeline(
-        base_job, media_path,
-        progress_callback=lambda pct, message: progress(pct * base_end / 100, message),
-        manage_job_lifecycle=False,
-    )
+    with TemporaryDirectory(prefix="hv7-visual-", dir=job.job_dir) as directory:
+        visual_source = _normalize_visual_audio(Path(media_path), Path(directory) / "source.mp4")
+        base_results = run_pipeline(
+            base_job, str(visual_source),
+            progress_callback=lambda pct, message: progress(pct * base_end / 100, message),
+            manage_job_lifecycle=False,
+        )
     results = run_hv2_variations(
         job, base_results,
         lambda pct, message: progress(60 + (max(pct, 60) - 60) * 0.75, message),
         output_module="hv7", defer_packaging=True,
+        prepare_intermediate=lambda path: _normalize_visual_audio(path, path),
     )
     base_path = Path(results.get("output_video") or job.output_video_path)
     gain_mode = job.config.get("hv7_lfe_gain_mode", "attenuated")

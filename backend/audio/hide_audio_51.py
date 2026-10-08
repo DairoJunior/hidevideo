@@ -66,7 +66,9 @@ def build_hide_audio_command(
         "[src]channelsplit=channel_layout=stereo[fl][fr]",
         "[1:a:0]aresample=48000,aformat=channel_layouts=mono,"
         f"lowpass=f=120,volume={GAIN_DB[gain_mode]}dB,"
-        f"atrim=duration={exact},asetpts=N/SR/TB,"
+        # MP3 loop timestamps include repeated encoder-delay gaps. Reset from
+        # decoded samples before trimming, or longer loops lose LFE duration.
+        f"asetpts=N/SR/TB,atrim=duration={exact},"
         "alimiter=limit=0.95:level=false:latency=true[lfe]",
         "anullsrc=channel_layout=mono:sample_rate=48000,"
         f"atrim=duration={exact},asetpts=N/SR/TB[silence]",

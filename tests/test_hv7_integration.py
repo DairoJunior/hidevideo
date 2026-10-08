@@ -1,6 +1,7 @@
 """Real HV2 + editing + Hide Audio composition, including silent videos."""
 
 from pathlib import Path
+import hashlib
 import shutil
 import subprocess
 import zipfile
@@ -14,25 +15,32 @@ from backend.core.job_manager import Job
 from backend.core.video_io import get_video_info
 from backend.pipeline import hv7_pipeline
 from backend.pipeline.orchestrator import run_pipeline
+from backend.video_variations import pipeline as variation_pipeline
 
 
 pytestmark = pytest.mark.skipif(not shutil.which(get_ffmpeg()), reason="FFmpeg unavailable")
 
 
 @pytest.mark.parametrize(
-    ("has_audio", "gain_mode", "robustness"),
-    [(True, "original", "classic"), (False, "attenuated", "lsb_dct")],
+    ("has_audio", "gain_mode", "robustness", "picture_duration", "audio_duration"),
+    [(True, "original", "classic", 0.75, 0.75),
+     (False, "attenuated", "lsb_dct", 0.75, 0),
+     (True, "original", "classic", 3.0, 0.5),
+     (True, "attenuated", "lsb_dct", 3.0, 0.5)],
 )
-def test_hv7_real_base_and_variations_have_validated_51_audio(monkeypatch, tmp_path, has_audio, gain_mode, robustness):
+def test_hv7_real_base_and_variations_have_validated_51_audio(
+    monkeypatch, tmp_path, has_audio, gain_mode, robustness, picture_duration, audio_duration,
+):
     source = tmp_path / "campaign.mp4"
     mp3 = tmp_path / "owned.mp3"
     command = [get_ffmpeg(), "-v", "error", "-f", "lavfi", "-i",
-               "testsrc2=size=96x64:rate=8:duration=0.75"]
+               f"testsrc2=size=96x64:rate=8:duration={picture_duration}"]
     if has_audio:
-        command += ["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=0.75",
+        command += ["-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=48000:duration={audio_duration}",
                     "-c:a", "aac"]
     command += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-y", str(source)]
     subprocess.run(command, check=True, capture_output=True)
+    source_checksum = hashlib.sha256(source.read_bytes()).hexdigest()
     subprocess.run([
         get_ffmpeg(), "-v", "error", "-f", "lavfi", "-i",
         "sine=frequency=60:sample_rate=48000:duration=0.25",
@@ -44,11 +52,17 @@ def test_hv7_real_base_and_variations_have_validated_51_audio(monkeypatch, tmp_p
         "_hv7_audio_path": str(mp3), "hv7_lfe_gain_mode": gain_mode,
         "hv2_robustness": robustness, "lsb_intensity": 0.61,
         "hv2_variation_mode": "manual",
-        "hv2_variation_template_ids": ["sutil_clean", "blur_entrada"],
+        "hv2_variation_template_ids": ["sutil_clean", "warm_crop"],
         "_hv2_variation_seed": 13,
     })
     picture_durations = {}
+    edited_durations = {}
     real_finalizer = hv7_pipeline.apply_hide_audio_51
+    real_reprotect = variation_pipeline.reapply_hv2
+
+    def reprotect(source, destination, config, progress_callback=None):
+        edited_durations[destination] = get_video_info(str(source))["duration_sec"]
+        return real_reprotect(source, destination, config, progress_callback)
 
     def finalize(source, audio, destination, *, gain_mode):
         # The visual templates may change speed. Independently measure each
@@ -57,7 +71,11 @@ def test_hv7_real_base_and_variations_have_validated_51_audio(monkeypatch, tmp_p
         return real_finalizer(source, audio, destination, gain_mode=gain_mode)
 
     monkeypatch.setattr(hv7_pipeline, "apply_hide_audio_51", finalize)
+    monkeypatch.setattr(variation_pipeline, "reapply_hv2", reprotect)
     result = run_pipeline(job, str(source), manage_job_lifecycle=False)
+    assert hashlib.sha256(source.read_bytes()).hexdigest() == source_checksum
+    assert not list(job.job_dir.glob("hv7-visual-*"))
+    assert not list(job.job_dir.rglob(".hv7-soundtrack-*"))
 
     assert result["hide_mode"] == "hide_video_7"
     assert result["hv7"]["visual_processing"] is True
@@ -68,7 +86,8 @@ def test_hv7_real_base_and_variations_have_validated_51_audio(monkeypatch, tmp_p
         "bundle_state": "completed",
     }, result["variations"]
     assert all(item["hide_audio"]["decodable"] for item in result["variations"])
-    assert picture_durations[job.output_video_path] == pytest.approx(0.75)
+    assert picture_durations[job.output_video_path] == pytest.approx(picture_duration)
+    assert all(abs(picture_durations[path] - duration) < 0.1 for path, duration in edited_durations.items()), [(path.name, duration, picture_durations[path]) for path, duration in edited_durations.items()]
     videos = [job.output_video_path, *[
         Path(item["path"]) for item in result["artifacts"] if item["kind"] == "variation"
     ]]
@@ -94,7 +113,9 @@ def test_hv7_real_base_and_variations_have_validated_51_audio(monkeypatch, tmp_p
         assert np.sqrt(np.mean(samples[:, 3] ** 2)) > 0.005
         assert np.max(np.abs(samples[:, [2, 4, 5]])) < 0.001
         if has_audio:
-            assert np.sqrt(np.mean(samples[:, :2] ** 2)) > 0.02
+            assert np.sqrt(np.mean(samples[:9600, :2] ** 2)) > 0.02
+            if audio_duration < picture_duration:
+                assert np.max(np.abs(samples[-9600:, :2])) < 0.001
         else:
             assert np.max(np.abs(samples[:, :2])) < 0.001
 

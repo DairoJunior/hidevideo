@@ -62,6 +62,7 @@ def _fixture(monkeypatch, tmp_path, *, count=3, edit_failure=None, audio_failure
     monkeypatch.setattr(variations, "reapply_hv2", reprotect)
     monkeypatch.setattr(variations, "validate_variation", lambda *_: {"status": "verified"})
     monkeypatch.setattr(hv7_pipeline, "apply_hide_audio_51", hide_audio, raising=False)
+    monkeypatch.setattr(hv7_pipeline, "probe_media", lambda _: {"streams": []})
     return job, events
 
 

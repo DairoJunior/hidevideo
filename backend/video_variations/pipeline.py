@@ -137,6 +137,7 @@ def package_variation_artifacts(job, results: dict, output_module: str = "hv2") 
 
 def run_hv2_variations(
     job, base_results: dict, progress, *, output_module: str = "hv2", defer_packaging: bool = False,
+    prepare_intermediate=None,
 ) -> dict:
     mode = job.config.get("hv2_variation_mode", "none")
     if mode == "none":
@@ -184,6 +185,8 @@ def run_hv2_variations(
                 item["template_id"], base_path, edited, item["seed"],
                 timeout_seconds=int(job.config.get("hv2_variation_timeout_seconds", 7200)),
             )
+            if prepare_intermediate is not None:
+                prepare_intermediate(edited)
             reprotection = reapply_hv2(
                 edited, destination, job.config,
                 progress_callback=lambda _pct, _message: None,

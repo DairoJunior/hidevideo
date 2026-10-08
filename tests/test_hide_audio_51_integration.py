@@ -24,15 +24,25 @@ def _encode(command):
     subprocess.run([get_ffmpeg(), "-v", "error", *command], check=True, capture_output=True)
 
 
-def _fixtures(tmp_path, has_audio, mp3_duration=0.25):
+def _fixtures(tmp_path, has_audio, mp3_duration=0.25, picture_duration=1.2):
     source = tmp_path / "source.mp4"
     mp3 = tmp_path / "owned.mp3"
-    command = ["-f", "lavfi", "-i", "color=c=blue:s=64x64:d=1.2:r=10"]
+    command = ["-f", "lavfi", "-i", f"color=c=blue:s=64x64:d={picture_duration}:r=10"]
     if has_audio:
         command += ["-f", "lavfi", "-i", "aevalsrc=0.1*sin(2*PI*440*t)|0.1*sin(2*PI*660*t):s=48000:d=0.6", "-c:a", "aac"]
     _encode([*command, "-c:v", "mpeg4", "-y", str(source)])
     _encode(["-f", "lavfi", "-i", f"sine=frequency=60:sample_rate=48000:duration={mp3_duration}", "-c:a", "libmp3lame", "-y", str(mp3)])
     return source, mp3
+
+
+def test_short_mp3_loop_keeps_decoded_lfe_for_full_three_second_picture(tmp_path):
+    source, mp3 = _fixtures(tmp_path, False, picture_duration=3.0)
+    output = tmp_path / "output.mp4"
+    report = _finalizer().apply_hide_audio_51(source, mp3, output)
+    assert report["duration"] == pytest.approx(3.0, abs=0.05)
+    samples = _pcm(output)
+    assert len(samples) / 48000 == pytest.approx(3.0, abs=0.05)
+    assert np.sqrt(np.mean(samples[-9600:, 3] ** 2)) > 0.005
 
 
 def _pcm(path):
