@@ -51,6 +51,27 @@ def resolve_worker_capabilities(worker_class: str) -> WorkerCapabilities:
         raise ValueError("unsupported_worker_class") from exc
 
 
+def _set_video_acceleration(worker_class):
+    if worker_class == "gpu-video":
+        os.environ["HIDEVIDEO_GPU_ACCELERATION"] = "1"
+    else:
+        os.environ.pop("HIDEVIDEO_GPU_ACCELERATION", None)
+
+
+@contextmanager
+def _video_acceleration_environment(worker_class):
+    """Scope media acceleration even for directly constructed worker runners."""
+    previous = os.environ.get("HIDEVIDEO_GPU_ACCELERATION")
+    _set_video_acceleration(worker_class)
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop("HIDEVIDEO_GPU_ACCELERATION", None)
+        else:
+            os.environ["HIDEVIDEO_GPU_ACCELERATION"] = previous
+
+
 @contextmanager
 def _heartbeat(repository, job_id, worker_id, lease_seconds, interval):
     stopped = threading.Event()
@@ -146,7 +167,8 @@ class WorkerRunner:
                     self.jobs, job.job_id, self.worker_id,
                     self.lease_seconds, self.heartbeat_seconds,
                 ) as lease_lost:
-                    pipeline_result = self.pipeline(job, source, workspace)
+                    with _video_acceleration_environment(self.worker_class):
+                        pipeline_result = self.pipeline(job, source, workspace)
                 if lease_lost.is_set():
                     raise LeaseLost(job.job_id)
                 if isinstance(pipeline_result, dict):
@@ -248,6 +270,7 @@ class WorkerRunner:
 
 def _configure_worker_environment(device_index, worker_class="model-lab"):
     capabilities = resolve_worker_capabilities(worker_class)
+    _set_video_acceleration(worker_class)
     if capabilities.requires_gpu and device_index is not None:
         os.environ["CUDA_VISIBLE_DEVICES"] = str(device_index)
         from backend.core.model_paths import configure_model_environment

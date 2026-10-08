@@ -9,7 +9,7 @@ from backend.pipeline import hv7_pipeline, orchestrator
 from backend.video_variations import pipeline as variations
 
 
-def _fixture(monkeypatch, tmp_path, *, count=3, edit_failure=None, audio_failure=None):
+def _fixture(monkeypatch, tmp_path, *, count=3, edit_failure=None, audio_failure=None, video_encoder="libx264"):
     mp3 = tmp_path / "owned.mp3"
     mp3.write_bytes(b"owned audio")
     job = Job(job_id="hv7", video_id="source", workspace_root=tmp_path, config={
@@ -30,6 +30,8 @@ def _fixture(monkeypatch, tmp_path, *, count=3, edit_failure=None, audio_failure
         events.append("protect")
         job.output_video_path.write_bytes(b"protected")
         return {"hide_mode": "hide_video_2", "output_video": str(job.output_video_path),
+                "video_encoder": video_encoder, "gpu_acceleration_requested": video_encoder == "h264_nvenc",
+                "gpu_acceleration_used": video_encoder == "h264_nvenc", "video_encoder_fallback": False,
                 "validation": {"valid": True}, "hv2_robustness": {"profile": "lsb_dct"}}
 
     def edit(_profile, source, destination, _seed, timeout_seconds):
@@ -160,3 +162,24 @@ def test_hv7_bundle_failure_keeps_finalized_individual_downloads(monkeypatch, tm
     assert [item["artifact_id"] for item in result["artifacts"]] == ["var01"]
     assert Path(result["artifacts"][0]["path"]).read_bytes() == b"reprotected+5.1"
     assert job.output_video_path.read_bytes() == b"protected+5.1"
+
+
+@pytest.mark.parametrize("video_encoder", ["libx264", "h264_nvenc"])
+def test_hv7_preserves_base_encoder_and_reports_copy_mux_with_aac_51(monkeypatch, tmp_path, video_encoder):
+    from backend.audio.hide_audio_51 import build_hide_audio_command
+
+    job, _ = _fixture(monkeypatch, tmp_path, count=1, video_encoder=video_encoder)
+    result = hv7_pipeline.run_hv7_pipeline(job, "source.mp4", lambda *_: None, False)
+    assert result["video_encoder"] == video_encoder
+    assert result["gpu_acceleration_used"] is (video_encoder == "h264_nvenc")
+    assert result["hv7"]["video_stream_copy"] is True
+    assert result["hv7"]["execution"]["cpu_only"] is (video_encoder == "libx264")
+    assert result["hv7"]["execution"]["device"] == ("gpu" if video_encoder == "h264_nvenc" else "cpu")
+    assert result["hv7"]["audio"]["codec"] == "aac"
+    assert result["hv7"]["audio"]["channels"] == 6
+    # The final command must copy the already-selected base picture, not encode it again.
+    command = build_hide_audio_command(Path("base.mp4"), Path("audio.mp3"), Path("final.mp4"), duration=1, has_source_audio=True)
+    assert command[command.index("-c:v") + 1] == "copy"
+    assert command[command.index("-c:a") + 1] == "aac"
+    assert command[command.index("-ac") + 1] == "6"
+    assert "video_encoder" not in result["variations"][0]  # uninstrumented renderers do not claim NVENC

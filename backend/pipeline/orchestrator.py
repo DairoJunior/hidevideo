@@ -19,6 +19,7 @@ from backend.core.metadata_cleaner import (
     process_metadata,
 )
 from backend.core.job_manager import job_manager, Job
+from backend.core.ffmpeg_encoder import encoder_metadata, gpu_acceleration_enabled
 from backend.pipeline.classifier import classify_frames, format_classification_summary
 from backend.pipeline.perturbation_engine import create_attack, perturb_frames_batch
 from backend.pipeline.video_reconstructor import reconstruct_from_frames, reconstruct_streaming
@@ -575,6 +576,9 @@ def run_pipeline(
             results["robustness_metrics"] = robustness_metrics
 
         if hide_mode == "hide_video_2":
+            # The legacy materialized-frame reconstructor still reencodes with
+            # libx264. Never infer NVENC from the worker's capability alone.
+            results.update(encoder_metadata("libx264", gpu_enabled=gpu_acceleration_enabled()))
             return _complete_hv2_job(
                 job, results, publish_progress, manage_job_lifecycle
             )
@@ -664,6 +668,7 @@ def _run_hv2_streaming_pipeline(
     progress(25, "Applying LSB steganography (streaming)...")
     output_path = str(job.output_video_path)
     stage_started_at = time.perf_counter()
+    video_encoder_metadata = {}
     _, intended_samples, sample_indices = reconstruct_hv2_streaming(
         video_path=video_path,
         output_path=output_path,
@@ -676,6 +681,7 @@ def _run_hv2_streaming_pipeline(
         audio_perturb_config=audio_perturb_config,
         video_profile="h264_signature_v1" if signature else "h264",
         prepared_audio_path=config.get("_prepared_audio_path"),
+        encoder_metadata_out=video_encoder_metadata,
     )
     processing_times_ms["frame_modules_and_encode"] = round(
         (time.perf_counter() - stage_started_at) * 1000, 3
@@ -770,6 +776,7 @@ def _run_hv2_streaming_pipeline(
         "video_info": video_info,
         "hide_mode": "hide_video_2",
         "streaming": True,
+        **video_encoder_metadata,
         "video_encode_passes": 1,
         "original": {
             "summary": original_summary,

@@ -20,6 +20,7 @@ import numpy as np
 from backend.audio.audio_perturb import AudioPerturber
 from backend.core.ffmpeg_path import get_ffmpeg
 from backend.core.ffmpeg_encoder import (
+    encoder_metadata,
     gpu_acceleration_enabled,
     select_video_encoder,
     video_encoder_options,
@@ -242,6 +243,7 @@ def reconstruct_hv2_streaming(
     sample_limit: int = 8,
     video_profile: str = "h264",
     prepared_audio_path: Optional[str] = None,
+    encoder_metadata_out: Optional[dict] = None,
 ) -> Tuple[str, List[np.ndarray], List[int]]:
     """Transform frames and feed them straight to one H.264 encoder."""
     cap = cv2.VideoCapture(video_path)
@@ -355,6 +357,12 @@ def reconstruct_hv2_streaming(
             )
         if not Path(output_path).is_file() or Path(output_path).stat().st_size <= 0:
             raise RuntimeError("HV2 H.264 encoder produced no output file")
+
+        if encoder_metadata_out is not None:
+            encoder_metadata_out.update(encoder_metadata(
+                command[command.index("-c:v") + 1],
+                gpu_enabled=gpu_acceleration_enabled(),
+            ))
 
         if progress_callback:
             progress_callback(

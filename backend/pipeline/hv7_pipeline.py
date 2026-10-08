@@ -134,8 +134,15 @@ def run_hv7_pipeline(
         media_kind="video",
         contract_version=1,
         hv7={
-            "execution": {"cpu_only": True, "device": "cpu"},
+            "execution": {
+                "cpu_only": not results.get("gpu_acceleration_used", False),
+                "device": "gpu" if results.get("gpu_acceleration_used", False) else "cpu",
+                **{key: results[key] for key in (
+                    "video_encoder", "gpu_acceleration_requested", "gpu_acceleration_used", "video_encoder_fallback",
+                ) if key in results},
+            },
             "visual_processing": True,
+            "video_stream_copy": True,
             "audio": base_audio,
         },
     )
