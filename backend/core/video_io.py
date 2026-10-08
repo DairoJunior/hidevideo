@@ -287,14 +287,16 @@ def reencode_to_h264(input_path: str, output_path: str, sar: Optional[str] = Non
             cmd += ["-vf", f"setsar={sar.replace(':', '/')}"]
         cmd += ["-y", output_path]
 
-        subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        if result.returncode != 0:
+            raise RuntimeError(f"H.264 re-encode failed: {result.stderr[-2000:]}")
+        output = Path(output_path)
+        if not output.is_file() or output.stat().st_size == 0:
+            raise RuntimeError("H.264 re-encode produced no output file")
         logger.info(f"Re-encoded to H.264: {output_path}" + (f" (SAR={sar})" if sar else ""))
         return output_path
     except (subprocess.TimeoutExpired, FileNotFoundError) as e:
-        logger.warning(f"H.264 re-encode failed: {e}, using original")
-        import shutil
-        shutil.copy2(input_path, output_path)
-        return output_path
+        raise RuntimeError(f"H.264 re-encode failed: {e}") from e
 
 
 def mux_audio_video(
@@ -332,12 +334,16 @@ def mux_audio_video(
             cmd += ["-vf", f"setsar={sar.replace(':', '/')}"]
         cmd += ["-y", output_path]
 
-        subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        if result.returncode != 0:
+            raise RuntimeError(f"H.264 audio mux failed: {result.stderr[-2000:]}")
+        output = Path(output_path)
+        if not output.is_file() or output.stat().st_size == 0:
+            raise RuntimeError("H.264 audio mux produced no output file")
         logger.info(f"Audio muxed (H.264): {output_path}" + (f" (SAR={sar})" if sar else ""))
         return output_path
     except (subprocess.TimeoutExpired, FileNotFoundError) as e:
-        logger.warning(f"Audio muxing failed: {e}, returning video without audio")
-        return video_path
+        raise RuntimeError(f"H.264 audio mux failed: {e}") from e
 
 
 def create_final_video(
