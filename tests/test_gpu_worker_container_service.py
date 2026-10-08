@@ -6,6 +6,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class GpuWorkerContainerServiceTests(unittest.TestCase):
+    def test_gpu_video_runbook_documents_runtime_database_and_verified_tls(self):
+        runbook = (ROOT / "docs/gpu-video-worker-runbook.md").read_text()
+
+        self.assertIn("`DATABASE_URL`", runbook)
+        self.assertNotIn("AUTH_DB_URL", runbook)
+        self.assertIn("`sslmode=verify-full`", runbook)
+        self.assertIn("`PGSSLROOTCERT`", runbook)
+
     def test_web_and_tunnel_are_private_separate_services(self):
         web = (ROOT / "deploy/systemd/hidevideo-web-container.service").read_text()
         tunnel = (ROOT / "deploy/systemd/hidevideo-tunnel-container.service").read_text()
