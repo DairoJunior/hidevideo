@@ -315,6 +315,10 @@ def run_worker(worker_id, device_index, stop_event, worker_class="model-lab"):
     readiness = None
     if capabilities.requires_gpu:
         from backend.core.device import empty_cache
+    else:
+        empty_cache = lambda: None
+    # CUDA media workers use FFmpeg/OpenCV, not model-release artifacts.
+    if capabilities.worker_class == "model-lab":
         from backend.models.artifact_repository import PostgresModelRepository
         from backend.models.worker_readiness import prepare_worker_models
         readiness = prepare_worker_models(
@@ -325,8 +329,6 @@ def run_worker(worker_id, device_index, stop_event, worker_class="model-lab"):
         if not readiness.ready:
             logger.error("Worker model preparation blocked: %s", readiness.errors)
             return
-    else:
-        empty_cache = lambda: None
     runner = WorkerRunner(
         worker_id=worker_id,
         job_repository=PostgresJobRepository(database),

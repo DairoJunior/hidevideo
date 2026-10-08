@@ -2,6 +2,7 @@ import tempfile
 import time
 import unittest
 import os
+import threading
 from pathlib import Path
 from unittest.mock import patch
 
@@ -16,7 +17,8 @@ class FakeJobRepository:
         self.renewals = 0
         self.blocked = []
 
-    def claim_next(self, worker_id, lease_seconds):
+    def claim_next(self, worker_id, lease_seconds, **filters):
+        self.claim_filters = filters
         job, self.job = self.job, None
         return job
 
@@ -353,6 +355,96 @@ class WorkerRunnerTests(unittest.TestCase):
         worker_id, device_index, stop_event, worker_class = run_worker.call_args.args
         self.assertEqual((worker_id, device_index, worker_class), ("gpu-video-1", 3, "gpu-video"))
         self.assertFalse(stop_event.is_set())
+
+    def _run_startup_worker(self, worker_class, readiness):
+        from backend.workers import runner as worker_module
+
+        job = self._job()
+        job.config["hide_mode"] = "hide_video_2" if worker_class == "gpu-video" else "hide_video_4"
+        repository = FakeJobRepository(job)
+        store = FakeObjectStore()
+        stop = threading.Event()
+        observed = []
+        runner_type = worker_module.WorkerRunner
+
+        def make_runner(**kwargs):
+            worker = runner_type(**kwargs, workspace_root=root)
+            observed.append(worker)
+            return worker
+
+        def pipeline(received_job, source, workspace):
+            stop.set()
+            self.assertEqual(os.environ.get("CUDA_VISIBLE_DEVICES"), "3")
+            self.assertEqual(
+                os.environ.get("HIDEVIDEO_GPU_ACCELERATION"),
+                "1" if worker_class == "gpu-video" else None,
+            )
+            output = workspace / "output.mp4"
+            output.write_bytes(b"result")
+            return output
+
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, clear=False), patch(
+            "backend.persistence.database.get_database", return_value=object(),
+        ), patch(
+            "backend.storage.job_repository.PostgresJobRepository", return_value=repository,
+        ), patch(
+            "backend.storage.upload_repository.UploadRepository", return_value=FakeUploadRepository(),
+        ), patch(
+            "backend.storage.object_store.ObjectStore.from_environment", return_value=store,
+        ), patch(
+            "backend.core.model_paths.configure_model_environment",
+        ), patch(
+            "backend.core.device.empty_cache",
+        ), patch(
+            "backend.models.artifact_repository.PostgresModelRepository",
+        ), patch(
+            "backend.models.worker_readiness.prepare_worker_models", return_value=readiness,
+        ) as prepare, patch.object(
+            worker_module, "WorkerRunner", side_effect=make_runner,
+        ), patch.object(worker_module, "_run_job_pipeline", side_effect=pipeline), patch.object(
+            stop, "wait", side_effect=lambda _timeout: stop.set(),
+        ):
+            worker_module.run_worker("startup-worker", 3, stop, worker_class)
+        return repository, store, observed, prepare
+
+    def test_gpu_video_runs_without_model_release_readiness(self):
+        from backend.models.worker_readiness import WorkerReadiness
+
+        repository, store, workers, prepare = self._run_startup_worker(
+            "gpu-video", WorkerReadiness("blocked", errors=("active_release_mismatch",)),
+        )
+
+        self.assertEqual(repository.completed, [(self._job().job_id, "startup-worker")])
+        self.assertEqual(store.uploaded[0][1], b"result")
+        self.assertIsNone(workers[0].readiness)
+        self.assertEqual(repository.claim_filters, {
+            "allowed_modules": ("hide_video_2", "hide_video_7"),
+            "worker_class": "gpu-video",
+        })
+        prepare.assert_not_called()
+
+    def test_model_lab_blocks_before_claiming_when_models_are_not_ready(self):
+        from backend.models.worker_readiness import WorkerReadiness
+
+        repository, store, workers, prepare = self._run_startup_worker(
+            "model-lab", WorkerReadiness("blocked", errors=("active_release_mismatch",)),
+        )
+
+        self.assertIsNotNone(repository.job)
+        self.assertEqual(workers, [])
+        self.assertEqual(store.downloaded, [])
+        prepare.assert_called_once()
+
+    def test_model_lab_runs_after_model_readiness(self):
+        from backend.models.worker_readiness import WorkerReadiness
+
+        readiness = WorkerReadiness("ready", release="active-release")
+        repository, store, workers, prepare = self._run_startup_worker("model-lab", readiness)
+
+        self.assertEqual(repository.completed, [(self._job().job_id, "startup-worker")])
+        self.assertEqual(store.uploaded[0][1], b"result")
+        self.assertIs(workers[0].readiness, readiness)
+        prepare.assert_called_once()
 
     def test_distributed_pipeline_does_not_mutate_legacy_job_lifecycle(self):
         from backend.workers.runner import _run_job_pipeline
