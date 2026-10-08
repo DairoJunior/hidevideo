@@ -40,6 +40,13 @@ PUBLIC_ERROR_MESSAGES = {
     "insufficient_local_capability": (
         "Este computador não atende aos requisitos deste processamento."
     ),
+    "variation_render_failed": "Não foi possível gerar esta variação.",
+    "variation_validation_failed": "Não foi possível validar esta variação.",
+    "insufficient_variation_disk": (
+        "Não há espaço em disco suficiente para gerar as variações selecionadas."
+    ),
+    "variation_zip_failed": "As variações ficaram prontas, mas o arquivo ZIP não pôde ser criado.",
+    "variation_processing_failed": "Não foi possível concluir esta variação.",
 }
 
 # real technical name -> generic label shown to regular users.
@@ -101,6 +108,11 @@ GENERIC_FALLBACK = "Modelo"
 
 # Longest-first so multi-word names are replaced before their sub-tokens.
 _SORTED_KEYS = sorted(LABELS.keys(), key=len, reverse=True)
+_SENSITIVE_RESULT_KEYS = {
+    "seed", "command_summary", "admin_diagnostics", "path", "output_path",
+    "output_video", "object_key", "relative_path", "checksum", "_artifact_records",
+    "artifacts",
+}
 
 
 def label_for(name: str) -> str:
@@ -137,6 +149,43 @@ def sanitize_value(value: Any) -> Any:
     return value
 
 
+def _safe_variation_entry(entry: dict) -> dict:
+    safe = {}
+    for key in ("index", "artifact_id", "label", "state", "filename"):
+        if key in entry:
+            safe[key] = sanitize_value(entry[key])
+    validation = entry.get("validation")
+    if isinstance(validation, dict) and "status" in validation:
+        safe["validation"] = {"status": validation["status"]}
+    if entry.get("error"):
+        safe["error"] = PUBLIC_ERROR_MESSAGES.get(
+            str(entry["error"]), "Não foi possível concluir esta variação."
+        )
+    return safe
+
+
+def _sanitize_result_structure(value: Any) -> Any:
+    if isinstance(value, dict):
+        result = {}
+        for key, child in value.items():
+            if key in _SENSITIVE_RESULT_KEYS:
+                continue
+            if key == "variations" and isinstance(child, list):
+                result[key] = [
+                    _safe_variation_entry(item)
+                    for item in child
+                    if isinstance(item, dict)
+                ]
+            else:
+                result[key] = _sanitize_result_structure(child)
+        return result
+    if isinstance(value, list):
+        return [_sanitize_result_structure(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_sanitize_result_structure(item) for item in value)
+    return value
+
+
 def sanitize_for_user(value: Any, user: User | None) -> Any:
     """Return ``value`` unchanged for admins; masked for everyone else.
 
@@ -144,7 +193,7 @@ def sanitize_for_user(value: Any, user: User | None) -> Any:
     """
     if user is not None and user.is_admin:
         return value
-    return sanitize_value(value)
+    return sanitize_value(_sanitize_result_structure(value))
 
 
 def progress_for_user(

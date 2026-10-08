@@ -2,6 +2,45 @@ import numpy as np
 import pytest
 
 
+@pytest.mark.parametrize("builder", ["raw", "master"])
+def test_gpu_delivery_uses_nvenc_quality_options_and_preserves_audio(monkeypatch, builder):
+    from backend.core import ffmpeg_encoder
+    from backend.pipeline import hv2_delivery
+
+    monkeypatch.setenv("HIDEVIDEO_GPU_ACCELERATION", "1")
+    monkeypatch.setattr(ffmpeg_encoder, "_probe_default", lambda: "h264_nvenc")
+    if builder == "master":
+        command = hv2_delivery.build_hv2_delivery_from_master_command(
+            ffmpeg_path="ffmpeg", master_path="master.mkv", output_path="delivery.mp4",
+        )
+    else:
+        command = hv2_delivery.build_hv2_ffmpeg_command(
+            ffmpeg_path="ffmpeg", width=16, height=8, fps=25.0,
+            audio_source="original.mp4", audio_was_perturbed=False,
+            output_path="delivery.mp4", sar="1:1",
+        )
+    assert command[command.index("-c:v") + 1] == "h264_nvenc"
+    assert command[command.index("-preset") + 1] == "p4"
+    assert command[command.index("-cq") + 1] == "18"
+    assert "-crf" not in command
+    assert command[command.index("-c:a") + 1] == "copy"
+    assert "+faststart" in command
+
+
+def test_cpu_delivery_does_not_probe_nvenc(monkeypatch):
+    from backend.core import ffmpeg_encoder
+    from backend.pipeline import hv2_delivery
+
+    monkeypatch.setenv("HIDEVIDEO_GPU_ACCELERATION", "0")
+    monkeypatch.setattr(ffmpeg_encoder, "_probe_default", lambda: pytest.fail("CPU probe"))
+    command = hv2_delivery.build_hv2_delivery_from_master_command(
+        ffmpeg_path="ffmpeg", master_path="master.mkv", output_path="delivery.mp4",
+    )
+    assert command[command.index("-c:v") + 1] == "libx264"
+    assert command[command.index("-preset") + 1] == "veryfast"
+    assert command[command.index("-crf") + 1] == "18"
+
+
 def test_hv2_lossless_command_uses_ffv1_rgb_and_copies_audio():
     from backend.pipeline.hv2_delivery import build_hv2_lossless_ffmpeg_command
 

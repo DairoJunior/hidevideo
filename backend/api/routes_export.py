@@ -20,7 +20,12 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-def build_export_filename(original_name: str, hide_mode: str, resolution: Optional[str] = None) -> str:
+def build_export_filename(
+    original_name: str,
+    hide_mode: str,
+    resolution: Optional[str] = None,
+    variation_index: Optional[int] = None,
+) -> str:
     """Build a stable download name that identifies the processing module."""
     match = re.fullmatch(r"hide_(video|image)_(\d+)", str(hide_mode or ""))
     module_slug = (
@@ -28,9 +33,10 @@ def build_export_filename(original_name: str, hide_mode: str, resolution: Option
         if match
         else str(hide_mode or "media-tools").replace("_", "-")
     )
+    variation = f"-var{variation_index:02d}" if variation_index is not None else ""
     suffix = f"-{resolution}" if resolution else ""
     extension = ".png" if match and match.group(1) == "image" else ".mp4"
-    return f"approved_{original_name}-{module_slug}{suffix}{extension}"
+    return f"approved_{original_name}-{module_slug}{variation}{suffix}{extension}"
 
 
 def _cleanup_after_download(job_id: str, video_id: str):
@@ -211,4 +217,70 @@ async def stream_original_video(
     return FileResponse(
         path=str(file_path),
         media_type=media_type,
+    )
+
+
+def _completed_variation(job, artifact_id: str):
+    variations = (job.results or {}).get("variations", [])
+    return next((
+        item for item in variations
+        if item.get("artifact_id") == artifact_id and item.get("state") == "completed"
+    ), None)
+
+
+def _resolve_secondary_artifact(job, artifact_id: str) -> tuple:
+    artifact = job_manager.get_artifact(job.job_id, artifact_id)
+    if artifact is None or artifact.state != "available":
+        raise HTTPException(status_code=404, detail="Artifact not found")
+    if not artifact.relative_path:
+        raise HTTPException(status_code=404, detail="Artifact not available locally")
+    root = job.job_dir.resolve()
+    path = (root / artifact.relative_path).resolve()
+    if path != root and root not in path.parents:
+        raise HTTPException(status_code=404, detail="Artifact not found")
+    if not path.is_file() and artifact.object_key:
+        try:
+            from backend.storage.object_store import ObjectStore
+            path.parent.mkdir(parents=True, exist_ok=True)
+            ObjectStore.from_environment().download_file(artifact.object_key, path)
+        except Exception as exc:
+            logger.warning("Unable to restore private secondary artifact %s: %s", artifact_id, exc)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Artifact file not found")
+    return artifact, path
+
+
+@router.get("/api/export/{job_id}/variations/{artifact_id}")
+async def export_variation(
+    job_id: str,
+    artifact_id: str,
+    user: User = Depends(get_current_user),
+):
+    job, _base_path = _get_completed_job(job_id, user)
+    if not re.fullmatch(r"var0[1-5]", artifact_id):
+        raise HTTPException(status_code=404, detail="Variation not found")
+    manifest_item = _completed_variation(job, artifact_id)
+    if manifest_item is None:
+        raise HTTPException(status_code=404, detail="Variation not found")
+    artifact, path = _resolve_secondary_artifact(job, artifact_id)
+    return FileResponse(
+        path=str(path),
+        media_type="video/mp4",
+        filename=manifest_item.get("filename") or artifact.filename,
+    )
+
+
+@router.get("/api/export/{job_id}/variations.zip")
+async def export_variations_zip(
+    job_id: str,
+    user: User = Depends(get_current_user),
+):
+    job, _base_path = _get_completed_job(job_id, user)
+    if (job.results or {}).get("variation_summary", {}).get("bundle_state") != "completed":
+        raise HTTPException(status_code=404, detail="Variation bundle not found")
+    artifact, path = _resolve_secondary_artifact(job, "bundle")
+    return FileResponse(
+        path=str(path),
+        media_type="application/zip",
+        filename=artifact.filename,
     )

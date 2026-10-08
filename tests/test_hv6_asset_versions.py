@@ -17,6 +17,7 @@ class HV6AssetVersionTests(unittest.TestCase):
             "js/execution-routing.js",
             "js/hv6.js",
             "js/hv7.js",
+            "js/hv2-variations.js",
             "js/media-result-report.js",
             "js/media-tools.js",
             "js/metadata-controls.js",

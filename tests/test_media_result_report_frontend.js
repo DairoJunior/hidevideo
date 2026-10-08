@@ -79,3 +79,34 @@ test('HV2 report describes measured delivery instead of claiming unverified succ
   assert.match(adminHtml, /LSB retention=63\.0%/);
   assert.match(adminHtml, /PSNR=46\.2 dB/);
 });
+
+test('HV2 report appends completed variation and bundle downloads from artifact ids', () => {
+  const html = MediaResultReport.render({
+    hide_mode: 'hide_video_2',
+    delivery_validation: { duration_sec: 8.4, effect_status: 'retained' },
+    variations: [
+      { artifact_id: 'var01', label: 'Gelo', state: 'completed', filename: 'approved_78-hv2-var01.mp4' },
+      { artifact_id: 'var02', label: 'Capa Estática', state: 'failed', error: 'Não foi possível gerar esta variação.' },
+    ],
+    variation_summary: { state: 'partial_success', bundle_state: 'completed', completed: 1, failed: 1 },
+  }, 'user', { jobId: 'job 78' });
+
+  assert.match(html, /approved_78-hv2-var01\.mp4/);
+  assert.match(html, /\/api\/export\/job%2078\/variations\/var01/);
+  assert.match(html, /\/api\/export\/job%2078\/variations\.zip/);
+  assert.match(html, /Não foi possível gerar esta variação\./);
+  assert.doesNotMatch(html, /variations\/var02/);
+});
+
+test('HV2 variation links are built from encoded ids, never from filenames', () => {
+  const html = MediaResultReport.render({
+    hide_mode: 'hide_video_2',
+    delivery_validation: { effect_status: 'retained' },
+    variations: [{ artifact_id: 'var01', label: '<Gelo>', state: 'completed', filename: 'unsafe/name.mp4' }],
+    variation_summary: { bundle_state: 'completed' },
+  }, 'user', { jobId: 'job/1' });
+
+  assert.match(html, /job%2F1\/variations\/var01/);
+  assert.doesNotMatch(html, /href="[^"]*unsafe/);
+  assert.match(html, /&lt;Gelo&gt;/);
+});

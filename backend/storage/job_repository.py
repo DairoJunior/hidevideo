@@ -3,12 +3,13 @@
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import PurePosixPath
 
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from backend.core.job_manager import Job, JobProgress, JobStatus
-from backend.persistence.models import job_events, job_results, jobs
+from backend.core.job_manager import Job, JobArtifact, JobProgress, JobStatus
+from backend.persistence.models import job_artifacts, job_events, job_results, jobs
 from backend.workers.lease import (
     claim_candidate_query,
     complete_owned_statement,
@@ -72,6 +73,96 @@ class PostgresJobRepository:
         ).outerjoin(
             job_results, job_results.c.job_id == jobs.c.id
         )
+
+    @staticmethod
+    def _normalize_relative_path(value):
+        if value is None:
+            return None
+        raw = str(value)
+        if not raw or "\\" in raw:
+            raise ValueError("artifact relative_path must be normalized")
+        path = PurePosixPath(raw)
+        if path.is_absolute() or ".." in path.parts or path.as_posix() != raw:
+            raise ValueError("artifact relative_path must stay below the job workspace")
+        return raw
+
+    def _artifact_values(self, job_id, artifact, now):
+        state = artifact.get("state", "available")
+        if state not in {"available", "expired", "deleted", "missing"}:
+            raise ValueError("invalid artifact state")
+        byte_size = int(artifact.get("byte_size", 0))
+        if byte_size < 0:
+            raise ValueError("artifact byte_size must be non-negative")
+        return {
+            "job_id": uuid.UUID(job_id),
+            "artifact_id": str(artifact["artifact_id"]),
+            "kind": str(artifact["kind"]),
+            "filename": str(artifact["filename"]),
+            "relative_path": self._normalize_relative_path(artifact.get("relative_path")),
+            "object_key": artifact.get("object_key"),
+            "storage_backend": artifact.get("storage_backend") or get_object_storage_backend(),
+            "byte_size": byte_size,
+            "checksum": artifact.get("checksum"),
+            "state": state,
+            "created_at": artifact.get("created_at") or now,
+            "expires_at": artifact.get("expires_at") or now + self.retention,
+        }
+
+    @staticmethod
+    def _artifact_upsert(values):
+        mutable = {
+            key: values[key]
+            for key in (
+                "kind", "filename", "relative_path", "object_key", "storage_backend",
+                "byte_size", "checksum", "state", "expires_at",
+            )
+        }
+        return pg_insert(job_artifacts).values(**values).on_conflict_do_update(
+            index_elements=[job_artifacts.c.job_id, job_artifacts.c.artifact_id],
+            set_=mutable,
+        )
+
+    @staticmethod
+    def _load_artifact(row):
+        if not row:
+            return None
+        return JobArtifact(
+            job_id=str(row["job_id"]),
+            artifact_id=row["artifact_id"],
+            kind=row["kind"],
+            filename=row["filename"],
+            relative_path=row.get("relative_path"),
+            object_key=row.get("object_key"),
+            storage_backend=row.get("storage_backend"),
+            byte_size=int(row.get("byte_size") or 0),
+            checksum=row.get("checksum"),
+            state=row["state"],
+            created_at=_timestamp(row.get("created_at")),
+            expires_at=_timestamp(row.get("expires_at")),
+        )
+
+    def upsert_artifacts(self, job_id, artifacts):
+        now = datetime.now(timezone.utc)
+        values = [self._artifact_values(job_id, artifact, now) for artifact in artifacts]
+        with self.database.get_session() as session:
+            for item in values:
+                session.execute(self._artifact_upsert(item))
+        return len(values)
+
+    def get_artifact(self, job_id, artifact_id):
+        with self.database.get_session() as session:
+            row = session.execute(select(job_artifacts).where(
+                job_artifacts.c.job_id == uuid.UUID(job_id),
+                job_artifacts.c.artifact_id == artifact_id,
+            )).mappings().first()
+            return self._load_artifact(row)
+
+    def list_artifacts(self, job_id):
+        with self.database.get_session() as session:
+            rows = session.execute(select(job_artifacts).where(
+                job_artifacts.c.job_id == uuid.UUID(job_id)
+            ).order_by(job_artifacts.c.created_at, job_artifacts.c.artifact_id)).mappings().all()
+            return [self._load_artifact(row) for row in rows]
 
     def create(self, job):
         now = datetime.now(timezone.utc)
@@ -262,7 +353,7 @@ class PostgresJobRepository:
 
     def complete_owned(
         self, job_id: str, worker_id: str, *, result_key=None,
-        byte_size=None, checksum=None, payload=None,
+        byte_size=None, checksum=None, payload=None, artifacts=None,
     ) -> bool:
         now = datetime.now(timezone.utc)
         with self.database.get_session() as session:
@@ -287,6 +378,9 @@ class PostgresJobRepository:
                         "expires_at": now + self.retention,
                     },
                 ))
+            for artifact in artifacts or []:
+                values = self._artifact_values(job_id, artifact, now)
+                session.execute(self._artifact_upsert(values))
             return True
 
     def block_owned(self, job_id: str, worker_id: str, reason_code: str) -> bool:
@@ -359,4 +453,7 @@ class PostgresJobRepository:
             session.execute(update(job_results).where(
                 job_results.c.job_id == uuid.UUID(job_id)
             ).values(artifact_state="expired"))
+            session.execute(update(job_artifacts).where(
+                job_artifacts.c.job_id == uuid.UUID(job_id)
+            ).values(state="expired"))
             return result.rowcount == 1

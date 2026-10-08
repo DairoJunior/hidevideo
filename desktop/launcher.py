@@ -17,7 +17,9 @@ def authenticate_desktop(
     client_factory=DesktopAuthClient,
     store_factory=create_credential_store,
 ):
-    web_url = os.environ.get("HIDEVIDEO_WEB_URL", "https://hidevideo.pro").rstrip("/")
+    web_url = os.environ.get(
+        "HIDEVIDEO_WEB_URL", "https://app.hidevideo.win"
+    ).rstrip("/")
     store = store_factory(data_dir=paths.data_root)
     client = client_factory(web_url, credential_store=store)
     try:

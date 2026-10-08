@@ -116,6 +116,9 @@ const APP_STATE = {
         lsb_mode: 'cloak',
         lsb_intensity: 0.8,
         lsb_affect_bits: 1,
+        hv2_variation_mode: 'none',
+        hv2_variation_template_ids: [],
+        hv2_variation_count: 0,
         // Metadata
         metadata_clean: true,
         metadata_mode: 'strip',
@@ -138,15 +141,23 @@ const APP_STATE = {
         hv5_audio_perturb: false,
         hv5_audio_mode: 'combined',
         hv5_audio_intensity: 0.5,
-        hv7_audio_profile: 'balanced',
-        hv7_audio_modes: 'noise,jitter,psycho',
-        hv7_audio_intensity: 0.35,
-        hv7_seed: 7,
-        hv7_ab_enabled: false,
-        hv7_ab_layout: 'dual_track',
-        hv7_metadata_mode: 'preserve',
+        hv7_audio_upload_id: '',
+        hv7_lfe_gain_mode: 'attenuated',
     },
 };
+
+let hv2VariationState = HV2Variations.defaultState();
+let hv7State = HV7.createState();
+let hv7UploadController = null;
+let hv7Processing = false;
+
+function freezeProcessingConfig(config) {
+    const copy = { ...config };
+    Object.keys(copy).forEach(key => {
+        if (Array.isArray(copy[key])) copy[key] = Object.freeze([...copy[key]]);
+    });
+    return Object.freeze(copy);
+}
 
 // === Quality Presets (mirrors backend/config.py) ===
 const QUALITY_PRESETS = {
@@ -162,21 +173,12 @@ function estimateProcessingTime() {
     const info = APP_STATE.videoInfo;
     if (!info) return null;
 
-    if (APP_STATE.hideMode === 'hide_video_7') {
-        return HV7.estimateHV7Time({
-            durationSec: info.duration_sec || info.duration || 1,
-            profile: APP_STATE.config.hv7_audio_profile || 'balanced',
-            modes: APP_STATE.config.hv7_audio_modes,
-            abEnabled: APP_STATE.config.hv7_ab_enabled,
-            metadataMode: APP_STATE.config.hv7_metadata_mode,
-        });
-    }
     if (!info.total_frames) return null;
 
     const cfg = APP_STATE.config;
     const totalFrames = info.total_frames;
     const preset = QUALITY_PRESETS[cfg.quality] || QUALITY_PRESETS.vps_cpu;
-    const isHV2 = APP_STATE.hideMode === 'hide_video_2';
+    const isHV2 = APP_STATE.hideMode === 'hide_video_2' || APP_STATE.hideMode === 'hide_video_7';
     const isHV3 = APP_STATE.hideMode === 'hide_video_3';
     const isHV5 = APP_STATE.hideMode === 'hide_video_5';
     const isHV6 = APP_STATE.hideMode === 'hide_video_6';
@@ -353,14 +355,20 @@ function estimateProcessingTime() {
     }
 
     // Batch multiplier
-    const perVideoCost = perturbTime + audioTime + reconstructTime + metadataTime + overheadTime;
+    const variationCount = isHV2
+        ? (cfg.hv2_variation_mode === 'manual'
+            ? (cfg.hv2_variation_template_ids || []).length
+            : cfg.hv2_variation_mode === 'automatic' ? Number(cfg.hv2_variation_count || 0) : 0)
+        : 0;
+    const variationTime = variationCount * durationSec * 2.2;
+    const perVideoCost = perturbTime + audioTime + reconstructTime + metadataTime + overheadTime + variationTime;
     const totalSec = perVideoCost * batchCount;
 
     // Range: min = 0.8x (optimistic), max = 1.5x (pessimistic CPU/load)
     const minSec = Math.max(5, Math.round(totalSec * 0.8));
     const maxSec = Math.max(10, Math.round(totalSec * 1.5));
 
-    return { minSec, maxSec, perturbTime, audioTime, reconstructTime, overheadTime, batchCount };
+    return { minSec, maxSec, perturbTime, audioTime, reconstructTime, overheadTime, variationTime, variationCount, batchCount };
 }
 
 function formatTimeRange(minSec, maxSec) {
@@ -382,6 +390,7 @@ function formatTimeRange(minSec, maxSec) {
 }
 
 function updateTimeEstimate() {
+    updateHV7ReviewSummary();
     const est = APP_STATE.hideMode === 'media_tools'
         ? MediaTools.estimateSeconds({
             mediaKind: APP_STATE.uploadMediaKind || 'video',
@@ -435,6 +444,7 @@ function updateTimeEstimate() {
     if (est.transformSec > 0) parts.push(`Transformações de áudio (${est.transformCount}): ~${Math.round(est.transformSec)}s`);
     if (est.muxSec > 0) parts.push(`Codificação/mux (empacotamento do arquivo): ~${Math.round(est.muxSec)}s`);
     if (est.metadataSec > 0) parts.push(`Metadados (reescrita das informações): ~${Math.round(est.metadataSec)}s`);
+    if (est.variationTime > 0) parts.push(`Estimativa para ${est.variationCount} variação(ões) por vídeo: ~${Math.round(est.variationTime)}s`);
     if (est.batchCount > 1) parts.push(`x${est.batchCount} videos`);
     const breakdownHTML = parts.map(p => `<span>${p}</span>`).join('');
 
@@ -468,7 +478,7 @@ function updateTimeEstimate() {
     if (panelHV7) {
         panelHV7.classList.toggle('hidden', mode !== 'hide_video_7');
         if (valueHV7) valueHV7.textContent = timeStr;
-        if (breakdownHV7) breakdownHV7.innerHTML = `<span>Transformação em CPU: ~${est.transformSec || 0}s</span><span>Montagem e validação: ~${est.muxSec || 0}s</span>`;
+        if (breakdownHV7) breakdownHV7.textContent = `Proteção HV2, ${est.variationCount || 0} variação(ões) por vídeo e finalização AAC 5.1. Faixa aproximada.`;
     }
     if (panelMediaTools) {
         panelMediaTools.classList.toggle('hidden', mode !== 'media_tools');
@@ -912,7 +922,10 @@ function applyLabPreset(presetId) {
     }
 }
 
-window.refreshLabPresetPresentation = () => applyLabPreset(currentLabPreset);
+window.refreshLabPresetPresentation = () => {
+    applyLabPreset(currentLabPreset);
+    renderHV7AudioState();
+};
 
 function initPlatformSelector() {
     document.querySelectorAll('.platform-card').forEach(card => {
@@ -1146,40 +1159,94 @@ function initHV6Controls() {
 }
 
 function initHV7Controls() {
-    const sync = () => {
-        const profile = document.getElementById('hv7-audio-profile')?.value || 'balanced';
-        const fields = HV7.buildHV7Fields({
-            profile,
-            intensity: document.getElementById('hv7-audio-intensity')?.value,
-            modes: profile === 'custom' ? document.getElementById('hv7-audio-modes')?.value : '',
-            seed: document.getElementById('hv7-seed')?.value,
-            abEnabled: document.getElementById('hv7-ab-enabled')?.checked,
-            abLayout: document.getElementById('hv7-ab-layout')?.value,
-            metadataMode: document.getElementById('hv7-metadata-mode')?.value,
-        });
-        Object.assign(APP_STATE.config, fields);
-        const profileCopy = AudioProfiles.PROFILES[profile] || AudioProfiles.PROFILES.balanced;
-        const description = document.getElementById('hv7-profile-description');
-        if (description) description.textContent = window.CURRENT_USER?.role === 'admin'
-            ? `${profileCopy.userDescription} (${profileCopy.adminDetail})`
-            : profileCopy.userDescription;
-        const intensity = document.getElementById('hv7-audio-intensity');
-        const intensityValue = document.getElementById('hv7-audio-intensity-value');
-        if (intensity && intensityValue) intensityValue.textContent = `${intensity.value}%`;
-        document.getElementById('hv7-ab-layouts')?.classList.toggle('hidden', !fields.hv7_ab_enabled);
-        updateTimeEstimate();
-    };
-    ['hv7-audio-profile', 'hv7-audio-intensity', 'hv7-audio-modes', 'hv7-seed', 'hv7-ab-enabled', 'hv7-ab-layout', 'hv7-metadata-mode'].forEach(id => {
-        const control = document.getElementById(id);
-        control?.addEventListener(control.type === 'range' ? 'input' : 'change', sync);
+    const input = document.getElementById('hv7-audio-input');
+    const dropzone = document.getElementById('hv7-audio-dropzone');
+    hv7UploadController = HV7.createUploadController({
+        uploadFile: file => uploadFileResumable(file),
+        onChange: state => { hv7State = state; renderHV7AudioState(); },
     });
-    sync();
+    const selectFile = async file => {
+        if (!file) return;
+        try {
+            await hv7UploadController.selectFile(file);
+        } catch (error) {
+            renderHV7AudioState(error.message || 'Não foi possível enviar o MP3.');
+        } finally {
+            if (input) input.value = '';
+        }
+    };
+    input?.addEventListener('change', () => selectFile(input.files?.[0]));
+    ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(type => {
+        dropzone?.addEventListener(type, event => {
+            event.preventDefault();
+            event.stopPropagation();
+            dropzone.classList.toggle('dragover', type === 'dragenter' || type === 'dragover');
+            if (type === 'drop') {
+                const files = event.dataTransfer?.files;
+                if (files?.length !== 1) {
+                    renderHV7AudioState('Selecione apenas um MP3 para todo o lote.');
+                    return;
+                }
+                return selectFile(files[0]);
+            }
+        });
+    });
+    document.getElementById('hv7-audio-replace')?.addEventListener('click', () => input?.click());
+    document.getElementById('hv7-audio-remove')?.addEventListener('click', () => {
+        // Detach this selection; active jobs retain their owned input until
+        // normal retention cleanup, including immutable batch snapshots.
+        hv7UploadController.remove();
+        if (input) input.value = '';
+    });
+    const gain = document.getElementById('hv7-lfe-gain-mode');
+    gain?.addEventListener('change', () => hv7UploadController.setGain(
+        window.CURRENT_USER?.role === 'admin' ? gain.value : 'attenuated',
+    ));
+    renderHV7AudioState();
+}
+
+function renderHV7AudioState(errorMessage = '') {
+    const upload = hv7State.upload;
+    const ready = HV7.validate(hv7State) === null;
+    const isAdmin = window.CURRENT_USER?.role === 'admin';
+    const gain = document.getElementById('hv7-lfe-gain-mode');
+    document.getElementById('hv7-gain-control')?.classList.toggle('hidden', !isAdmin);
+    if (gain) gain.value = isAdmin ? hv7State.gainMode : 'attenuated';
+    document.getElementById('hv7-audio-status')?.classList.toggle('hidden', !upload);
+    const state = document.getElementById('hv7-audio-state');
+    if (state) state.textContent = ready ? 'MP3 pronto para o lote'
+        : upload?.status === 'uploading' ? 'Enviando MP3…' : 'Upload não concluído';
+    const filename = document.getElementById('hv7-audio-filename');
+    if (filename) filename.textContent = upload?.filename || '';
+    const error = document.getElementById('hv7-audio-error');
+    if (error) {
+        error.textContent = errorMessage;
+        error.classList.toggle('hidden', !errorMessage);
+    }
+    const button = document.getElementById('btn-process-hv7');
+    if (button) button.disabled = hv7Processing || !ready;
+    Object.assign(APP_STATE.config, HV7.buildHV7Fields(hv7State, {}, isAdmin));
+    updateHV7ReviewSummary();
+    updateTimeEstimate();
+}
+
+function updateHV7ReviewSummary() {
+    const summary = document.getElementById('hv7-review-summary');
+    if (!summary) return;
+    summary.classList.toggle('hidden', APP_STATE.hideMode !== 'hide_video_7');
+    const count = APP_STATE.config.hide_editor_enabled
+        ? (hv2VariationState.mode === 'manual' ? hv2VariationState.templateIds.length
+            : hv2VariationState.mode === 'automatic' ? hv2VariationState.automaticCount : 0) : 0;
+    const videos = typeof BATCH_STATE !== 'undefined' && BATCH_STATE.isBatch
+        ? BATCH_STATE.files.filter(file => file.status === 'uploaded').length : 1;
+    const gain = window.CURRENT_USER?.role === 'admin' && hv7State.gainMode === 'original' ? '0 dB' : '-18 dB';
+    summary.textContent = `${videos} vídeo(s), ${count} variação(ões) por vídeo. MP3: ${hv7State.upload?.filename || 'selecione um arquivo'}. Proteção HV2 e editor selecionados; AAC 5.1, MP3 no LFE (${gain}).`;
 }
 
 function mountVisualNoisePanel(mode) {
     const panel = document.getElementById('visual-noise-section');
     if (!panel) return;
-    if (mode === 'hide_video_5' || mode === 'hide_video_6' || mode === 'hide_video_7') {
+    if (mode === 'hide_video_5' || mode === 'hide_video_6') {
         panel.classList.add('hidden');
         return;
     }
@@ -1189,7 +1256,7 @@ function mountVisualNoisePanel(mode) {
         panel.classList.remove('hidden');
         return;
     }
-    const match = /^hide_(video|image)_([1-6])$/.exec(mode || '');
+    const match = /^hide_(video|image)_([1-7])$/.exec(mode || '');
     if (!match) {
         panel.classList.add('hidden');
         return;
@@ -1211,6 +1278,76 @@ function mountMetadataPanel(mode) {
     else target.insertAdjacentElement('afterend', panel);
 }
 
+function showHV2VariationError(message = '') {
+    const error = document.getElementById('hv2-variation-error');
+    if (!error) return;
+    error.textContent = message;
+    error.classList.toggle('hidden', !message);
+}
+
+function renderHV2VariationControls() {
+    const mode = hv2VariationState.mode;
+    document.querySelectorAll('[data-hv2-variation-mode]').forEach(button => {
+        const active = button.dataset.hv2VariationMode === mode;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', String(active));
+    });
+
+    const panel = document.getElementById('hv2-variation-manual');
+    const automaticPanel = document.getElementById('hv2-variation-automatic');
+    if (panel) panel.classList.toggle('hidden', mode !== 'manual');
+    if (automaticPanel) automaticPanel.classList.toggle('hidden', mode !== 'automatic');
+
+    document.querySelectorAll('[data-hv2-variation-template]').forEach(input => {
+        input.checked = hv2VariationState.templateIds.includes(input.value);
+    });
+    const selectedCount = document.getElementById('hv2-variation-selected-count');
+    if (selectedCount) selectedCount.textContent = `${hv2VariationState.templateIds.length} de 5 selecionadas`;
+    const automaticCount = document.getElementById('hv2-variation-count');
+    if (automaticCount) automaticCount.value = String(hv2VariationState.automaticCount);
+
+    if (!HV2Variations.validate(hv2VariationState)) {
+        Object.assign(APP_STATE.config, HV2Variations.buildFields(hv2VariationState));
+    } else {
+        APP_STATE.config.hv2_variation_mode = mode;
+        APP_STATE.config.hv2_variation_template_ids = [...hv2VariationState.templateIds];
+        APP_STATE.config.hv2_variation_count = mode === 'automatic' ? hv2VariationState.automaticCount : 0;
+    }
+    updateTimeEstimate();
+}
+
+function initHV2VariationControls() {
+    document.querySelectorAll('[data-hv2-variation-mode]').forEach(button => {
+        button.addEventListener('click', () => {
+            hv2VariationState = HV2Variations.selectMode(hv2VariationState, button.dataset.hv2VariationMode);
+            showHV2VariationError();
+            renderHV2VariationControls();
+        });
+    });
+    document.querySelectorAll('[data-hv2-variation-template]').forEach(input => {
+        input.addEventListener('change', () => {
+            try {
+                hv2VariationState = HV2Variations.toggleTemplate(hv2VariationState, input.value);
+                showHV2VariationError();
+            } catch (error) {
+                showHV2VariationError(error.message);
+            }
+            renderHV2VariationControls();
+        });
+    });
+    const count = document.getElementById('hv2-variation-count');
+    count?.addEventListener('change', () => {
+        try {
+            hv2VariationState = HV2Variations.setAutomaticCount(hv2VariationState, count.value);
+            showHV2VariationError();
+        } catch (error) {
+            showHV2VariationError(error.message);
+        }
+        renderHV2VariationControls();
+    });
+    renderHV2VariationControls();
+}
+
 // === Initialize ===
 document.addEventListener('DOMContentLoaded', () => {
     initModeSelector();
@@ -1218,6 +1355,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initPlatformSelector();
     initToggleButtons();
     HV2Robustness.init(APP_STATE, updateConfigVisibility);
+    initHV2VariationControls();
     initSliders();
     initEnsembleControls();
     initRobustnessControls();
@@ -1253,7 +1391,7 @@ function initModeSelector() {
             mountVisualNoisePanel(mode);
             mountMetadataPanel(mode);
             document.getElementById('config-hv1')?.classList.toggle('hidden', mode !== 'hide_video_1');
-            document.getElementById('config-hv2')?.classList.toggle('hidden', mode !== 'hide_video_2');
+            document.getElementById('config-hv2')?.classList.toggle('hidden', mode !== 'hide_video_2' && mode !== 'hide_video_7');
             document.getElementById('config-hv3')?.classList.toggle('hidden', mode !== 'hide_video_3');
             document.getElementById('config-hv4')?.classList.toggle('hidden', mode !== 'hide_video_4');
             document.getElementById('config-hv5')?.classList.toggle('hidden', mode !== 'hide_video_5');
@@ -1267,7 +1405,7 @@ function initModeSelector() {
             // HV4 owns its own audio path; the shared perturbation panel is HV1-3.
             const isImage = mode === 'hide_image_1' || mode === 'hide_image_2';
             if (APP_STATE.videoId) {
-                if (mode === 'hide_video_4' || mode === 'hide_video_5' || mode === 'hide_video_6' || mode === 'hide_video_7' || mode === 'media_tools' || isImage) hideSection('audio-section');
+                if (mode === 'hide_video_4' || mode === 'hide_video_5' || mode === 'hide_video_6' || mode === 'media_tools' || isImage) hideSection('audio-section');
                 else showSection('audio-section');
                 if (MetadataControls.isMetadataAvailableForMode(mode)) {
                     showSection('metadata-section');
@@ -1984,7 +2122,7 @@ function _getProcessButtonLabel(hideMode) {
     if (hideMode === 'hide_video_4') return 'Executar experimento HV4';
     if (hideMode === 'hide_video_5') return 'Processar com Hide Video 5';
     if (hideMode === 'hide_video_6') return 'Aplicar proteção por cobertura';
-    if (hideMode === 'hide_video_7') return 'Processar áudio em CPU';
+    if (hideMode === 'hide_video_7') return 'Processar com Hide Video 7';
     if (hideMode === 'hide_image_1' || hideMode === 'hide_image_2') return 'Processar Imagem';
     if (hideMode === 'media_tools') return 'Aplicar metadados e ruído';
     return 'Processar Vídeo(s)';
@@ -1992,11 +2130,12 @@ function _getProcessButtonLabel(hideMode) {
 
 // Re-enable all process buttons with their correct labels (single source of truth).
 function resetProcessButtons() {
+    hv7Processing = false;
     ['hide_video_1', 'hide_video_2', 'hide_video_3', 'hide_video_4', 'hide_video_5', 'hide_video_6', 'hide_video_7',
      'hide_image_1', 'hide_image_2', 'media_tools'].forEach(mode => {
         const btn = _getProcessButton(mode);
         if (btn) {
-            btn.disabled = false;
+            btn.disabled = mode === 'hide_video_7' && HV7.validate(hv7State) !== null;
             btn.textContent = _getProcessButtonLabel(mode);
         }
     });
@@ -2039,7 +2178,7 @@ function clearProcessError() {
 
 function _syncModeConfig(hideMode) {
     if ((hideMode.startsWith('hide_video_') || hideMode.startsWith('hide_image_') || hideMode === 'media_tools')
-        && hideMode !== 'hide_video_5' && hideMode !== 'hide_video_6' && hideMode !== 'hide_video_7') {
+        && hideMode !== 'hide_video_5' && hideMode !== 'hide_video_6') {
         Object.assign(APP_STATE.config, VisualNoise.buildVisualNoiseFields({
             enabled: document.getElementById('visual-noise-toggle')?.checked,
             type: document.querySelector('input[name="visual-noise-type"]:checked')?.value,
@@ -2047,7 +2186,8 @@ function _syncModeConfig(hideMode) {
         }));
     }
     // For HV2, sync toggle states from DOM right before sending
-    if (hideMode === 'hide_video_2') {
+    if (hideMode === 'hide_video_2' || hideMode === 'hide_video_7') {
+        Object.assign(APP_STATE.config, HV2Variations.buildFields(hv2VariationState));
         const hv2Ocr = document.getElementById('hv2-ocr-attack-toggle');
         const hv2Face = document.getElementById('hv2-face-attack-toggle');
         if (hv2Ocr) APP_STATE.config.ocr_attack = hv2Ocr.checked;
@@ -2145,16 +2285,10 @@ function _syncModeConfig(hideMode) {
     }
 
     if (hideMode === 'hide_video_7') {
-        const profile = document.getElementById('hv7-audio-profile')?.value || 'balanced';
-        Object.assign(APP_STATE.config, HV7.buildHV7Fields({
-            profile,
-            intensity: document.getElementById('hv7-audio-intensity')?.value,
-            modes: profile === 'custom' ? document.getElementById('hv7-audio-modes')?.value : '',
-            seed: document.getElementById('hv7-seed')?.value,
-            abEnabled: document.getElementById('hv7-ab-enabled')?.checked,
-            abLayout: document.getElementById('hv7-ab-layout')?.value,
-            metadataMode: document.getElementById('hv7-metadata-mode')?.value,
-        }));
+        const isAdmin = window.CURRENT_USER?.role === 'admin';
+        hv7State = { ...hv7State, gainMode: isAdmin
+            ? document.getElementById('hv7-lfe-gain-mode')?.value || 'attenuated' : 'attenuated' };
+        Object.assign(APP_STATE.config, HV7.buildHV7Fields(hv7State, APP_STATE.config, isAdmin));
     }
 
     // Hide Image 1: adversarial perturbation on a single image (YOLO + CLIP).
@@ -2188,6 +2322,9 @@ function _syncModeConfig(hideMode) {
 }
 
 async function startProcessing(hideMode) {
+    // The form may re-render while the request or job is still in flight.
+    // Keep this guard independent of the button's transient DOM state.
+    if (hideMode === 'hide_video_7' && hv7Processing) return;
     try {
         console.log('[startProcessing] called with', hideMode, 'videoId:', APP_STATE.videoId, 'isBatch:', typeof BATCH_STATE !== 'undefined' ? BATCH_STATE.isBatch : 'BATCH_STATE undefined');
 
@@ -2199,7 +2336,17 @@ async function startProcessing(hideMode) {
         // Clear any error banner from a previous failed run
         clearProcessError();
 
-        // Sync mode-specific config to APP_STATE before processing
+        if (hideMode === 'hide_video_2' || hideMode === 'hide_video_7') {
+            const hv2VariationError = HV2Variations.validate(hv2VariationState);
+            if (hv2VariationError) {
+                showHV2VariationError(hv2VariationError);
+                document.getElementById('hv2-variation-error')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                return;
+            }
+            showHV2VariationError();
+        }
+
+        // Sync mode-specific config to APP_STATE before processing.
         _syncModeConfig(hideMode);
 
         if (hideMode === 'hide_video_4') {
@@ -2223,15 +2370,19 @@ async function startProcessing(hideMode) {
             if (hv6Error) { alert(hv6Error); return; }
         }
         if (hideMode === 'hide_video_7') {
-            const hv7Error = HV7.validateHV7Config(APP_STATE.config);
+            const hv7Error = HV7.validateHV7Config(hv7State);
             if (hv7Error) { alert(hv7Error); return; }
+            if (APP_STATE.uploadMediaKind && APP_STATE.uploadMediaKind !== 'video') {
+                alert('Envie um vídeo principal para usar o Hide Audio.');
+                return;
+            }
         }
         if (hideMode === 'media_tools') {
             const mediaToolsError = MediaTools.validate(APP_STATE.config);
             if (mediaToolsError) { alert(mediaToolsError); return; }
         }
 
-        const visualNoiseError = hideMode === 'hide_video_7' ? null : VisualNoise.validateVisualNoiseConfig(APP_STATE.config);
+        const visualNoiseError = VisualNoise.validateVisualNoiseConfig(APP_STATE.config);
         if (visualNoiseError) {
             alert(visualNoiseError);
             return;
@@ -2243,6 +2394,14 @@ async function startProcessing(hideMode) {
             return;
         }
 
+        // Read shared text before taking an immutable batch configuration.
+        const isImageMode = hideMode === 'hide_image_1' || hideMode === 'hide_image_2'
+            || (hideMode === 'media_tools' && APP_STATE.uploadMediaKind === 'image');
+        if (!isImageMode) {
+            const clipInput = document.getElementById('clip-target');
+            if (clipInput) APP_STATE.config.clip_target_text = clipInput.value.trim() || 'an empty room';
+        }
+
         // Check if batch mode
         if (typeof BATCH_STATE !== 'undefined' && BATCH_STATE.isBatch) {
             const uploaded = BATCH_STATE.files.filter(f => f.status === 'uploaded');
@@ -2251,14 +2410,13 @@ async function startProcessing(hideMode) {
                 alert('Nenhum vídeo pendente no lote. Faça upload novamente.');
                 return;
             }
-            await startBatchProcessing(hideMode);
+            const batchConfig = freezeProcessingConfig(APP_STATE.config);
+            await startBatchProcessing(hideMode, batchConfig);
             return;
         }
 
         // Get CLIP target text (video modes only; image modes read their own
         // #himg1-clip-target in _syncModeConfig, so don't overwrite it here).
-        const isImageMode = hideMode === 'hide_image_1' || hideMode === 'hide_image_2'
-            || (hideMode === 'media_tools' && APP_STATE.uploadMediaKind === 'image');
         if (!isImageMode) {
             const clipInput = document.getElementById('clip-target');
             if (clipInput) {
@@ -2268,6 +2426,7 @@ async function startProcessing(hideMode) {
 
         // Disable buttons
         const btn = _getProcessButton(hideMode);
+        if (hideMode === 'hide_video_7') hv7Processing = true;
 
         if (btn) {
             btn.disabled = true;
@@ -2345,13 +2504,9 @@ let batchCompletedCount = 0;
 let batchTotalCount = 0;
 const batchResults = [];
 
-async function startBatchProcessing(hideMode) {
+async function startBatchProcessing(hideMode, configSnapshot) {
     console.log('[startBatchProcessing] called with', hideMode);
-
-    const clipInput = document.getElementById('clip-target');
-    if (clipInput) {
-        APP_STATE.config.clip_target_text = clipInput.value.trim() || 'an empty room';
-    }
+    if (hideMode === 'hide_video_7') hv7Processing = true;
 
     const btn = _getProcessButton(hideMode);
     if (btn) {
@@ -2386,12 +2541,13 @@ async function startBatchProcessing(hideMode) {
             updateBatchCard(idx, { status: 'processing', percent: 0, stage: 'Iniciando...' });
 
             try {
-                const jobId = await processSingleVideo(entry.videoId, hideMode);
+                const jobId = await processSingleVideo(entry.videoId, hideMode, configSnapshot);
                 entry.jobId = jobId;
                 await watchJobProgress(jobId, idx);
+                const result = await fetchBatchResult(jobId);
                 entry.status = 'done';
-                updateBatchCard(idx, { status: 'completed', percent: 100, jobId });
-                batchResults.push({ name: entry.name, jobId, status: 'completed' });
+                updateBatchCard(idx, { status: 'completed', percent: 100, jobId, result });
+                batchResults.push({ name: entry.name, jobId, status: 'completed', result });
             } catch (err) {
                 entry.status = 'failed';
                 updateBatchCard(idx, { status: 'failed', error: err.message });
@@ -2418,8 +2574,9 @@ async function startBatchProcessing(hideMode) {
     }
 
     // Re-enable buttons
+    if (hideMode === 'hide_video_7') hv7Processing = false;
     if (btn) {
-        btn.disabled = false;
+        btn.disabled = hideMode === 'hide_video_7' && HV7.validate(hv7State) !== null;
         btn.textContent = _getProcessButtonLabel(hideMode);
     }
 
@@ -2427,35 +2584,35 @@ async function startBatchProcessing(hideMode) {
     displayBatchResults(batchResults);
 }
 
-async function processSingleVideo(videoId, hideMode) {
+async function processSingleVideo(videoId, hideMode, configSnapshot = APP_STATE.config) {
     let body = ProcessRequest.buildLegacyRequest(
         videoId,
         hideMode,
         ExecutionRouting.routing.requestedRoute,
-        APP_STATE.config,
+        configSnapshot,
     );
     if (hideMode === 'hide_video_4') {
         body = HV4.buildHV4Request(
             videoId,
             ExecutionRouting.routing.requestedRoute,
-            APP_STATE.config,
+            configSnapshot,
         );
     }
     if (hideMode === 'hide_video_5') {
         body = HV5.buildHV5Request(
             videoId,
             ExecutionRouting.routing.requestedRoute,
-            APP_STATE.config,
+            configSnapshot,
         );
     }
     if (hideMode === 'hide_video_6') {
-        body = HV6.buildHV6Request(videoId, ExecutionRouting.routing.requestedRoute, APP_STATE.config);
+        body = HV6.buildHV6Request(videoId, ExecutionRouting.routing.requestedRoute, configSnapshot);
     }
     if (hideMode === 'hide_video_7') {
-        body = HV7.buildHV7Request(videoId, ExecutionRouting.routing.requestedRoute, APP_STATE.config);
+        body = HV7.buildHV7Request(videoId, ExecutionRouting.routing.requestedRoute, configSnapshot);
     }
     if (hideMode === 'media_tools') {
-        body = MediaTools.buildRequest(videoId, ExecutionRouting.routing.requestedRoute, APP_STATE.config);
+        body = MediaTools.buildRequest(videoId, ExecutionRouting.routing.requestedRoute, configSnapshot);
     }
 
     const response = await fetch('/api/process', {
@@ -2469,6 +2626,18 @@ async function processSingleVideo(videoId, hideMode) {
         throw new Error(ExecutionRouting.apiErrorMessage(data, 'Erro ao processar'));
     }
     return data.job_id;
+}
+
+async function fetchBatchResult(jobId) {
+    try {
+        const response = await fetch(`/api/results/${encodeURIComponent(jobId)}`);
+        if (!response.ok) return null;
+        const data = await response.json();
+        return data.status === 'completed' && data.results ? data.results : null;
+    } catch (error) {
+        console.warn('Não foi possível carregar as variações do item concluído:', error);
+        return null;
+    }
 }
 
 // Watch progress for a specific job, updating its card
@@ -2557,11 +2726,33 @@ function renderBatchProgressGrid(files) {
             <div class="batch-card-stage" id="batch-card-stage-${i}"></div>
             <a class="batch-card-download hidden" id="batch-card-download-${i}"
                target="_blank" rel="noopener" onclick="markDownloaded(this)">Baixar</a>
+            <div class="batch-card-artifacts hidden" id="batch-card-artifacts-${i}"></div>
         </div>
     `).join('');
 }
 
-function updateBatchCard(index, { status, percent, stage, jobId, error }) {
+function escapeBatchHTML(value) {
+    return String(value == null ? '' : value)
+        .replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');
+}
+
+function renderBatchVariationActions(jobId, result) {
+    const variations = Array.isArray(result?.variations) ? result.variations : [];
+    const completed = variations.filter(item => item.state === 'completed' && item.artifact_id);
+    if (!completed.length) return '';
+    const encodedJob = encodeURIComponent(jobId);
+    const links = completed.map(item => {
+        const href = `/api/export/${encodedJob}/variations/${encodeURIComponent(item.artifact_id)}`;
+        return `<a href="${href}" target="_blank" rel="noopener">${escapeBatchHTML(item.filename || item.label || item.artifact_id)}</a>`;
+    });
+    if (result?.variation_summary?.bundle_state === 'completed') {
+        links.unshift(`<a class="batch-variation-zip" href="${`/api/export/${encodedJob}/variations.zip`}" target="_blank" rel="noopener">Baixar base + variações (ZIP)</a>`);
+    }
+    return links.join('');
+}
+
+function updateBatchCard(index, { status, percent, stage, jobId, error, result }) {
     const card = document.getElementById(`batch-card-${index}`);
     if (!card) return;
 
@@ -2574,10 +2765,15 @@ function updateBatchCard(index, { status, percent, stage, jobId, error }) {
     const percentEl = document.getElementById(`batch-card-percent-${index}`);
     const stageEl = document.getElementById(`batch-card-stage-${index}`);
     const downloadEl = document.getElementById(`batch-card-download-${index}`);
+    const artifactsEl = document.getElementById(`batch-card-artifacts-${index}`);
 
     if (downloadEl) {
         downloadEl.classList.add('hidden');
         downloadEl.removeAttribute('href');
+    }
+    if (artifactsEl) {
+        artifactsEl.classList.add('hidden');
+        artifactsEl.innerHTML = '';
     }
 
     if (status === 'processing') {
@@ -2593,6 +2789,10 @@ function updateBatchCard(index, { status, percent, stage, jobId, error }) {
         if (downloadEl && jobId) {
             downloadEl.href = `/api/export/${encodeURIComponent(jobId)}`;
             downloadEl.classList.remove('hidden');
+        }
+        if (artifactsEl && jobId && result) {
+            artifactsEl.innerHTML = renderBatchVariationActions(jobId, result);
+            artifactsEl.classList.toggle('hidden', !artifactsEl.innerHTML);
         }
     } else if (status === 'failed') {
         if (statusEl) statusEl.textContent = 'Falhou';
@@ -2648,7 +2848,7 @@ function displayBatchResults(results) {
             <div class="batch-result-item ${r.status === 'completed' ? 'batch-result-ok' : 'batch-result-err'}">
                 <span class="batch-result-name">${r.name}</span>
                 <span class="batch-result-status">${r.status === 'completed' ? '\u2713 Concluído' : '\u2717 ' + safeDisplayError(r.error, 'Falhou')}</span>
-                ${r.status === 'completed' ? `<a class="batch-result-download" href="/api/export/${r.jobId}" target="_blank" onclick="markDownloaded(this)">Baixar</a>` : ''}
+                ${r.status === 'completed' ? `<a class="batch-result-download" href="/api/export/${encodeURIComponent(r.jobId)}" target="_blank" onclick="markDownloaded(this)">Baixar base</a>${renderBatchVariationActions(r.jobId, r.result)}` : ''}
             </div>
         `).join('')}
     `;
@@ -2886,10 +3086,7 @@ function onUploadComplete(videoId, videoInfo) {
         const availability = HideVideoUploadValidation.moduleAvailabilityForMedia(mediaKind, cardMode);
         HideVideoUploadValidation.applyModuleAvailability(card, availability);
     });
-    if (mediaKind === 'audio') {
-        const hv7Card = document.getElementById('mode-hv7');
-        if (hv7Card && !hv7Card.classList.contains('hidden')) hv7Card.click();
-    } else {
+    if (mediaKind !== 'audio') {
         const activeCard = document.querySelector('.mode-card.active');
         if (!activeCard || activeCard.classList.contains('media-unavailable')) {
             document.querySelector('.mode-card:not(.media-unavailable)')?.click();
@@ -2899,7 +3096,7 @@ function onUploadComplete(videoId, videoInfo) {
     // Show the config for current mode
     const mode = APP_STATE.hideMode;
     document.getElementById('config-hv1')?.classList.toggle('hidden', mode !== 'hide_video_1');
-    document.getElementById('config-hv2')?.classList.toggle('hidden', mode !== 'hide_video_2');
+    document.getElementById('config-hv2')?.classList.toggle('hidden', mode !== 'hide_video_2' && mode !== 'hide_video_7');
     document.getElementById('config-hv3')?.classList.toggle('hidden', mode !== 'hide_video_3');
     document.getElementById('config-hv4')?.classList.toggle('hidden', mode !== 'hide_video_4');
     document.getElementById('config-hv5')?.classList.toggle('hidden', mode !== 'hide_video_5');
@@ -2915,7 +3112,7 @@ function onUploadComplete(videoId, videoInfo) {
 
     // HV4 has a dedicated audio path; other modes keep the existing shared panel.
     const isImage = mode === 'hide_image_1' || mode === 'hide_image_2';
-    if (mode === 'hide_video_4' || mode === 'hide_video_5' || mode === 'hide_video_6' || mode === 'hide_video_7' || mode === 'media_tools' || isImage) hideSection('audio-section');
+    if (mode === 'hide_video_4' || mode === 'hide_video_5' || mode === 'hide_video_6' || mode === 'media_tools' || isImage) hideSection('audio-section');
     else showSection('audio-section');
     if (MetadataControls.isMetadataAvailableForMode(mode)) {
         showSection('metadata-section');
@@ -2951,6 +3148,16 @@ function onProcessingComplete(jobId) {
     fetchAndDisplayResults(jobId);
 }
 
+function setHV7ResultPresentation(enabled) {
+    document.getElementById('hv7-compact-result')?.classList.toggle('hidden', !enabled);
+    ['results-mode-badge', 'media-result-report', 'processing-time-info', 'summary-container'].forEach(id => {
+        document.getElementById(id)?.classList.toggle('hidden', enabled);
+    });
+    ['.comparison-container', '.export-resolution-section', '.export-buttons'].forEach(selector => {
+        document.querySelector(`#results-section > ${selector}`)?.classList.toggle('hidden', enabled);
+    });
+}
+
 async function fetchAndDisplayResults(jobId) {
     try {
         const response = await fetch(`/api/results/${jobId}`);
@@ -2958,6 +3165,24 @@ async function fetchAndDisplayResults(jobId) {
 
         if (data.status === 'completed' && data.results) {
             showSection('results-section');
+            const isHV7Result = (data.results.hide_mode || APP_STATE.hideMode) === 'hide_video_7';
+            setHV7ResultPresentation(isHV7Result);
+            if (isHV7Result) {
+                APP_STATE.isImageResult = false;
+                const title = document.querySelector('#results-section > h2');
+                if (title) title.textContent = 'Vídeo pronto';
+                const compact = document.getElementById('hv7-compact-result');
+                if (compact) {
+                    compact.innerHTML = HV7.renderResult(jobId, data.results);
+                    if (window.CURRENT_USER?.role === 'admin') {
+                        const details = document.createElement('details');
+                        details.className = 'hv7-result-diagnostics';
+                        details.innerHTML = `<summary>Detalhes técnicos</summary>${MediaResultReport.render(data.results, 'admin', { jobId })}`;
+                        compact.appendChild(details);
+                    }
+                }
+                return;
+            }
 
             // Remember whether this result is a still image (PNG) so the
             // export button knows to skip resolution and label it correctly.
@@ -3003,7 +3228,11 @@ async function fetchAndDisplayResults(jobId) {
             }
 
             const evidence = document.getElementById('media-result-report');
-            if (evidence) evidence.innerHTML = MediaResultReport.render(data.results, window.CURRENT_USER?.role || 'user');
+            if (evidence) evidence.innerHTML = MediaResultReport.render(
+                data.results,
+                window.CURRENT_USER?.role || 'user',
+                { jobId },
+            );
 
             const resultMode = data.results.hide_mode || APP_STATE.hideMode;
             const isStandaloneTool = resultMode === 'media_tools';

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Hide Video &amp; Image</title>
-    <link rel="stylesheet" href="/css/styles.css?v=e22ef6d550c1">
+    <link rel="stylesheet" href="/css/styles.css?v=30c4f7e5a1f5">
 </head>
 <body>
     <header>
@@ -152,10 +152,10 @@
                 </div>
                 <div class="mode-card" data-mode="hide_video_7" id="mode-hv7">
                     <div class="mode-icon" aria-hidden="true">HV7</div>
-                    <h3><!--A-->Hide Video 7<!--/A--><!--U-->Laboratório de áudio<!--/U--> <span class="info-icon" data-tooltip="Processa somente o áudio em CPU. Em vídeos, a imagem é copiada sem ser decodificada.">i</span></h3>
-                    <!--A--><p class="mode-subtitle">CPU audio-only · A/B explícito</p><!--/A--><!--U--><p class="mode-subtitle">Somente áudio em CPU</p><!--/U-->
-                    <p class="mode-desc">Ajusta a camada sonora, preserva a imagem e permite gerar comparações A/B claramente identificadas para testes locais.</p>
-                    <div class="mode-tags"><span class="tag tag-pass">CPU</span><span class="tag">Áudio</span><span class="tag">Comparação A/B</span></div>
+                    <h3>Hide Video 7 — Hide Audio <span class="info-icon" data-tooltip="Combina proteção HV2 e um MP3 próprio no canal LFE/subwoofer de uma faixa AAC 5.1.">i</span></h3>
+                    <p class="mode-subtitle">Vídeo protegido + MP3 no LFE</p>
+                    <p class="mode-desc">Mantém a trilha do vídeo e adiciona uma camada de graves em 5.1, com as mesmas opções de proteção e edição do HV2.</p>
+                    <div class="mode-tags"><span class="tag">HV2</span><span class="tag">MP3</span><span class="tag">AAC 5.1</span></div>
                 </div>
                 <div class="mode-card" data-mode="hide_image_1" id="mode-himg1">
                     <div class="mode-icon">
@@ -206,6 +206,7 @@
                     </div>
                 </div>
             </div>
+            <!--ADMIN-ONLY:START-->
             <div id="execution-routing" class="execution-routing" aria-labelledby="execution-routing-title">
                 <div>
                     <p class="eyebrow">DESEMPENHO E PRIVACIDADE</p>
@@ -224,6 +225,7 @@
                 </div>
                 <p id="execution-route-explanation" class="execution-route-explanation" aria-live="polite">Analisando recursos e disponibilidade…</p>
             </div>
+            <!--ADMIN-ONLY:END-->
         </section>
 
         <!-- Config Section - Hide Video 1 -->
@@ -543,19 +545,19 @@
                     </article>
                     <article class="hv2-test-card" aria-labelledby="hv2-test-ecc-title">
                         <h4 id="hv2-test-ecc-title"><label><input type="radio" name="hv2-robustness" value="dct_qim_ecc"> DCT/QIM + ECC</label></h4>
-                        <p class="hv2-test-availability">Experimental · configuração do teste</p>
-                        <p class="hv2-test-metric"><strong>100%</strong> dos bits da assinatura recuperados</p>
-                        <p class="hv2-test-outcome">Assinatura íntegra · CRC válido</p>
-                        <p class="hv2-test-scenario">Medido após recompressão H.264 de controle local.</p>
+                        <p class="hv2-test-availability">Reforçado v2 · teste automatizado local</p>
+                        <p class="hv2-test-metric"><strong>2× CRF 35</strong> com assinatura recuperada</p>
+                        <p class="hv2-test-outcome">Identificador íntegro · CRC válido</p>
+                        <p class="hv2-test-scenario">Validado em vídeo dinâmico após duas recompressões H.264 severas.</p>
                         <details>
                             <summary class="hv2-test-more"><span class="hv2-test-show">Ver mais</span><span class="hv2-test-hide">Ver menos</span><span class="sr-only"> sobre DCT/QIM + ECC</span></summary>
-                            <p>Arquivo final: 49,51 MB; controle: 17,17 MB. Passo de quantização 64, cinco cópias espaciais por bit, Hamming(7,4), CRC32 e consolidação em 48 frames.</p>
-                            <p>O resultado foi obtido após ajustar os parâmetros neste mesmo vídeo e controle. Intensidade e repetição também mudaram: não é possível atribuir a melhora somente ao ECC.</p>
-                            <p>100% refere-se à assinatura, não aos pixels nem à proteção do conteúdo. Falta validar o retorno do simulador, outros vídeos, qualidade visual e falsos positivos.</p>
+                            <p>A versão v2 usa diferenças entre pares de coeficientes DCT globais, distribuição temporal em quatro grupos, Hamming(7,4), identificador compacto e CRC.</p>
+                            <p>O teste de regressão gera conteúdo dinâmico, processa o MP4 e aplica duas recompressões H.264 consecutivas em CRF 35, preservando resolução e FPS.</p>
+                            <p>A recuperação da assinatura não garante comportamento em plataformas externas, recorte, redimensionamento ou alteração de FPS.</p>
                         </details>
                     </article>
                 </div>
-                <details class="hv2-profile-note"><summary class="hv2-test-more">Ver mais sobre a configuração</summary><p class="hv2-test-context">Os percentuais acima são históricos de recuperação de bits, não garantias para o próximo vídeo. Cada novo arquivo terá sua assinatura medida após a codificação. Os perfis fixam os parâmetros visuais e H.264 medium/CRF 18; áudio e metadados continuam independentes. Alterá-los diferencia o arquivo do experimento original.</p></details>
+                <details class="hv2-profile-note"><summary class="hv2-test-more">Ver mais sobre a configuração</summary><p class="hv2-test-context">Cada arquivo tem sua assinatura medida depois da codificação. Os perfis robustos não desativam os demais módulos: LSB, Anti-OCR, Anti-Face, ruído visual, áudio e metadados continuam conforme as opções selecionadas.</p></details>
             </section>
             <!--ADMIN-ONLY:END-->
             <div class="config-grid">
@@ -666,6 +668,64 @@
                     </div>
                 </div>
             </div>
+
+            <fieldset class="hv2-variation-section" aria-describedby="hv2-variation-help">
+                <legend>Variações do vídeo</legend>
+                <p id="hv2-variation-help" class="hint">A configuração escolhida será aplicada a todos os vídeos deste envio, depois da proteção principal.</p>
+                <div class="hv2-variation-mode-grid" role="group" aria-label="Modo das variações">
+                    <button id="hv2-variation-mode-none" type="button" class="hv2-variation-mode-card active" data-hv2-variation-mode="none" aria-pressed="true">
+                        <strong>Sem variações</strong>
+                        <span>Entrega somente o vídeo-base protegido.</span>
+                    </button>
+                    <button id="hv2-variation-mode-manual" type="button" class="hv2-variation-mode-card" data-hv2-variation-mode="manual" aria-pressed="false">
+                        <strong>Escolha manual</strong>
+                        <span>Selecione até 5 estilos para cada vídeo.</span>
+                    </button>
+                    <button id="hv2-variation-mode-automatic" type="button" class="hv2-variation-mode-card" data-hv2-variation-mode="automatic" aria-pressed="false">
+                        <strong>Escolha automática</strong>
+                        <span>O sistema combina estilos diferentes para cada vídeo.</span>
+                    </button>
+                </div>
+
+                <div id="hv2-variation-manual" class="hv2-variation-panel hidden">
+                    <div class="hv2-variation-panel-header">
+                        <p class="hint">Escolha entre 1 e 5 variações.</p>
+                        <p id="hv2-variation-selected-count" class="hv2-variation-selected-count" role="status" aria-live="polite">0 de 5 selecionadas</p>
+                    </div>
+                    <div id="hv2-variation-catalog" class="hv2-variation-catalog">
+                        <label class="hv2-variation-option"><input type="checkbox" value="sutil_clean" data-hv2-variation-template="sutil_clean"><!--A--><span><strong>Sutil Clean</strong><small>Recorte e gradação discretos.</small></span><!--/A--><!--U--><span><strong>Ajuste sutil</strong><small>Recorte e cor discretos.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="warm_crop" data-hv2-variation-template="warm_crop"><!--A--><span><strong>Warm Crop</strong><small>Crop com temperatura de cor quente.</small></span><!--/A--><!--U--><span><strong>Recorte quente</strong><small>Recorte com tonalidade quente.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="cool_cinematic" data-hv2-variation-template="cool_cinematic"><!--A--><span><strong>Cool Cinematic</strong><small>Contraste cinematográfico em tons frios.</small></span><!--/A--><!--U--><span><strong>Cinema frio</strong><small>Contraste de cinema em tons frios.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="vibrant_boost" data-hv2-variation-template="vibrant_boost"><!--A--><span><strong>Vibrant Boost</strong><small>Elevação de saturação e contraste.</small></span><!--/A--><!--U--><span><strong>Cores vivas</strong><small>Cores mais vivas.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="muted_fade" data-hv2-variation-template="muted_fade"><!--A--><span><strong>Muted Fade</strong><small>Redução de saturação com fade.</small></span><!--/A--><!--U--><span><strong>Cores suaves</strong><small>Cores suaves e levemente desbotadas.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="zoom_quente" data-hv2-variation-template="zoom_quente"><!--A--><span><strong>Zoom Quente</strong><small>Zoom com gradação quente.</small></span><!--/A--><!--U--><span><strong>Zoom quente</strong><small>Aproximação suave com cor quente.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="cinza_suave" data-hv2-variation-template="cinza_suave"><!--A--><span><strong>Cinza Suave</strong><small>Conversão monocromática leve.</small></span><!--/A--><!--U--><span><strong>Cinza suave</strong><small>Preto e branco leve.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="reframe_lateral" data-hv2-variation-template="reframe_lateral"><!--A--><span><strong>Reframe Lateral</strong><small>Reposicionamento horizontal do frame.</small></span><!--/A--><!--U--><span><strong>Quadro lateral</strong><small>Reposicionamento horizontal da imagem.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="sepia_leve" data-hv2-variation-template="sepia_leve"><!--A--><span><strong>Sépia Leve</strong><small>Gradação sépia de baixa intensidade.</small></span><!--/A--><!--U--><span><strong>Sépia leve</strong><small>Tom clássico e discreto.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="neon_pop" data-hv2-variation-template="neon_pop"><!--A--><span><strong>Neon Pop</strong><small>Contraste e saturação intensos.</small></span><!--/A--><!--U--><span><strong>Neon</strong><small>Contraste e vibração intensos.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="foco_central" data-hv2-variation-template="foco_central"><!--A--><span><strong>Foco Central</strong><small>Máscara central com blur periférico.</small></span><!--/A--><!--U--><span><strong>Foco central</strong><small>Centro nítido com entorno suavizado.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="gelo" data-hv2-variation-template="gelo"><!--A--><span><strong>Gelo</strong><small>Deslocamento para temperatura fria.</small></span><!--/A--><!--U--><span><strong>Tom gelado</strong><small>Temperatura de cor fria.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="dark_moody" data-hv2-variation-template="dark_moody"><!--A--><span><strong>Dark Moody</strong><small>Curva escura de alto contraste.</small></span><!--/A--><!--U--><span><strong>Escuro dramático</strong><small>Sombras mais densas e dramáticas.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="retro_vhs" data-hv2-variation-template="retro_vhs"><!--A--><span><strong>Retrô VHS</strong><small>Tratamento de fita analógica.</small></span><!--/A--><!--U--><span><strong>Retrô VHS</strong><small>Textura inspirada em vídeo antigo.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="limpo_pro" data-hv2-variation-template="limpo_pro"><!--A--><span><strong>Limpo Pro</strong><small>Correção limpa e equilibrada.</small></span><!--/A--><!--U--><span><strong>Limpo profissional</strong><small>Ajuste limpo e equilibrado.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="capa_estatica" data-hv2-variation-template="capa_estatica"><!--A--><span><strong>Capa Estática</strong><small>Frame semeado prolongado automaticamente.</small></span><!--/A--><!--U--><span><strong>Capa estática</strong><small>Uma imagem do vídeo vira uma capa prolongada.</small></span><!--/U--></label>
+                        <label class="hv2-variation-option"><input type="checkbox" value="blur_entrada" data-hv2-variation-template="blur_entrada"><!--A--><span><strong>Blur de Entrada</strong><small>Blur temporal no início do vídeo.</small></span><!--/A--><!--U--><span><strong>Desfoque de entrada</strong><small>Desfoque suave no começo do vídeo.</small></span><!--/U--></label>
+                    </div>
+                </div>
+
+                <div id="hv2-variation-automatic" class="hv2-variation-panel hidden">
+                    <label for="hv2-variation-count">Quantidade de variações por vídeo</label>
+                    <select id="hv2-variation-count" class="config-select">
+                        <option value="1" selected>1 variação</option>
+                        <option value="2">2 variações</option>
+                        <option value="3">3 variações</option>
+                        <option value="4">4 variações</option>
+                        <option value="5">5 variações</option>
+                    </select>
+                    <p class="hint">O limite é de 5 por vídeo. Em um envio com 10 vídeos, por exemplo, serão geradas até 50 variações.</p>
+                </div>
+                <p id="hv2-variation-error" class="form-error hidden" role="alert"></p>
+            </fieldset>
 
             <!-- Estimativa de Tempo HV2 -->
             <div id="time-estimate-hv2" class="time-estimate-panel hidden">
@@ -965,32 +1025,42 @@
         </section>
 
         <section id="config-hv7" class="card hidden hv7-panel">
-            <!--A--><h2>3. Hide Video 7 — Laboratório de áudio em CPU</h2><!--/A--><!--U--><h2>3. Configure o áudio</h2><!--/U-->
-            <p class="hint">Escolha um perfil sonoro. Em arquivos de vídeo, a imagem permanece intacta e somente o áudio é processado.</p>
-            <div class="hv7-route" aria-label="Rota de sinais da comparação">
-                <span class="hv7-route__source">Mídia original</span><i aria-hidden="true"></i>
-                <span class="hv7-route__branch">A · original</span><i aria-hidden="true"></i>
-                <span class="hv7-route__branch hv7-route__branch--accent">B · processado</span>
+            <h2>3. Hide Video 7 — Hide Audio</h2>
+            <p class="hint">Envie um MP3 seu para a camada de graves. O mesmo MP3 será aplicado a todos os vídeos e variações deste lote, depois da proteção e das edições HV2.</p>
+            <div class="hv7-route" aria-label="Rota do Hide Audio">
+                <span class="hv7-route__source">Vídeo + trilha original</span><i aria-hidden="true"></i>
+                <span class="hv7-route__branch">Proteção e edições HV2</span><i aria-hidden="true"></i>
+                <span class="hv7-route__branch hv7-route__branch--accent">MP3 no LFE · AAC 5.1</span>
             </div>
-            <div class="config-grid">
-                <div class="config-group">
-                    <label for="hv7-audio-profile">Proteção de áudio</label>
-                    <select id="hv7-audio-profile"><option value="gentle">Suave</option><option value="balanced" selected>Equilibrado</option><option value="complete">Completo</option><!--A--><option value="custom">Personalizado</option><!--/A--></select>
-                    <small id="hv7-profile-description">Combina estabilidade, cobertura e fidelidade para uso geral.</small>
-                </div>
-                <div class="config-group"><label for="hv7-audio-intensity">Intensidade: <span id="hv7-audio-intensity-value">35%</span></label><input type="range" id="hv7-audio-intensity" min="10" max="100" value="35" step="5"></div>
-                <div class="config-group"><label for="hv7-metadata-mode">Informações do arquivo</label><select id="hv7-metadata-mode"><option value="preserve">Preservar</option><option value="strip">Remover</option><option value="simulate_iphone">iPhone simulado</option><option value="simulate_mobile">Celular simulado</option></select></div>
+            <div id="hv7-audio-dropzone" class="hv7-audio-dropzone">
+                <input id="hv7-audio-input" type="file" accept="audio/mpeg,.mp3" aria-describedby="hv7-audio-help">
+                <label for="hv7-audio-input"><strong>Escolher ou arrastar um MP3</strong></label>
+                <p id="hv7-audio-help" class="hint">Um arquivo por lote, até 300 MB. O vídeo principal continua separado.</p>
             </div>
-            <div class="hv7-ab-panel">
-                <label><input type="checkbox" id="hv7-ab-enabled"> Gerar comparação A/B no arquivo</label>
-                <p class="hint">A comparação é explícita: A é o áudio original e B é o áudio processado. Alguns reprodutores podem reduzir múltiplas faixas para estéreo.</p>
-                <div id="hv7-ab-layouts" class="config-grid hidden">
-                    <div class="config-group"><label for="hv7-ab-layout">Organização das faixas</label><select id="hv7-ab-layout"><option value="dual_track">Duas faixas separadas</option><option value="stereo_split">A à esquerda, B à direita</option><option value="discrete_4ch">Quatro canais discretos</option></select></div>
+            <div id="hv7-audio-status" class="hv7-audio-status hidden" role="status" aria-live="polite">
+                <div><strong id="hv7-audio-state">MP3 pronto para o lote</strong><span id="hv7-audio-filename"></span></div>
+                <div class="hv7-audio-actions">
+                    <button id="hv7-audio-replace" type="button" class="btn-secondary">Substituir</button>
+                    <button id="hv7-audio-remove" type="button" class="btn-secondary">Remover</button>
                 </div>
             </div>
-            <!--A--><details class="info-details"><summary><span><strong>Controles técnicos</strong><small>Reprodutibilidade e transformações</small></span></summary><div class="details-content config-grid"><div class="config-group"><label for="hv7-audio-modes">Transformações customizadas</label><input id="hv7-audio-modes" value="noise,jitter,psycho"><small>IDs separados por vírgula.</small></div><div class="config-group"><label for="hv7-seed">Seed</label><input id="hv7-seed" type="number" value="7"></div></div></details><!--/A-->
-            <div id="time-estimate-hv7" class="time-estimate-panel hidden"><div class="time-estimate-header"><span class="time-estimate-icon">&#9201;</span><span class="time-estimate-title">Estimativa de CPU local (faixa aproximada)</span></div><div class="time-estimate-value" id="time-estimate-value-hv7">--</div><div class="time-estimate-breakdown" id="time-estimate-breakdown-hv7"></div></div>
-            <div class="process-buttons-row"><button id="btn-process-hv7" class="btn-primary">Processar áudio em CPU</button></div>
+            <p id="hv7-audio-error" class="form-error hidden" role="alert"></p>
+            <!--ADMIN-ONLY:START-->
+            <div id="hv7-gain-control" class="config-group hv7-gain-control hidden">
+                <label for="hv7-lfe-gain-mode">Nível do MP3 no canal LFE/subwoofer</label>
+                <select id="hv7-lfe-gain-mode" class="config-select">
+                    <option value="attenuated" selected>Atenuado (-18 dB)</option>
+                    <option value="original">Original (0 dB)</option>
+                </select>
+                <small>O nível original é exclusivo do administrador. Usuários comuns usam -18 dB.</small>
+            </div>
+            <!--ADMIN-ONLY:END-->
+            <p class="hint hv7-channel-note">Saída AAC 5.1 a 48 kHz: trilha do vídeo em FL/FR, MP3 filtrado até 120 Hz no LFE e silêncio em FC/SL/SR. O MP3 repete ou é cortado para acompanhar o vídeo. Sem trilha original, FL/FR recebem silêncio. A audibilidade e a preservação do LFE dependem do reprodutor, do equipamento e de novas conversões.</p>
+            <p class="hint">A proteção HV2, as alterações de áudio e o editor selecionados abaixo também se aplicam ao HV7.</p>
+            <div id="time-estimate-hv7" class="time-estimate-panel hidden"><div class="time-estimate-header"><span class="time-estimate-icon">&#9201;</span><span class="time-estimate-title">Estimativa de processamento (faixa aproximada)</span></div><div class="time-estimate-value" id="time-estimate-value-hv7">--</div><div class="time-estimate-breakdown" id="time-estimate-breakdown-hv7"></div></div>
+            <div class="process-buttons-row">
+                <button id="btn-process-hv7" class="btn-primary">Processar com Hide Video 7</button>
+            </div>
         </section>
 
         <!-- Config Section - Hide Image 1 (single-image adversarial perturbation) -->
@@ -1279,6 +1349,7 @@
 
         <!-- Results Section -->
         <section id="results-section" class="card hidden">
+            <div id="hv7-compact-result" class="hv7-compact-result hidden"></div>
             <h2>5. Comparação: Humano vs. IA</h2>
             <div id="results-mode-badge" class="mode-badge"></div>
             <div id="media-result-report"></div>
@@ -1512,18 +1583,19 @@
     <script src="/js/hv4.js?v=3716371942c0"></script>
     <script src="/js/hv5.js?v=b00f6336c981"></script>
     <script src="/js/hv6.js?v=d5c1d3e997ef"></script>
-    <script src="/js/hv7.js?v=5991096a708d"></script>
-    <script src="/js/media-result-report.js?v=7e488fdca763"></script>
+    <script src="/js/hv7.js?v=b876da8b3aa4"></script>
+    <script src="/js/media-result-report.js?v=fe756368c016"></script>
     <script src="/js/media-tools.js?v=ff6e4ac6885a"></script>
     <script src="/js/metadata-controls.js?v=dcfad3875a01"></script>
     <script src="/js/visual-noise.js?v=d0a1005eae83"></script>
     <script src="/js/execution-routing.js?v=d15ba07e1d77"></script>
-    <script src="/js/hv2-robustness.js?v=e67ff386eb84"></script>
-    <script src="/js/process-request.js?v=1cbbeb035e50"></script>
+    <script src="/js/hv2-robustness.js?v=250dd53b6e91"></script>
+    <script src="/js/hv2-variations.js?v=e7af98372065"></script>
+    <script src="/js/process-request.js?v=8ab0e6d0141c"></script>
     <script src="/js/mode-card-details.js?v=3ddf3cadd6af"></script>
-    <script src="/js/app.js?v=b80befbdad81"></script>
+    <script src="/js/app.js?v=a94bd376b91f"></script>
     <script src="/js/multipart-upload.js?v=c53cf4171cab"></script>
-    <script src="/js/upload-validation.js?v=d100df1048a4"></script>
+    <script src="/js/upload-validation.js?v=238a63295e19"></script>
     <script src="/js/upload.js?v=d041ce1e87de"></script>
     <script src="/js/websocket.js?v=6c8427f2ff8d"></script>
     <script src="/js/comparison.js?v=72f800521e77"></script>

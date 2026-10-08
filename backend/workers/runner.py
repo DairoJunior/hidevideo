@@ -4,6 +4,7 @@ import logging
 import threading
 import hashlib
 import os
+import re
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,9 +27,12 @@ class WorkerCapabilities:
 
 _WORKER_CLASSES = {
     "cpu-video": WorkerCapabilities(
-        "cpu-video", ("hide_video_2", "hide_video_6", "media_tools"), False
+        "cpu-video", ("hide_video_2", "hide_video_6", "hide_video_7", "media_tools"), False
     ),
-    "cpu-audio": WorkerCapabilities("cpu-audio", ("hide_video_7",), False),
+    "gpu-video": WorkerCapabilities(
+        "gpu-video", ("hide_video_2", "hide_video_7"), True
+    ),
+    "cpu-audio": WorkerCapabilities("cpu-audio", (), False),
     "model-lab": WorkerCapabilities(
         "model-lab",
         (
@@ -45,6 +49,27 @@ def resolve_worker_capabilities(worker_class: str) -> WorkerCapabilities:
         return _WORKER_CLASSES[str(worker_class)]
     except KeyError as exc:
         raise ValueError("unsupported_worker_class") from exc
+
+
+def _set_video_acceleration(worker_class):
+    if worker_class == "gpu-video":
+        os.environ["HIDEVIDEO_GPU_ACCELERATION"] = "1"
+    else:
+        os.environ.pop("HIDEVIDEO_GPU_ACCELERATION", None)
+
+
+@contextmanager
+def _video_acceleration_environment(worker_class):
+    """Scope media acceleration even for directly constructed worker runners."""
+    previous = os.environ.get("HIDEVIDEO_GPU_ACCELERATION")
+    _set_video_acceleration(worker_class)
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop("HIDEVIDEO_GPU_ACCELERATION", None)
+        else:
+            os.environ["HIDEVIDEO_GPU_ACCELERATION"] = previous
 
 
 @contextmanager
@@ -91,6 +116,23 @@ class WorkerRunner:
             tuple(allowed_modules) if allowed_modules is not None else None
         )
 
+    def _stage_hv7_audio(self, job, workspace):
+        if job.config.get("hide_mode") != "hide_video_7":
+            return
+        upload_id = str(job.config.get("hv7_audio_upload_id") or "")
+        record = self.uploads.get(upload_id)
+        if (
+            not record or not record.get("object_key")
+            or not job.owner_id or record.get("owner_id") != job.owner_id
+            or record.get("state") != "available"
+            or record.get("kind") != "audio"
+            or Path(str(record.get("filename", ""))).suffix.lower() != ".mp3"
+        ):
+            raise FileNotFoundError("hv7_secondary_audio_missing")
+        destination = workspace / "hide-audio.mp3"
+        self.store.download_file(record["object_key"], destination)
+        job.config["_hv7_audio_path"] = str(destination)
+
     def run_once(self) -> bool:
         if self.readiness is not None and not self.readiness.ready:
             return False
@@ -105,29 +147,9 @@ class WorkerRunner:
             )
         if job is None:
             return False
-        return self._process_claimed_job(job)
-
-    def run_job(self, job_id: str) -> bool:
-        """Claim and process exactly one requested job.
-
-        Serverless invocations carry a job id so a delayed or duplicated
-        request cannot accidentally consume a different user's queued job.
-        The repository performs the atomic pending-state claim.
-        """
-        if self.readiness is not None and not self.readiness.ready:
-            return False
-        job = self.jobs.claim_job(
-            job_id,
-            self.worker_id,
-            self.lease_seconds,
-            allowed_modules=self.allowed_modules,
-            worker_class=self.worker_class,
-        )
-        if job is None:
-            return False
-        return self._process_claimed_job(job)
-
-    def _process_claimed_job(self, job) -> bool:
+        # A reclaimed attempt must resolve its own inputs, never a path from
+        # another worker or a previously removed workspace.
+        job.config.pop("_hv7_audio_path", None)
         try:
             with job_workspace(self.workspace_root, job.job_id) as workspace:
                 upload = self.uploads.get(job.video_id)
@@ -135,14 +157,18 @@ class WorkerRunner:
                     raise FileNotFoundError(f"Upload {job.video_id} has no shared object")
                 source = workspace / "input"
                 self.store.download_file(upload["object_key"], source)
+                self._stage_hv7_audio(job, workspace)
                 if not self.jobs.renew_lease(job.job_id, self.worker_id, self.lease_seconds):
                     raise LeaseLost(job.job_id)
-                job.workspace_root = workspace
+                # Job.job_dir appends job_id, so anchor it at the workspace's
+                # parent to make the active workspace itself the job directory.
+                job.workspace_root = workspace.parent
                 with _heartbeat(
                     self.jobs, job.job_id, self.worker_id,
                     self.lease_seconds, self.heartbeat_seconds,
                 ) as lease_lost:
-                    pipeline_result = self.pipeline(job, source, workspace)
+                    with _video_acceleration_environment(self.worker_class):
+                        pipeline_result = self.pipeline(job, source, workspace)
                 if lease_lost.is_set():
                     raise LeaseLost(job.job_id)
                 if isinstance(pipeline_result, dict):
@@ -160,37 +186,91 @@ class WorkerRunner:
                     if not output_value:
                         raise ValueError("Pipeline result is missing output_path")
                     output = Path(output_value)
+                    artifact_specs = payload.pop("artifacts", [])
                 else:
                     output = Path(pipeline_result)
                     payload = {}
+                    artifact_specs = []
                 payload.setdefault("schema_version", 1)
                 payload.setdefault("worker_class", self.worker_class or "legacy")
-                if not output.is_file():
-                    raise FileNotFoundError(output)
+                workspace_root = workspace.resolve()
+
+                def safe_workspace_file(value, error_code):
+                    candidate = Path(value).resolve()
+                    try:
+                        candidate.relative_to(workspace_root)
+                    except ValueError as exc:
+                        raise ValueError(error_code) from exc
+                    if not candidate.is_file():
+                        raise FileNotFoundError(candidate)
+                    return candidate
+
+                def checksum(path):
+                    digest = hashlib.sha256()
+                    with path.open("rb") as result_file:
+                        for chunk in iter(lambda: result_file.read(1024 * 1024), b""):
+                            digest.update(chunk)
+                    return digest.hexdigest()
+
+                output = safe_workspace_file(output, "output_path_outside_workspace")
                 suffix = output.suffix or ".bin"
-                result_key = (
-                    f"results/{job.owner_id}/{job.job_id}/"
-                    f"attempt-{job.attempt_count}/output{suffix}"
+                result_prefix = (
+                    f"results/{job.owner_id}/{job.job_id}/attempt-{job.attempt_count}"
                 )
-                self.store.put_file(result_key, output)
-                digest = hashlib.sha256()
-                with output.open("rb") as result_file:
-                    for chunk in iter(lambda: result_file.read(1024 * 1024), b""):
-                        digest.update(chunk)
-                if not self.jobs.complete_owned(
-                    job.job_id, self.worker_id, result_key=result_key,
-                    byte_size=output.stat().st_size, checksum=digest.hexdigest(),
-                    payload=payload,
-                ):
-                    self.store.delete(result_key)
-                    raise LeaseLost(job.job_id)
+                result_key = f"{result_prefix}/output{suffix}"
+                uploaded_keys = []
+                artifact_records = []
+                try:
+                    self.store.put_file(result_key, output)
+                    uploaded_keys.append(result_key)
+                    for artifact in artifact_specs:
+                        artifact_id = str(artifact.get("artifact_id", ""))
+                        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", artifact_id):
+                            raise ValueError("invalid_artifact_id")
+                        artifact_path = safe_workspace_file(
+                            artifact.get("path", ""), "artifact_path_outside_workspace"
+                        )
+                        filename = str(artifact.get("filename") or artifact_path.name)
+                        if Path(filename).name != filename:
+                            raise ValueError("invalid_artifact_filename")
+                        artifact_key = (
+                            f"{result_prefix}/artifacts/{artifact_id}"
+                            f"{artifact_path.suffix or '.bin'}"
+                        )
+                        self.store.put_file(artifact_key, artifact_path)
+                        uploaded_keys.append(artifact_key)
+                        artifact_records.append({
+                            "artifact_id": artifact_id,
+                            "kind": str(artifact.get("kind", "variation")),
+                            "filename": filename,
+                            "relative_path": artifact_path.relative_to(workspace_root).as_posix(),
+                            "object_key": artifact_key,
+                            "byte_size": artifact_path.stat().st_size,
+                            "checksum": checksum(artifact_path),
+                            "state": "available",
+                        })
+                    if not self.jobs.complete_owned(
+                        job.job_id, self.worker_id, result_key=result_key,
+                        byte_size=output.stat().st_size, checksum=checksum(output),
+                        payload=payload, artifacts=artifact_records,
+                    ):
+                        raise LeaseLost(job.job_id)
+                except Exception:
+                    for uploaded_key in reversed(uploaded_keys):
+                        try:
+                            self.store.delete(uploaded_key)
+                        except Exception:
+                            logger.warning("Unable to remove incomplete worker artifact %s", uploaded_key)
+                    raise
                 return True
         finally:
+            job.config.pop("_hv7_audio_path", None)
             self.empty_device_cache()
 
 
 def _configure_worker_environment(device_index, worker_class="model-lab"):
     capabilities = resolve_worker_capabilities(worker_class)
+    _set_video_acceleration(worker_class)
     if capabilities.requires_gpu and device_index is not None:
         os.environ["CUDA_VISIBLE_DEVICES"] = str(device_index)
         from backend.core.model_paths import configure_model_environment
@@ -235,6 +315,10 @@ def run_worker(worker_id, device_index, stop_event, worker_class="model-lab"):
     readiness = None
     if capabilities.requires_gpu:
         from backend.core.device import empty_cache
+    else:
+        empty_cache = lambda: None
+    # CUDA media workers use FFmpeg/OpenCV, not model-release artifacts.
+    if capabilities.worker_class == "model-lab":
         from backend.models.artifact_repository import PostgresModelRepository
         from backend.models.worker_readiness import prepare_worker_models
         readiness = prepare_worker_models(
@@ -245,8 +329,6 @@ def run_worker(worker_id, device_index, stop_event, worker_class="model-lab"):
         if not readiness.ready:
             logger.error("Worker model preparation blocked: %s", readiness.errors)
             return
-    else:
-        empty_cache = lambda: None
     runner = WorkerRunner(
         worker_id=worker_id,
         job_repository=PostgresJobRepository(database),

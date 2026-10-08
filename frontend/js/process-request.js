@@ -11,6 +11,12 @@
         'execution_route',
         'execution_device',
     ]);
+    const HV2_ONLY_KEYS = new Set([
+        'hv2_robustness',
+        'hv2_variation_mode',
+        'hv2_variation_template_ids',
+        'hv2_variation_count',
+    ]);
 
     function isSerializableValue(value) {
         return value !== undefined && !(typeof value === 'number' && !Number.isFinite(value));
@@ -20,7 +26,8 @@
         const fields = Object.fromEntries(
             Object.entries(config || {}).filter(([key, value]) => (
                 !ENVELOPE_KEYS.has(key) && isSerializableValue(value)
-                && (key !== 'hv2_robustness' || hideMode === 'hide_video_2')
+                && !key.startsWith('hv7_')
+                && (!HV2_ONLY_KEYS.has(key) || hideMode === 'hide_video_2')
             )),
         );
         return {

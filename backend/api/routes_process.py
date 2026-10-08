@@ -2,9 +2,15 @@
 
 import asyncio
 import logging
+import math
+import secrets
+import shutil
+import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from typing import List, Optional
+from pathlib import Path
+from typing import List, Literal, Optional
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -17,7 +23,7 @@ from backend.api.routes_runtime import is_desktop_runtime, resolve_execution_rou
 from backend.storage.job_repository import JobQueueFull
 from backend.storage.file_store import file_store
 from backend.core.metadata_profiles import normalize_metadata_mode
-from backend.runpod.dispatcher import RunPodDispatcher
+from backend.video_variations.catalog import CATALOG_BY_ID
 
 logger = logging.getLogger(__name__)
 
@@ -62,24 +68,6 @@ def _pipeline_executor_for_submit() -> ThreadPoolExecutor:
         _pipeline_shutdown_event.clear()
         _pipeline_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pipeline")
     return _pipeline_executor
-
-
-async def _dispatch_runpod_job(job_id: str, worker_class: str = "model-lab"):
-    """Submit a GPU job off the request path; failures leave it pending."""
-    result = await asyncio.to_thread(
-        RunPodDispatcher().submit, job_id, worker_class=worker_class
-    )
-    if not result.submitted and result.error_code not in {"disabled"}:
-        logger.warning(
-            "RunPod dispatch did not submit job %s (reason=%s)",
-            job_id,
-            result.error_code or "unknown",
-        )
-    return result
-
-
-def _schedule_runpod_dispatch(job_id: str, worker_class: str = "model-lab"):
-    return asyncio.create_task(_dispatch_runpod_job(job_id, worker_class))
 
 _HV5_ALLOWED_FIELDS = frozenset({
     "video_id",
@@ -133,15 +121,36 @@ _HV7_ALLOWED_FIELDS = frozenset({
     "video_id",
     "hide_mode",
     "execution_route",
-    "hv7_audio_profile",
-    "hv7_audio_modes",
-    "hv7_audio_intensity",
-    "hv7_seed",
-    "hv7_ab_enabled",
-    "hv7_ab_layout",
-    "hv7_metadata_mode",
-    "hv7_metadata_seed",
-    "hv7_metadata_include_location",
+    "hv7_audio_upload_id",
+    "hv7_lfe_gain_mode",
+    "hv2_robustness",
+    "hv2_variation_mode",
+    "hv2_variation_template_ids",
+    "hv2_variation_count",
+    "lsb_mode",
+    "lsb_intensity",
+    "lsb_affect_bits",
+    "visual_noise_enabled",
+    "visual_noise_type",
+    "visual_noise_intensity",
+    "audio_perturb",
+    "audio_intensity",
+    "audio_mode",
+    "metadata_clean",
+    "metadata_mode",
+    "metadata_seed",
+    "metadata_include_location",
+    "ocr_attack",
+    "lambda_ocr",
+    "ocr_feature_weight",
+    "face_attack",
+    "lambda_face",
+    "face_feature_weight",
+    "face_mode",
+    "face_reference_id",
+    "face_ensemble",
+    "face_freq_attack",
+    "face_makeup_attack",
 })
 
 _MEDIA_TOOLS_ALLOWED_FIELDS = frozenset({
@@ -220,11 +229,14 @@ class ProcessRequest(BaseModel):
     face_makeup_attack: bool = Field(default=False)
     # Hide Video 2 (LSB steganography) settings
     hv2_robustness: str = Field(default="classic", pattern="^(classic|lsb_dct|dct_qim_ecc)$")
+    hv2_variation_mode: Literal["none", "manual", "automatic"] = "none"
+    hv2_variation_template_ids: List[str] = Field(default_factory=list)
+    hv2_variation_count: int = Field(default=0, ge=0, le=5)
 
     @model_validator(mode="after")
     def validate_hv2_profile_module(self):
-        if self.hv2_robustness != "classic" and self.hide_mode != "hide_video_2":
-            raise ValueError("Perfil de robustez disponível somente no HV2")
+        if self.hv2_robustness != "classic" and self.hide_mode not in {"hide_video_2", "hide_video_7"}:
+            raise ValueError("Perfil de robustez disponível somente no HV2 e HV7")
         return self
 
     lsb_mode: str = Field(default="cloak", pattern="^(cloak|embed)$")
@@ -298,28 +310,28 @@ class ProcessRequest(BaseModel):
     )
     hv6_metadata_seed: Optional[int] = None
     hv6_metadata_include_location: bool = False
-    # Hide Video 7 processes audio only and never accepts visual controls.
-    hv7_audio_profile: str = Field(
-        default="balanced", pattern="^(gentle|balanced|complete|custom)$"
-    )
-    hv7_audio_modes: str = ""
-    hv7_audio_intensity: float = Field(default=0.35, ge=0.1, le=1)
-    hv7_seed: Optional[int] = None
-    hv7_ab_enabled: bool = False
-    hv7_ab_layout: str = Field(
-        default="dual_track", pattern="^(dual_track|stereo_split|discrete_4ch)$"
-    )
-    hv7_metadata_mode: str = Field(
-        default="preserve",
-        pattern="^(preserve|strip|spoof|simulate_iphone|simulate_mobile)$",
-    )
-    hv7_metadata_seed: Optional[int] = None
-    hv7_metadata_include_location: bool = False
+    # Hide Audio composes HV2 protection with one owned secondary MP3.
+    hv7_audio_upload_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    hv7_lfe_gain_mode: Literal["original", "attenuated"] = "attenuated"
 
-    @field_validator("metadata_mode", "hv6_metadata_mode", "hv7_metadata_mode")
+    @field_validator("hv7_audio_upload_id")
+    @classmethod
+    def canonicalize_hv7_audio_upload_id(cls, value):
+        if value is None:
+            return None
+        return str(UUID(value))
+
+    @field_validator("metadata_mode", "hv6_metadata_mode")
     @classmethod
     def normalize_metadata_profiles(cls, value):
         return normalize_metadata_mode(value)
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_client_variation_seed(cls, value):
+        if isinstance(value, dict) and "_hv2_variation_seed" in value:
+            raise ValueError("_hv2_variation_seed is server-owned")
+        return value
 
     @model_validator(mode="before")
     @classmethod
@@ -357,6 +369,37 @@ class ProcessRequest(BaseModel):
             if disallowed:
                 raise ValueError("fields are not allowed for media_tools")
         return value
+
+    @model_validator(mode="after")
+    def validate_hv2_variations(self):
+        mode = self.hv2_variation_mode
+        template_ids = self.hv2_variation_template_ids
+        count = self.hv2_variation_count
+
+        if mode == "none":
+            if template_ids or count != 0:
+                raise ValueError("disabled HV2 variations cannot include selections")
+        elif mode == "manual":
+            if count != 0:
+                raise ValueError("manual HV2 variations cannot include a count")
+            if not 1 <= len(template_ids) <= 5:
+                raise ValueError("manual HV2 variations require one to five profiles")
+            if len(set(template_ids)) != len(template_ids):
+                raise ValueError("manual HV2 variation profiles must be unique")
+            if any(template_id not in CATALOG_BY_ID for template_id in template_ids):
+                raise ValueError("unknown HV2 variation profile")
+        elif template_ids or not 1 <= count <= 5:
+            raise ValueError("automatic HV2 variations require a count from one to five")
+
+        if mode != "none" and self.hide_mode not in {"hide_video_2", "hide_video_7"}:
+            raise ValueError("video variations are available only in HV2 and HV7")
+        return self
+
+    @model_validator(mode="after")
+    def validate_hv7_secondary_upload(self):
+        if self.hide_mode == "hide_video_7" and not (self.hv7_audio_upload_id or "").strip():
+            raise ValueError("hv7_audio_upload_id is required for hide_video_7")
+        return self
 
     @model_validator(mode="after")
     def validate_hv5_compression_range(self):
@@ -432,14 +475,30 @@ def _run_pipeline_sync(job_id: str, video_path: str, config: dict):
     def progress_callback(_percent, _message):
         _check_pipeline_shutdown()
 
+    job.config.pop("_hv7_audio_path", None)
+    audio_workspace = None
     try:
         if _pipeline_shutdown_event.is_set():
             return
+        if job.config.get("hide_mode") == "hide_video_7":
+            audio_upload = _resolve_hv7_audio_record(
+                str(job.config.get("hv7_audio_upload_id") or ""), job.owner_id
+            )
+            if not audio_upload.get("path") or not Path(audio_upload["path"]).is_file():
+                raise FileNotFoundError("hv7_secondary_audio_missing")
+            audio_workspace = tempfile.TemporaryDirectory(prefix="hv7-audio-", dir=job.job_dir)
+            audio_path = Path(audio_workspace.name) / "hide-audio.mp3"
+            shutil.copyfile(audio_upload["path"], audio_path)
+            job.config["_hv7_audio_path"] = str(audio_path)
         run_pipeline(job, video_path, progress_callback=progress_callback)
     except PipelineShutdown:
         logger.info("Local pipeline %s stopped during server shutdown.", job_id)
     except Exception as e:
         job_manager.mark_failed(job_id, str(e))
+    finally:
+        job.config.pop("_hv7_audio_path", None)
+        if audio_workspace is not None:
+            audio_workspace.cleanup()
 
 
 def apply_execution_decision(config, decision):
@@ -450,9 +509,11 @@ def apply_execution_decision(config, decision):
     return config
 
 
-def build_job_config(request: ProcessRequest) -> dict:
+def build_job_config(request: ProcessRequest, *, is_admin: bool = False) -> dict:
     """Persist narrow public contracts for modern modules."""
     config = request.model_dump()
+    if request.hide_mode == "hide_video_7" and not is_admin:
+        config["hv7_lfe_gain_mode"] = "attenuated"
     if request.hide_mode == "hide_video_5":
         config = {
             key: config[key]
@@ -477,8 +538,36 @@ def build_job_config(request: ProcessRequest) -> dict:
             for key in _MEDIA_TOOLS_ALLOWED_FIELDS
             if key != "video_id"
         }
+    if request.hv2_variation_mode != "none":
+        config["_hv2_variation_seed"] = secrets.randbits(63)
     from backend.core.hv2_signature import normalize_profile_config
     return normalize_profile_config(config)
+
+
+def resolve_hv7_audio_upload(upload_id: str, user: User) -> dict:
+    """Resolve a completed, owner-scoped MP3 using validated catalog facts."""
+    return _resolve_hv7_audio_record(upload_id, user.id)
+
+
+def _resolve_hv7_audio_record(upload_id: str, owner_id: str) -> dict:
+    record = file_store.get_file(upload_id)
+    if not record or not owner_id or record.get("owner_id") != owner_id:
+        raise HTTPException(status_code=404, detail="Hide Audio MP3 not found")
+    if record.get("state") != "available":
+        raise HTTPException(status_code=400, detail="Hide Audio MP3 is not available")
+    if record.get("kind") != "audio" or Path(str(record.get("filename", ""))).suffix.lower() != ".mp3":
+        raise HTTPException(status_code=400, detail="Hide Audio requires an MP3 file")
+    facts = record.get("video_info") or {}
+    try:
+        valid = facts.get("codec") == "mp3" and all(
+            math.isfinite(float(facts.get(key) or 0)) and float(facts.get(key) or 0) > 0
+            for key in ("duration_sec", "channels", "sample_rate", "audio_streams")
+        )
+    except (TypeError, ValueError, OverflowError, AttributeError):
+        valid = False
+    if not valid:
+        raise HTTPException(status_code=400, detail="Hide Audio MP3 has invalid audio facts")
+    return record
 
 
 @router.post("/api/process")
@@ -526,9 +615,13 @@ async def start_processing(
         raise HTTPException(status_code=404, detail=f"Video {request.video_id} not found")
 
     media_kind = video_meta.get("kind", "video")
+    video_path = video_meta["path"]
     if request.hide_mode == "hide_video_7":
-        if media_kind not in {"audio", "video"}:
-            raise HTTPException(status_code=400, detail="HV7 requires audio or video with audio")
+        if media_kind != "video":
+            raise HTTPException(status_code=400, detail="HV7 requires a primary video")
+        resolve_hv7_audio_upload(request.hv7_audio_upload_id, user)
+        if USE_DISTRIBUTED_WORKERS:
+            file_store.publish_shared(request.hv7_audio_upload_id)
     elif media_kind == "audio":
         raise HTTPException(status_code=400, detail="Audio-only files require HV7")
 
@@ -539,10 +632,9 @@ async def start_processing(
         if reference.get("kind") not in {"image", "face_reference"}:
             raise HTTPException(status_code=400, detail="Invalid face reference")
 
-    video_path = video_meta["path"]
-
     # Create job config
-    config = build_job_config(request)
+    config = build_job_config(request, is_admin=user.is_admin)
+    config["_source_filename"] = video_meta.get("filename") or "video.mp4"
     if request.hide_mode == "media_tools":
         config["media_kind"] = media_kind
     apply_execution_decision(config, decision)
@@ -554,13 +646,6 @@ async def start_processing(
         job = job_manager.create_job(request.video_id, config, owner_id=user.id)
     except JobQueueFull as exc:
         raise HTTPException(status_code=429, detail=str(exc))
-
-    # RunPod receives a targeted request only after the durable job exists.
-    # The task is deliberately detached from the HTTP request so API latency
-    # does not depend on the provider's response; a failed submission leaves
-    # the job pending for the existing worker/fallback path.
-    if decision["selected_route"] == "cloud" and USE_DISTRIBUTED_WORKERS:
-        _schedule_runpod_dispatch(job.job_id)
 
     # Run pipeline in the dedicated single-worker executor so only one job runs
     # at a time; additional jobs queue instead of overwhelming the machine.

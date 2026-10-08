@@ -17,7 +17,7 @@ def main():
     parser.add_argument(
         "--worker-class",
         default=os.environ.get("WORKER_CLASS", "model-lab"),
-        choices=("cpu-video", "cpu-audio", "model-lab"),
+        choices=("cpu-video", "gpu-video", "cpu-audio", "model-lab"),
     )
     args = parser.parse_args()
     stopped = threading.Event()

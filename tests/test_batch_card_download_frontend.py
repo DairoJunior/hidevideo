@@ -11,6 +11,15 @@ class BatchCardDownloadFrontendTests(unittest.TestCase):
         self.assertIn("downloadEl.classList.remove('hidden')", source)
         self.assertIn("downloadEl.classList.add('hidden')", source)
 
+    def test_completed_card_keeps_base_download_and_adds_variation_actions(self):
+        source = Path("frontend/js/app.js").read_text(encoding="utf-8")
+
+        self.assertIn('id="batch-card-artifacts-${i}"', source)
+        self.assertIn("renderBatchVariationActions(jobId, result)", source)
+        self.assertIn("`/api/export/${encodedJob}/variations.zip`", source)
+        self.assertIn("`/api/export/${encodedJob}/variations/${encodeURIComponent(item.artifact_id)}`", source)
+        self.assertIn("fetch(`/api/results/${encodeURIComponent(jobId)}`)", source)
+
 
 if __name__ == "__main__":
     unittest.main()

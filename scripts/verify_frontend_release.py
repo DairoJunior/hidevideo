@@ -25,6 +25,14 @@ MODE_SUFFIX = {
     "media_tools": "media-tools",
 }
 
+HV2_VARIATION_CONTROL_IDS = {
+    "hv2-variation-mode-none",
+    "hv2-variation-mode-manual",
+    "hv2-variation-mode-automatic",
+    "hv2-variation-catalog",
+    "hv2-variation-count",
+}
+
 
 class IndexContractParser(HTMLParser):
     def __init__(self):
@@ -89,6 +97,18 @@ def verify(root: Path) -> list[str]:
             errors.append(f"botão de processamento ausente para {mode}: {button_id}")
         if not re.search(rf"startProcessing\(\s*['\"]{re.escape(mode)}['\"]\s*\)", app):
             errors.append(f"handler de processamento ausente para {mode}")
+
+    for control_id in sorted(HV2_VARIATION_CONTROL_IDS.difference(parser.ids)):
+        errors.append(f"controle HV2 ausente: {control_id}")
+
+    asset_paths = [urlsplit(asset).path for asset in parser.assets]
+    try:
+        variations_position = asset_paths.index("/js/hv2-variations.js")
+        app_position = asset_paths.index("/js/app.js")
+        if variations_position > app_position:
+            errors.append("hv2-variations.js deve carregar antes de app.js")
+    except ValueError:
+        errors.append("hv2-variations.js deve carregar antes de app.js")
 
     for asset_url in parser.assets:
         parsed = urlsplit(asset_url)

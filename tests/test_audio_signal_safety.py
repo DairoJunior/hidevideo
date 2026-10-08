@@ -1,10 +1,13 @@
 import hashlib
 import struct
 import wave
+import subprocess
 
 import numpy as np
 
 from backend.audio.transform_registry import apply_audio_profile, resolve_audio_profile
+from backend.core.audio_media_io import probe_media
+from backend.core.ffmpeg_path import get_ffmpeg
 
 
 def _write_stereo_fixture(path, frames=1600, sample_rate=16000):
@@ -50,3 +53,20 @@ def test_seed_makes_audio_output_reproducible_and_safe(tmp_path):
     assert np.isfinite(first_info["samples"]).all()
     assert first_report["cpu_only"] is True
     assert first_report["seed"] == second_report["seed"] == 17
+
+
+def test_probe_media_uses_ffmpeg_when_ffprobe_is_unavailable(tmp_path, monkeypatch):
+    source = tmp_path / "source.wav"
+    subprocess.run(
+        [get_ffmpeg(), "-v", "error", "-f", "lavfi", "-i",
+         "sine=frequency=440:duration=0.5", "-c:a", "pcm_s16le", "-y", str(source)],
+        check=True,
+        capture_output=True,
+    )
+    monkeypatch.setattr("backend.core.audio_media_io.get_ffprobe", lambda: "")
+
+    facts = probe_media(source)
+
+    assert float(facts["format"]["duration"]) == 0.5
+    assert facts["streams"][0]["codec_type"] == "audio"
+    assert facts["streams"][0]["channels"] == 1

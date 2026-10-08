@@ -33,6 +33,22 @@ class JobProgress:
     message: str = ""
 
 
+@dataclass(frozen=True)
+class JobArtifact:
+    job_id: str
+    artifact_id: str
+    kind: str
+    filename: str
+    relative_path: Optional[str] = None
+    object_key: Optional[str] = None
+    storage_backend: Optional[str] = None
+    byte_size: int = 0
+    checksum: Optional[str] = None
+    state: str = "available"
+    created_at: Optional[float] = None
+    expires_at: Optional[float] = None
+
+
 @dataclass
 class Job:
     job_id: str
@@ -147,6 +163,22 @@ class JobManager:
             logger.info(f"Job {job_id} completed")
             self.repository.save(job)
 
+    def register_artifacts(self, job_id: str, artifacts: List[Dict[str, Any]]) -> int:
+        """Persist local artifact metadata before completing the owning job."""
+        if not artifacts:
+            return 0
+        return self.repository.upsert_artifacts(job_id, artifacts)
+
+    def get_artifact(self, job_id: str, artifact_id: str) -> Optional[JobArtifact]:
+        if not hasattr(self.repository, "get_artifact"):
+            return None
+        return self.repository.get_artifact(job_id, artifact_id)
+
+    def list_artifacts(self, job_id: str) -> List[JobArtifact]:
+        if not hasattr(self.repository, "list_artifacts"):
+            return []
+        return self.repository.list_artifacts(job_id)
+
     def mark_failed(self, job_id: str, error: str):
         job = self.get_job(job_id)
         if job and job.status != JobStatus.INTERRUPTED:
@@ -182,8 +214,15 @@ class JobManager:
             return False
         from backend.storage.file_store import file_store
         import shutil
-        if job.result_object_key and file_store.object_store is not None:
-            file_store.object_store.delete(job.result_object_key)
+        if file_store.object_store is not None:
+            object_keys = [job.result_object_key] if job.result_object_key else []
+            object_keys.extend(
+                artifact.object_key
+                for artifact in self.list_artifacts(job_id)
+                if artifact.object_key
+            )
+            for object_key in dict.fromkeys(object_keys):
+                file_store.object_store.delete(object_key)
         if job.job_dir.exists():
             shutil.rmtree(job.job_dir, ignore_errors=True)
         self.repository.delete(job_id)
@@ -210,8 +249,15 @@ class JobManager:
             if not job:
                 continue
             try:
-                if job.result_object_key and file_store.object_store is not None:
-                    file_store.object_store.delete(job.result_object_key)
+                if file_store.object_store is not None:
+                    object_keys = [job.result_object_key] if job.result_object_key else []
+                    object_keys.extend(
+                        artifact.object_key
+                        for artifact in self.list_artifacts(jid)
+                        if artifact.object_key
+                    )
+                    for object_key in dict.fromkeys(object_keys):
+                        file_store.object_store.delete(object_key)
             except Exception as exc:
                 logger.warning("Unable to delete expired R2 result %s: %s", jid, exc)
                 continue

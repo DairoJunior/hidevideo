@@ -1,0 +1,73 @@
+"""Lightweight HV2 reapplication after a visual variation edit."""
+
+from pathlib import Path
+import shutil
+
+from backend.attacks.lsb_attack import LSBAttack
+from backend.core.hv2_signature import SignatureTransform
+from backend.core.metadata_cleaner import (
+    metadata_processing_report,
+    metadata_processing_succeeded,
+    process_metadata,
+)
+from backend.core.video_io import get_video_info
+from backend.pipeline.hv2_delivery import reconstruct_hv2_streaming
+
+
+def reapply_hv2(source: Path, destination: Path, config: dict, progress_callback=None) -> dict:
+    """Apply only the selected LSB layer and optional robust signature."""
+    source = Path(source)
+    destination = Path(destination)
+    info = get_video_info(str(source))
+    attack = LSBAttack(
+        mode=config.get("lsb_mode", "cloak"),
+        intensity=config.get("lsb_intensity", 0.8),
+        affect_bits=config.get("lsb_affect_bits", 1),
+        seed=config.get("lsb_seed", config.get("_hv2_variation_seed")),
+    )
+    profile_name = config.get("hv2_robustness", "classic")
+    signature = SignatureTransform(profile_name) if profile_name != "classic" else None
+
+    def transform(frame):
+        protected = attack.perturb_frames([frame])[0]
+        return signature(protected) if signature else protected
+
+    video_encoder_metadata = {}
+    _, intended_samples, sample_indices = reconstruct_hv2_streaming(
+        video_path=str(source),
+        output_path=str(destination),
+        fps=info["fps"],
+        apply_fn=transform,
+        original_video_path=str(source),
+        progress_callback=progress_callback,
+        progress_base=0,
+        progress_range=92,
+        audio_perturb_config=None,
+        video_profile="h264_signature_v1" if signature else "h264",
+        encoder_metadata_out=video_encoder_metadata,
+    )
+
+    metadata_result = {"enabled": False}
+    if config.get("metadata_clean", True):
+        mode = config.get("metadata_mode", "strip")
+        temp = destination.with_name(destination.name + ".metadata.mp4")
+        try:
+            evidence = process_metadata(str(destination), str(temp), mode=mode)
+            if metadata_processing_succeeded(evidence):
+                shutil.move(str(temp), str(destination))
+            metadata_result = {
+                "enabled": True,
+                **metadata_processing_report(evidence, mode),
+            }
+        finally:
+            temp.unlink(missing_ok=True)
+
+    return {
+        **video_encoder_metadata,
+        "output_path": str(destination),
+        "intended_samples": intended_samples,
+        "sample_indices": sample_indices,
+        "affect_bits": config.get("lsb_affect_bits", 1),
+        "metadata": metadata_result,
+        "signature_profile": profile_name if signature else None,
+    }

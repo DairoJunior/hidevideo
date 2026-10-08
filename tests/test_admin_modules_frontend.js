@@ -15,7 +15,7 @@ const expected = [
   ['hide_video_7', 'Hide Video 7', 'video'],
   ['hide_image_1', 'Hide Image 1', 'image'],
   ['hide_image_2', 'Hide Image 2', 'image'],
-  ['media_tools', 'Metadados + Ruído', 'media'],
+  ['media_tools', 'Hide — Edição de arquivo', 'media'],
 ];
 
 assert.deepEqual(

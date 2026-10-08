@@ -34,6 +34,9 @@ router = APIRouter()
 
 _UPLOAD_CHUNK_SIZE = 1024 * 1024
 _RESUMABLE_CHUNK_SIZE = 8 * 1024 * 1024
+# Compression is CPU/disk intensive; serialize FFmpeg jobs so concurrent
+# requests do not exhaust resources or make the browser lose the connection.
+_compress_semaphore = asyncio.Semaphore(1)
 
 
 class StartUploadRequest(BaseModel):
@@ -47,7 +50,10 @@ def _resumable_service():
 
 
 def _owned_or_404(service, upload_id, owner_id):
-    row = service.status(upload_id, owner_id)
+    try:
+        row = service.status(upload_id, owner_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="ID de upload invalido")
     if not row:
         raise HTTPException(status_code=404, detail="Upload nao encontrado")
     return row
@@ -165,8 +171,15 @@ async def complete_resumable_upload(upload_id: str, user: User = Depends(get_cur
 async def abort_resumable_upload(upload_id: str, user: User = Depends(get_current_user)):
     service = _resumable_service()
     row = _owned_or_404(service, upload_id, user.id)
-    related_jobs = [job for job in job_manager.list_jobs() if job.video_id == upload_id]
-    if any(job.status in {JobStatus.PENDING, JobStatus.PROCESSING} for job in related_jobs):
+    upload_id = row["upload_id"]
+    jobs = job_manager.list_jobs()
+    related_jobs = [job for job in jobs if job.video_id == upload_id]
+    referenced_jobs = [
+        job for job in jobs
+        if job.video_id == upload_id
+        or (getattr(job, "config", {}) or {}).get("hv7_audio_upload_id") == upload_id
+    ]
+    if any(job.status in {JobStatus.PENDING, JobStatus.PROCESSING} for job in referenced_jobs):
         raise HTTPException(
             status_code=409,
             detail="Este arquivo esta sendo processado e nao pode ser removido agora",
@@ -339,9 +352,10 @@ async def compress_video(video_id: str, user: User = Depends(get_current_user)):
         # FFmpeg is CPU/disk bound and must not run on the event-loop thread.
         # Keeping the route responsive prevents concurrent uploads from turning
         # into browser-level ``Failed to fetch`` errors while compression runs.
-        result = await asyncio.to_thread(
-            subprocess.run, cmd, capture_output=True, text=True, timeout=600
-        )
+        async with _compress_semaphore:
+            result = await asyncio.to_thread(
+                subprocess.run, cmd, capture_output=True, text=True, timeout=600
+            )
     except subprocess.TimeoutExpired:
         out_path.unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail="Timeout ao compactar o video")
