@@ -50,3 +50,10 @@ def test_guides_document_optional_gpu_video_and_actual_encoder(script):
         assert term in source
     assert "HV6, HV7 e Ferramentas de Mídia, são deliberadamente CPU-only" not in source
     assert '"CPU-only; vídeo sem decodificação visual"' not in source
+
+
+@pytest.mark.parametrize("script", ["gerar_guia_completo.py", "gerar_doc_modelos.py"])
+def test_guides_do_not_assign_hv7_to_empty_cpu_audio_capability(script):
+    source = (ROOT / "scripts" / script).read_text()
+    assert "cpu-audio" not in source
+    assert "cpu-video" in source

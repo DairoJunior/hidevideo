@@ -96,7 +96,7 @@ def build() -> Path:
             ["HV4", "Whisper tiny/base/small", "model-lab", "Laboratório ASR local, sem promessa externa"],
             ["HV5", "YOLO + CLIP + ResNet50 + OpenNSFW", "model-lab", "Triagem, streaming, LSB e compressão"],
             ["HV6", "OpenCV + NumPy", "cpu-video", "CPU-only; face tracking e cobertura"],
-            ["HV7", "Base HV2 + DSP + FFmpeg", "gpu-video / cpu-video / cpu-audio", "GPU opcional na base visual; mux final copia vídeo e gera AAC 5.1"],
+            ["HV7", "Base HV2 + DSP + FFmpeg", "gpu-video / cpu-video", "GPU opcional na base visual; mux final copia vídeo e gera AAC 5.1"],
             ["Hide Image 1/2", "Modelos visuais conforme modo", "model-lab", "Processamento de imagem única"],
             ["Media Tools", "OpenCV + FFmpeg", "cpu-video", "Sem modelos; metadados e ruído"],
         ], [2.3, 4.8, 3.1, 5.5],
@@ -123,12 +123,12 @@ def build() -> Path:
         [
             ["cpu-video", "HV2, HV6, HV7, Media Tools", "4-8 GiB RAM, FFmpeg", "Fallback CPU mantido na Contabo"],
             ["gpu-video", "Somente HV2 e HV7", "NVIDIA/CUDA e FFmpeg NVENC", "Aceleração opcional do encode; não executa model-lab"],
-            ["cpu-audio", "HV7", "4 GiB RAM, FFmpeg/ffprobe", "CPU dedicada para previsibilidade"],
             ["model-lab", "HV1, HV3, HV4, HV5, imagens", "CUDA, 8-16 GiB RAM, 4-8 GiB VRAM", "GPU NVIDIA e cache persistente"],
         ], [2.5, 4.5, 4.2, 4.5],
     ))
     story.append(callout(
         "GPU de vídeo não é GPU de modelos",
+        "Para HV7, gpu-video é preferido e cpu-video é o fallback. "
         "Um host separado usa WORKER_CLASS=gpu-video; o runner habilita HIDEVIDEO_GPU_ACCELERATION=1. "
         "Após probe, h264_nvenc acelera apenas os caminhos que reencodam vídeo; libx264 é o fallback. "
         "NumPy/OpenCV e DSP de áudio não passam automaticamente à GPU. No HV7, o mux final usa -c:v copy. "

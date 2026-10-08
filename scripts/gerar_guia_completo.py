@@ -70,7 +70,7 @@ def build() -> Path:
             ["HV4", "Laboratório ASR Whisper", "GPU/MPS", "model-lab"],
             ["HV5", "Proteção adaptativa em streaming", "GPU", "model-lab"],
             ["HV6", "Cobertura visual controlada", "CPU + FFmpeg", "cpu-video"],
-            ["HV7", "Visual HV2 + áudio 5.1", "CPU; NVENC opcional", "cpu-video / gpu-video / cpu-audio"],
+            ["HV7", "Visual HV2 + áudio 5.1", "CPU; NVENC opcional", "gpu-video / cpu-video"],
             ["Hide Image 1", "Perturbação de imagem", "GPU/MPS", "model-lab"],
             ["Hide Image 2", "Imagem multiobjetivo", "GPU/MPS", "model-lab"],
             ["Media Tools", "Metadados e ruído visual", "CPU + FFmpeg", "cpu-video"],
@@ -156,7 +156,7 @@ def build() -> Path:
     module(
         story, "HV7 - Visual e áudio", "Base HV2 + áudio AAC 5.1",
         "Processa a base visual HV2 antes do áudio 5.1. O mux final usa -c:v copy e não reencoda o vídeo já renderizado. DSP e áudio permanecem em CPU.",
-        "HV2 + DSP NumPy + FFmpeg/ffprobe", "gpu-video opcional; cpu-video/cpu-audio como fallback",
+        "HV2 + DSP NumPy + FFmpeg/ffprobe", "gpu-video preferido; cpu-video como fallback",
         "proteção HV2, variações/edições, MP3 secundário e ganho LFE",
         "Valida streams, duração, vídeo copiado no mux final e áudio AAC 5.1. Registra o encoder da base visual e as variações concluídas.", GREEN,
     )
@@ -228,7 +228,6 @@ def build() -> Path:
             ["R2", "Uploads, resultados e releases de modelos", "Coordenar estado transacional"],
             ["cpu-video", "HV2, HV6, HV7 e Media Tools", "Reivindicar jobs model-lab"],
             ["gpu-video", "Somente HV2 e HV7; encode NVENC opcional", "Reivindicar HV1/HV3/HV4/HV5 ou imagens"],
-            ["cpu-audio", "HV7", "Reivindicar módulos fora da capability"],
             ["model-lab GPU", "HV1, HV3, HV4, HV5 e imagens", "Baixar pesos não verificados em runtime"],
         ], [3.1, 7.1, 5.5], BLUE,
     ))

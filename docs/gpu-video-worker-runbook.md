@@ -11,7 +11,7 @@ A Contabo permanece como API/control plane, fila PostgreSQL e entrega via R2. Um
    ```
 
    O caminho GPU usa a prontidão existente: configure também cache persistente e manifesto de modelos verificados (`ADVERSARIAL_VIDEO_MODEL_DIR`, `MODEL_MANIFEST_PATH`, `MODEL_OFFLINE_REQUIRED=1`). Uma falha de prontidão impede claims; isso não transforma `gpu-video` em worker de modelos.
-4. Mantenha o worker CPU na Contabo, com ID distinto e `--worker-class cpu-video`. Ele continua apto a HV2/HV7 sem GPU. As classes disputam leases compatíveis; não há prioridade garantida ao host GPU. Cada worker executa um job leased por vez.
+4. Para HV7, prefira `gpu-video` e mantenha o worker CPU na Contabo como fallback, com ID distinto e `--worker-class cpu-video`. Ele continua apto a HV2/HV7 sem GPU. `cpu-audio` tem allowlist vazia e não reivindica HV7. As classes disputam leases compatíveis; a preferência operacional não garante prioridade ao host GPU na fila. Cada worker executa um job leased por vez.
 5. Submeta mídia autorizada de teste para HV2 e HV7 e confira download/reprodução, validação, `worker_class` e `video_encoder` nos resultados. `gpu-video` não prova aceleração: `h264_nvenc` indica o encode escolhido, `libx264` indica fallback CPU. Cópias de streams não fazem novo encode. No HV7, preserve o vídeo base no mux final (`-c:v copy`) e confirme AAC 5.1; o DSP de áudio permanece CPU.
 
 Se NVENC não for utilizável, o seletor retorna `libx264`. Investigue runtime/dispositivo/build do FFmpeg sem remover o fallback CPU. Para retirar o host GPU, encerre o worker normalmente, respeitando o lease/heartbeat; a fila permanece acessível ao `cpu-video`. Nenhuma ação deste runbook autoriza alterações de contas, cobrança ou infraestrutura externa automática.
