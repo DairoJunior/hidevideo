@@ -39,8 +39,10 @@
         let message = '';
 
         if (kind === 'audio') {
-            compatible = moduleId === 'hide_video_7';
-            if (!compatible) message = 'Envie um vídeo ou uma imagem para usar este módulo.';
+            compatible = false;
+            message = moduleId === 'hide_video_7'
+                ? 'Envie o vídeo principal e selecione o MP3 no painel Hide Audio.'
+                : 'Envie um vídeo ou uma imagem para usar este módulo.';
         } else if (kind === 'image') {
             compatible = moduleId.startsWith('hide_image_') || moduleId === 'media_tools';
             if (!compatible) message = 'Envie um vídeo para usar este módulo.';

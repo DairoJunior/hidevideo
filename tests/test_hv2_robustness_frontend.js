@@ -35,5 +35,29 @@ test('experimental selection preserves every explicitly selected HV2 module', ()
     assert.equal(config.audio_perturb, true);
     assert.equal(config.metadata_mode, 'simulate_iphone');
     assert.equal(selectProfile(config, 'classic', 'admin').hv2_robustness, 'classic');
-    assert.throws(() => selectProfile(config, 'dct_qim_ecc', 'user'));
+    assert.equal(selectProfile(config, 'dct_qim_ecc', 'admin').hv2_robustness, 'dct_qim_ecc');
+    assert.throws(() => selectProfile(config, 'dct_qim_ecc', 'user'), /administrador/);
+});
+
+test('profile controls pass the authenticated administrator role to selection', () => {
+    const vm = require('node:vm');
+    const fs = require('node:fs');
+    let change;
+    const input = {
+        value: 'lsb_dct', addEventListener: (_type, callback) => { change = callback; },
+        closest: () => null,
+    };
+    const context = vm.createContext({
+        window: { CURRENT_USER: { role: 'admin' } },
+        document: {
+            getElementById: () => null,
+            querySelectorAll: selector => selector.includes('[name="hv2-robustness"]') ? [input] : [],
+        },
+    });
+    vm.runInContext(fs.readFileSync(require.resolve('../frontend/js/hv2-robustness.js'), 'utf8'), context);
+    const state = { config: { hv2_robustness: 'classic', audio_perturb: true } };
+    context.HV2Robustness.init(state, () => {});
+    change();
+    assert.equal(state.config.hv2_robustness, 'lsb_dct');
+    assert.equal(state.config.audio_perturb, true);
 });

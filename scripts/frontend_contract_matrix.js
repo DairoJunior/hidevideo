@@ -93,12 +93,16 @@ function buildMatrix() {
   const hv7Fields = {
     ...poisonedEnvelope,
     ...HV7.buildHV7Fields({
-      profile: 'balanced',
-      intensity: 35,
-      abEnabled: false,
-      abLayout: 'dual_track',
-      metadataMode: 'preserve',
-    }),
+      upload: { uploadId: 'b2b462da-276e-4b07-b5dd-1e3168a48128', filename: 'overlay.mp3', status: 'available' },
+      gainMode: 'original',
+    }, {
+      hv2_robustness: 'dct_qim_ecc',
+      hv2_variation_mode: 'automatic', hv2_variation_count: 5, hv2_variation_template_ids: [],
+      lsb_mode: 'cloak', lsb_intensity: 0.8, lsb_affect_bits: 1,
+      audio_perturb: true, audio_mode: 'combined', audio_intensity: 0.5,
+      visual_noise_enabled: true, visual_noise_type: 'gaussian', visual_noise_intensity: 0.25,
+      metadata_clean: true, metadata_mode: 'strip',
+    }, false),
   }
 
   return {

@@ -86,6 +86,12 @@ test('compatible cards stay visible and enabled for the uploaded media', () => {
     );
 });
 
+test('HV7 accepts silent videos because the finalizer provides stereo silence', () => {
+    const availability = moduleAvailabilityForMedia('video', 'hide_video_7', { has_audio: false });
+    assert.equal(availability.compatible, true);
+    assert.equal(availability.message, '');
+});
+
 test('availability presentation disables an incompatible card without hiding it', () => {
     const classes = new Set(['mode-card']);
     const attributes = new Map();

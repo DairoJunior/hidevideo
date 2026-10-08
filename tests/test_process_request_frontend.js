@@ -53,3 +53,11 @@ test('HV2 variation fields survive only the HV2 request envelope', () => {
     assert.equal('hv2_variation_count' in request, false);
   }
 });
+
+test('switching from HV7 to a legacy module omits the stale secondary input', () => {
+  const request = ProcessRequest.buildLegacyRequest('video', 'hide_video_2', 'local', {
+    hv7_audio_upload_id: 'audio', hv7_lfe_gain_mode: 'original', hv2_variation_count: 0,
+  });
+  assert.equal('hv7_audio_upload_id' in request, false);
+  assert.equal('hv7_lfe_gain_mode' in request, false);
+});
