@@ -32,6 +32,7 @@ def reapply_hv2(source: Path, destination: Path, config: dict, progress_callback
         protected = attack.perturb_frames([frame])[0]
         return signature(protected) if signature else protected
 
+    video_encoder_metadata = {}
     _, intended_samples, sample_indices = reconstruct_hv2_streaming(
         video_path=str(source),
         output_path=str(destination),
@@ -43,6 +44,7 @@ def reapply_hv2(source: Path, destination: Path, config: dict, progress_callback
         progress_range=92,
         audio_perturb_config=None,
         video_profile="h264_signature_v1" if signature else "h264",
+        encoder_metadata_out=video_encoder_metadata,
     )
 
     metadata_result = {"enabled": False}
@@ -61,6 +63,7 @@ def reapply_hv2(source: Path, destination: Path, config: dict, progress_callback
             temp.unlink(missing_ok=True)
 
     return {
+        **video_encoder_metadata,
         "output_path": str(destination),
         "intended_samples": intended_samples,
         "sample_indices": sample_indices,

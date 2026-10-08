@@ -26,6 +26,15 @@ def _checksum(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _encoder_diagnostics(result) -> dict:
+    """Copy encoder evidence only when this stage actually reported it."""
+    if not isinstance(result, dict) or result.get("video_encoder") not in {"libx264", "h264_nvenc"}:
+        return {}
+    return {key: result[key] for key in (
+        "video_encoder", "gpu_acceleration_requested", "gpu_acceleration_used", "video_encoder_fallback",
+    ) if key in result}
+
+
 def _source_stem(job) -> str:
     value = job.config.get("_source_filename") or job.config.get("source_filename") or job.video_id if hasattr(job, "video_id") else "video"
     stem = Path(str(value)).stem
@@ -181,7 +190,7 @@ def run_hv2_variations(
         start = 60.0 + offset * step
         progress(start, f"Editing variation {item['index']}/{len(manifest)}")
         try:
-            render_edit_intermediate(
+            rendering = render_edit_intermediate(
                 item["template_id"], base_path, edited, item["seed"],
                 timeout_seconds=int(job.config.get("hv2_variation_timeout_seconds", 7200)),
             )
@@ -193,13 +202,18 @@ def run_hv2_variations(
             )
             validation = validate_variation(edited, destination, reprotection, job.config)
             filename = _variation_filename(job, item["index"], output_module)
+            render_encoder = _encoder_diagnostics(rendering)
+            final_encoder = _encoder_diagnostics(reprotection)
             item.update(
+                **final_encoder,
                 state="completed",
                 filename=filename,
                 validation={"status": validation["status"]},
                 admin_diagnostics={
                     "seed": item["seed"],
                     "validation": validation.get("admin_diagnostics", {}),
+                    **({"render": render_encoder} if render_encoder else {}),
+                    **({"reprotection": final_encoder} if final_encoder else {}),
                 },
                 _path=str(destination),
             )

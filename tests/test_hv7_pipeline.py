@@ -183,3 +183,40 @@ def test_hv7_preserves_base_encoder_and_reports_copy_mux_with_aac_51(monkeypatch
     assert command[command.index("-c:a") + 1] == "aac"
     assert command[command.index("-ac") + 1] == "6"
     assert "video_encoder" not in result["variations"][0]  # uninstrumented renderers do not claim NVENC
+
+
+@pytest.mark.parametrize(("base_encoder", "variation_encoder"), [
+    ("h264_nvenc", "libx264"), ("libx264", "h264_nvenc"),
+])
+def test_hv7_variation_encoder_evidence_stays_separate_from_base(monkeypatch, tmp_path, base_encoder, variation_encoder):
+    job, _ = _fixture(monkeypatch, tmp_path, count=1, video_encoder=base_encoder)
+    edit = variations.render_edit_intermediate
+    reprotect = variations.reapply_hv2
+
+    def instrumented_edit(*args, **kwargs):
+        edit(*args, **kwargs)
+        return {"video_encoder": base_encoder}
+
+    def instrumented_reprotect(*args, **kwargs):
+        return {
+            **reprotect(*args, **kwargs),
+            "video_encoder": variation_encoder,
+            "gpu_acceleration_requested": True,
+            "gpu_acceleration_used": variation_encoder == "h264_nvenc",
+            "video_encoder_fallback": variation_encoder == "libx264",
+        }
+
+    monkeypatch.setattr(variations, "render_edit_intermediate", instrumented_edit)
+    monkeypatch.setattr(variations, "reapply_hv2", instrumented_reprotect)
+
+    result = hv7_pipeline.run_hv7_pipeline(job, "source.mp4", lambda *_: None, False)
+
+    assert result["video_encoder"] == result["hv7"]["execution"]["video_encoder"] == base_encoder
+    assert result["hv7"]["execution"]["device"] == ("gpu" if base_encoder == "h264_nvenc" else "cpu")
+    item = result["variations"][0]
+    assert item["state"] == "completed"
+    assert item["video_encoder"] == variation_encoder
+    assert item["gpu_acceleration_used"] is (variation_encoder == "h264_nvenc")
+    assert item["admin_diagnostics"]["render"]["video_encoder"] == base_encoder
+    assert item["admin_diagnostics"]["reprotection"]["video_encoder"] == variation_encoder
+    assert item["hide_audio"]["channels"] == 6
