@@ -45,6 +45,8 @@ def _perturb_audio_if_needed(
     original_video_path: str,
     temp_dir: Path,
     audio_perturb_config: Optional[dict],
+    *,
+    prepared_audio_path: Optional[str] = None,
 ) -> Optional[str]:
     """Extract and optionally perturb audio, returning the path to use for muxing.
 
@@ -54,7 +56,7 @@ def _perturb_audio_if_needed(
     if audio_perturb_config and audio_perturb_config.get("enabled"):
         # Extract as WAV for perturbation
         wav_path = str(temp_dir / "audio_original.wav")
-        has_audio = extract_audio_wav(original_video_path, wav_path)
+        has_audio = extract_audio_wav(prepared_audio_path or original_video_path, wav_path)
 
         if has_audio:
             from backend.audio.audio_perturb import AudioPerturber
@@ -74,7 +76,13 @@ def _perturb_audio_if_needed(
                 logger.warning("Audio perturbation failed, using original audio")
                 # Fall through to use original audio
         else:
-            return None
+            return prepared_audio_path
+
+    # Preparation only selects the mux input; it must not bypass requested
+    # transforms above. Keep the lossless prepared input when disabled or on
+    # transform failure instead of trying to copy ALAC into an AAC container.
+    if prepared_audio_path:
+        return prepared_audio_path
 
     # No perturbation — extract original audio as AAC
     audio_path = str(temp_dir / "audio.aac")
@@ -142,8 +150,9 @@ def reconstruct_from_frames(
 
         # Add audio from original video, re-encode to H.264 for browsers
         if original_video_path:
-            audio_path = prepared_audio_path or _perturb_audio_if_needed(
+            audio_path = _perturb_audio_if_needed(
                 original_video_path, temp_dir, audio_perturb_config,
+                prepared_audio_path=prepared_audio_path,
             )
 
             if audio_path:

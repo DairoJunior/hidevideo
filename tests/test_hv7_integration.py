@@ -16,7 +16,7 @@ from backend.core.video_io import get_video_info
 from backend.pipeline import hv7_pipeline, orchestrator
 from backend.pipeline.orchestrator import run_pipeline
 from backend.video_variations import pipeline as variation_pipeline
-from backend.pipeline.video_reconstructor import reconstruct_from_frames
+from backend.pipeline.video_reconstructor import _perturb_audio_if_needed, reconstruct_from_frames
 
 
 pytestmark = pytest.mark.skipif(not shutil.which(get_ffmpeg()), reason="FFmpeg unavailable")
@@ -140,7 +140,8 @@ def test_hv7_real_base_and_variations_have_validated_51_audio(
         assert archive.read("approved_campaign-hv7.mp4") == job.output_video_path.read_bytes()
 
 
-def test_prepared_audio_preserves_picture_in_legacy_frame_reconstruction(tmp_path):
+@pytest.mark.parametrize("audio_perturb_enabled", [False, True])
+def test_prepared_audio_preserves_picture_in_legacy_frame_reconstruction(tmp_path, audio_perturb_enabled):
     source = tmp_path / "source.mkv"
     subprocess.run([
         get_ffmpeg(), "-v", "error", "-f", "lavfi", "-i",
@@ -156,6 +157,7 @@ def test_prepared_audio_preserves_picture_in_legacy_frame_reconstruction(tmp_pat
         [np.zeros((64, 96, 3), dtype=np.uint8) for _ in range(24)],
         str(output), 8.0, original_video_path=str(source),
         prepared_audio_path=str(prepared),
+        audio_perturb_config={"enabled": audio_perturb_enabled, "mode": "noise", "intensity": 1.0},
     )
     assert get_video_info(str(output))["duration_sec"] == pytest.approx(3.0, abs=0.05)
     decoded = subprocess.run([
@@ -169,4 +171,24 @@ def test_prepared_audio_preserves_picture_in_legacy_frame_reconstruction(tmp_pat
     ], check=True, capture_output=True)
     samples = np.frombuffer(pcm.stdout, dtype="<f4")
     assert np.sqrt(np.mean(samples[4800:14400] ** 2)) > 0.02
-    assert np.max(np.abs(samples[-9600:])) < 0.001
+    if audio_perturb_enabled:
+        # Requested noise must still transform the prepared soundtrack, even
+        # its padded silence. Bypassing perturbation leaves this tail silent.
+        assert np.sqrt(np.mean(samples[-9600:] ** 2)) > 0.0005
+    else:
+        assert np.max(np.abs(samples[-9600:])) < 0.001
+
+
+def test_prepared_soundtrack_is_retained_if_requested_perturbation_fails(monkeypatch, tmp_path):
+    prepared = tmp_path / "prepared.m4a"
+    subprocess.run([
+        get_ffmpeg(), "-v", "error", "-f", "lavfi", "-i",
+        "sine=frequency=440:sample_rate=48000:duration=0.5",
+        "-c:a", "alac", "-y", str(prepared),
+    ], check=True, capture_output=True)
+    monkeypatch.setattr("backend.audio.audio_perturb.AudioPerturber.perturb_audio_file", lambda *_: False)
+    result = _perturb_audio_if_needed(
+        "original.mp4", tmp_path, {"enabled": True, "mode": "noise", "intensity": 1.0},
+        prepared_audio_path=str(prepared),
+    )
+    assert result == str(prepared)
