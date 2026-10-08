@@ -26,12 +26,25 @@ def _run_probe(argv: list) -> Tuple[int, str, str]:
 
 def _probe(runner: ProbeRunner) -> str:
     try:
-        code, stdout, _stderr = runner([get_ffmpeg(), "-hide_banner", "-encoders"])
+        ffmpeg = get_ffmpeg()
+        code, stdout, _stderr = runner([ffmpeg, "-hide_banner", "-encoders"])
         if code == 0:
             for line in stdout.splitlines():
                 fields = line.split()
                 if len(fields) >= 2 and fields[0].startswith("V") and fields[1] == "h264_nvenc":
-                    return "h264_nvenc"
+                    # Encoder registration alone says nothing about the
+                    # driver/device. Exercise the real delivery settings on
+                    # one synthetic frame without creating a media artifact.
+                    runtime_code, _output, _error = runner([
+                        ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
+                        "-f", "lavfi", "-i", "color=c=black:s=128x128:r=1",
+                        "-frames:v", "1", *video_encoder_options("h264_nvenc"),
+                        "-pix_fmt", "yuv420p", "-f", "null", "-",
+                    ])
+                    if runtime_code == 0:
+                        return "h264_nvenc"
+                    logger.warning("NVENC runtime probe failed; using libx264")
+                    break
     except Exception as exc:
         logger.warning("NVENC encoder probe failed; using libx264: %s", exc)
     return "libx264"
@@ -47,8 +60,8 @@ def select_video_encoder(*, gpu_enabled: bool, runner: Optional[ProbeRunner] = N
 
     The production probe is cached, including failures. Injected runners are
     uncached so callers can test availability independently of host state.
-    An encoder listing checks FFmpeg build support; a missing NVIDIA runtime
-    will still fail the render rather than claim a successful GPU encode.
+    Both the encoder listing and a one-frame runtime smoke encode must pass;
+    missing NVIDIA drivers/devices therefore choose the existing CPU path.
     """
     if not gpu_enabled:
         return "libx264"
