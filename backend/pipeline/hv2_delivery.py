@@ -242,6 +242,7 @@ def reconstruct_hv2_streaming(
     audio_perturb_config: Optional[dict] = None,
     sample_limit: int = 8,
     video_profile: str = "h264",
+    prepared_audio_path: Optional[str] = None,
 ) -> Tuple[str, List[np.ndarray], List[int]]:
     """Transform frames and feed them straight to one H.264 encoder."""
     cap = cv2.VideoCapture(video_path)
@@ -266,9 +267,9 @@ def reconstruct_hv2_streaming(
         audio_source = None
         audio_was_perturbed = False
         source_for_audio = original_video_path or video_path
-        if source_for_audio:
+        if source_for_audio or prepared_audio_path:
             audio_source, audio_was_perturbed = _prepare_audio_source(
-                source_for_audio,
+                prepared_audio_path or source_for_audio,
                 temp_dir,
                 audio_perturb_config,
             )

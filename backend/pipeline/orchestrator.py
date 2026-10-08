@@ -523,6 +523,7 @@ def run_pipeline(
             progress_base=90,
             progress_range=8,
             audio_perturb_config=audio_perturb_config,
+            prepared_audio_path=config.get("_prepared_audio_path"),
         )
 
         # ── Stage 6: Metadata processing ──
@@ -674,6 +675,7 @@ def _run_hv2_streaming_pipeline(
         progress_range=70,
         audio_perturb_config=audio_perturb_config,
         video_profile="h264_signature_v1" if signature else "h264",
+        prepared_audio_path=config.get("_prepared_audio_path"),
     )
     processing_times_ms["frame_modules_and_encode"] = round(
         (time.perf_counter() - stage_started_at) * 1000, 3

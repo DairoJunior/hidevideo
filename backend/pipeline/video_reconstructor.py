@@ -91,6 +91,7 @@ def reconstruct_from_frames(
     progress_base: float = 90.0,
     progress_range: float = 10.0,
     audio_perturb_config: Optional[dict] = None,
+    prepared_audio_path: Optional[str] = None,
 ) -> str:
     """Reconstruct video from perturbed frames and optionally add audio.
 
@@ -104,6 +105,7 @@ def reconstruct_from_frames(
         progress_range: Progress range for this stage.
         audio_perturb_config: Optional dict with audio perturbation settings
             {"enabled": bool, "intensity": float, "mode": str}.
+        prepared_audio_path: Optional private, already-prepared mux input.
 
     Returns:
         Path to the final video file.
@@ -140,7 +142,7 @@ def reconstruct_from_frames(
 
         # Add audio from original video, re-encode to H.264 for browsers
         if original_video_path:
-            audio_path = _perturb_audio_if_needed(
+            audio_path = prepared_audio_path or _perturb_audio_if_needed(
                 original_video_path, temp_dir, audio_perturb_config,
             )
 
