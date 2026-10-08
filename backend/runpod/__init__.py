@@ -1,1 +1,1 @@
-"""RunPod Serverless integration for the GPU worker."""
+"""RunPod Serverless dispatch and bridge helpers."""

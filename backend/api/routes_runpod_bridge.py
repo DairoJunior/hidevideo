@@ -1,4 +1,4 @@
-"""Private signed bridge used by RunPod when Contabo storage is local."""
+"""Signed, private bridge used by RunPod workers and Contabo storage."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 from pathlib import Path
+from typing import Optional
 
 from fastapi import APIRouter, File, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse
@@ -17,7 +18,7 @@ from backend.storage.file_store import file_store
 router = APIRouter(prefix="/api/internal/runpod", tags=["runpod-bridge"])
 
 
-def _claim(job_id: str, token: str | None):
+def _claim(job_id: str, token: Optional[str]):
     secret = os.environ.get("RUNPOD_BRIDGE_SIGNING_SECRET", "").strip()
     claim = verify_claim(secret, token or "", job_id) if secret else None
     if not claim:
@@ -26,7 +27,7 @@ def _claim(job_id: str, token: str | None):
 
 
 @router.get("/jobs/{job_id}")
-def claim_job(job_id: str, x_hidevideo_bridge_token: str | None = Header(default=None)):
+def claim_job(job_id: str, x_hidevideo_bridge_token: Optional[str] = Header(default=None)):
     claim = _claim(job_id, x_hidevideo_bridge_token)
     job = job_manager.get_job(job_id)
     if not job:
@@ -36,11 +37,17 @@ def claim_job(job_id: str, x_hidevideo_bridge_token: str | None = Header(default
     if job.status == JobStatus.PENDING:
         job.status = JobStatus.PROCESSING
         job_manager.repository.save(job)
-    return {"job_id": job.job_id, "video_id": job.video_id, "owner_id": job.owner_id, "config": job.config, "worker_class": claim["worker_class"]}
+    return {
+        "job_id": job.job_id,
+        "video_id": job.video_id,
+        "owner_id": job.owner_id,
+        "config": job.config,
+        "worker_class": claim["worker_class"],
+    }
 
 
 @router.get("/jobs/{job_id}/input")
-def download_input(job_id: str, x_hidevideo_bridge_token: str | None = Header(default=None)):
+def download_input(job_id: str, x_hidevideo_bridge_token: Optional[str] = Header(default=None)):
     _claim(job_id, x_hidevideo_bridge_token)
     job = job_manager.get_job(job_id)
     if not job:
@@ -56,7 +63,7 @@ def complete_job(
     job_id: str,
     output: UploadFile = File(...),
     result_json: str = "{}",
-    x_hidevideo_bridge_token: str | None = Header(default=None),
+    x_hidevideo_bridge_token: Optional[str] = Header(default=None),
 ):
     _claim(job_id, x_hidevideo_bridge_token)
     job = job_manager.get_job(job_id)
@@ -66,12 +73,19 @@ def complete_job(
         payload = json.loads(result_json or "{}")
     except json.JSONDecodeError as exc:
         raise HTTPException(status_code=400, detail="invalid_result") from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="invalid_result")
     if payload.get("terminal_state") == "blocked":
         job.status = JobStatus.BLOCKED
         job.results = {k: v for k, v in payload.items() if k != "output_path"}
         job_manager.repository.save(job)
         return {"status": "blocked", "job_id": job_id}
-    destination = job.output_image_path if job.config.get("hide_mode", "").startswith("hide_image") else job.output_video_path
+
+    destination = (
+        job.output_image_path
+        if job.config.get("hide_mode", "").startswith("hide_image")
+        else job.output_video_path
+    )
     destination.parent.mkdir(parents=True, exist_ok=True)
     with destination.open("wb") as target:
         shutil.copyfileobj(output.file, target)

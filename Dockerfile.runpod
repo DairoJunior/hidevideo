@@ -1,8 +1,3 @@
-# Dedicated GPU worker image. It exposes no web port; RunPod invokes
-# backend.runpod.handler through the entrypoint.
-#
-# RunPod invokes the
-# serverless handler and injects DATABASE/R2 settings as endpoint secrets.
 FROM nvidia/cuda:12.6.3-cudnn-runtime-ubuntu24.04
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -16,29 +11,22 @@ ENV DEBIAN_FRONTEND=noninteractive \
     HIDEVIDEO_WORKER_WORKSPACE=/data/work
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        python3.12 \
-        python3.12-venv \
-        ffmpeg \
-        libgl1 \
-        libglib2.0-0 \
-        git \
+    && apt-get install -y --no-install-recommends python3.12 python3.12-venv ffmpeg libgl1 libglib2.0-0 git \
     && rm -rf /var/lib/apt/lists/* \
     && python3.12 -m venv /opt/venv \
-    && /opt/venv/bin/pip install --upgrade pip \
-    && ln -sf /opt/venv/bin/python /usr/local/bin/python
+    && /opt/venv/bin/pip install --upgrade pip
 
 WORKDIR /app
 COPY requirements-runpod.txt requirements.txt ./
 RUN /opt/venv/bin/pip install -r requirements-runpod.txt
-
 COPY backend/ ./backend/
 COPY packaging/ ./packaging/
 COPY deploy/runpod-entrypoint.sh ./deploy/runpod-entrypoint.sh
 
 RUN useradd --create-home --uid 10001 worker \
     && mkdir -p /data/model_weights /data/torch /data/huggingface /data/cache /data/work \
-    && chown -R worker:worker /app /data /opt/venv
+    && chown -R worker:worker /app /data /opt/venv \
+    && chmod +x /app/deploy/runpod-entrypoint.sh
 
 USER worker
 ENTRYPOINT ["/app/deploy/runpod-entrypoint.sh"]
