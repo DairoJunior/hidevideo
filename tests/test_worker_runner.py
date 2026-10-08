@@ -314,6 +314,46 @@ class WorkerRunnerTests(unittest.TestCase):
                 os.environ["TORCH_HOME"], str(Path(model_root).resolve() / "torch")
             )
 
+    def test_gpu_video_configures_cuda_visibility_and_shared_model_cache(self):
+        from backend.workers.runner import _configure_worker_environment
+
+        with tempfile.TemporaryDirectory() as model_root, patch.dict(
+            os.environ, {"ADVERSARIAL_VIDEO_MODEL_DIR": model_root}, clear=False,
+        ):
+            os.environ.pop("TORCH_HOME", None)
+            _configure_worker_environment(3, "gpu-video")
+            self.assertEqual(os.environ["CUDA_VISIBLE_DEVICES"], "3")
+            self.assertEqual(
+                os.environ["TORCH_HOME"], str(Path(model_root).resolve() / "torch")
+            )
+
+    def test_cpu_video_clears_cuda_visibility_without_preparing_models(self):
+        from backend.workers.runner import _configure_worker_environment
+
+        with patch.dict(os.environ, {"CUDA_VISIBLE_DEVICES": "3"}, clear=False), patch(
+            "backend.core.model_paths.configure_model_environment"
+        ) as configure_models:
+            _configure_worker_environment(0, "cpu-video")
+            self.assertNotIn("CUDA_VISIBLE_DEVICES", os.environ)
+            configure_models.assert_not_called()
+
+    def test_cli_accepts_gpu_video_with_explicit_device(self):
+        from backend.workers import cli
+
+        with patch.object(cli, "validate_environment"), patch.object(
+            cli, "run_worker"
+        ) as run_worker, patch.object(cli.signal, "signal"), patch(
+            "sys.argv", [
+                "worker", "--worker-id", "gpu-video-1", "--worker-class",
+                "gpu-video", "--device-index", "3",
+            ],
+        ):
+            cli.main()
+
+        worker_id, device_index, stop_event, worker_class = run_worker.call_args.args
+        self.assertEqual((worker_id, device_index, worker_class), ("gpu-video-1", 3, "gpu-video"))
+        self.assertFalse(stop_event.is_set())
+
     def test_distributed_pipeline_does_not_mutate_legacy_job_lifecycle(self):
         from backend.workers.runner import _run_job_pipeline
 

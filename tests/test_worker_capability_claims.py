@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
 from sqlalchemy.dialects import postgresql
 
 from backend.core.job_manager import Job
@@ -32,9 +33,38 @@ def test_worker_classes_are_closed_and_cpu_workers_need_no_gpu():
     assert "hide_video_6" in video.allowed_modules
     assert "media_tools" in video.allowed_modules
     assert models.requires_gpu is True
+    assert video.allowed_modules == (
+        "hide_video_2", "hide_video_6", "hide_video_7", "media_tools"
+    )
+    assert models.allowed_modules == (
+        "hide_video_1", "hide_video_3", "hide_video_4", "hide_video_5",
+        "hide_image_1", "hide_image_2",
+    )
 
 
-def test_runner_passes_capability_allowlist_and_persists_worker_class(tmp_path):
+def test_gpu_video_requires_gpu_and_has_a_closed_media_only_allowlist():
+    capabilities = resolve_worker_capabilities("gpu-video")
+    assert capabilities == WorkerCapabilities(
+        worker_class="gpu-video",
+        allowed_modules=("hide_video_2", "hide_video_7"),
+        requires_gpu=True,
+    )
+    sql = _sql(claim_candidate_query(capabilities.allowed_modules))
+    assert "module_id in ('hide_video_2', 'hide_video_7')" in sql
+    for module in (
+        "hide_video_1", "hide_video_3", "hide_video_4", "hide_video_5",
+        "hide_video_6", "hide_image_1", "hide_image_2", "media_tools",
+    ):
+        assert module not in sql
+
+
+def test_unknown_worker_class_remains_rejected():
+    with pytest.raises(ValueError, match="unsupported_worker_class"):
+        resolve_worker_capabilities("gpu-anything")
+
+
+@pytest.mark.parametrize("worker_class", ["cpu-video", "gpu-video"])
+def test_runner_passes_capability_allowlist_and_persists_worker_class(tmp_path, worker_class):
     class Jobs:
         def __init__(self):
             self.claim = None
@@ -67,7 +97,7 @@ def test_runner_passes_capability_allowlist_and_persists_worker_class(tmp_path):
         def put_file(self, _, __): return None
 
     jobs = Jobs()
-    capabilities = resolve_worker_capabilities("cpu-video")
+    capabilities = resolve_worker_capabilities(worker_class)
 
     def pipeline(_job, _source, workspace):
         output = Path(workspace) / "output.mp4"
@@ -75,7 +105,7 @@ def test_runner_passes_capability_allowlist_and_persists_worker_class(tmp_path):
         return {"output_path": str(output)}
 
     runner = WorkerRunner(
-        worker_id="cpu-video-1",
+        worker_id=f"{worker_class}-1",
         worker_class=capabilities.worker_class,
         allowed_modules=capabilities.allowed_modules,
         job_repository=jobs,
@@ -86,5 +116,6 @@ def test_runner_passes_capability_allowlist_and_persists_worker_class(tmp_path):
     )
     assert runner.run_once() is True
     assert "hide_video_7" in jobs.claim[0]
-    assert jobs.claim[1] == "cpu-video"
-    assert jobs.artifact["payload"]["worker_class"] == "cpu-video"
+    assert jobs.claim[0] == capabilities.allowed_modules
+    assert jobs.claim[1] == worker_class
+    assert jobs.artifact["payload"]["worker_class"] == worker_class

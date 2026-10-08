@@ -29,6 +29,9 @@ _WORKER_CLASSES = {
     "cpu-video": WorkerCapabilities(
         "cpu-video", ("hide_video_2", "hide_video_6", "hide_video_7", "media_tools"), False
     ),
+    "gpu-video": WorkerCapabilities(
+        "gpu-video", ("hide_video_2", "hide_video_7"), True
+    ),
     "cpu-audio": WorkerCapabilities("cpu-audio", (), False),
     "model-lab": WorkerCapabilities(
         "model-lab",
