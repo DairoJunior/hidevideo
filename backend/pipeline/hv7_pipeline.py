@@ -1,23 +1,12 @@
-"""CPU-only, audio-only media pipeline for Hide Video 7."""
+"""Protect and edit HV7 videos before atomically finalizing their 5.1 audio."""
 
+from copy import copy
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Callable, Dict
 
-from backend.audio.hv7_audio import build_hv7_audio_config
-from backend.audio.transform_registry import apply_audio_profile
-from backend.core.audio_media_io import (
-    build_ab_layout,
-    extract_audio_pcm,
-    mux_transformed_audio,
-    validate_audio_result,
-)
+from backend.audio.hide_audio_51 import apply_hide_audio_51
 from backend.core.job_manager import Job, job_manager
-from backend.core.metadata_cleaner import (
-    metadata_processing_report,
-    metadata_processing_succeeded,
-    process_metadata,
-)
+from backend.video_variations.pipeline import package_variation_artifacts, run_hv2_variations
 
 
 def run_hv7_pipeline(
@@ -26,92 +15,87 @@ def run_hv7_pipeline(
     progress: Callable[[float, str], None],
     manage_job_lifecycle: bool = True,
 ) -> Dict:
-    config = job.config
-    media_kind = (
-        "audio"
-        if Path(media_path).suffix.lower() in {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg"}
-        else "video"
-    )
-    output_path = Path(job.output_video_path)
-    try:
-        progress(0, "Inspecionando o áudio")
-        audio_config = build_hv7_audio_config(config)
-        profile = audio_config.pop("resolved")
-        with TemporaryDirectory(prefix="hv7-", dir=job.job_dir) as directory:
-            work = Path(directory)
-            reference = work / "reference.wav"
-            transformed = work / "transformed.wav"
-            encoded_audio = work / "audio.m4a"
+    """Reuse HV2 protection, then finalize only successful edited outputs."""
+    # Input staging owns resolution and authorization; this private path never
+    # comes from the request. Fail before expensive video work when unavailable.
+    audio_path = Path(job.config.get("_hv7_audio_path") or "")
+    if not audio_path.is_file():
+        raise ValueError("hv7_audio_file_missing")
 
-            progress(8, "Preparando o áudio")
-            extract_audio_pcm(Path(media_path), reference)
-            progress(20, "Aplicando o perfil de áudio")
-            evidence = apply_audio_profile(
-                reference,
-                transformed,
-                profile,
-                seed=config.get("hv7_seed"),
+    # Import lazily because the public orchestrator dispatches HV7 here. A
+    # shallow job copy shares output locations but not its public configuration.
+    from backend.pipeline.orchestrator import run_pipeline
+
+    base_job = copy(job)
+    base_job.config = {
+        **job.config,
+        "hide_mode": "hide_video_2",
+        "hv2_variation_mode": "none",
+    }
+    has_variations = job.config.get("hv2_variation_mode", "none") != "none"
+    base_end = 60 if has_variations else 90
+    base_results = run_pipeline(
+        base_job, media_path,
+        progress_callback=lambda pct, message: progress(pct * base_end / 100, message),
+        manage_job_lifecycle=False,
+    )
+    results = run_hv2_variations(
+        job, base_results,
+        lambda pct, message: progress(60 + (max(pct, 60) - 60) * 0.75, message),
+        output_module="hv7", defer_packaging=True,
+    )
+    base_path = Path(results.get("output_video") or job.output_video_path)
+    gain_mode = job.config.get("hv7_lfe_gain_mode", "attenuated")
+    progress(91, "Aplicando Hide Audio ao vídeo-base")
+    # The finalizer validates the temporary before replacing the base. A base
+    # failure aborts publication without erasing successful visual artifacts.
+    base_audio = apply_hide_audio_51(base_path, audio_path, base_path, gain_mode=gain_mode)
+
+    settled = results.get("variations", [])
+    successful = [item for item in settled if item.get("state") == "completed"]
+    for offset, item in enumerate(successful, start=1):
+        path = Path(item["_path"])
+        progress(91 + 7 * offset / len(successful), f"Aplicando Hide Audio à variação {item['index']}")
+        try:
+            item["hide_audio"] = apply_hide_audio_51(path, audio_path, path, gain_mode=gain_mode)
+        except Exception as exc:
+            # This output is not a valid HV7 download. Leave every other base
+            # and successful variation untouched and continue later variations.
+            path.unlink(missing_ok=True)
+            item.update(
+                state="failed",
+                error="hide_audio_processing_failed",
+                validation={"status": "failed"},
+                admin_diagnostics={
+                    **item.get("admin_diagnostics", {}),
+                    "hide_audio_error": str(exc),
+                },
             )
 
-            ab_manifest = None
-            if config.get("hv7_ab_enabled", False):
-                progress(70, "Criando comparação A/B explícita")
-                ab_manifest = build_ab_layout(
-                    reference,
-                    transformed,
-                    encoded_audio,
-                    str(config.get("hv7_ab_layout", "dual_track")),
-                )
-                ab_manifest["seed"] = config.get("hv7_seed")
-            else:
-                encoded_audio = transformed
-
-            progress(82, "Gravando o resultado")
-            mux_transformed_audio(Path(media_path), encoded_audio, output_path)
-
-        metadata_result = {"enabled": False}
-        mode = str(config.get("hv7_metadata_mode", "preserve"))
-        if mode != "preserve":
-            progress(90, "Processando informações do arquivo")
-            temporary = output_path.with_suffix(".metadata.mp4")
-            try:
-                metadata_evidence = process_metadata(
-                    str(output_path),
-                    str(temporary),
-                    mode=mode,
-                    seed=config.get("hv7_metadata_seed"),
-                    include_location=bool(config.get("hv7_metadata_include_location", False)),
-                )
-                if not metadata_processing_succeeded(metadata_evidence):
-                    raise ValueError("metadata_processing_failed")
-                temporary.replace(output_path)
-                metadata_result = {
-                    "enabled": True,
-                    **metadata_processing_report(metadata_evidence, mode),
-                }
-            finally:
-                temporary.unlink(missing_ok=True)
-
-        progress(96, "Validando o áudio")
-        validation = validate_audio_result(Path(media_path), output_path)
-        results = {
-            "hide_mode": "hide_video_7",
-            "media_kind": media_kind,
-            "contract_version": 1,
-            "hv7": {
-                "execution": {"cpu_only": True, "device": "cpu"},
-                "visual_processing": False,
-                "audio": {**audio_config, **evidence},
-                "ab_manifest": ab_manifest,
-            },
-            "validation": validation,
-            "metadata": metadata_result,
-            "output_video": str(output_path),
+    if settled:
+        completed = sum(item.get("state") == "completed" for item in settled)
+        failed = len(settled) - completed
+        results["variation_summary"] = {
+            "state": "completed" if failed == 0 else "failed" if completed == 0 else "partial_success",
+            "requested": len(settled), "completed": completed, "failed": failed,
         }
-        progress(100, "Áudio pronto")
-        if manage_job_lifecycle:
-            job_manager.mark_completed(job.job_id, results)
-        return results
-    except Exception:
-        output_path.unlink(missing_ok=True)
-        raise
+    results.update(
+        hide_mode="hide_video_7",
+        media_kind="video",
+        contract_version=1,
+        hv7={
+            "execution": {"cpu_only": True, "device": "cpu"},
+            "visual_processing": True,
+            "audio": base_audio,
+        },
+    )
+    if settled:
+        results = package_variation_artifacts(job, results, output_module="hv7")
+    progress(100, "HV7 concluído")
+    if manage_job_lifecycle:
+        records = results.pop("_artifact_records", [])
+        job_manager.register_artifacts(job.job_id, records)
+        job_manager.mark_completed(job.job_id, results)
+    elif "_artifact_records" in results:
+        results["artifacts"] = results.pop("_artifact_records")
+    return results

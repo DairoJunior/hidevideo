@@ -33,8 +33,8 @@ def _source_stem(job) -> str:
     return safe or "video"
 
 
-def _variation_filename(job, index: int) -> str:
-    return f"approved_{_source_stem(job)}-hv2-var{index:02d}.mp4"
+def _variation_filename(job, index: int, output_module: str = "hv2") -> str:
+    return f"approved_{_source_stem(job)}-{output_module}-var{index:02d}.mp4"
 
 
 def validate_variation(source: Path, destination: Path, reprotection: dict, config: dict) -> dict:
@@ -92,26 +92,52 @@ def _artifact_record(job, artifact_id: str, kind: str, path: Path, filename: str
     }
 
 
-def _build_bundle(job, completed: list, base_path: Path, artifacts: list) -> Path:
+def _build_bundle(job, completed: list, base_path: Path, artifacts: list, output_module: str = "hv2") -> Path:
     final_path = job.job_dir / "variations.zip"
     temp_path = job.job_dir / ".variations.zip.tmp"
-    base_name = f"approved_{_source_stem(job)}-hv2.mp4"
+    base_name = f"approved_{_source_stem(job)}-{output_module}.mp4"
     try:
         with zipfile.ZipFile(temp_path, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
             archive.write(base_path, arcname=base_name)
             for item in completed:
-                archive.write(Path(item["path"]), arcname=item["filename"])
+                archive.write(Path(item["_path"]), arcname=item["filename"])
         temp_path.replace(final_path)
     finally:
         temp_path.unlink(missing_ok=True)
     artifacts.append(_artifact_record(
         job, "bundle", "zip", final_path,
-        f"approved_{_source_stem(job)}-hv2-variations.zip",
+        f"approved_{_source_stem(job)}-{output_module}-variations.zip",
     ))
     return final_path
 
 
-def run_hv2_variations(job, base_results: dict, progress) -> dict:
+def package_variation_artifacts(job, results: dict, output_module: str = "hv2") -> dict:
+    """Measure and bundle only successful outputs after finalization."""
+    settled = results.get("variations", [])
+    completed = [item for item in settled if item.get("state") == "completed"]
+    artifacts = [
+        _artifact_record(job, item["artifact_id"], "variation", Path(item["_path"]), item["filename"])
+        for item in completed
+    ]
+    summary = dict(results.get("variation_summary", {}))
+    if completed:
+        try:
+            base_path = Path(results.get("output_video") or job.output_video_path)
+            _build_bundle(job, completed, base_path, artifacts, output_module)
+            summary["bundle_state"] = "completed"
+        except Exception as exc:
+            summary.update(
+                bundle_state="failed", variation_zip_failed=True,
+                admin_diagnostics={"zip_error": str(exc)},
+            )
+    for item in settled:
+        item.pop("_path", None)
+    return {**results, "variation_summary": summary, "_artifact_records": artifacts}
+
+
+def run_hv2_variations(
+    job, base_results: dict, progress, *, output_module: str = "hv2", defer_packaging: bool = False,
+) -> dict:
     mode = job.config.get("hv2_variation_mode", "none")
     if mode == "none":
         return base_results
@@ -145,7 +171,6 @@ def run_hv2_variations(job, base_results: dict, progress) -> dict:
     work_dir.mkdir(parents=True, exist_ok=True)
     settled = []
     completed = []
-    artifacts = []
     step = 38.0 / max(len(manifest), 1)
 
     for offset, entry in enumerate(manifest):
@@ -164,7 +189,7 @@ def run_hv2_variations(job, base_results: dict, progress) -> dict:
                 progress_callback=lambda _pct, _message: None,
             )
             validation = validate_variation(edited, destination, reprotection, job.config)
-            filename = _variation_filename(job, item["index"])
+            filename = _variation_filename(job, item["index"], output_module)
             item.update(
                 state="completed",
                 filename=filename,
@@ -173,11 +198,9 @@ def run_hv2_variations(job, base_results: dict, progress) -> dict:
                     "seed": item["seed"],
                     "validation": validation.get("admin_diagnostics", {}),
                 },
+                _path=str(destination),
             )
-            completed.append({**item, "path": str(destination)})
-            artifacts.append(_artifact_record(
-                job, item["artifact_id"], "variation", destination, filename,
-            ))
+            completed.append(item)
         except VariationRenderError as exc:
             destination.unlink(missing_ok=True)
             item.update(
@@ -209,20 +232,10 @@ def run_hv2_variations(job, base_results: dict, progress) -> dict:
         "completed": completed_count,
         "failed": failed_count,
     }
-    if completed:
-        try:
-            _build_bundle(job, completed, base_path, artifacts)
-            summary["bundle_state"] = "completed"
-        except Exception as exc:
-            summary.update(
-                bundle_state="failed",
-                variation_zip_failed=True,
-                admin_diagnostics={"zip_error": str(exc)},
-            )
-    progress(100, "HV2 variations complete")
-    return {
+    progress(100, f"{output_module.upper()} variations complete")
+    results = {
         **base_results,
         "variations": settled,
         "variation_summary": summary,
-        "_artifact_records": artifacts,
     }
+    return results if defer_packaging else package_variation_artifacts(job, results, output_module)
