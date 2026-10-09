@@ -41,6 +41,7 @@ from backend.api.routes_workers import router as workers_router
 from backend.api.routes_runtime import router as runtime_router
 from backend.api.routes_billing import router as billing_router
 from backend.api.routes_admin_models import router as admin_models_router
+from backend.api.routes_runpod_bridge import router as runpod_bridge_router
 from backend.auth import settings
 from backend.auth.loopback_guard import LoopbackGuardMiddleware
 from backend.auth.dependencies import ensure_initial_admin, get_current_user
@@ -194,6 +195,7 @@ app.include_router(health_router)
 app.include_router(workers_router)
 app.include_router(billing_router)
 app.include_router(admin_models_router)
+app.include_router(runpod_bridge_router)
 
 # Protected API routes (require authentication).
 app.include_router(upload_router, dependencies=_auth)

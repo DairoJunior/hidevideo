@@ -13,7 +13,7 @@
         Object.freeze({ id: 'hide_video_7', label: 'Hide Video 7', kind: 'video' }),
         Object.freeze({ id: 'hide_image_1', label: 'Hide Image 1', kind: 'image' }),
         Object.freeze({ id: 'hide_image_2', label: 'Hide Image 2', kind: 'image' }),
-        Object.freeze({ id: 'media_tools', label: 'Metadados + Ruído', kind: 'media' }),
+        Object.freeze({ id: 'media_tools', label: 'Hide — Edição de arquivo', kind: 'media' }),
     ]);
 
     function groupModules(modules) {

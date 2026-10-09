@@ -20,7 +20,7 @@ const PUBLIC_ASSETS = Object.freeze([
   '/js/mode-card-details.js?v=3ddf3cadd6af',
   '/js/multipart-upload.js?v=c53cf4171cab',
   '/js/upload-validation.js?v=238a63295e19',
-  '/js/upload.js?v=d041ce1e87de',
+  '/js/upload.js?v=a2461303771e',
   '/js/visual-noise.js?v=d0a1005eae83',
   '/js/websocket.js?v=6c8427f2ff8d',
 ])

@@ -283,7 +283,24 @@ def _run_job_pipeline(job, source, workspace, pipeline_runner=None):
     if pipeline_runner is None:
         from backend.pipeline.orchestrator import run_pipeline
         pipeline_runner = run_pipeline
-    result = pipeline_runner(job, str(source), manage_job_lifecycle=False)
+    # Distributed workers do not let the in-process orchestrator own the job
+    # lifecycle.  They still need to publish progress to the shared database,
+    # otherwise the browser remains at 0% until the final artifact appears.
+    from backend.core.job_manager import job_manager
+
+    def publish_progress(percent, message=""):
+        job_manager.update_progress(
+            job.job_id,
+            percent=percent,
+            stage=message,
+        )
+
+    result = pipeline_runner(
+        job,
+        str(source),
+        progress_callback=publish_progress,
+        manage_job_lifecycle=False,
+    )
     if result.get("terminal_state") == "blocked":
         return result
     if not result.get("output_path"):

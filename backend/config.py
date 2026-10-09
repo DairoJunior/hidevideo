@@ -40,6 +40,12 @@ PROCESSING_MAX_LONG_SIDE = int(os.environ.get("ADVERSARIAL_VIDEO_MAX_LONG_SIDE",
 USE_DISTRIBUTED_WORKERS = os.environ.get("HIDEVIDEO_DISTRIBUTED_WORKERS", "0") == "1"
 MAX_ACTIVE_JOBS_PER_USER = int(os.environ.get("HIDEVIDEO_MAX_ACTIVE_JOBS_PER_USER", "2"))
 MAX_PENDING_JOBS_GLOBAL = int(os.environ.get("HIDEVIDEO_MAX_PENDING_JOBS_GLOBAL", "100"))
+# An active job without a live worker lease must not block the same upload
+# forever after a worker/VPS/network failure. Pending jobs are only reclaimed
+# after this grace period so a normal queue retry is not interrupted.
+JOB_STALE_PENDING_SEC = int(
+    os.environ.get("HIDEVIDEO_JOB_STALE_PENDING_SEC", str(30 * 60))
+)
 MAX_INCOMPLETE_UPLOADS_PER_USER = int(
     os.environ.get("HIDEVIDEO_MAX_INCOMPLETE_UPLOADS_PER_USER", "3")
 )

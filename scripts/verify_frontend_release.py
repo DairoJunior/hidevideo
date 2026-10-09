@@ -22,7 +22,6 @@ MODE_SUFFIX = {
     "hide_video_7": "hv7",
     "hide_image_1": "himg1",
     "hide_image_2": "himg2",
-    "media_tools": "media-tools",
 }
 
 HV2_VARIATION_CONTROL_IDS = {
@@ -32,6 +31,7 @@ HV2_VARIATION_CONTROL_IDS = {
     "hv2-variation-catalog",
     "hv2-variation-count",
 }
+SUPPLEMENTAL_MODE_SUFFIX = {"media_tools": "media-tools"}
 
 
 class IndexContractParser(HTMLParser):
@@ -110,6 +110,16 @@ def verify(root: Path) -> list[str]:
     except ValueError:
         errors.append("hv2-variations.js deve carregar antes de app.js")
 
+    # The file editor is deliberately not a primary mode card. It is a
+    # complementary layer mounted in the options stage and therefore has no
+    # standalone process button or mode-selector handler.
+    for mode, suffix in SUPPLEMENTAL_MODE_SUFFIX.items():
+        if f"config-{suffix}" not in parser.ids:
+            errors.append(f"bloco complementar ausente para {mode}: config-{suffix}")
+    for mode, suffix in SUPPLEMENTAL_MODE_SUFFIX.items():
+        if f"config-{suffix}" not in parser.ids:
+            errors.append(f"bloco complementar ausente para {mode}: config-{suffix}")
+
     for asset_url in parser.assets:
         parsed = urlsplit(asset_url)
         versions = parse_qs(parsed.query).get("v", [])
@@ -144,7 +154,8 @@ def main() -> int:
         for error in errors:
             print(f"ERRO: {error}", file=sys.stderr)
         return 1
-    print(f"Frontend íntegro: {len(MODE_SUFFIX)} módulos conectados e assets versionados.")
+    connected_modules = len(MODE_SUFFIX) + len(SUPPLEMENTAL_MODE_SUFFIX)
+    print(f"Frontend íntegro: {connected_modules} módulos conectados e assets versionados.")
     return 0
 
 

@@ -15,13 +15,15 @@ from backend.core.ffmpeg_path import get_ffmpeg
 
 
 class ProfileContractTests(unittest.TestCase):
-    def test_regular_user_does_not_receive_technical_cards_in_html(self):
+    def test_regular_user_receives_hv2_quality_profile_without_admin_evidence(self):
         from backend.auth.page_filter import render_index_html
         html = Path('frontend/index.html').read_text()
         user_html = render_index_html(html, SimpleNamespace(is_admin=False))
         admin_html = render_index_html(html, SimpleNamespace(is_admin=True))
         self.assertNotIn('id="hv2-test-evidence"', user_html)
-        self.assertNotIn('DCT/QIM + ECC', user_html)
+        self.assertIn('id="hv2-user-profile"', user_html)
+        self.assertIn('value="dct_qim_ecc"', user_html)
+        self.assertNotIn('id="hv2-test-evidence"', user_html)
         self.assertIn('id="hv2-test-evidence"', admin_html)
         self.assertIn('name="hv2-robustness"', admin_html)
 
@@ -46,14 +48,16 @@ class ProfileContractTests(unittest.TestCase):
             with self.subTest(mode=mode), self.assertRaises(ValidationError):
                 ProcessRequest(video_id="test", hide_mode=mode, hv2_robustness=profile)
 
-    def test_non_admin_cannot_submit_experimental_profile(self):
+    def test_user_with_hv2_access_can_submit_robust_profile(self):
         user = SimpleNamespace(is_admin=False, effective_modules=lambda: ["hide_video_2"])
+        # Authorization reaches the module boundary; the test only needs to
+        # prove the old admin-only rejection is gone before storage lookup.
         for profile in ("lsb_dct", "dct_qim_ecc"):
-            with self.subTest(profile=profile), self.assertRaises(HTTPException) as raised:
+            with self.subTest(profile=profile), self.assertRaises(RuntimeError) as raised:
                 asyncio.run(start_processing(ProcessRequest(
                     video_id="test", hide_mode="hide_video_2", hv2_robustness=profile,
                 ), user))
-            self.assertEqual(raised.exception.status_code, 403)
+            self.assertEqual(str(raised.exception), "DATABASE_URL is required")
 
 
 class SignatureTests(unittest.TestCase):

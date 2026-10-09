@@ -48,10 +48,16 @@ function connectProgress(jobId) {
 
 function updateProgress(data, fillEl, percentEl, stageEl) {
     const percent = Math.round(data.percent || 0);
+    const status = data.status || 'processing';
+    const stage = data.stage || data.message || (
+        status === 'processing' && percent === 0
+            ? 'Worker GPU ativo — aguardando retorno do processamento'
+            : ''
+    );
 
     if (fillEl) fillEl.style.width = `${percent}%`;
     if (percentEl) percentEl.textContent = `${percent}%`;
-    if (stageEl) stageEl.textContent = data.stage || data.message || '';
+    if (stageEl) stageEl.textContent = stage;
 }
 
 // Fallback polling if WebSocket fails

@@ -13,15 +13,16 @@
     }
 
     function sync(state) {
-        const section = document.getElementById('hv2-test-evidence');
-        if (!section) return; // Server omits the entire block for regular users.
         const profile = state.config.hv2_robustness || 'classic';
-        section.querySelectorAll('[name="hv2-robustness"]').forEach(input => {
+        const inputs = document.querySelectorAll('#config-hv2 [name="hv2-robustness"]');
+        inputs.forEach(input => {
             input.checked = input.value === profile;
-            input.closest('article').classList.toggle('selected', input.checked);
+            input.closest('article, .hv2-profile-option')?.classList.toggle('selected', input.checked);
         });
-        section.querySelector('[data-hv2-classic]').disabled = profile === 'classic';
-        section.querySelector('#hv2-current-profile').textContent = profile === 'classic'
+        const evidence = document.getElementById('hv2-test-evidence');
+        evidence?.querySelector('[data-hv2-classic]')?.toggleAttribute('disabled', profile === 'classic');
+        const current = evidence?.querySelector('#hv2-current-profile');
+        if (current) current.textContent = profile === 'classic'
             ? 'Configuração atual: LSB clássico'
             : `Configuração atual: ${profile === 'lsb_dct' ? 'LSB + DCT' : 'DCT/QIM + ECC'} — módulos selecionados preservados`;
         document.querySelectorAll('#config-hv2 [data-field="lsb_mode"], #config-hv2 [data-field="lsb_affect_bits"], #lsb-intensity-slider, #hv2-ocr-attack-toggle, #hv2-face-attack-toggle, #ocr-attack-toggle, #face-attack-toggle, #visual-noise-toggle').forEach(control => {
@@ -32,20 +33,19 @@
 
     function init(state, onChange) {
         const section = document.getElementById('hv2-test-evidence');
-        if (!section) return;
         const choose = profile => {
             Object.assign(state.config, selectProfile(state.config, profile, window.CURRENT_USER?.role));
             sync(state);
             onChange();
         };
-        section.querySelectorAll('[name="hv2-robustness"]').forEach(input => {
+        document.querySelectorAll('#config-hv2 [name="hv2-robustness"]').forEach(input => {
             input.addEventListener('change', () => choose(input.value));
-            input.closest('article').addEventListener('click', event => {
+            input.closest('article, .hv2-profile-option')?.addEventListener('click', event => {
                 if (event.target.closest('details, input, label')) return;
                 input.click();
             });
         });
-        section.querySelector('[data-hv2-classic]').addEventListener('click', () => choose('classic'));
+        section?.querySelector('[data-hv2-classic]')?.addEventListener('click', () => choose('classic'));
         sync(state);
     }
     return { selectProfile, init, sync };

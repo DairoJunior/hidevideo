@@ -23,7 +23,7 @@ from backend.core.ffmpeg_path import get_ffmpeg
 from backend.core.job_manager import JobStatus, job_manager
 from backend.core.magic_bytes import is_valid_signature
 from backend.core.image_safety import validate_image_bytes, validate_image_file
-from backend.core.video_io import get_video_info, validate_video_facts
+from backend.core.video_io import get_video_info, has_audio_stream, validate_video_facts
 from backend.core.audio_media_io import validate_audio_facts
 from backend.storage.file_store import file_store
 from backend.storage.resumable_upload import OffsetConflict, ResumableUploadService
@@ -135,6 +135,9 @@ async def complete_resumable_upload(upload_id: str, user: User = Depends(get_cur
             raise HTTPException(status_code=400, detail="Conteudo do arquivo invalido")
         if kind == "video":
             facts = validate_video_facts(get_video_info(str(path)))
+            # HV7 needs an explicit audio capability signal so the frontend
+            # can disable the module before the API returns a 400.
+            facts["has_audio"] = has_audio_stream(str(path))
             metadata["video_info"] = facts
         elif kind == "image":
             validate_image_file(path)

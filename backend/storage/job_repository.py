@@ -17,6 +17,7 @@ from backend.workers.lease import (
     requeue_expired_statement,
 )
 from backend.config import (
+    JOB_STALE_PENDING_SEC,
     MAX_ACTIVE_JOBS_PER_USER,
     MAX_PENDING_JOBS_GLOBAL,
     get_object_storage_backend,
@@ -168,6 +169,49 @@ class PostgresJobRepository:
         now = datetime.now(timezone.utc)
         with self.database.get_session() as session:
             session.execute(select(func.pg_advisory_xact_lock(884211)))
+            # A dead distributed worker can leave the source upload marked
+            # active indefinitely. Reclaim only rows that are provably stale:
+            # processing leases have expired (or were never established), and
+            # pending rows have exceeded the queue grace period.
+            duplicate_rows = session.execute(select(
+                jobs.c.id, jobs.c.state, jobs.c.lease_expires_at, jobs.c.updated_at,
+            ).where(
+                jobs.c.owner_id == uuid.UUID(job.owner_id),
+                jobs.c.upload_id == uuid.UUID(job.video_id),
+                jobs.c.state.in_(("pending", "processing")),
+            )).mappings().all()
+            stale_ids = []
+            pending_cutoff = now - timedelta(seconds=max(1, JOB_STALE_PENDING_SEC))
+            for row in duplicate_rows:
+                lease_expired = (
+                    row["state"] == "processing"
+                    and (
+                        row["lease_expires_at"] is None
+                        or row["lease_expires_at"] <= now
+                    )
+                )
+                pending_stale = (
+                    row["state"] == "pending"
+                    and row["updated_at"] is not None
+                    and row["updated_at"] <= pending_cutoff
+                )
+                if lease_expired or pending_stale:
+                    stale_ids.append(row["id"])
+            if stale_ids:
+                session.execute(update(jobs).where(jobs.c.id.in_(stale_ids)).values(
+                    state=JobStatus.INTERRUPTED.value,
+                    interrupted_at=now,
+                    lease_expires_at=None,
+                    worker_id=None,
+                    updated_at=now,
+                    message="Job anterior abandonado; liberado para nova tentativa.",
+                ))
+                session.execute(insert(job_events), [{
+                    "job_id": job_id,
+                    "event_type": JobStatus.INTERRUPTED.value,
+                    "payload": {"schema_version": 1, "reason": "stale_duplicate_reclaimed"},
+                    "created_at": now,
+                } for job_id in stale_ids])
             active_states = ("pending", "processing")
             owner_active = session.execute(select(func.count()).select_from(jobs).where(
                 jobs.c.owner_id == uuid.UUID(job.owner_id), jobs.c.state.in_(active_states)

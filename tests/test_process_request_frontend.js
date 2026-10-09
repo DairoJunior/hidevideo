@@ -54,6 +54,22 @@ test('HV2 variation fields survive only the HV2 request envelope', () => {
   }
 });
 
+test('Hide editor remains supplemental while the selected HV stays primary', () => {
+  assert.ok(ProcessRequest, 'process-request frontend module must exist');
+  const request = ProcessRequest.buildLegacyRequest('upload-3', 'hide_video_2', 'cloud', {
+    hide_editor_enabled: true,
+    visual_noise_enabled: true,
+    metadata_clean: true,
+    media_tools: true,
+  });
+
+  assert.equal(request.hide_mode, 'hide_video_2');
+  assert.equal(request.hide_editor_enabled, true);
+  assert.equal(request.visual_noise_enabled, true);
+  assert.equal(request.metadata_clean, true);
+  assert.equal(request.media_tools, true);
+});
+
 test('switching from HV7 to a legacy module omits the stale secondary input', () => {
   const request = ProcessRequest.buildLegacyRequest('video', 'hide_video_2', 'local', {
     hv7_audio_upload_id: 'audio', hv7_lfe_gain_mode: 'original', hv2_variation_count: 0,

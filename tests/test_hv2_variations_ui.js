@@ -39,3 +39,10 @@ test('controller is initialized once and keeps the existing process handler', ()
   assert.equal((source.match(/initHV2VariationControls\(\);/g) || []).length, 1);
   assert.doesNotMatch(source, /hv2-variation[^\n]*startProcessing/);
 });
+
+test('variations are mounted under the enabled editor and disabled state is neutral', () => {
+  assert.match(source, /function mountHV2VariationSection\(\)/);
+  assert.match(source, /options\.appendChild\(section\)/);
+  assert.match(source, /const variationState = APP_STATE\.config\.hide_editor_enabled/);
+  assert.match(source, /HV2Variations\.defaultState\(\)/);
+});

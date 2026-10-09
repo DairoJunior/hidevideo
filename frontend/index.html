@@ -194,17 +194,6 @@
                         <span class="tag">Hash</span><!--/A--><!--U--><span class="tag">Máximo</span><!--/U-->
                     </div>
                 </div>
-                <div class="mode-card mode-card-tool" data-mode="media_tools" id="mode-media-tools">
-                    <div class="mode-icon" aria-hidden="true">META</div>
-                    <h3><!--A-->Metadados + Ruído<!--/A--><!--U-->Ajuste de Arquivo<!--/U--> <span class="info-icon" data-tooltip="Processa somente metadados e ruído visual. Não executa nenhum modelo Hide Video ou Hide Image.">i</span></h3>
-                    <!--A--><p class="mode-subtitle">Ferramenta isolada · sem modelos</p><!--/A--><!--U--><p class="mode-subtitle">Privacidade e acabamento visual</p><!--/U-->
-                    <!--A--><p class="mode-desc">Remove, preserva ou simula metadados e aplica ruído Gaussiano, Uniforme ou Sal e Pimenta em vídeos e imagens.</p><!--/A--><!--U--><p class="mode-desc">Ajuste as informações internas do arquivo e, se quiser, adicione uma variação visual controlada.</p><!--/U-->
-                    <div class="mode-tags">
-                        <span class="tag tag-pass">CPU</span>
-                        <span class="tag">Vídeo + Imagem</span>
-                        <span class="tag">Sem HV</span>
-                    </div>
-                </div>
             </div>
             <!--ADMIN-ONLY:START-->
             <div id="execution-routing" class="execution-routing" aria-labelledby="execution-routing-title">
@@ -511,6 +500,15 @@
         <!-- Config Section - Hide Video 2 -->
         <section id="config-hv2" class="card hidden">
             <!--A--><h2>3. Configuração — Hide Video 2 (LSB Steganography)</h2><!--/A--><!--U--><h2>3. Configuração — Hide Video 2</h2><!--/U-->
+            <section id="hv2-user-profile" class="hv2-user-profile" aria-labelledby="hv2-user-profile-title">
+                <h3 id="hv2-user-profile-title">Perfil de preservação</h3>
+                <p class="hint">O padrão recomendado mantém a qualidade visual e adiciona robustez à recodificação com variação de assinatura.</p>
+                <div class="hv2-user-profile-grid">
+                    <label class="hv2-profile-option"><input type="radio" name="hv2-robustness" value="dct_qim_ecc" checked> <strong>Preservação máxima</strong><span>DCT/QIM + ECC · recomendado</span></label>
+                    <label class="hv2-profile-option"><input type="radio" name="hv2-robustness" value="lsb_dct"> <strong>Equilibrado</strong><span>LSB + DCT</span></label>
+                    <label class="hv2-profile-option"><input type="radio" name="hv2-robustness" value="classic"> <strong>Rápido</strong><span>LSB clássico</span></label>
+                </div>
+            </section>
             <!--ADMIN-ONLY:START-->
             <section id="hv2-test-evidence" class="hv2-test-evidence" aria-labelledby="hv2-test-evidence-title">
                 <h3 id="hv2-test-evidence-title">Escolha o nível de robustez</h3>
@@ -739,7 +737,9 @@
 
             <div class="visual-noise-slot" data-visual-noise-mode="hv2"></div>
 
-            <button id="btn-process-hv2" class="btn-primary">Processar com Hide Video 2 <!--A--><span class="info-icon" data-tooltip="Inicia a esteganografia LSB. Muito rápido, não requer GPU.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Inicia o processamento. Muito rápido e não exige placa de vídeo.">i</span><!--/U--></button>
+            <div class="process-buttons-row">
+                <button id="btn-process-hv2" class="btn-primary">Processar com Hide Video 2 <!--A--><span class="info-icon" data-tooltip="Inicia a esteganografia LSB. Muito rápido, não requer GPU.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Inicia o processamento. Muito rápido e não exige placa de vídeo.">i</span><!--/U--></button>
+            </div>
         </section>
 
         <!-- Config Section - Hide Video 3 (Audio + OCR) -->
@@ -1128,30 +1128,35 @@
             </div>
         </section>
 
-        <!-- Standalone metadata and pixel-noise tool (no model attacks) -->
-        <section id="config-media-tools" class="card hidden media-tools-panel">
-            <!--A--><h2>3. Metadados + Ruído</h2><!--/A--><!--U--><h2>3. Ajuste de Arquivo</h2><!--/U-->
-            <p class="hint">Este módulo aceita vídeo ou imagem e executa somente as opções abaixo. Nenhum HV, classificador, OCR ou reconhecimento facial é carregado.</p>
-            <div class="media-tools-boundary" role="note">
-                <strong>Operações independentes</strong>
-                <span>Você pode usar apenas metadados, apenas ruído visual ou combinar os dois.</span>
-            </div>
-
-            <div class="visual-noise-slot" data-visual-noise-mode="media-tools"></div>
-            <div class="metadata-slot" data-metadata-mode="media-tools"></div>
-
-            <div id="time-estimate-media-tools" class="time-estimate-panel hidden">
-                <div class="time-estimate-header">
-                    <span class="time-estimate-icon">&#9201;</span>
-                    <span class="time-estimate-title">Estimativa de processamento local</span>
+        <!-- Stage 4: Hide editor is complementary to the selected HV -->
+        <section id="options-stage" class="card hidden">
+            <h2>4. Complementos do arquivo</h2>
+            <section id="config-media-tools" class="media-tools-panel" aria-labelledby="media-tools-title">
+                <div class="media-tools-heading">
+                    <div>
+                        <p class="section-kicker">CAMADA COMPLEMENTAR</p>
+                        <h3 id="media-tools-title">Hide — Edição de arquivo</h3>
+                        <p class="hint">Use junto do HV escolhido para editar metadados, ruído visual e áudio. Este bloco não substitui o módulo principal.</p>
+                    </div>
+                    <label class="noise-switch">
+                        <input type="checkbox" id="hide-editor-enabled">
+                        <span>Ativar edição do arquivo</span>
+                    </label>
                 </div>
-                <div class="time-estimate-value" id="time-estimate-value-media-tools">--</div>
-                <div class="time-estimate-breakdown" id="time-estimate-breakdown-media-tools"></div>
-            </div>
+                <div id="hide-editor-options" class="hide-editor-options hidden">
+                </div>
+            </section>
+            <div class="options-stage-divider" aria-hidden="true"></div>
+            <h3 class="options-stage-subtitle">5. Ajustes complementares</h3>
+            <p class="hint">Ajustes adicionais do HV selecionado, quando disponíveis.</p>
+            <div id="options-stage-content"></div>
+        </section>
 
-            <div class="process-buttons-row">
-                <button id="btn-process-media-tools" class="btn-primary">Aplicar metadados e ruído</button>
-            </div>
+        <!-- Stage 6: one final action area for every module -->
+        <section id="process-stage" class="card hidden">
+            <h2>6. Revisar e processar</h2>
+            <p id="hv7-review-summary" class="hv7-review-summary hidden" role="status" aria-live="polite"></p>
+            <div id="process-stage-content"></div>
         </section>
 
         <!-- Visual pixel noise shared by every Hide Video and Hide Image module -->
@@ -1511,7 +1516,7 @@
     </main>
 
     <footer>
-        <p>Ferramenta educacional para pesquisa em adversarial examples e steganografia | Uso local</p>
+        <p>Todos os direitos reservados A&amp;D Publisher e @Juniordairo</p>
     </footer>
 
     <script>
@@ -1596,7 +1601,7 @@
     <script src="/js/app.js?v=a94bd376b91f"></script>
     <script src="/js/multipart-upload.js?v=c53cf4171cab"></script>
     <script src="/js/upload-validation.js?v=238a63295e19"></script>
-    <script src="/js/upload.js?v=d041ce1e87de"></script>
+    <script src="/js/upload.js?v=a2461303771e"></script>
     <script src="/js/websocket.js?v=6c8427f2ff8d"></script>
     <script src="/js/comparison.js?v=72f800521e77"></script>
 </body>

@@ -43,6 +43,7 @@ def test_variation_controls_live_inside_hv2_with_one_process_action():
     ):
         assert f'id="{control_id}"' in hv2
     assert html.count('id="btn-process-hv2"') == 1
+    assert '<div class="process-buttons-row">' in hv2
 
 
 def test_manual_catalog_exposes_all_profiles_as_regular_checkbox_cards():

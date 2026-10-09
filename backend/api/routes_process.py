@@ -24,6 +24,7 @@ from backend.storage.job_repository import JobQueueFull
 from backend.storage.file_store import file_store
 from backend.core.metadata_profiles import normalize_metadata_mode
 from backend.video_variations.catalog import CATALOG_BY_ID
+from backend.runpod.dispatcher import RunPodDispatcher, worker_class_for_module
 
 logger = logging.getLogger(__name__)
 
@@ -509,6 +510,15 @@ def apply_execution_decision(config, decision):
     return config
 
 
+def dispatch_cloud_job(job_id: str, module_id: str, *, file_size_bytes: Optional[int] = None):
+    """Submit one cloud job and fail closed if RunPod cannot accept it."""
+    worker_class = worker_class_for_module(module_id)
+    result = RunPodDispatcher().submit(job_id, worker_class, file_size_bytes=file_size_bytes)
+    if not result.submitted:
+        raise RuntimeError(f"runpod_dispatch_{result.error_code or 'request_failed'}")
+    return result
+
+
 def build_job_config(request: ProcessRequest, *, is_admin: bool = False) -> dict:
     """Persist narrow public contracts for modern modules."""
     config = request.model_dump()
@@ -587,9 +597,6 @@ async def start_processing(
             detail="You do not have access to this module.",
         )
 
-    if request.hv2_robustness != "classic" and not user.is_admin:
-        raise HTTPException(status_code=403, detail="Perfis experimentais HV2 são exclusivos do administrador.")
-
     desktop_runtime = is_desktop_runtime()
     decision = resolve_execution_route(
         request.hide_mode, request.execution_route, desktop_runtime
@@ -646,6 +653,35 @@ async def start_processing(
         job = job_manager.create_job(request.video_id, config, owner_id=user.id)
     except JobQueueFull as exc:
         raise HTTPException(status_code=429, detail=str(exc))
+
+    if decision["selected_route"] == "cloud":
+        try:
+            try:
+                file_size_bytes = Path(str(video_path)).stat().st_size
+            except (OSError, TypeError, ValueError):
+                file_size_bytes = None
+            dispatch = dispatch_cloud_job(
+                job.job_id,
+                request.hide_mode,
+                file_size_bytes=file_size_bytes,
+            )
+        except RuntimeError as exc:
+            job_manager.mark_failed(job.job_id, str(exc))
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "message": "O worker GPU está indisponível no momento. Tente novamente.",
+                    "code": str(exc),
+                },
+            ) from exc
+        return {
+            "job_id": job.job_id,
+            "status": job.status.value,
+            "message": "Processing queued",
+            "execution_route": decision["selected_route"],
+            "execution_reasons": decision["reasons"],
+            "runpod_request_id": dispatch.request_id,
+        }
 
     # Run pipeline in the dedicated single-worker executor so only one job runs
     # at a time; additional jobs queue instead of overwhelming the machine.

@@ -120,17 +120,20 @@ def processing_context():
         patch.object(routes_process.file_store, "get_file") as get_file,
         patch.object(routes_process.file_store, "publish_shared") as publish,
         patch.object(routes_process.job_manager, "create_job") as create,
+        patch.object(routes_process, "dispatch_cloud_job") as dispatch,
     ):
         create.return_value = SimpleNamespace(job_id="job-1", status=JobStatus.PENDING)
-        yield user, video, get_file, publish, create
+        dispatch.return_value = SimpleNamespace(request_id="request-1")
+        yield user, video, get_file, publish, create, dispatch
 
 
 def test_hv7_queues_silent_video_and_publishes_owned_mp3(processing_context):
-    user, video, get_file, publish, create = processing_context
+    user, video, get_file, publish, create, dispatch = processing_context
     get_file.side_effect = [video, audio_record()]
     result = asyncio.run(start_processing(hv7_request(hv7_lfe_gain_mode="original"), user))
     assert result["job_id"] == "job-1"
     publish.assert_called_once_with(SECONDARY_ID)
+    dispatch.assert_called_once_with("job-1", "hide_video_7")
     config = create.call_args.args[1]
     assert config["hv7_lfe_gain_mode"] == "attenuated"
     assert config["hv7_audio_upload_id"] == SECONDARY_ID
@@ -151,7 +154,7 @@ def test_hv7_queues_silent_video_and_publishes_owned_mp3(processing_context):
     {"channels": 0}, {"sample_rate": 0}, {"audio_streams": 0},
 ]])
 def test_hv7_rejects_invalid_secondary_before_queueing(processing_context, record, status_code):
-    user, video, get_file, publish, create = processing_context
+    user, video, get_file, publish, create, _ = processing_context
     get_file.side_effect = [video, record]
     with pytest.raises(HTTPException) as raised:
         asyncio.run(start_processing(hv7_request(), user))
@@ -161,7 +164,7 @@ def test_hv7_rejects_invalid_secondary_before_queueing(processing_context, recor
 
 
 def test_hv7_admin_cannot_use_another_owners_secondary_upload(processing_context):
-    user, video, get_file, publish, create = processing_context
+    user, video, get_file, publish, create, _ = processing_context
     user.role = "admin"
     get_file.side_effect = [video, audio_record(owner_id="someone-else")]
     with pytest.raises(HTTPException) as raised:
@@ -172,7 +175,7 @@ def test_hv7_admin_cannot_use_another_owners_secondary_upload(processing_context
 
 @pytest.mark.parametrize("kind", ["audio", "image"])
 def test_hv7_requires_a_primary_video(processing_context, kind):
-    user, video, get_file, publish, create = processing_context
+    user, video, get_file, publish, create, _ = processing_context
     get_file.return_value = {**video, "kind": kind}
     with pytest.raises(HTTPException) as raised:
         asyncio.run(start_processing(hv7_request(), user))

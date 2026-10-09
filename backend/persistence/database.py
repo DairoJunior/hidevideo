@@ -30,7 +30,7 @@ class Database:
         settings: DatabaseSettings,
         *,
         engine: Optional[Engine] = None,
-        expected_revision: str = "0010",
+        expected_revision: str = "0011",
     ):
         self.settings = settings
         self.expected_revision = expected_revision

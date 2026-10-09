@@ -463,6 +463,27 @@ class WorkerRunnerTests(unittest.TestCase):
         self.assertFalse(observed["manage_job_lifecycle"])
         self.assertEqual(result["output_path"], "/tmp/result.mp4")
 
+    def test_distributed_pipeline_persists_progress_callbacks(self):
+        from backend.workers.runner import _run_job_pipeline
+
+        job = self._job()
+        observed = {}
+
+        def pipeline_runner(received_job, source, **kwargs):
+            observed.update(kwargs)
+            kwargs["progress_callback"](42, "Encoding video")
+            return {"output_path": "/tmp/result.mp4"}
+
+        with patch("backend.core.job_manager.job_manager.update_progress") as update:
+            _run_job_pipeline(
+                job, Path("/tmp/input.mp4"), Path("/tmp/work"), pipeline_runner
+            )
+
+        self.assertIn("progress_callback", observed)
+        update.assert_called_once_with(
+            job.job_id, percent=42, stage="Encoding video"
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
