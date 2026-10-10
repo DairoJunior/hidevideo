@@ -17,7 +17,8 @@ def test_complete_profile_contains_every_registered_transform_once():
     profile = resolve_audio_profile("complete")
 
     assert profile.modes == (
-        "noise", "jitter", "psycho", "pitch", "formant", "notch", "room"
+        "noise", "jitter", "psycho", "pitch", "formant", "notch", "room",
+        "phase", "quantize", "dither",
     )
     assert len(profile.modes) == len(set(profile.modes))
 

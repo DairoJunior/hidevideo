@@ -20,4 +20,8 @@ test('profile labels separate user language from admin technical names', () => {
   assert.match(AudioProfiles.PROFILES.balanced.adminDetail, /noise/i);
   assert.deepEqual(AudioProfiles.PROFILES.gentle.modes, ['psycho']);
   assert.deepEqual(AudioProfiles.PROFILES.balanced.modes, ['noise', 'jitter', 'psycho']);
+  assert.deepEqual(AudioProfiles.PROFILES.complete.modes, [
+    'noise', 'jitter', 'psycho', 'pitch', 'formant', 'notch', 'room',
+    'phase', 'quantize', 'dither',
+  ]);
 });

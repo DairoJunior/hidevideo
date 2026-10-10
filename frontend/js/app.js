@@ -1573,7 +1573,10 @@ function initToggleButtons() {
 }
 
 // Individual modes that can be multi-selected
-const _AUDIO_INDIVIDUAL_MODES = ['noise', 'jitter', 'psycho', 'pitch', 'formant', 'notch', 'room'];
+const _AUDIO_INDIVIDUAL_MODES = [
+    'noise', 'jitter', 'psycho', 'pitch', 'formant', 'notch', 'room',
+    'phase', 'quantize', 'dither',
+];
 
 function _handleAudioModeClick(btn, value) {
     const container = btn.parentElement;

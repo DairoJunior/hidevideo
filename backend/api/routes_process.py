@@ -437,7 +437,10 @@ class ProcessRequest(BaseModel):
     @field_validator("audio_mode", "hv5_audio_mode", "hv6_audio_mode")
     @classmethod
     def validate_audio_mode(cls, v):
-        valid = {"noise", "jitter", "combined", "psycho", "pitch", "formant", "notch", "room", "all"}
+        valid = {
+            "noise", "jitter", "combined", "psycho", "pitch", "formant",
+            "notch", "room", "phase", "quantize", "dither", "all",
+        }
         modes = [m.strip() for m in v.split(",")]
         for m in modes:
             if m not in valid:

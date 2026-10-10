@@ -1211,7 +1211,7 @@
 
                 <div id="audio-perturb-config" class="sub-config hidden">
                     <div class="config-group">
-                        <!--A--><label>Modo <span class="info-icon" data-tooltip="Ruído HF: frequências altas inaudíveis. Jitter: micro-deslocamentos temporais. Psicoacústico: ruído mascarado pela percepção humana. Pitch: micro-shifts de tom. Formantes: perturba frequências vocais. Notch: filtros espectrais estreitos. Reverb: impulso de sala sintético. Todos: aplica todas as 7 técnicas em cadeia.">i</span></label>
+                        <!--A--><label>Modo <span class="info-icon" data-tooltip="Ruído HF: frequências altas inaudíveis. Jitter: micro-deslocamentos temporais. Psicoacústico: ruído mascarado pela percepção humana. Pitch: micro-shifts de tom. Formantes: perturba frequências vocais. Notch: filtros espectrais estreitos. Reverb: impulso de sala sintético. Phase Randomization: altera sutilmente a fase espectral. Quantização Não-Uniforme: ajusta a precisão com curva adaptativa. Dithering Psicoacústico: adiciona dither triangular moldado. Todos: aplica as 10 técnicas em cadeia.">i</span></label>
                         <div class="button-group">
                             <button class="btn-toggle" data-field="audio_mode" data-value="noise">Ruído HF</button>
                             <button class="btn-toggle" data-field="audio_mode" data-value="jitter">Jitter</button>
@@ -1221,6 +1221,9 @@
                             <button class="btn-toggle" data-field="audio_mode" data-value="formant">Formantes</button>
                             <button class="btn-toggle" data-field="audio_mode" data-value="notch">Notch Espectral</button>
                             <button class="btn-toggle" data-field="audio_mode" data-value="room">Reverb Sintético</button>
+                            <button class="btn-toggle" data-field="audio_mode" data-value="phase">Phase Randomization</button>
+                            <button class="btn-toggle" data-field="audio_mode" data-value="quantize">Quantização Não-Uniforme</button>
+                            <button class="btn-toggle" data-field="audio_mode" data-value="dither">Dithering Psicoacústico</button>
                             <button class="btn-toggle" data-field="audio_mode" data-value="all">Todos</button>
                         </div><!--/A--><!--U--><label>Tipo de Ajuste <span class="info-icon" data-tooltip="Diferentes formas de ajustar o áudio de modo imperceptível. 'Combinado' usa uma mistura equilibrada e é a opção recomendada.">i</span></label>
                         <div class="button-group">
@@ -1579,10 +1582,10 @@
             });
         }
     </script>
-    <script src="/js/audio-profiles.js?v=a23105ed5ba2"></script>
+    <script src="/js/audio-profiles.js?v=1a5812784540"></script>
     <script src="/js/hv4.js?v=3716371942c0"></script>
-    <script src="/js/hv5.js?v=b00f6336c981"></script>
-    <script src="/js/hv6.js?v=d5c1d3e997ef"></script>
+    <script src="/js/hv5.js?v=cd71ecf70e4c"></script>
+    <script src="/js/hv6.js?v=1d8e052d07dd"></script>
     <script src="/js/hv7.js?v=8c89836ec68d"></script>
     <script src="/js/media-result-report.js?v=fe756368c016"></script>
     <script src="/js/media-tools.js?v=ff6e4ac6885a"></script>
@@ -1593,7 +1596,7 @@
     <script src="/js/hv2-variations.js?v=e7af98372065"></script>
     <script src="/js/process-request.js?v=1866126f4993"></script>
     <script src="/js/mode-card-details.js?v=3ddf3cadd6af"></script>
-    <script src="/js/app.js?v=af4ac601e62c"></script>
+    <script src="/js/app.js?v=d705ac38df9a"></script>
     <script src="/js/multipart-upload.js?v=c53cf4171cab"></script>
     <script src="/js/upload-validation.js?v=d7310cab03e8"></script>
     <script src="/js/upload.js?v=2fcb3acdab4f"></script>

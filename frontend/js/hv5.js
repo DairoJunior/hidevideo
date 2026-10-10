@@ -77,7 +77,10 @@
             return 'A intensidade do ruído visual deve ficar entre 0 e 100%.';
         }
         const audioModes = String(config.hv5_audio_mode || '').split(',').map(item => item.trim());
-        const supportedAudio = new Set(['noise', 'jitter', 'combined', 'psycho', 'pitch', 'formant', 'notch', 'room', 'all']);
+        const supportedAudio = new Set([
+            'noise', 'jitter', 'combined', 'psycho', 'pitch', 'formant',
+            'notch', 'room', 'phase', 'quantize', 'dither', 'all',
+        ]);
         if (!audioModes.length || audioModes.some(mode => !supportedAudio.has(mode))) {
             return 'Selecione um modo de áudio válido.';
         }
