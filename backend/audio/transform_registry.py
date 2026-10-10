@@ -32,12 +32,18 @@ TRANSFORMS: Dict[str, AudioTransformSpec] = {
     "formant": AudioTransformSpec("formant", "Formant perturbation", "Variação de ressonância"),
     "notch": AudioTransformSpec("notch", "Spectral notch", "Ajuste espectral"),
     "room": AudioTransformSpec("room", "Synthetic room response", "Ambiente simulado"),
+    "phase": AudioTransformSpec("phase", "Phase randomization", "Variação de fase"),
+    "quantize": AudioTransformSpec("quantize", "Non-uniform quantization", "Quantização adaptativa"),
+    "dither": AudioTransformSpec("dither", "Psychoacoustic dithering", "Dithering suave"),
 }
 
 PROFILE_MODES = {
     "gentle": ("psycho",),
     "balanced": ("noise", "jitter", "psycho"),
-    "complete": ("noise", "jitter", "psycho", "pitch", "formant", "notch", "room"),
+    "complete": (
+        "noise", "jitter", "psycho", "pitch", "formant", "notch", "room",
+        "phase", "quantize", "dither",
+    ),
 }
 PROFILE_INTENSITIES = {"gentle": 0.2, "balanced": 0.35, "complete": 0.5}
 PROFILE_ALIASES = {

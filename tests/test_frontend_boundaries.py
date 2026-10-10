@@ -41,6 +41,29 @@ def test_execution_routing_is_server_filtered_from_regular_page():
     assert 'data-execution-route="cloud"' in admin
 
 
+def test_advanced_audio_modes_are_admin_only_in_shared_audio_panel():
+    """Regular users keep presets while admins can select each technical mode."""
+    html = (ROOT / "frontend/index.html").read_text(encoding="utf-8")
+    from backend.auth.models import User
+    from backend.auth.page_filter import render_index_html
+
+    regular = render_index_html(
+        html, User(id="u", username="user", password_hash="", role="user")
+    )
+    admin = render_index_html(
+        html, User(id="a", username="admin", password_hash="", role="admin")
+    )
+
+    for mode in ("phase", "quantize", "dither"):
+        shared_marker = f'data-field="audio_mode" data-value="{mode}"'
+        assert shared_marker not in regular
+        assert shared_marker in admin
+        for field in ("hv5_audio_mode", "hv6_audio_mode"):
+            technical_marker = f'data-field="{field}" data-value="{mode}"'
+            assert technical_marker not in regular
+    assert 'id="config-hv2"' in admin
+
+
 def test_batch_cards_have_no_implicit_minimum_width():
     css = (ROOT / "frontend/css/styles.css").read_text(encoding="utf-8")
     assert "minmax(min(100%, 260px), 1fr)" in css

@@ -22,6 +22,19 @@ EXPECTED_MODES = {
 
 
 class FrontendBackendContractTests(unittest.TestCase):
+    def test_api_accepts_the_three_advanced_audio_modes_for_hv2_and_hv7(self):
+        for hide_mode in ("hide_video_2", "hide_video_7"):
+            payload = {
+                "video_id": f"advanced-{hide_mode}",
+                "hide_mode": hide_mode,
+                "audio_perturb": True,
+                "audio_mode": "phase,quantize,dither",
+            }
+            if hide_mode == "hide_video_7":
+                payload["hv7_audio_upload_id"] = "b2b462da-276e-4b07-b5dd-1e3168a48128"
+            request = ProcessRequest.model_validate(payload)
+            self.assertEqual(request.audio_mode, "phase,quantize,dither")
+
     def test_every_visible_module_builds_a_payload_accepted_by_the_backend(self):
         completed = subprocess.run(
             ["node", "scripts/frontend_contract_matrix.js"],

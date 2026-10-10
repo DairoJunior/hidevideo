@@ -133,7 +133,9 @@ def test_hv7_queues_silent_video_and_publishes_owned_mp3(processing_context):
     result = asyncio.run(start_processing(hv7_request(hv7_lfe_gain_mode="original"), user))
     assert result["job_id"] == "job-1"
     publish.assert_called_once_with(SECONDARY_ID)
-    dispatch.assert_called_once_with("job-1", "hide_video_7")
+    dispatch.assert_called_once_with(
+        "job-1", "hide_video_7", file_size_bytes=None
+    )
     config = create.call_args.args[1]
     assert config["hv7_lfe_gain_mode"] == "attenuated"
     assert config["hv7_audio_upload_id"] == SECONDARY_ID
