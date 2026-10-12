@@ -135,12 +135,21 @@ def test_inventory_preserves_bounded_catalog_states(state):
 
 
 def test_preparation_records_capabilities_after_warmup(monkeypatch, tmp_path):
+    import hashlib
+    import json
     from backend.models.capability_catalog import CAPABILITIES, CapabilityStatus
 
     rows = []
     warmed = []
-    manifest = SimpleNamespace(release="release-1", artifacts=())
-    monkeypatch.setattr(worker_readiness.ModelManifest, "load", lambda _path: manifest)
+    artifact = tmp_path / "ocr/dbnet_resnet18.pt"
+    artifact.parent.mkdir()
+    artifact.write_bytes(b"installed")
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps({"schema_version": 2, "release": "release-1", "models": [{
+        "id": "ocr", "version": "release-1", "source": "operator", "required": True,
+        "destination": "ocr/dbnet_resnet18.pt", "r2_key": "models/releases/release-1/ocr.pt",
+        "sha256": hashlib.sha256(b"installed").hexdigest(), "size_bytes": 9,
+    }]}))
     monkeypatch.setattr(worker_readiness.ArtifactSynchronizer, "sync",
                         lambda *_: SimpleNamespace(verified=0))
     statuses = {
@@ -158,15 +167,17 @@ def test_preparation_records_capabilities_after_warmup(monkeypatch, tmp_path):
 
     monkeypatch.setattr(worker_readiness, "inspect_local_capabilities", inspect, raising=False)
     repository = SimpleNamespace(
-        active_release=lambda: {"id": "release-id", "release": "release-1"},
+        active_release=lambda: {"id": "release-id", "release": "release-1",
+                               "manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest()},
         record_worker_state=lambda **values: rows.append(values),
     )
     result = worker_readiness.prepare_worker_models(
         worker_id="cpu-video-1", object_store=object(), model_repository=repository,
-        cache_root=tmp_path, warm=lambda *_: warmed.append(True), device_class="cpu",
+        cache_root=tmp_path, manifest_path=manifest_path,
+        warm=lambda *_: warmed.append(True), device_class="cpu",
     )
     assert result.ready
-    assert {row["model_key"] for row in rows} == set(CAPABILITIES)
+    assert {row["model_key"] for row in rows} == set(CAPABILITIES) | {"ocr"}
     assert next(row for row in rows if row["model_key"] == "ocr_processor")["state"] == "ready"
     disabled = next(row for row in rows if row["model_key"] == "ocr_validator")
     assert disabled["state"] == "disabled"

@@ -75,6 +75,8 @@ def test_cpu_startup_records_local_catalog_without_sync_or_warmup(monkeypatch, t
 
 
 def test_inventory_heartbeat_refreshes_catalog_when_worker_is_busy(monkeypatch, tmp_path):
+    import hashlib
+    import json
     from backend.workers import runner
     from backend.models.worker_readiness import record_worker_capabilities
     from types import SimpleNamespace
@@ -91,10 +93,18 @@ def test_inventory_heartbeat_refreshes_catalog_when_worker_is_busy(monkeypatch, 
     artifact = tmp_path / "ocr/dbnet_resnet18.pt"
     artifact.parent.mkdir()
     artifact.write_bytes(b"installed")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"schema_version": 2, "release": "active-release", "models": [{
+        "id": "ocr", "version": "active-release", "source": "operator", "required": True,
+        "destination": "ocr/dbnet_resnet18.pt", "r2_key": "models/releases/active-release/ocr.pt",
+        "sha256": hashlib.sha256(b"installed").hexdigest(), "size_bytes": 9,
+    }]}))
+    monkeypatch.setenv("MODEL_MANIFEST_PATH", str(manifest))
     def refresh():
         record_worker_capabilities(
             worker_id="cpu-video-1", model_repository=repository,
-            active_release={"id": "active-id", "release": "active-release"},
+            active_release={"id": "active-id", "release": "active-release",
+                            "manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest()},
             root=tmp_path, device_class="cpu", worker_class="cpu-video",
         )
     refresh()

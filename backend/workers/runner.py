@@ -310,7 +310,22 @@ def run_worker(worker_id, device_index, stop_event, worker_class="model-lab"):
 
     database = get_database()
 
+    pipeline_identity = object()
+
     def pipeline(job, source, workspace):
+        nonlocal pipeline_identity
+        if refresh_inventory is not None and job.config.get("hide_mode") in {"hide_video_2", "hide_video_7"}:
+            from backend.models.capability_catalog import required_processor_capabilities
+            from backend.models.worker_readiness import invalidate_model_caches
+            required = tuple(dict.fromkeys((*required_processor_capabilities(job.config),
+                                           *job.config.get("_required_model_capabilities", ()))))
+            # Reverify after claiming to close release/file-change races. The
+            # heartbeat may run during an old-release job; cache invalidation
+            # belongs at this serial job boundary, never during that job.
+            identity = refresh_inventory(required=required)
+            if identity != pipeline_identity:
+                invalidate_model_caches()
+                pipeline_identity = identity
         return _run_job_pipeline(job, source, workspace)
 
     store = ObjectStore.from_environment()
@@ -334,16 +349,26 @@ def run_worker(worker_id, device_index, stop_event, worker_class="model-lab"):
         from backend.models.artifact_repository import PostgresModelRepository
         from backend.models.worker_readiness import record_worker_capabilities
         model_repository = PostgresModelRepository(database)
+        inventory_identity = None
 
-        def refresh_inventory():
+        def refresh_inventory(required=()):
+            nonlocal inventory_identity
             active_release = model_repository.active_release()
             if active_release is not None:
-                record_worker_capabilities(
+                inventory_identity = record_worker_capabilities(
                     worker_id=worker_id, model_repository=model_repository,
                     active_release=active_release,
                     root=Path(os.environ.get("ADVERSARIAL_VIDEO_MODEL_DIR") or MODELS_DIR),
                     device_class="cpu", worker_class=capabilities.worker_class,
+                    cache_identity=inventory_identity, required=required,
+                    invalidate_caches=False,
                 )
+            elif required:
+                from backend.models.errors import ModelCapabilityUnavailable
+                raise ModelCapabilityUnavailable(required)
+            else:
+                inventory_identity = None
+            return inventory_identity
 
         refresh_inventory()
     runner = WorkerRunner(
