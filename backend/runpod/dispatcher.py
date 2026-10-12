@@ -52,6 +52,16 @@ class RunPodDispatcher:
         self.timeout = _bounded_float(values.get("RUNPOD_DISPATCH_TIMEOUT_SECONDS", "10"), 10.0, 1.0, 60.0)
         self.retries = _bounded_int(values.get("RUNPOD_DISPATCH_RETRIES", "2"), 2, 0, 5)
 
+    @property
+    def serverless_bridge_ready(self) -> bool:
+        """Whether jobs can be dispatched and securely call back with results."""
+        return bool(
+            self.endpoint_id
+            and self.api_key
+            and self.bridge_url
+            and self.bridge_secret
+        )
+
     def submit(
         self, job_id: str, worker_class: str, *, file_size_bytes: int | None = None
     ) -> DispatchResult:

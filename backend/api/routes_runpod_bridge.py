@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import hashlib
+import math
 import os
 import re
 import shutil
@@ -16,6 +17,7 @@ from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
 from backend.core.job_manager import JobStatus, job_manager
+from backend.models.capability_catalog import CAPABILITIES
 from backend.runpod.bridge import verify_claim
 from backend.storage.file_store import file_store
 
@@ -30,18 +32,36 @@ def _valid_face_validation_result(result: object) -> bool:
         return isinstance(result.get("reason"), str) and bool(result["reason"])
     if status != "completed":
         return False
-    counts = (
-        result.get("sampled_frames"), result.get("source_faces"),
-        result.get("output_faces"), result.get("comparable_faces"),
-    )
+    sampled_frames = result.get("sampled_frames")
+    source_faces = result.get("source_faces")
+    output_faces = result.get("output_faces")
+    comparable_faces = result.get("comparable_faces")
+    counts = (sampled_frames, source_faces, output_faces, comparable_faces)
     similarity = result.get("mean_cosine_similarity")
+    if (
+        result.get("model_id") != CAPABILITIES["face_validator"].model_id
+        or not all(
+            isinstance(value, int) and not isinstance(value, bool) and value >= 0
+            for value in counts
+        )
+        or sampled_frames <= 0
+    ):
+        return False
+
+    outcome = result.get("comparison_outcome")
+    if outcome == "no_comparable_faces":
+        return comparable_faces == 0 and similarity is None
+    if outcome != "measured" or not (
+        0 < comparable_faces <= sampled_frames
+        and comparable_faces <= source_faces
+        and comparable_faces <= output_faces
+    ):
+        return False
     return (
-        isinstance(result.get("model_id"), str)
-        and bool(result["model_id"])
-        and result.get("comparison_outcome") in {"measured", "no_comparable_faces"}
-        and all(isinstance(value, int) and not isinstance(value, bool) and value >= 0 for value in counts)
-        and counts[0] > 0
-        and (similarity is None or (isinstance(similarity, (int, float)) and not isinstance(similarity, bool)))
+        isinstance(similarity, (int, float))
+        and not isinstance(similarity, bool)
+        and math.isfinite(float(similarity))
+        and -1.0 <= float(similarity) <= 1.0
     )
 
 

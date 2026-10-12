@@ -3,6 +3,7 @@ import json
 from io import BytesIO
 from unittest.mock import Mock, patch
 
+import pytest
 from fastapi import UploadFile
 from fastapi.params import Form
 
@@ -189,6 +190,51 @@ def test_completed_validator_result_with_sampled_metrics_is_preserved(tmp_path):
 
     call = manager.repository.finalize_bridge_job.call_args
     assert call.kwargs["payload"]["model_validation"]["face_validator"] == validator
+
+
+@pytest.mark.parametrize("changes", [
+    {"model_id": "unexpected/model"},
+    {"comparison_outcome": "measured", "comparable_faces": 0, "mean_cosine_similarity": None},
+    {"comparison_outcome": "no_comparable_faces", "comparable_faces": 0, "mean_cosine_similarity": 0.5},
+    {"sampled_frames": 2, "source_faces": 3, "output_faces": 3, "comparable_faces": 3},
+    {"source_faces": 0, "output_faces": 1, "comparable_faces": 1},
+    {"mean_cosine_similarity": float("nan")},
+    {"mean_cosine_similarity": float("inf")},
+    {"mean_cosine_similarity": 1.01},
+    {"mean_cosine_similarity": -1.01},
+])
+def test_validator_rejects_inconsistent_completed_metrics(changes):
+    from backend.api.routes_runpod_bridge import _valid_face_validation_result
+
+    validator = {
+        "status": "completed", "reason": "", "model_id": "insightface/antelopev2",
+        "comparison_outcome": "measured", "sampled_frames": 8,
+        "source_faces": 1, "output_faces": 1, "comparable_faces": 1,
+        "mean_cosine_similarity": 0.75,
+    }
+    validator.update(changes)
+
+    assert _valid_face_validation_result(validator) is False
+
+
+@pytest.mark.parametrize("validator", [
+    {
+        "status": "completed", "reason": "", "model_id": "insightface/antelopev2",
+        "comparison_outcome": "measured", "sampled_frames": 8,
+        "source_faces": 2, "output_faces": 3, "comparable_faces": 2,
+        "mean_cosine_similarity": -0.25,
+    },
+    {
+        "status": "completed", "reason": "", "model_id": "insightface/antelopev2",
+        "comparison_outcome": "no_comparable_faces", "sampled_frames": 8,
+        "source_faces": 0, "output_faces": 1, "comparable_faces": 0,
+        "mean_cosine_similarity": None,
+    },
+])
+def test_validator_accepts_consistent_completed_metrics(validator):
+    from backend.api.routes_runpod_bridge import _valid_face_validation_result
+
+    assert _valid_face_validation_result(validator) is True
 
 
 def test_hv7_audio_endpoint_returns_only_owned_mp3(tmp_path):

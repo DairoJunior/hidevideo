@@ -1,7 +1,6 @@
 """Administrator-only model release health and promotion controls."""
 
 from collections.abc import Mapping
-import os
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -13,6 +12,7 @@ from backend.models.artifact_repository import PostgresModelRepository
 from backend.models.capability_catalog import CAPABILITIES, CapabilityStatus
 from backend.models.capability_runtime import inspect_local_capabilities
 from backend.persistence.database import get_database
+from backend.runpod.dispatcher import RunPodDispatcher
 
 router = APIRouter(prefix="/api/admin/models", tags=["admin-models"])
 
@@ -34,10 +34,7 @@ def _capability_statuses(_admin: User = Depends(require_admin), repository=Depen
         return list(inspect_local_capabilities(config.MODELS_DIR, "cpu").values())
 
     statuses = []
-    serverless_configured = bool(
-        os.environ.get("RUNPOD_ENDPOINT_ID", "").strip()
-        and os.environ.get("RUNPOD_API_KEY", "").strip()
-    )
+    serverless_configured = RunPodDispatcher().serverless_bridge_ready
     for capability_id, capability in CAPABILITIES.items():
         if not capability.enabled:
             state, reason = "disabled", capability.disabled_reason

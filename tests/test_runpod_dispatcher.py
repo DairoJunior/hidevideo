@@ -22,6 +22,22 @@ def test_dispatcher_is_disabled_when_credentials_are_absent() -> None:
     post.assert_not_called()
 
 
+def test_serverless_bridge_readiness_requires_endpoint_credentials_and_bridge() -> None:
+    complete = RunPodDispatcher({
+        "RUNPOD_ENDPOINT_ID": "endpoint-123",
+        "RUNPOD_API_KEY": "secret-token",
+        "RUNPOD_BRIDGE_URL": "https://app.example.com",
+        "RUNPOD_BRIDGE_SIGNING_SECRET": "bridge-secret",
+    })
+    missing_bridge = RunPodDispatcher({
+        "RUNPOD_ENDPOINT_ID": "endpoint-123",
+        "RUNPOD_API_KEY": "secret-token",
+    })
+
+    assert complete.serverless_bridge_ready is True
+    assert missing_bridge.serverless_bridge_ready is False
+
+
 def test_dispatcher_submits_job_to_runpod() -> None:
     response = Mock()
     response.json.return_value = {"id": "runpod-job-1"}
