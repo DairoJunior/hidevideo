@@ -15,6 +15,7 @@ class ModelCapability:
     model_id: str
     artifacts: tuple[str, ...]
     modules: tuple[str, ...]
+    runtime_dependencies: tuple[str, ...] = ()
     device_classes: tuple[str, ...] = ("cpu", "gpu")
     required_by_default: bool = False
     enabled: bool = True
@@ -79,8 +80,8 @@ CAPABILITIES: dict[str, ModelCapability] = {
             "insightface/antelopev2/scrfd_10g_bnkps.onnx",
         ),
         modules=("hide_video_2", "hide_video_7"),
-        enabled=False, disabled_reason="runtime_not_integrated",
-        license_note="Review the pretrained InsightFace package license before deployment.",
+        runtime_dependencies=("insightface", "onnxruntime"),
+        license_note="InsightFace use authorized by the operator for this deployment.",
     ),
     "speech_validator": ModelCapability(
         id="speech_validator", role="validator", provider="whisper",

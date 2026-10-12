@@ -30,6 +30,81 @@ def test_hv2_protects_base_once_before_variations(monkeypatch, tmp_path):
     assert events == ["protect", ("edit", "output.mp4"), ("reprotect", "cloak")]
 
 
+def test_hv2_records_optional_validation_after_variations(monkeypatch, tmp_path):
+    events = []
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"source")
+    job = SimpleNamespace(
+        job_id="job",
+        job_dir=tmp_path,
+        output_video_path=tmp_path / "output.mp4",
+        config={"hide_mode": "hide_video_2", "face_attack": True},
+    )
+    monkeypatch.setattr(
+        orchestrator,
+        "run_hv2_variations",
+        lambda _job, result, _progress: events.append("variations") or result,
+    )
+
+    def validate(result, *, config, source_path):
+        events.append("validation")
+        assert config is job.config
+        assert Path(source_path) == source
+        return {**result, "model_validation": {"face_validator": {"status": "completed"}}}
+
+    monkeypatch.setattr(orchestrator, "attach_optional_model_validation", validate)
+
+    result = orchestrator._complete_hv2_job(
+        job,
+        {"output_video": str(job.output_video_path)},
+        lambda *_: None,
+        False,
+        source_path=source,
+    )
+
+    assert events == ["variations", "validation"]
+    assert result["model_validation"]["face_validator"]["status"] == "completed"
+
+
+def test_hv2_face_validation_progress_is_monotonic_with_variations(monkeypatch, tmp_path):
+    updates = []
+    job = SimpleNamespace(
+        job_id="job", job_dir=tmp_path, output_video_path=tmp_path / "output.mp4",
+        config={
+            "hide_mode": "hide_video_2", "face_validation": True,
+            "hv2_variation_mode": "automatic", "hv2_variation_count": 1,
+        },
+    )
+
+    def protect(**kwargs):
+        job.output_video_path.write_bytes(b"protected")
+        kwargs["progress"](100, "Proteção concluída")
+        return {"output_video": str(job.output_video_path)}
+
+    def vary(_job, result, progress):
+        progress(100, "Variações concluídas")
+        return result
+
+    monkeypatch.setattr(orchestrator, "_run_hv2_streaming_pipeline", protect)
+    monkeypatch.setattr(orchestrator, "run_hv2_variations", vary)
+    monkeypatch.setattr(
+        orchestrator,
+        "attach_optional_model_validation",
+        lambda result, **_kwargs: {
+            **result, "model_validation": {"face_validator": {"status": "completed"}},
+        },
+    )
+
+    orchestrator.run_pipeline(
+        job, str(tmp_path / "input.mp4"),
+        progress_callback=lambda percent, _message: updates.append(percent),
+        manage_job_lifecycle=False,
+    )
+
+    assert updates == sorted(updates)
+    assert updates[-2:] == [99, 100]
+
+
 def test_failed_middle_variation_keeps_indices_and_later_success(monkeypatch, tmp_path):
     job = SimpleNamespace(job_id="job", job_dir=tmp_path,
         output_video_path=tmp_path / "output.mp4",

@@ -278,7 +278,7 @@ def build() -> Path:
         "Web: /health/live responde 200 e /health/ready confirma banco e migration 0010.",
         "R2: CORS, multipart, download e limpeza de objetos foram testados com credenciais limitadas.",
         "Workers: cada classe anuncia capabilities e processa somente seus módulos permitidos.",
-        "GPU: os 16 artefatos do manifesto passam tamanho e SHA-256 antes do primeiro job.",
+        "GPU: os 18 artefatos do manifesto passam tamanho e SHA-256 antes do primeiro job.",
         "Observabilidade: falhas de lease, readiness, pipeline e upload são visíveis sem registrar segredos.",
         "Aceitação: um job real de cada classe termina, baixa e reproduz o resultado.",
     ]:

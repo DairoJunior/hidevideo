@@ -8,6 +8,7 @@ import hashlib
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from backend.models.artifact_manifest import ModelManifest
 from backend.models.artifact_sync import ArtifactIntegrityError
@@ -57,6 +58,14 @@ def publish(manifest: ModelManifest, store, *, dry_run=False, source_root=None) 
         verified += 1
         remote = store.head(artifact.r2_key)
         if remote is not None and remote.size == artifact.size_bytes:
+            with TemporaryDirectory(prefix="hidevideo-release-verify-") as directory:
+                downloaded = Path(directory) / "artifact"
+                store.download_file(artifact.r2_key, downloaded)
+                remote_size, remote_checksum = _hash(downloaded)
+            if remote_size != artifact.size_bytes or remote_checksum != artifact.sha256:
+                raise ArtifactIntegrityError(
+                    f"remote_artifact_integrity_failed:{artifact.id}"
+                )
             reused += 1
             continue
         if not dry_run:

@@ -111,7 +111,7 @@ _SORTED_KEYS = sorted(LABELS.keys(), key=len, reverse=True)
 _SENSITIVE_RESULT_KEYS = {
     "seed", "command_summary", "admin_diagnostics", "path", "output_path",
     "output_video", "object_key", "relative_path", "checksum", "_artifact_records",
-    "artifacts",
+    "artifacts", "model_validation",
 }
 
 

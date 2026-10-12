@@ -58,6 +58,17 @@ test('HV2 variation fields survive the HV2 and HV7 request envelopes', () => {
   }
 });
 
+test('independent face validation is sent only with HV2 and HV7', () => {
+  for (const mode of ['hide_video_2', 'hide_video_7']) {
+    const request = ProcessRequest.buildLegacyRequest('upload', mode, 'auto', { face_validation: true });
+    assert.equal(request.face_validation, true);
+  }
+  for (const mode of ['hide_video_1', 'hide_video_3', 'hide_video_4', 'hide_video_5', 'hide_video_6', 'hide_image_1']) {
+    const request = ProcessRequest.buildLegacyRequest('upload', mode, 'auto', { face_validation: true });
+    assert.equal('face_validation' in request, false);
+  }
+});
+
 test('switching from HV7 to a legacy module omits the stale secondary input', () => {
   const request = ProcessRequest.buildLegacyRequest('video', 'hide_video_2', 'local', {
     hv7_audio_upload_id: 'audio', hv7_lfe_gain_mode: 'original', hv2_variation_count: 0,

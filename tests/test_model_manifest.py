@@ -27,6 +27,8 @@ class ModelManifestTests(unittest.TestCase):
             "torchvision-resnet18",
             "open-nsfw-definition",
             "open-nsfw-weights",
+            "insightface-antelope-recognition",
+            "insightface-antelope-detection",
         }
         self.assertEqual(ids, expected)
 
@@ -49,6 +51,30 @@ class ModelManifestTests(unittest.TestCase):
         manifest = json.loads((ROOT / "packaging/model_manifest.json").read_text())
         destinations = [entry["destination"] for entry in manifest["models"]]
         self.assertFalse(any("upload" in path or "jobs" in path for path in destinations))
+
+    def test_insightface_validator_artifacts_are_immutable_and_local_only(self):
+        manifest = json.loads((ROOT / "packaging/model_manifest.json").read_text())
+        entries = {
+            entry["id"]: entry for entry in manifest["models"]
+            if entry["id"].startswith("insightface-antelope-")
+        }
+
+        self.assertEqual(set(entries), {
+            "insightface-antelope-recognition",
+            "insightface-antelope-detection",
+        })
+        self.assertEqual(
+            entries["insightface-antelope-recognition"]["destination"],
+            "insightface/antelopev2/glintr100.onnx",
+        )
+        self.assertEqual(
+            entries["insightface-antelope-detection"]["destination"],
+            "insightface/antelopev2/scrfd_10g_bnkps.onnx",
+        )
+        for entry in entries.values():
+            self.assertTrue(entry["required"])
+            self.assertEqual(entry["modules"], ["hide_video_2", "hide_video_7"])
+            self.assertNotIn("url", entry)
 
 
 if __name__ == "__main__":

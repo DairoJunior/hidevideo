@@ -16,6 +16,7 @@
         'hv2_variation_mode',
         'hv2_variation_template_ids',
         'hv2_variation_count',
+        'face_validation',
     ]);
 
     function isSerializableValue(value) {

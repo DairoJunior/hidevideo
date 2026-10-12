@@ -181,6 +181,44 @@ def test_hv7_without_variations_still_finalizes_base(monkeypatch, tmp_path):
     assert result["hv7"]["audio"]["gain_mode"] == "attenuated"
 
 
+def test_hv7_records_optional_validation_after_hide_audio(monkeypatch, tmp_path):
+    events = []
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"source")
+    job = hv7_job(tmp_path, variation_mode="none", variation_count=0)
+    job.config["face_attack"] = True
+    job.output_video_path.write_bytes(b"protected")
+    monkeypatch.setattr(
+        hv7_pipeline,
+        "run_hv2_variations",
+        lambda _job, base, _progress, **_options: base,
+    )
+    monkeypatch.setattr(
+        hv7_pipeline,
+        "apply_hide_audio_51",
+        lambda *_args, **_kwargs: events.append("audio") or {"decodable": True},
+    )
+
+    def validate(result, *, config, source_path):
+        events.append("validation")
+        assert config is job.config
+        assert Path(source_path) == source
+        return {**result, "model_validation": {"face_validator": {"status": "completed"}}}
+
+    monkeypatch.setattr(hv7_pipeline, "attach_optional_model_validation", validate)
+
+    result = hv7_pipeline.complete_hv7_job(
+        job,
+        {"output_video": str(job.output_video_path)},
+        lambda *_: None,
+        False,
+        source_path=source,
+    )
+
+    assert events == ["audio", "validation"]
+    assert result["model_validation"]["face_validator"]["status"] == "completed"
+
+
 def test_hv7_without_variations_keeps_orchestrator_progress_monotonic(monkeypatch, tmp_path):
     job = hv7_job(tmp_path, variation_mode="none", variation_count=0)
     updates = []

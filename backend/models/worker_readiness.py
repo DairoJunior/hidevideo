@@ -103,8 +103,10 @@ def invalidate_model_caches():
     from backend.models.ocr_wrapper import unload_ocr_model
     from backend.models.nsfw_wrapper import unload_nsfw_model
     from backend.models.ensemble_registry import unload_all_ensemble_models
+    from backend.models.face_validator import unload_face_validator
     for unload in (unload_models, unload_face_models, unload_ocr_model,
-                   unload_nsfw_model, unload_all_ensemble_models):
+                   unload_nsfw_model, unload_all_ensemble_models,
+                   unload_face_validator):
         unload()
 
 
@@ -146,6 +148,15 @@ def _warm_artifact(path: Path, model_key: str, root: Path) -> None:
         probabilities = np.asarray(net.forward()).reshape(-1)
         if probabilities.size < 2 or not np.isfinite(probabilities[:2]).all():
             raise ValueError("open_nsfw_warmup_failed")
+        return
+    if path.suffix.lower() == ".onnx":
+        import onnxruntime
+
+        session = onnxruntime.InferenceSession(
+            str(path), providers=["CPUExecutionProvider"],
+        )
+        del session
+        gc.collect()
         return
     _torch_deserialize(path, model_key)
 

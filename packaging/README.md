@@ -40,7 +40,7 @@ será adicionada depois que o pacote offline macOS estiver validado.
 ## Opção 2 — preparação na primeira execução
 
 É uma receita separada e não altera o pacote offline. Ela contém o mesmo
-runtime e baixa/verifica os mesmos 14 modelos no primeiro uso, guardando-os em
+runtime e baixa/verifica os mesmos 18 artefatos no primeiro uso, guardando-os em
 `~/Library/Application Support/Hide Ads/models`.
 
 ```bash

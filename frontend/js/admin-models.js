@@ -21,8 +21,9 @@
     }
     function capabilityReason(reason) {
         const explanations = {
-            no_ready_worker: 'nenhum worker pronto com artefatos verificados (no_ready_worker)',
+            no_ready_worker: 'nenhum worker persistente pronto; o RunPod serverless é confirmado no resultado de cada job (no_ready_worker)',
             runtime_not_integrated: 'runtime ainda não integrado (runtime_not_integrated)',
+            runtime_dependency_missing: 'dependência de execução ausente (runtime_dependency_missing)',
             artifact_missing: 'artefato ausente (artifact_missing)',
             capability_disabled: 'capacidade desativada (capability_disabled)',
         };

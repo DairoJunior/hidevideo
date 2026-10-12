@@ -27,6 +27,7 @@
         'lambda_ocr',
         'ocr_feature_weight',
         'face_attack',
+        'face_validation',
         'lambda_face',
         'face_feature_weight',
         'face_mode',

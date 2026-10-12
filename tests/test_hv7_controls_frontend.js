@@ -27,7 +27,7 @@ function loadApp(role = 'user') {
     'hv7-audio-filename', 'hv7-audio-error', 'hv7-review-summary', 'btn-process-hv2',
     'hv7-compact-result', 'results-section', 'results-mode-badge', 'media-result-report',
     'processing-time-info', 'summary-container', 'visual-noise-toggle',
-    'hide-editor-enabled', 'hv2-variation-count',
+    'hide-editor-enabled', 'hv2-variation-count', 'hv2-face-validation-toggle',
   ].map(id => [id, makeNode()]));
   nodes.get('hv7-lfe-gain-mode').value = 'original';
   const alerts = [];
@@ -93,16 +93,19 @@ test('HV7 reads current HV2 editor selections and snapshots the same secondary i
   app.nodes.get('hv7-audio-input').files = [{ name: 'faixa.mp3', size: 100 }];
   await app.nodes.get('hv7-audio-input').emit('change');
   app.nodes.get('visual-noise-toggle').checked = true;
+  app.nodes.get('hv2-face-validation-toggle').checked = true;
   app.nodes.get('hv2-variation-count').value = '5';
   app.context.document.querySelector = selector => selector === '[data-hv2-variation-mode].active'
     ? { dataset: { hv2VariationMode: 'automatic' } } : null;
   app.run("APP_STATE.config.hide_editor_enabled = true; _syncModeConfig('hide_video_7');");
   assert.equal(app.run('APP_STATE.config.hv2_variation_count'), 5);
   assert.equal(app.run('APP_STATE.config.visual_noise_enabled'), true);
+  assert.equal(app.run('APP_STATE.config.face_validation'), true);
   assert.equal(app.run('APP_STATE.config.hv7_audio_upload_id'), 'owned-audio');
   app.run('globalThis.snapshot = freezeProcessingConfig(APP_STATE.config)');
   app.nodes.get('hv7-audio-remove').emit('click');
   assert.equal(app.run("HV7.buildHV7Request('next-video', 'local', snapshot).hv7_audio_upload_id"), 'owned-audio');
+  assert.equal(app.run("HV7.buildHV7Request('next-video', 'local', snapshot).face_validation"), true);
 });
 
 test('HV7 result recovery retains session job and compact download view', async () => {

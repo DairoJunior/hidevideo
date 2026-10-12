@@ -9,6 +9,7 @@ from backend.core.audio_media_io import probe_media, run_ffmpeg
 from backend.core.ffmpeg_path import get_ffmpeg
 from backend.core.job_manager import job_manager
 from backend.core.video_io import get_video_info
+from backend.models.optional_validation import attach_optional_model_validation
 from backend.video_variations.pipeline import (
     package_variation_artifacts,
     run_hv2_variations,
@@ -68,6 +69,7 @@ def complete_hv7_job(
     base_results: dict,
     progress,
     manage_job_lifecycle: bool = True,
+    source_path=None,
 ) -> dict:
     """Run edits/reprotection first, then apply Hide Audio to every success."""
     def variation_progress(percent, message):
@@ -132,6 +134,13 @@ def complete_hv7_job(
     )
     if variations:
         results = package_variation_artifacts(job, results, "hv7")
+    if job.config.get("face_attack") or job.config.get("face_validation"):
+        progress(99, "Validando o resultado com o modelo facial independente...")
+    results = attach_optional_model_validation(
+        results,
+        config=job.config,
+        source_path=source_path,
+    )
 
     progress(100, "HV7 concluído")
     if manage_job_lifecycle:

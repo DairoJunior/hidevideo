@@ -53,12 +53,14 @@ def build() -> Path:
             ["Torchvision", "ResNet50, EfficientNet-B0, ViT-B/16, DenseNet121", "Ensemble e transferibilidade", "Worker GPU model-lab"],
             ["ResNet18", "checkpoint ImageNet", "Base leve para OCR/classificação auxiliar", "GPU ou CPU conforme fluxo"],
             ["OpenNSFW", "prototxt + Caffe weights", "Triagem defensiva anterior ao HV5", "Worker GPU model-lab"],
+            ["InsightFace", "AntelopeV2: SCRFD + GlintR100", "Validação facial independente após HV2/HV7", "ONNX Runtime CPU/GPU"],
         ], [2.4, 3.8, 5.2, 4.3],
     ))
     story.append(para(
         "Nota: Face no HV6 usa detecção OpenCV e transformação NumPy/OpenCV. O documento antigo "
         "descrevia ArcFace, CosFace e AdaFace como pesos obrigatórios do release atual; eles não "
-        "constam no manifesto 2026.08.22.1 e não devem ser tratados como dependência implantável.", SMALL,
+        "constam no manifesto 2026.10.12.1 e não devem ser tratados como dependência do processador. "
+        "O AntelopeV2 agora é implantado separadamente apenas como validador independente.", SMALL,
     ))
 
     story.append(section_break())

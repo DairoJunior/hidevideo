@@ -163,3 +163,29 @@ def test_warmup_validates_open_nsfw_as_caffe_not_torch(read_net, tmp_path):
         str(tmp_path / "open_nsfw/deploy.prototxt"),
     )
     net.setInput.assert_called_once()
+
+
+def test_warmup_loads_onnx_artifact_with_onnxruntime(monkeypatch, tmp_path):
+    from backend.models import worker_readiness
+
+    path = tmp_path / "insightface/antelopev2/glintr100.onnx"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"onnx")
+    calls = []
+
+    class Runtime:
+        @staticmethod
+        def InferenceSession(filename, *, providers):
+            calls.append((filename, providers))
+            return object()
+
+    monkeypatch.setitem(__import__("sys").modules, "onnxruntime", Runtime)
+    monkeypatch.setattr(
+        worker_readiness,
+        "_torch_deserialize",
+        lambda *_: (_ for _ in ()).throw(AssertionError("ONNX must not use torch.load")),
+    )
+
+    worker_readiness._warm_artifact(path, "insightface-antelope-recognition", tmp_path)
+
+    assert calls == [(str(path), ["CPUExecutionProvider"])]

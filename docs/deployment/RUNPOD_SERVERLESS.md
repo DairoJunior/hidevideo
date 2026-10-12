@@ -40,6 +40,14 @@ and FFmpeg/NVENC operation on the target device; an image tag or encoder listing
 alone is not a successful GPU canary. Do not assume the base image's CUDA version
 is the installed Torch wheel's CUDA runtime.
 
+The image installs the authorized AntelopeV2 detector and recognizer at
+`/opt/hidevideo-bundled-models/insightface/antelopev2` during the build, outside
+the mountable `/data` tree. `HIDEVIDEO_FACE_VALIDATOR_ROOT` points the optional
+validator to that immutable root even when a network volume is mounted. The installer
+verifies the official archive and each extracted ONNX file by exact SHA-256 and
+size and aborts the build on any mismatch. The validator uses ONNX Runtime
+locally and never fetches a model while handling a job.
+
 ## 2. Endpoint secrets and variables
 
 The RunPod worker receives its bridge URL and credential in each job input.
@@ -90,10 +98,12 @@ Base HV2/HV7 is model-free. Advanced OCR, face and face-ensemble processors rema
 **fail-closed until a licensed, verified release is published on the serverless
 executor** and its release-bound verification/readiness is integrated and
 confirmed. The catalog, frontend selection, another worker's readiness, or
-arbitrary files on `/data` do not establish RunPod readiness. Do not enable these
+arbitrary files on `/data` do not establish RunPod processor readiness. Do not enable these
 options on a serverless-only deployment before that gate is satisfied. A local
 presence check is not active-release integrity verification. Optional validators
-do not block base jobs and are not asserted to be installed.
+do not block base jobs. The independent AntelopeV2 validator is installed by the
+image, is requested separately by administrators, and records an explicit
+`completed`, `skipped`, or `failed` result without changing job completion.
 
 ## 4. Canary
 

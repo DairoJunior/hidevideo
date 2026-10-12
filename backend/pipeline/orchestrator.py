@@ -22,6 +22,7 @@ from backend.core.metadata_cleaner import (
 from backend.core.job_manager import job_manager, Job
 from backend.core.ffmpeg_encoder import encoder_metadata, gpu_acceleration_enabled
 from backend.models.local_loading import artifact_only_video_pipeline
+from backend.models.optional_validation import attach_optional_model_validation
 from backend.pipeline.classifier import classify_frames, format_classification_summary
 from backend.pipeline.perturbation_engine import create_attack, perturb_frames_batch
 from backend.pipeline.video_reconstructor import reconstruct_from_frames, reconstruct_streaming
@@ -91,6 +92,10 @@ def run_pipeline(
     """
     config = job.config
     is_hv7 = config.get("hide_mode") == "hide_video_7"
+    is_hv2 = config.get("hide_mode") == "hide_video_2"
+    face_validation_requested = bool(
+        config.get("face_attack") or config.get("face_validation")
+    )
     variations_enabled = (
         config.get("hide_mode") in {"hide_video_2", "hide_video_7"}
         and config.get("hv2_variation_mode", "none") != "none"
@@ -107,7 +112,15 @@ def run_pipeline(
             )
 
     def progress(pct, msg):
-        scale = 0.6 if variations_enabled else 0.9 if is_hv7 else 1.0
+        scale = (
+            0.6
+            if variations_enabled
+            else 0.9
+            if is_hv7
+            else 0.98
+            if is_hv2 and face_validation_requested
+            else 1.0
+        )
         publish_progress(pct * scale, msg)
 
     try:
@@ -293,10 +306,12 @@ def run_pipeline(
                     prepared_audio.unlink(missing_ok=True)
             if hide_mode == "hide_video_7":
                 return complete_hv7_job(
-                    job, base_results, publish_progress, manage_job_lifecycle
+                    job, base_results, publish_progress, manage_job_lifecycle,
+                    video_path,
                 )
             return _complete_hv2_job(
-                job, base_results, publish_progress, manage_job_lifecycle
+                job, base_results, publish_progress, manage_job_lifecycle,
+                video_path,
             )
 
         # Check for UAP mode
@@ -601,7 +616,8 @@ def run_pipeline(
             # libx264. Never infer NVENC from the worker's capability alone.
             results.update(encoder_metadata("libx264", gpu_enabled=gpu_acceleration_enabled()))
             return _complete_hv2_job(
-                job, results, publish_progress, manage_job_lifecycle
+                job, results, publish_progress, manage_job_lifecycle,
+                video_path,
             )
         if manage_job_lifecycle:
             job_manager.mark_completed(job.job_id, results)
@@ -615,14 +631,31 @@ def run_pipeline(
         raise
 
 
-def _complete_hv2_job(job, base_results, progress, manage_job_lifecycle):
-    results = run_hv2_variations(job, base_results, progress)
+def _complete_hv2_job(
+    job, base_results, progress, manage_job_lifecycle, source_path=None,
+):
+    validation_requested = bool(
+        job.config.get("face_attack") or job.config.get("face_validation")
+    )
+
+    def finalization_progress(pct, msg):
+        progress(min(pct, 98) if validation_requested else pct, msg)
+
+    results = run_hv2_variations(job, base_results, finalization_progress)
+    if validation_requested:
+        progress(99, "Validando o resultado com o modelo facial independente...")
+    results = attach_optional_model_validation(
+        results,
+        config=job.config,
+        source_path=source_path,
+    )
     if manage_job_lifecycle:
         records = results.pop("_artifact_records", [])
         job_manager.register_artifacts(job.job_id, records)
         job_manager.mark_completed(job.job_id, results)
     elif "_artifact_records" in results:
         results["artifacts"] = results.pop("_artifact_records")
+    progress(100, "HV2 concluído")
     return results
 
 

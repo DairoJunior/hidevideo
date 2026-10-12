@@ -15,6 +15,13 @@ def test_runpod_image_uses_cuda_and_serverless_handler() -> None:
     assert "EXPOSE" not in dockerfile
 
 
+def test_runpod_image_installs_verified_insightface_models() -> None:
+    dockerfile = (ROOT / "Dockerfile.runpod").read_text()
+    assert "COPY scripts/install_insightface_models.py" in dockerfile
+    assert "HIDEVIDEO_FACE_VALIDATOR_ROOT=/opt/hidevideo-bundled-models" in dockerfile
+    assert "install_insightface_models.py --destination /opt/hidevideo-bundled-models/insightface/antelopev2" in dockerfile
+
+
 def test_runpod_entrypoint_execs_handler_without_web_port() -> None:
     entrypoint = (ROOT / "deploy/runpod-entrypoint.sh").read_text()
     assert "exec /opt/venv/bin/python -m backend.runpod.handler" in entrypoint

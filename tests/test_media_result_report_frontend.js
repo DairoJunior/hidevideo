@@ -80,6 +80,46 @@ test('HV2 report describes measured delivery instead of claiming unverified succ
   assert.match(adminHtml, /PSNR=46\.2 dB/);
 });
 
+test('independent face validation is visible only in the admin report', () => {
+  const measured = {
+    hide_mode: 'hide_video_2',
+    delivery_validation: { effect_status: 'retained' },
+    model_validation: {
+      face_validator: {
+        status: 'completed', reason: '', model_id: 'insightface/antelopev2',
+        comparison_outcome: 'measured', sampled_frames: 8,
+        comparable_faces: 6, mean_cosine_similarity: 0.42,
+      },
+    },
+  };
+
+  const userHtml = MediaResultReport.render(measured, 'user');
+  const adminHtml = MediaResultReport.render(measured, 'admin');
+
+  assert.doesNotMatch(userHtml, /Antelope|face_validator|cosseno/i);
+  assert.match(adminHtml, /Validação facial independente/);
+  assert.match(adminHtml, /completed/);
+  assert.match(adminHtml, /0\.420/);
+  assert.match(adminHtml, /6/);
+});
+
+test('admin report explains an unavailable face validator explicitly', () => {
+  const html = MediaResultReport.render({
+    hide_mode: 'hide_video_2',
+    delivery_validation: { effect_status: 'retained' },
+    model_validation: {
+      face_validator: {
+        status: 'skipped', reason: 'runtime_dependency_missing',
+        model_id: 'insightface/antelopev2',
+      },
+    },
+  }, 'admin');
+
+  assert.match(html, /Validação facial independente/);
+  assert.match(html, /skipped/);
+  assert.match(html, /runtime_dependency_missing/);
+});
+
 test('HV2 report appends completed variation and bundle downloads from artifact ids', () => {
   const html = MediaResultReport.render({
     hide_mode: 'hide_video_2',
