@@ -22,6 +22,29 @@ from backend.storage.file_store import file_store
 router = APIRouter(prefix="/api/internal/runpod", tags=["runpod-bridge"])
 
 
+def _valid_face_validation_result(result: object) -> bool:
+    if not isinstance(result, dict):
+        return False
+    status = result.get("status")
+    if status in {"skipped", "failed"}:
+        return isinstance(result.get("reason"), str) and bool(result["reason"])
+    if status != "completed":
+        return False
+    counts = (
+        result.get("sampled_frames"), result.get("source_faces"),
+        result.get("output_faces"), result.get("comparable_faces"),
+    )
+    similarity = result.get("mean_cosine_similarity")
+    return (
+        isinstance(result.get("model_id"), str)
+        and bool(result["model_id"])
+        and result.get("comparison_outcome") in {"measured", "no_comparable_faces"}
+        and all(isinstance(value, int) and not isinstance(value, bool) and value >= 0 for value in counts)
+        and counts[0] > 0
+        and (similarity is None or (isinstance(similarity, (int, float)) and not isinstance(similarity, bool)))
+    )
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as source:
@@ -139,16 +162,14 @@ def complete_job(
     )
     if (
         validation_requested
-        and (
-            not isinstance(face_validation, dict)
-            or face_validation.get("status") not in {"completed", "skipped", "failed"}
-        )
+        and not _valid_face_validation_result(face_validation)
     ):
+        reason = "worker_result_missing" if not face_validation else "invalid_worker_result"
         payload["model_validation"] = {
             **(model_validation if isinstance(model_validation, dict) else {}),
             "face_validator": {
                 "status": "failed",
-                "reason": "worker_result_missing",
+                "reason": reason,
             },
         }
 

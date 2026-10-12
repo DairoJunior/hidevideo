@@ -1,6 +1,7 @@
 """Administrator-only model release health and promotion controls."""
 
 from collections.abc import Mapping
+import os
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -33,11 +34,17 @@ def _capability_statuses(_admin: User = Depends(require_admin), repository=Depen
         return list(inspect_local_capabilities(config.MODELS_DIR, "cpu").values())
 
     statuses = []
+    serverless_configured = bool(
+        os.environ.get("RUNPOD_ENDPOINT_ID", "").strip()
+        and os.environ.get("RUNPOD_API_KEY", "").strip()
+    )
     for capability_id, capability in CAPABILITIES.items():
         if not capability.enabled:
             state, reason = "disabled", capability.disabled_reason
         elif repository.ready_worker_for_capabilities((capability_id,)):
             state, reason = "ready", ""
+        elif capability_id == "face_validator" and serverless_configured:
+            state, reason = "optional", "serverless_per_job_result"
         else:
             state, reason = "missing", "no_ready_worker"
         statuses.append(CapabilityStatus(

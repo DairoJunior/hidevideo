@@ -95,6 +95,30 @@ def test_validator_failure_is_explicit_and_non_blocking(monkeypatch, tmp_path):
     assert "private path" not in str(result)
 
 
+def test_empty_frame_sample_is_reported_with_specific_reason(monkeypatch, tmp_path):
+    monkeypatch.setattr(optional_validation, "inspect_local_capabilities", lambda *_: {
+        "face_validator": _status("ready"),
+    })
+
+    def fail(*_args, **_kwargs):
+        raise ValueError("face_validator_no_sampled_frames")
+
+    result = optional_validation.run_optional_model_validation(
+        {"hide_mode": "hide_video_2", "face_validation": True},
+        tmp_path / "source.mp4",
+        tmp_path / "output.mp4",
+        model_root=tmp_path,
+        validate_face=fail,
+    )
+
+    assert result["face_validator"] == {
+        "status": "failed",
+        "reason": "no_sampled_frames",
+        "model_id": "insightface/antelopev2",
+        "error_type": "ValueError",
+    }
+
+
 def test_ready_validator_returns_metrics(monkeypatch, tmp_path):
     monkeypatch.setattr(optional_validation, "inspect_local_capabilities", lambda *_: {
         "face_validator": _status("ready"),

@@ -127,6 +127,70 @@ def test_old_executor_reports_missing_validator_without_discarding_video(tmp_pat
     assert callable(call.kwargs["publish"])
 
 
+def test_incomplete_completed_validator_result_is_failed_without_discarding_video(tmp_path):
+    from backend.api import routes_runpod_bridge
+
+    job = Job(
+        job_id=JOB_ID, video_id="video", owner_id="owner",
+        status=JobStatus.PROCESSING, workspace_root=tmp_path,
+        config={"hide_mode": "hide_video_2", "face_validation": True},
+    )
+    manager = Mock()
+    manager.get_job.return_value = job
+    manager.repository = Mock()
+    manager.repository.finalize_bridge_job.return_value = "completed"
+    payload = {
+        "hide_mode": "hide_video_2",
+        "model_validation": {"face_validator": {"status": "completed"}},
+    }
+    with (
+        patch.dict("os.environ", {"RUNPOD_BRIDGE_SIGNING_SECRET": SECRET}, clear=False),
+        patch.object(routes_runpod_bridge, "job_manager", manager),
+    ):
+        result = routes_runpod_bridge.complete_job(
+            JOB_ID, upload("output.mp4", b"base"), json.dumps(payload), "[]", [], token(),
+        )
+
+    assert result["status"] == "completed"
+    call = manager.repository.finalize_bridge_job.call_args
+    assert call.kwargs["payload"]["model_validation"]["face_validator"] == {
+        "status": "failed",
+        "reason": "invalid_worker_result",
+    }
+    assert callable(call.kwargs["publish"])
+
+
+def test_completed_validator_result_with_sampled_metrics_is_preserved(tmp_path):
+    from backend.api import routes_runpod_bridge
+
+    job = Job(
+        job_id=JOB_ID, video_id="video", owner_id="owner",
+        status=JobStatus.PROCESSING, workspace_root=tmp_path,
+        config={"hide_mode": "hide_video_7", "face_validation": True},
+    )
+    manager = Mock()
+    manager.get_job.return_value = job
+    manager.repository = Mock()
+    manager.repository.finalize_bridge_job.return_value = "completed"
+    validator = {
+        "status": "completed", "reason": "", "model_id": "insightface/antelopev2",
+        "comparison_outcome": "no_comparable_faces", "sampled_frames": 8,
+        "source_faces": 0, "output_faces": 0, "comparable_faces": 0,
+        "mean_cosine_similarity": None,
+    }
+    payload = {"model_validation": {"face_validator": validator}}
+    with (
+        patch.dict("os.environ", {"RUNPOD_BRIDGE_SIGNING_SECRET": SECRET}, clear=False),
+        patch.object(routes_runpod_bridge, "job_manager", manager),
+    ):
+        routes_runpod_bridge.complete_job(
+            JOB_ID, upload("output.mp4", b"base"), json.dumps(payload), "[]", [], token(),
+        )
+
+    call = manager.repository.finalize_bridge_job.call_args
+    assert call.kwargs["payload"]["model_validation"]["face_validator"] == validator
+
+
 def test_hv7_audio_endpoint_returns_only_owned_mp3(tmp_path):
     from backend.api import routes_runpod_bridge
 

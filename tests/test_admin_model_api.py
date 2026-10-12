@@ -192,6 +192,27 @@ def test_production_dependency_uses_repository_readiness_in_distributed_mode(mon
     assert str(tmp_path) not in text
 
 
+def test_serverless_validator_is_distinguished_from_persistent_worker_readiness(monkeypatch, tmp_path):
+    from backend import config
+
+    monkeypatch.setattr(config, "USE_DISTRIBUTED_WORKERS", True)
+    monkeypatch.setattr(config, "MODELS_DIR", tmp_path)
+    monkeypatch.setenv("RUNPOD_ENDPOINT_ID", "endpoint-configured")
+    monkeypatch.setenv("RUNPOD_API_KEY", "private-key")
+
+    class NoReadyWorkers(Repository):
+        def ready_worker_for_capabilities(self, _model_keys):
+            return False
+
+    status, payload, text = request_model_status(user(), NoReadyWorkers)
+    assert status == 200
+    capabilities = {row["id"]: row for row in payload["capabilities"]}
+    assert capabilities["face_validator"]["state"] == "optional"
+    assert capabilities["face_validator"]["reason"] == "serverless_per_job_result"
+    assert "endpoint-configured" not in text
+    assert "private-key" not in text
+
+
 def test_mutation_requires_enabled_2fa_and_explicit_confirmation():
     payload = ReleaseAction(release_id=str(uuid4()), confirmation="PROMOVER")
     with pytest.raises(HTTPException) as raised:

@@ -79,9 +79,15 @@ def run_optional_model_validation(
         }}
     except Exception as error:
         logger.exception("Optional face validation failed")
+        reason = (
+            "no_sampled_frames"
+            if isinstance(error, ValueError)
+            and str(error) == "face_validator_no_sampled_frames"
+            else "inference_failed"
+        )
         return {"face_validator": {
             "status": "failed",
-            "reason": "inference_failed",
+            "reason": reason,
             **base,
             "error_type": type(error).__name__[:64],
         }}
