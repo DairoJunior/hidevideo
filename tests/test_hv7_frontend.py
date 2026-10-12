@@ -19,9 +19,9 @@ def test_hv7_uses_one_mp3_dropzone_and_shared_hv2_controls():
     assert 'id="hv7-audio-filename"' in html
     assert 'id="hv7-audio-replace"' in html
     assert 'id="hv7-audio-remove"' in html
-    assert 'Mídia original' in html
-    assert 'Proteção visual' in html
-    assert 'Áudio 5.1' in html
+    assert 'Proteção HV2' in html
+    assert 'Edições e variações' in html
+    assert 'Hide Audio 5.1' in html
     assert html.count('id="hv2-variation-catalog"') == 1
     assert 'value="capa_estatica"' in html
     assert 'value="blur_entrada"' in html
@@ -59,3 +59,26 @@ def test_hv7_has_one_shared_process_action_not_a_second_button():
     html = _html()
     assert html.count('id="btn-process-hv2"') == 1
     assert 'id="btn-process-hv7"' not in html
+
+
+def test_hv7_card_tooltip_and_guide_describe_the_complete_route_for_both_roles():
+    html = _html()
+    for role in ("user", "admin"):
+        rendered = render_index_html(
+            html, User(id=role, username=role, password_hash="", role=role)
+        )
+        card = rendered.split('id="mode-hv7"', 1)[1].split('id="mode-himg1"', 1)[0]
+        guide = rendered.split('class="guide-modes-summary"', 1)[1].split('guide-test-results', 1)[0]
+        route = rendered.split('class="hv7-route"', 1)[1].split('id="hv7-audio-dropzone"', 1)[0]
+        for part in (card, guide, route):
+            assert "Proteção HV2" in part
+            assert "Edições e variações" in part
+            assert "Hide Audio 5.1" in part
+            assert part.index("Proteção HV2") < part.index("Edições e variações") < part.index("Hide Audio 5.1")
+        assert "Proteção HV2 -> Edições e variações -> Hide Audio 5.1" in card
+        lower = rendered.lower()
+        assert "processa somente o áudio" not in lower
+        assert "imagem é copiada sem ser decodificada" not in lower
+        assert "audio-only" not in card.lower()
+        assert "somente áudio em cpu" not in card.lower()
+        assert "comparação a/b" not in card.lower()

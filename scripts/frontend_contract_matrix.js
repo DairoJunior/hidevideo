@@ -6,6 +6,7 @@ const HV5 = require('../frontend/js/hv5.js')
 const HV6 = require('../frontend/js/hv6.js')
 const HV7 = require('../frontend/js/hv7.js')
 const MediaTools = require('../frontend/js/media-tools.js')
+const HV2Variations = require('../frontend/js/hv2-variations.js')
 
 const poisonedEnvelope = Object.freeze({
   video_id: 'stale-upload',
@@ -66,7 +67,7 @@ function buildMatrix() {
       visualNoiseEnabled: false,
       visualNoiseType: 'gaussian',
       visualNoiseIntensity: 25,
-      audioEnabled: false,
+      audioEnabled: true,
       audioMode: 'combined',
       audioIntensity: 50,
     }),
@@ -89,16 +90,27 @@ function buildMatrix() {
       metadataMode: 'strip',
     }),
   }
-  const hv7Fields = {
-    ...poisonedEnvelope,
-    ...HV7.buildHV7Fields({
-      profile: 'balanced',
-      intensity: 35,
-      abEnabled: false,
-      abLayout: 'dual_track',
-      metadataMode: 'preserve',
-    }),
-  }
+  let hv7State = HV7.createState()
+  hv7State = HV7.setAudioUpload(hv7State, {
+    uploadId: 'b2b462da-276e-4b07-b5dd-1e3168a48128',
+    filename: 'layer.mp3',
+    status: 'available',
+  })
+  const hv7Fields = HV7.buildHV7Fields(hv7State, {
+    hv2_robustness: 'dct_qim_ecc',
+    lsb_mode: 'cloak',
+    lsb_intensity: 0.8,
+    lsb_affect_bits: 1,
+    audio_perturb: true,
+    audio_mode: 'phase,quantize,dither',
+    audio_intensity: 0.35,
+    ...HV2Variations.buildFields(
+      HV2Variations.setAutomaticCount(
+        HV2Variations.selectMode(HV2Variations.defaultState(), 'automatic'),
+        5,
+      ),
+    ),
+  }, false)
 
   return {
     hide_video_1: legacyPayload('hide_video_1'),
@@ -106,6 +118,12 @@ function buildMatrix() {
       lsb_mode: 'cloak',
       lsb_intensity: 0.8,
       lsb_affect_bits: 1,
+      ...HV2Variations.buildFields(
+        HV2Variations.setAutomaticCount(
+          HV2Variations.selectMode(HV2Variations.defaultState(), 'automatic'),
+          5,
+        ),
+      ),
     }),
     hide_video_3: legacyPayload('hide_video_3', {
       audio_perturb: true,

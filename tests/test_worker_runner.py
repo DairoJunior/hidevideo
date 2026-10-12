@@ -231,10 +231,7 @@ class WorkerRunnerTests(unittest.TestCase):
             },
         )
         repository = FakeJobRepository(job)
-        uploads = FakeUploadRepository({
-            job.video_id: {"object_key": "primary.mp4"},
-            job.config["hv7_audio_upload_id"]: {"object_key": "secondary.mp3"},
-        })
+        uploads = self._hv7_uploads(job)
         store = FakeObjectStore()
         observed = {}
 

@@ -5,7 +5,10 @@ binarization head) that predicts text region probability maps.
 Fully differentiable for adversarial attacks against OCR systems.
 """
 
+from __future__ import annotations
+
 import logging
+from pathlib import Path
 from typing import List, Dict, Tuple
 
 import cv2
@@ -16,6 +19,7 @@ import torch.nn.functional as F
 
 from backend.config import MODELS_DIR
 from backend.core.device import get_device
+from backend.models.errors import ModelCapabilityUnavailable
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +48,7 @@ class DBNetDetector(nn.Module):
         super().__init__()
         import torchvision.models as models
 
-        backbone = models.resnet18(weights=models.ResNet18_Weights.DEFAULT)
+        backbone = models.resnet18(weights=None)
 
         # Extract feature layers at different scales
         self.layer0 = nn.Sequential(
@@ -123,32 +127,37 @@ class DBNetDetector(nn.Module):
 _ocr_model = None
 
 
+def _first_existing(*paths: Path) -> Path | None:
+    return next((path for path in paths if path.is_file()), None)
+
+
 def get_ocr_model() -> DBNetDetector:
     """Get or load the OCR text detector model (singleton)."""
     global _ocr_model
     if _ocr_model is None:
-        device = get_device()
-        logger.info(f"Loading OCR text detector (DBNet/ResNet18) on {device}")
-
-        _ocr_model = DBNetDetector()
-
-        # Check for fine-tuned weights
-        weights_path = MODELS_DIR / "dbnet_resnet18.pt"
-        if weights_path.exists():
+        try:
+            weights_path = _first_existing(
+                MODELS_DIR / "ocr/dbnet_resnet18.pt",
+                MODELS_DIR / "dbnet_resnet18.pt",
+            )
+            if weights_path is None:
+                raise ModelCapabilityUnavailable(("ocr_processor",))
+            device = get_device()
+            logger.info(f"Loading OCR text detector (DBNet/ResNet18) on {device}")
+            model = DBNetDetector()
             logger.info(f"Loading OCR fine-tuned weights from {weights_path}")
             state_dict = torch.load(
                 weights_path, map_location=device, weights_only=True
             )
-            _ocr_model.load_state_dict(state_dict)
-        else:
-            logger.info(
-                "No fine-tuned OCR weights found — using ResNet18 ImageNet "
-                "backbone with random FPN/head. The attack will use "
-                "feature-level loss to disrupt text-like patterns."
-            )
-
-        _ocr_model.to(device)
-        _ocr_model.eval()
+            model.load_state_dict(state_dict, strict=True)
+            model.to(device)
+            model.eval()
+        except ModelCapabilityUnavailable:
+            raise
+        except Exception:
+            logger.exception("OCR task model loading failed")
+            raise ModelCapabilityUnavailable(("ocr_processor",)) from None
+        _ocr_model = model
         logger.info("OCR text detector loaded")
 
     return _ocr_model

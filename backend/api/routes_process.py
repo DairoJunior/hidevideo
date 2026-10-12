@@ -25,6 +25,9 @@ from backend.storage.file_store import file_store
 from backend.core.metadata_profiles import normalize_metadata_mode
 from backend.video_variations.catalog import CATALOG_BY_ID
 from backend.runpod.dispatcher import RunPodDispatcher, worker_class_for_module
+from backend.models.capability_catalog import required_processor_capabilities
+from backend.models.errors import ModelCapabilityUnavailable
+from backend.models.worker_readiness import preflight_process_capabilities
 
 logger = logging.getLogger(__name__)
 
@@ -399,7 +402,7 @@ class ProcessRequest(BaseModel):
     @model_validator(mode="after")
     def validate_hv7_secondary_upload(self):
         if self.hide_mode == "hide_video_7" and not (self.hv7_audio_upload_id or "").strip():
-            raise ValueError("hv7_audio_upload_id is required for hide_video_7")
+            raise ValueError("HV7 requires an MP3 upload")
         return self
 
     @model_validator(mode="after")
@@ -554,7 +557,10 @@ def build_job_config(request: ProcessRequest, *, is_admin: bool = False) -> dict
     if request.hv2_variation_mode != "none":
         config["_hv2_variation_seed"] = secrets.randbits(63)
     from backend.core.hv2_signature import normalize_profile_config
-    return normalize_profile_config(config)
+    config = normalize_profile_config(config)
+    if request.hide_mode in {"hide_video_2", "hide_video_7"}:
+        config["_required_model_capabilities"] = list(required_processor_capabilities(config))
+    return config
 
 
 def resolve_hv7_audio_upload(upload_id: str, user: User) -> dict:
@@ -570,17 +576,42 @@ def _resolve_hv7_audio_record(upload_id: str, owner_id: str) -> dict:
         raise HTTPException(status_code=400, detail="Hide Audio MP3 is not available")
     if record.get("kind") != "audio" or Path(str(record.get("filename", ""))).suffix.lower() != ".mp3":
         raise HTTPException(status_code=400, detail="Hide Audio requires an MP3 file")
-    facts = record.get("video_info") or {}
+    facts = (
+        record.get("media_facts")
+        or record.get("audio_info")
+        or record.get("video_info")
+        or {}
+    )
     try:
-        valid = facts.get("codec") == "mp3" and all(
-            math.isfinite(float(facts.get(key) or 0)) and float(facts.get(key) or 0) > 0
-            for key in ("duration_sec", "channels", "sample_rate", "audio_streams")
-        )
+        audio_streams = int(facts.get("audio_streams") or 0)
+        codec = str(
+            facts.get("codec")
+            or facts.get("codec_name")
+            or facts.get("format_name")
+            or ""
+        ).lower()
+        valid = audio_streams > 0 and "mp3" in {
+            item.strip() for item in codec.split(",")
+        }
     except (TypeError, ValueError, OverflowError, AttributeError):
         valid = False
     if not valid:
         raise HTTPException(status_code=400, detail="Hide Audio MP3 has invalid audio facts")
     return record
+
+
+def validate_primary_media_kind(hide_mode: str, media_kind: str) -> None:
+    """Keep video-only modules from accepting image or secondary audio uploads."""
+    if hide_mode == "hide_video_7" and media_kind != "video":
+        raise HTTPException(
+            status_code=400,
+            detail="Envie um vídeo como mídia principal; o MP3 é adicionado dentro do HV7",
+        )
+    if media_kind == "audio":
+        raise HTTPException(
+            status_code=400,
+            detail="Envie um vídeo como mídia principal; o MP3 é adicionado dentro do HV7",
+        )
 
 
 @router.post("/api/process")
@@ -598,6 +629,12 @@ async def start_processing(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have access to this module.",
+        )
+
+    if request.hv2_robustness != "classic" and not user.is_admin:
+        raise HTTPException(
+            status_code=403,
+            detail="Perfis experimentais HV2 são exclusivos do administrador.",
         )
 
     desktop_runtime = is_desktop_runtime()
@@ -625,15 +662,12 @@ async def start_processing(
         raise HTTPException(status_code=404, detail=f"Video {request.video_id} not found")
 
     media_kind = video_meta.get("kind", "video")
+    validate_primary_media_kind(request.hide_mode, media_kind)
     video_path = video_meta["path"]
     if request.hide_mode == "hide_video_7":
-        if media_kind != "video":
-            raise HTTPException(status_code=400, detail="HV7 requires a primary video")
-        resolve_hv7_audio_upload(request.hv7_audio_upload_id, user)
+        resolve_hv7_audio_upload(str(request.hv7_audio_upload_id), user)
         if USE_DISTRIBUTED_WORKERS:
-            file_store.publish_shared(request.hv7_audio_upload_id)
-    elif media_kind == "audio":
-        raise HTTPException(status_code=400, detail="Audio-only files require HV7")
+            file_store.publish_shared(str(request.hv7_audio_upload_id))
 
     if request.face_reference_id:
         reference = file_store.get_file(request.face_reference_id)
@@ -648,6 +682,23 @@ async def start_processing(
     if request.hide_mode == "media_tools":
         config["media_kind"] = media_kind
     apply_execution_decision(config, decision)
+
+    if request.hide_mode in {"hide_video_2", "hide_video_7"}:
+        repository = None
+        if USE_DISTRIBUTED_WORKERS and config["_required_model_capabilities"]:
+            from backend.models.artifact_repository import PostgresModelRepository
+            from backend.persistence.database import get_database
+            repository = PostgresModelRepository(get_database())
+        try:
+            preflight_process_capabilities(
+                config, distributed=USE_DISTRIBUTED_WORKERS,
+                repository=repository, model_root=None,
+            )
+        except ModelCapabilityUnavailable as error:
+            raise HTTPException(status_code=409, detail={
+                "message": "A proteção selecionada ainda não está disponível neste ambiente.",
+                "capabilities": list(error.capabilities),
+            }) from error
 
     # Create job (owned by the requesting user for per-user result access).
     # It starts as PENDING (queued); the single worker flips it to PROCESSING

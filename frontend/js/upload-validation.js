@@ -33,24 +33,20 @@
         return `Nenhum arquivo foi enviado. ${detail}`;
     }
 
-    function moduleAvailabilityForMedia(mediaKind, moduleId, mediaInfo) {
+    function moduleAvailabilityForMedia(mediaKind, moduleId) {
         const kind = mediaKind || 'video';
         let compatible = true;
         let message = '';
 
         if (kind === 'audio') {
             compatible = false;
-            message = moduleId === 'hide_video_7'
-                ? 'Envie o vídeo principal e selecione o MP3 no painel Hide Audio.'
-                : 'Envie um vídeo ou uma imagem para usar este módulo.';
+            message = 'Envie um vídeo como mídia principal. O MP3 é adicionado dentro do HV7.';
         } else if (kind === 'image') {
             compatible = moduleId.startsWith('hide_image_') || moduleId === 'media_tools';
             if (!compatible) message = 'Envie um vídeo para usar este módulo.';
         } else {
             compatible = moduleId.startsWith('hide_video_') || moduleId === 'media_tools';
-            if (!compatible) {
-                message = 'Envie uma imagem para usar este módulo.';
-            }
+            if (!compatible) message = 'Envie uma imagem para usar este módulo.';
         }
 
         return { compatible, hidden: false, message };

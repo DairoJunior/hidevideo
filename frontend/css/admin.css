@@ -293,6 +293,12 @@ tbody tr:hover {
     border-color: rgba(21, 143, 106, 0.2);
 }
 
+.badge.neutral {
+    color: var(--muted);
+    background: var(--bg);
+    border-color: var(--border);
+}
+
 .btn-del {
     color: var(--danger);
     border-color: rgba(199, 47, 75, 0.32);

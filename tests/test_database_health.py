@@ -1,5 +1,9 @@
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
+
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 
 from backend.persistence.settings import DatabaseSettings
 
@@ -63,13 +67,32 @@ class DatabaseHealthTests(unittest.TestCase):
     def test_default_expected_revision_tracks_current_migration_head(self):
         from backend.persistence.database import Database
 
+        migration_config = Config()
+        migration_config.set_main_option(
+            "script_location",
+            str(Path(__file__).resolve().parents[1] / "backend/persistence/migrations"),
+        )
+        head = ScriptDirectory.from_config(migration_config).get_current_head()
+        settings = DatabaseSettings(
+            database_url="postgresql+psycopg://app:pw@db/app",
+            migration_database_url="postgresql+psycopg://migrate:pw@db/app",
+        )
+        readiness = Database(settings, engine=_Engine(_Connection(head))).check_ready()
+
+        self.assertTrue(readiness.ready)
+        self.assertEqual(readiness.revision, head)
+
+    def test_default_readiness_rejects_previous_schema_revision(self):
+        from backend.persistence.database import Database
+
         settings = DatabaseSettings(
             database_url="postgresql+psycopg://app:pw@db/app",
             migration_database_url="postgresql+psycopg://migrate:pw@db/app",
         )
         readiness = Database(settings, engine=_Engine(_Connection("0011"))).check_ready()
 
-        self.assertTrue(readiness.ready)
+        self.assertFalse(readiness.ready)
+        self.assertEqual(readiness.reason, "migration_required")
 
 
 if __name__ == "__main__":

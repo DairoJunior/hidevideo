@@ -24,7 +24,7 @@ function loadApp(role = 'user') {
   const nodes = new Map([
     'hv7-audio-input', 'hv7-audio-replace', 'hv7-audio-remove', 'hv7-lfe-gain-mode',
     'hv7-gain-control', 'hv7-audio-dropzone', 'hv7-audio-status', 'hv7-audio-state',
-    'hv7-audio-filename', 'hv7-audio-error', 'hv7-review-summary', 'btn-process-hv7',
+    'hv7-audio-filename', 'hv7-audio-error', 'hv7-review-summary', 'btn-process-hv2',
     'hv7-compact-result', 'results-section', 'results-mode-badge', 'media-result-report',
     'processing-time-info', 'summary-container', 'visual-noise-toggle',
     'hide-editor-enabled', 'hv2-variation-count',
@@ -59,19 +59,19 @@ test('MP3 dropzone uploads separately, blocks pending work, replaces and removes
   let complete;
   app.context.uploadFileResumable = () => new Promise(resolve => { complete = resolve; });
   app.run('initHV7Controls()');
-  assert.equal(app.nodes.get('btn-process-hv7').disabled, true);
+  assert.equal(app.nodes.get('btn-process-hv2').disabled, true);
   const upload = app.nodes.get('hv7-audio-dropzone').emit('drop', {
     dataTransfer: { files: [{ name: 'faixa.mp3', size: 100 }] },
   });
-  assert.equal(app.nodes.get('btn-process-hv7').disabled, true);
+  assert.equal(app.nodes.get('btn-process-hv2').disabled, true);
   complete({ videoId: 'secondary-mp3' });
   await upload;
-  assert.equal(app.nodes.get('btn-process-hv7').disabled, false);
+  assert.equal(app.nodes.get('btn-process-hv2').disabled, false);
   assert.equal(app.run('APP_STATE.videoId'), 'primary-video');
   assert.match(app.nodes.get('hv7-audio-filename').textContent, /faixa.mp3/);
   assert.match(app.nodes.get('hv7-review-summary').textContent, /faixa.mp3/);
   app.nodes.get('hv7-audio-remove').emit('click');
-  assert.equal(app.nodes.get('btn-process-hv7').disabled, true);
+  assert.equal(app.nodes.get('btn-process-hv2').disabled, true);
   assert.equal(app.run('APP_STATE.videoId'), 'primary-video');
 });
 
@@ -130,7 +130,7 @@ test('HV7 gain changes and completed replacement cannot unlock an in-flight sing
   assert.equal(requests.length, 1);
   app.nodes.get('hv7-lfe-gain-mode').value = 'original';
   app.nodes.get('hv7-lfe-gain-mode').emit('change');
-  assert.equal(app.nodes.get('btn-process-hv7').disabled, true, 'pending request stays locked after gain change');
+  assert.equal(app.nodes.get('btn-process-hv2').disabled, true, 'pending request stays locked after gain change');
   await app.run("startProcessing('hide_video_7')");
   assert.equal(requests.length, 1, 'programmatic reentry is rejected as well as button clicks');
   accept({ ok: true, json: async () => ({ job_id: 'running-job' }) });
@@ -139,14 +139,14 @@ test('HV7 gain changes and completed replacement cannot unlock an in-flight sing
   app.context.uploadFileResumable = () => new Promise(resolve => { finishUpload = resolve; });
   app.nodes.get('hv7-audio-input').files = [{ name: 'replacement.mp3', size: 100 }];
   const replacement = app.nodes.get('hv7-audio-input').emit('change');
-  assert.equal(app.nodes.get('btn-process-hv7').disabled, true);
+  assert.equal(app.nodes.get('btn-process-hv2').disabled, true);
   finishUpload({ videoId: 'replacement-audio' });
   await replacement;
-  assert.equal(app.nodes.get('btn-process-hv7').disabled, true, 'running job stays locked after replacement completes');
+  assert.equal(app.nodes.get('btn-process-hv2').disabled, true, 'running job stays locked after replacement completes');
   await app.run("startProcessing('hide_video_7')");
   assert.equal(requests.length, 1);
   app.run("onProcessingComplete('running-job')");
-  assert.equal(app.nodes.get('btn-process-hv7').disabled, false, 'completion permits a new job with the new MP3');
+  assert.equal(app.nodes.get('btn-process-hv2').disabled, false, 'completion permits a new job with the new MP3');
 });
 
 test('HV7 failed submission releases processing lock but still requires a ready MP3', async () => {
@@ -161,9 +161,9 @@ test('HV7 failed submission releases processing lock but still requires a ready 
   app.nodes.get('hv7-audio-remove').emit('click');
   rejectRequest(new Error('Network failure'));
   await started;
-  assert.equal(app.nodes.get('btn-process-hv7').disabled, true);
+  assert.equal(app.nodes.get('btn-process-hv2').disabled, true);
   await app.nodes.get('hv7-audio-input').emit('change');
-  assert.equal(app.nodes.get('btn-process-hv7').disabled, false);
+  assert.equal(app.nodes.get('btn-process-hv2').disabled, false);
   const retry = app.run("startProcessing('hide_video_7')");
   assert.equal(requests, 2);
   rejectRequest(new Error('Network failure'));
@@ -189,7 +189,7 @@ test('HV7 batch stays locked across MP3 changes and releases on batch completion
   assert.equal(requests, 1);
   app.nodes.get('hv7-lfe-gain-mode').value = 'original';
   app.nodes.get('hv7-lfe-gain-mode').emit('change');
-  assert.equal(app.nodes.get('btn-process-hv7').disabled, true);
+  assert.equal(app.nodes.get('btn-process-hv2').disabled, true);
   await app.run("startProcessing('hide_video_7')");
   assert.equal(requests, 1);
   accept({ ok: true, json: async () => ({ job_id: 'batch-job' }) });
@@ -197,7 +197,7 @@ test('HV7 batch stays locked across MP3 changes and releases on batch completion
   app.nodes.get('hv7-audio-remove').emit('click');
   finishJob();
   await started;
-  assert.equal(app.nodes.get('btn-process-hv7').disabled, true, 'missing MP3 remains disabled after batch completion');
+  assert.equal(app.nodes.get('btn-process-hv2').disabled, true, 'missing MP3 remains disabled after batch completion');
   await app.nodes.get('hv7-audio-input').emit('change');
-  assert.equal(app.nodes.get('btn-process-hv7').disabled, false);
+  assert.equal(app.nodes.get('btn-process-hv2').disabled, false);
 });

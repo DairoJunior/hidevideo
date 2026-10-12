@@ -13,7 +13,9 @@ def test_dispatcher_is_disabled_when_credentials_are_absent() -> None:
     dispatcher = RunPodDispatcher({"RUNPOD_ENDPOINT_ID": "", "RUNPOD_API_KEY": ""})
 
     with patch("backend.runpod.dispatcher.requests.post") as post:
-        result = dispatcher.submit("00000000-0000-0000-0000-000000000001")
+        result = dispatcher.submit(
+            "00000000-0000-0000-0000-000000000001", "gpu-video"
+        )
 
     assert result.submitted is False
     assert result.error_code == "disabled"
@@ -68,7 +70,9 @@ def test_dispatcher_retries_timeout() -> None:
         "backend.runpod.dispatcher.requests.post",
         side_effect=[requests.Timeout("secret-token timeout"), response],
     ) as post:
-        result = dispatcher.submit("00000000-0000-0000-0000-000000000001")
+        result = dispatcher.submit(
+            "00000000-0000-0000-0000-000000000001", "gpu-video"
+        )
 
     assert result.submitted is True
     assert result.request_id == "runpod-job-2"
@@ -85,7 +89,9 @@ def test_dispatcher_does_not_return_or_log_api_key(caplog: pytest.LogCaptureFixt
         "backend.runpod.dispatcher.requests.post",
         side_effect=requests.RequestException(f"failed with {secret}"),
     ):
-        result = dispatcher.submit("00000000-0000-0000-0000-000000000001")
+        result = dispatcher.submit(
+            "00000000-0000-0000-0000-000000000001", "gpu-video"
+        )
 
     assert result.submitted is False
     assert secret not in repr(result)
@@ -111,3 +117,25 @@ def test_production_allows_runpod_disabled_configuration() -> None:
             "RUNPOD_API_KEY": "",
         }
     )
+
+
+def test_dispatcher_selects_large_endpoint_above_threshold() -> None:
+    response = Mock()
+    response.json.return_value = {"id": "runpod-large"}
+    response.raise_for_status.return_value = None
+    dispatcher = RunPodDispatcher({
+        "RUNPOD_ENDPOINT_ID": "endpoint-standard",
+        "RUNPOD_LARGE_ENDPOINT_ID": "endpoint-large",
+        "RUNPOD_LARGE_FILE_THRESHOLD_BYTES": "100",
+        "RUNPOD_API_KEY": "secret-token",
+    })
+
+    with patch("backend.runpod.dispatcher.requests.post", return_value=response) as post:
+        result = dispatcher.submit(
+            "00000000-0000-0000-0000-000000000001",
+            "gpu-video",
+            file_size_bytes=101,
+        )
+
+    assert result.submitted is True
+    assert post.call_args.args[0] == "https://api.runpod.ai/v2/endpoint-large/run"

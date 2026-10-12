@@ -42,6 +42,7 @@ from backend.api.routes_runtime import router as runtime_router
 from backend.api.routes_billing import router as billing_router
 from backend.api.routes_admin_models import router as admin_models_router
 from backend.api.routes_runpod_bridge import router as runpod_bridge_router
+from backend.runpod.bridge_guard import RunPodBridgeGuardMiddleware
 from backend.auth import settings
 from backend.auth.loopback_guard import LoopbackGuardMiddleware
 from backend.auth.dependencies import ensure_initial_admin, get_current_user
@@ -63,6 +64,7 @@ app = FastAPI(
     description="Educational tool for adversarial perturbation research on videos",
     version="1.0.0",
 )
+app.add_middleware(RunPodBridgeGuardMiddleware)
 
 _allowed_hosts = [
     host.strip()

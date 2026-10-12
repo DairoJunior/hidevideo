@@ -4,8 +4,11 @@ Uses a lightweight ResNet-based NSFW classifier that predicts NSFW probability.
 The model is small (~23MB) and fully differentiable for adversarial attacks.
 """
 
+from __future__ import annotations
+
 import logging
 import threading
+from pathlib import Path
 from typing import List, Dict
 
 import cv2
@@ -16,6 +19,7 @@ import torch.nn.functional as F
 
 from backend.config import MODELS_DIR
 from backend.core.device import get_device
+from backend.models.errors import ModelCapabilityUnavailable
 
 logger = logging.getLogger(__name__)
 
@@ -38,8 +42,7 @@ class NSFWClassifier(nn.Module):
 
     Binary classification: safe (0) vs nsfw (1).
     Uses MobileNetV2 backbone for speed + small size.
-    If no pretrained weights found, uses torchvision MobileNetV2
-    with a custom binary head (fine-tuned on inference).
+    Requires complete trained task weights loaded by get_nsfw_model().
     """
 
     def __init__(self):
@@ -47,7 +50,7 @@ class NSFWClassifier(nn.Module):
         import torchvision.models as models
 
         # Use MobileNetV2 as backbone (lightweight, ~3.4M params)
-        backbone = models.mobilenet_v2(weights=models.MobileNet_V2_Weights.DEFAULT)
+        backbone = models.mobilenet_v2(weights=None)
 
         # Keep feature extractor
         self.features = backbone.features
@@ -79,30 +82,35 @@ _strict_nsfw_net = None
 _strict_nsfw_lock = threading.Lock()
 
 
+def _first_existing(*paths: Path) -> Path | None:
+    return next((path for path in paths if path.is_file()), None)
+
+
 def get_nsfw_model() -> NSFWClassifier:
     """Get or load the NSFW classifier model (singleton)."""
     global _nsfw_model
     if _nsfw_model is None:
-        device = get_device()
-        logger.info(f"Loading NSFW classifier (MobileNetV2-based) on {device}")
-
-        _nsfw_model = NSFWClassifier()
-
-        # Check for fine-tuned weights
-        weights_path = MODELS_DIR / "nsfw_mobilenetv2.pt"
-        if weights_path.exists():
+        try:
+            weights_path = _first_existing(
+                MODELS_DIR / "nsfw/nsfw_mobilenetv2.pt",
+                MODELS_DIR / "nsfw_mobilenetv2.pt",
+            )
+            if weights_path is None:
+                raise ModelCapabilityUnavailable(("content_classifier_processor",))
+            device = get_device()
+            logger.info(f"Loading NSFW classifier (MobileNetV2-based) on {device}")
+            model = NSFWClassifier()
             logger.info(f"Loading NSFW fine-tuned weights from {weights_path}")
             state_dict = torch.load(weights_path, map_location=device, weights_only=True)
-            _nsfw_model.load_state_dict(state_dict)
-        else:
-            logger.info(
-                "No fine-tuned NSFW weights found — using MobileNetV2 ImageNet "
-                "backbone. The attack will push embeddings away from NSFW-like "
-                "features using feature-level loss."
-            )
-
-        _nsfw_model.to(device)
-        _nsfw_model.eval()
+            model.load_state_dict(state_dict, strict=True)
+            model.to(device)
+            model.eval()
+        except ModelCapabilityUnavailable:
+            raise
+        except Exception:
+            logger.exception("NSFW task model loading failed")
+            raise ModelCapabilityUnavailable(("content_classifier_processor",)) from None
+        _nsfw_model = model
         logger.info("NSFW classifier loaded")
 
     return _nsfw_model

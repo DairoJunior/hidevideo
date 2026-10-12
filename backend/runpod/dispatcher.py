@@ -39,17 +39,27 @@ class RunPodDispatcher:
     def __init__(self, environ: Mapping[str, str] | None = None) -> None:
         values = os.environ if environ is None else environ
         self.endpoint_id = values.get("RUNPOD_ENDPOINT_ID", "").strip()
+        self.large_endpoint_id = values.get("RUNPOD_LARGE_ENDPOINT_ID", "").strip()
+        self.large_file_threshold_bytes = _bounded_int(
+            values.get("RUNPOD_LARGE_FILE_THRESHOLD_BYTES", str(100 * 1024 * 1024)),
+            100 * 1024 * 1024,
+            1,
+            1024 * 1024 * 1024 * 1024,
+        )
         self.api_key = values.get("RUNPOD_API_KEY", "").strip()
         self.bridge_url = values.get("RUNPOD_BRIDGE_URL", "").strip().rstrip("/")
         self.bridge_secret = values.get("RUNPOD_BRIDGE_SIGNING_SECRET", "").strip()
         self.timeout = _bounded_float(values.get("RUNPOD_DISPATCH_TIMEOUT_SECONDS", "10"), 10.0, 1.0, 60.0)
         self.retries = _bounded_int(values.get("RUNPOD_DISPATCH_RETRIES", "2"), 2, 0, 5)
 
-    def submit(self, job_id: str, worker_class: str) -> DispatchResult:
-        if not self.endpoint_id and not self.api_key:
+    def submit(
+        self, job_id: str, worker_class: str, *, file_size_bytes: int | None = None
+    ) -> DispatchResult:
+        endpoint_id = self._endpoint_for(file_size_bytes)
+        if not endpoint_id and not self.api_key:
             return DispatchResult(False, error_code="disabled")
-        if not self.endpoint_id or not self.api_key:
-            logger.error("RunPod dispatch is misconfigured for endpoint %s", self.endpoint_id or "<missing>")
+        if not endpoint_id or not self.api_key:
+            logger.error("RunPod dispatch is misconfigured for endpoint %s", endpoint_id or "<missing>")
             return DispatchResult(False, error_code="misconfigured")
         if bool(self.bridge_url) != bool(self.bridge_secret):
             logger.error("RunPod bridge configuration is incomplete")
@@ -65,7 +75,7 @@ class RunPodDispatcher:
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
-        url = f"https://api.runpod.ai/v2/{self.endpoint_id}/run"
+        url = f"https://api.runpod.ai/v2/{endpoint_id}/run"
         for attempt in range(self.retries + 1):
             try:
                 response = requests.post(
@@ -78,13 +88,22 @@ class RunPodDispatcher:
                 return DispatchResult(True, request_id=str(request_id))
             except (requests.Timeout, requests.ConnectionError):
                 if attempt < self.retries:
-                    logger.warning("RunPod dispatch retry %d for endpoint %s", attempt + 1, self.endpoint_id)
+                    logger.warning("RunPod dispatch retry %d for endpoint %s", attempt + 1, endpoint_id)
                     continue
             except (requests.RequestException, ValueError):
                 pass
-            logger.error("RunPod dispatch failed for endpoint %s", self.endpoint_id)
+            logger.error("RunPod dispatch failed for endpoint %s", endpoint_id)
             return DispatchResult(False, error_code="request_failed")
         return DispatchResult(False, error_code="request_failed")
+
+    def _endpoint_for(self, file_size_bytes: int | None) -> str:
+        if (
+            self.large_endpoint_id
+            and file_size_bytes is not None
+            and file_size_bytes > self.large_file_threshold_bytes
+        ):
+            return self.large_endpoint_id
+        return self.endpoint_id
 
 
 def _bounded_float(value: str, default: float, lower: float, upper: float) -> float:

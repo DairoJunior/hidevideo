@@ -7,6 +7,7 @@ import torch
 import torch.nn.functional as F
 
 from backend.core.device import get_device, empty_cache, supports_amp
+from backend.models.errors import ModelCapabilityUnavailable
 from backend.models.ensemble_registry import (
     ENSEMBLE_MODELS,
     IMAGENET_MEAN,
@@ -118,6 +119,8 @@ def compute_ensemble_gradient(
 
             logger.debug(f"Ensemble: gradient from {name} computed (norm={grad_norm.item():.4f})")
 
+        except ModelCapabilityUnavailable:
+            raise
         except Exception as e:
             logger.warning(f"Ensemble: failed to compute gradient for {name}: {e}")
 

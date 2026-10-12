@@ -5,6 +5,7 @@ import numpy as np
 
 from backend.models.worker_readiness import WorkerReadiness, warm_verified_artifacts
 from backend.workers.runner import WorkerRunner
+import threading
 
 
 class Jobs:
@@ -34,6 +35,84 @@ def test_ready_worker_may_claim(tmp_path):
     )
     assert runner.run_once() is False
     assert jobs.claim_calls == 1
+
+
+def test_cpu_startup_records_local_catalog_without_sync_or_warmup(monkeypatch, tmp_path):
+    from backend.workers.runner import run_worker
+    from backend.models import artifact_repository, worker_readiness
+    from backend.models.capability_catalog import CAPABILITIES
+    from backend.persistence import database
+    from backend.storage.object_store import ObjectStore
+    from types import SimpleNamespace
+
+    rows = []
+    repository = SimpleNamespace(
+        active_release=lambda: {"id": "active-id", "release": "active-release"},
+        record_worker_state=lambda **values: rows.append(values),
+    )
+    monkeypatch.setattr(database, "get_database", lambda: object())
+    monkeypatch.setattr(artifact_repository, "PostgresModelRepository", lambda _: repository)
+    monkeypatch.setattr(ObjectStore, "from_environment", lambda: object())
+    monkeypatch.setenv("ADVERSARIAL_VIDEO_MODEL_DIR", str(tmp_path))
+    monkeypatch.setattr(worker_readiness.ArtifactSynchronizer, "sync",
+                        lambda *_: (_ for _ in ()).throw(AssertionError("CPU startup must not download")))
+    monkeypatch.setattr(worker_readiness, "warm_verified_artifacts",
+                        lambda *_: (_ for _ in ()).throw(AssertionError("CPU startup must not warm")))
+    stop = threading.Event()
+    stop.set()
+
+    run_worker("cpu-video-1", None, stop, worker_class="cpu-video")
+
+    assert {row["model_key"] for row in rows} == set(CAPABILITIES)
+    assert all(row["release_id"] == "active-id" for row in rows)
+    assert all(row["worker_class"] == "cpu-video" for row in rows)
+    ocr = next(row for row in rows if row["model_key"] == "ocr_processor")
+    assert ocr["state"] == "missing"
+    assert ocr["message"] == "artifact_missing"
+    auditor = next(row for row in rows if row["model_key"] == "multimodal_auditor")
+    assert auditor["state"] == "disabled"
+    assert auditor["message"] == "capability_disabled"
+
+
+def test_inventory_heartbeat_refreshes_catalog_when_worker_is_busy(monkeypatch, tmp_path):
+    import hashlib
+    import json
+    from backend.workers import runner
+    from backend.models.worker_readiness import record_worker_capabilities
+    from types import SimpleNamespace
+
+    assert hasattr(runner, "_capability_inventory_heartbeat"), "inventory heartbeat is missing"
+    updated = threading.Event()
+    states = []
+    def record(**values):
+        if values["model_key"] == "ocr_processor":
+            states.append(values["state"])
+            if values["state"] == "missing":
+                updated.set()
+    repository = SimpleNamespace(record_worker_state=record)
+    artifact = tmp_path / "ocr/dbnet_resnet18.pt"
+    artifact.parent.mkdir()
+    artifact.write_bytes(b"installed")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"schema_version": 2, "release": "active-release", "models": [{
+        "id": "ocr", "version": "active-release", "source": "operator", "required": True,
+        "destination": "ocr/dbnet_resnet18.pt", "r2_key": "models/releases/active-release/ocr.pt",
+        "sha256": hashlib.sha256(b"installed").hexdigest(), "size_bytes": 9,
+    }]}))
+    monkeypatch.setenv("MODEL_MANIFEST_PATH", str(manifest))
+    def refresh():
+        record_worker_capabilities(
+            worker_id="cpu-video-1", model_repository=repository,
+            active_release={"id": "active-id", "release": "active-release",
+                            "manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest()},
+            root=tmp_path, device_class="cpu", worker_class="cpu-video",
+        )
+    refresh()
+    artifact.unlink()
+    with runner._capability_inventory_heartbeat(refresh, interval=0.01):
+        assert updated.wait(1), "busy worker failed to refresh its capabilities"
+    assert states[0] == "ready"
+    assert states[-1] == "missing"
 
 
 def test_warmup_loads_every_artifact_once_and_reuses_release_marker(tmp_path):

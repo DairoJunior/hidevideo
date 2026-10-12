@@ -95,8 +95,11 @@
         const publish = next => { state = next; onChange(state); };
         return {
             getState: () => state,
-            setGain: gainMode => publish({ ...state, gainMode: gainMode === 'original' ? 'original' : 'attenuated' }),
-            remove: () => { revision++; publish(setAudioUpload(state, null)); },
+            setGain: gainMode => publish({
+                ...state,
+                gainMode: gainMode === 'original' ? 'original' : 'attenuated',
+            }),
+            remove: () => { revision += 1; publish(setAudioUpload(state, null)); },
             async selectFile(file) {
                 if (!String(file?.name || '').toLowerCase().endsWith('.mp3')) {
                     throw new Error('O Hide Audio aceita somente arquivos MP3.');
@@ -105,15 +108,23 @@
                     throw new Error('Envie um MP3 não vazio de até 300 MB.');
                 }
                 const current = ++revision;
-                publish(setAudioUpload(state, { uploadId: '', filename: file.name, status: 'uploading' }));
+                publish(setAudioUpload(state, {
+                    uploadId: '', filename: file.name, status: 'uploading',
+                }));
                 try {
                     const result = await uploadFile(file);
                     if (current !== revision) return;
-                    if (!result?.videoId) throw new Error('O upload do MP3 não retornou um identificador.');
-                    publish(setAudioUpload(state, { uploadId: result.videoId, filename: file.name, status: 'available' }));
+                    if (!result?.videoId) {
+                        throw new Error('O upload do MP3 não retornou um identificador.');
+                    }
+                    publish(setAudioUpload(state, {
+                        uploadId: result.videoId, filename: file.name, status: 'available',
+                    }));
                 } catch (error) {
                     if (current !== revision) return;
-                    publish(setAudioUpload(state, { uploadId: '', filename: file.name, status: 'failed' }));
+                    publish(setAudioUpload(state, {
+                        uploadId: '', filename: file.name, status: 'failed',
+                    }));
                     throw error;
                 }
             },
@@ -149,10 +160,10 @@
                 return `<li class="hv7-result-variation hv7-result-variation--failed"><span>${label}</span><strong>Não concluída</strong></li>`;
             }
             const artifact = encodeURIComponent(String(item.artifact_id));
-            return `<li class="hv7-result-variation"><span>${label}</span><a href="/api/export/${encodedJob}/variations/${artifact}" download>Baixar</a></li>`;
+            return `<li class="hv7-result-variation"><span>${label}</span><a href="/api/export/${encodedJob}/variations/${artifact}" target="_blank" rel="noopener">Baixar</a></li>`;
         }).join('');
         const bundle = results?.variation_summary?.bundle_state === 'completed'
-            ? `<a class="hv7-result-download hv7-result-download--bundle" href="/api/export/${encodedJob}/variations.zip" download>Baixar base + variações (ZIP)</a>`
+            ? `<a class="hv7-result-download hv7-result-download--bundle" href="/api/export/${encodedJob}/variations.zip" target="_blank" rel="noopener">Baixar todos</a>`
             : '';
         return `
             <div class="hv7-result-success" role="status">
@@ -160,7 +171,7 @@
                 <div><strong>Vídeo processado com sucesso</strong><small>O arquivo-base e as variações concluídas estão prontos.</small></div>
             </div>
             <div class="hv7-result-actions">
-                <a class="hv7-result-download hv7-result-download--base" href="/api/export/${encodedJob}" download>Baixar vídeo</a>
+                <a class="hv7-result-download hv7-result-download--base" href="/api/export/${encodedJob}" target="_blank" rel="noopener">Baixar vídeo</a>
                 ${bundle}
             </div>
             ${rows ? `<ul class="hv7-result-variations">${rows}</ul>` : ''}

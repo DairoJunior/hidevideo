@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+from backend.models.capability_catalog import CAPABILITIES
 
 from backend.persistence.models import (
     model_artifacts,
@@ -16,7 +18,11 @@ from backend.persistence.models import (
     worker_model_inventory,
 )
 
-WORKER_STATES = frozenset({"starting", "syncing", "verifying", "warming", "ready", "degraded", "blocked"})
+WORKER_STATES = frozenset({
+    "starting", "syncing", "verifying", "warming", "ready", "degraded", "blocked",
+    "missing", "incompatible", "disabled", "optional",
+})
+CAPABILITY_HEARTBEAT_MAX_AGE_SECONDS = 300
 
 
 def validate_worker_state(state: str) -> str:
@@ -37,6 +43,29 @@ class PostgresModelRepository:
         with self.database.get_session() as session:
             row = session.execute(select(model_releases).where(model_releases.c.active.is_(True))).mappings().first()
             return dict(row) if row else None
+
+    def ready_worker_for_capabilities(self, model_keys) -> bool:
+        required = frozenset(model_keys)
+        if not required or not required.issubset(CAPABILITIES):
+            return False
+        statement = select(
+            worker_model_inventory.c.worker_id, worker_model_inventory.c.model_key,
+        ).join(
+            model_releases, worker_model_inventory.c.release_id == model_releases.c.id,
+        ).where(
+            model_releases.c.active.is_(True),
+            worker_model_inventory.c.state == "ready",
+            worker_model_inventory.c.worker_class.in_(("cpu-video", "gpu-video")),
+            worker_model_inventory.c.last_heartbeat > (
+                datetime.now(timezone.utc) - timedelta(seconds=CAPABILITY_HEARTBEAT_MAX_AGE_SECONDS)
+            ),
+            worker_model_inventory.c.model_key.in_(sorted(required)),
+        )
+        with self.database.get_session() as session:
+            workers = {}
+            for row in session.execute(statement).mappings():
+                workers.setdefault(row["worker_id"], set()).add(row["model_key"])
+            return any(required.issubset(keys) for keys in workers.values())
 
     def seed_manifest(self, manifest, manifest_sha256: str, *, activate: bool = False) -> UUID:
         release_id = uuid4()
@@ -113,6 +142,7 @@ class PostgresModelRepository:
         observed_sha256: str | None = None,
         message: str = "",
         verified_at: datetime | None = None,
+        worker_class: str | None = None,
     ) -> None:
         values = {
             "id": uuid4(),
@@ -125,6 +155,7 @@ class PostgresModelRepository:
             "message": bounded_worker_message(message),
             "verified_at": verified_at,
             "last_heartbeat": datetime.now(timezone.utc),
+            "worker_class": worker_class,
         }
         statement = pg_insert(worker_model_inventory).values(**values)
         statement = statement.on_conflict_do_update(

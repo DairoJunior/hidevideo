@@ -9,7 +9,7 @@ import time
 from typing import Any
 
 
-def make_claim(secret: str, job_id: str, worker_class: str, ttl: int = 1800) -> str:
+def make_claim(secret: str, job_id: str, worker_class: str, ttl: int = 14400) -> str:
     if not secret.strip():
         raise ValueError("bridge secret is required")
     body = json.dumps(

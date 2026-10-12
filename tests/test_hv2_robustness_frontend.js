@@ -43,14 +43,21 @@ test('profile controls pass the authenticated administrator role to selection', 
     const vm = require('node:vm');
     const fs = require('node:fs');
     let change;
+    const article = { classList: { toggle() {} }, addEventListener() {} };
     const input = {
         value: 'lsb_dct', addEventListener: (_type, callback) => { change = callback; },
-        closest: () => null,
+        closest: () => article,
+    };
+    const section = {
+        querySelectorAll: () => [input],
+        querySelector: selector => selector === '[data-hv2-classic]'
+            ? { disabled: false, addEventListener() {} }
+            : { textContent: '' },
     };
     const context = vm.createContext({
         window: { CURRENT_USER: { role: 'admin' } },
         document: {
-            getElementById: () => null,
+            getElementById: id => id === 'hv2-test-evidence' ? section : null,
             querySelectorAll: selector => selector.includes('[name="hv2-robustness"]') ? [input] : [],
         },
     });

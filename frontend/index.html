@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Hide Video &amp; Image</title>
-    <link rel="stylesheet" href="/css/styles.css?v=30c4f7e5a1f5">
+    <link rel="stylesheet" href="/css/styles.css?v=edddb719b292">
 </head>
 <body>
     <header>
@@ -40,10 +40,10 @@
                         <polyline points="17 8 12 3 7 8"/>
                         <line x1="12" y1="3" x2="12" y2="15"/>
                     </svg>
-                    <p>Arraste vídeos ou áudios aqui ou <span class="link">clique para selecionar</span> <span class="info-icon" data-tooltip="Vídeos, imagens e arquivos de áudio compatíveis. O tipo de mídia define os módulos disponíveis.">i</span></p>
-                    <p class="small">Suporta até 20 vídeos simultâneos ou arquivos de áudio. Até 20 vídeos | Máx: 300 MB cada | Máx: 10 minutos cada</p>
+                    <p>Arraste vídeos ou imagens aqui ou <span class="link">clique para selecionar</span> <span class="info-icon" data-tooltip="O vídeo é a mídia principal. O MP3 do Hide Audio é enviado dentro do HV7.">i</span></p>
+                    <p class="small">Suporta até 20 vídeos simultâneos. Até 20 vídeos | Máx: 300 MB cada | Máx: 10 minutos cada</p>
                 </div>
-                <input type="file" id="file-input" accept="video/*,audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,image/jpeg,image/png" multiple hidden>
+                <input type="file" id="file-input" accept="video/*,image/jpeg,image/png" multiple hidden>
             </div>
             <!-- Single upload info (used when 1 file) -->
             <div id="upload-info" class="upload-info hidden">
@@ -152,10 +152,10 @@
                 </div>
                 <div class="mode-card" data-mode="hide_video_7" id="mode-hv7">
                     <div class="mode-icon" aria-hidden="true">HV7</div>
-                    <h3>Hide Video 7 — Hide Audio <span class="info-icon" data-tooltip="Combina proteção HV2 e um MP3 próprio no canal LFE/subwoofer de uma faixa AAC 5.1.">i</span></h3>
-                    <p class="mode-subtitle">Vídeo protegido + MP3 no LFE</p>
-                    <p class="mode-desc">Mantém a trilha do vídeo e adiciona uma camada de graves em 5.1, com as mesmas opções de proteção e edição do HV2.</p>
-                    <div class="mode-tags"><span class="tag">HV2</span><span class="tag">MP3</span><span class="tag">AAC 5.1</span></div>
+                    <h3><!--A-->Hide Video 7<!--/A--><!--U-->Proteção visual e áudio 5.1<!--/U--> <span class="info-icon" data-tooltip="Proteção HV2 -> Edições e variações -> Hide Audio 5.1. A faixa MP3 é aplicada ao vídeo-base e às variações.">i</span></h3>
+                    <p class="mode-subtitle">Proteção HV2 · Edições e variações · Hide Audio 5.1</p>
+                    <p class="mode-desc">Protege o vídeo com HV2, aplica as edições e variações escolhidas e insere o MP3 no canal de graves da faixa 5.1.</p>
+                    <div class="mode-tags"><span class="tag tag-pass">HV2</span><span class="tag">Variações</span><span class="tag">Áudio 5.1</span></div>
                 </div>
                 <div class="mode-card" data-mode="hide_image_1" id="mode-himg1">
                     <div class="mode-icon">
@@ -192,6 +192,17 @@
                         <span class="tag">OCR</span>
                         <span class="tag">NSFW</span>
                         <span class="tag">Hash</span><!--/A--><!--U--><span class="tag">Máximo</span><!--/U-->
+                    </div>
+                </div>
+                <div class="mode-card mode-card-tool" data-mode="media_tools" id="mode-media-tools">
+                    <div class="mode-icon" aria-hidden="true">META</div>
+                    <h3><!--A-->Metadados + Ruído<!--/A--><!--U-->Ajuste de Arquivo<!--/U--> <span class="info-icon" data-tooltip="Processa somente metadados e ruído visual. Não executa nenhum modelo Hide Video ou Hide Image.">i</span></h3>
+                    <!--A--><p class="mode-subtitle">Ferramenta isolada · sem modelos</p><!--/A--><!--U--><p class="mode-subtitle">Privacidade e acabamento visual</p><!--/U-->
+                    <!--A--><p class="mode-desc">Remove, preserva ou simula metadados e aplica ruído Gaussiano, Uniforme ou Sal e Pimenta em vídeos e imagens.</p><!--/A--><!--U--><p class="mode-desc">Ajuste as informações internas do arquivo e, se quiser, adicione uma variação visual controlada.</p><!--/U-->
+                    <div class="mode-tags">
+                        <span class="tag tag-pass">CPU</span>
+                        <span class="tag">Vídeo + Imagem</span>
+                        <span class="tag">Sem HV</span>
                     </div>
                 </div>
             </div>
@@ -498,17 +509,8 @@
         </section>
 
         <!-- Config Section - Hide Video 2 -->
-        <section id="config-hv2" class="card hidden">
-            <!--A--><h2>3. Configuração — Hide Video 2 (LSB Steganography)</h2><!--/A--><!--U--><h2>3. Configuração — Hide Video 2</h2><!--/U-->
-            <section id="hv2-user-profile" class="hv2-user-profile" aria-labelledby="hv2-user-profile-title">
-                <h3 id="hv2-user-profile-title">Perfil de preservação</h3>
-                <p class="hint">O padrão recomendado mantém a qualidade visual e adiciona robustez à recodificação com variação de assinatura.</p>
-                <div class="hv2-user-profile-grid">
-                    <label class="hv2-profile-option"><input type="radio" name="hv2-robustness" value="dct_qim_ecc" checked> <strong>Preservação máxima</strong><span>DCT/QIM + ECC · recomendado</span></label>
-                    <label class="hv2-profile-option"><input type="radio" name="hv2-robustness" value="lsb_dct"> <strong>Equilibrado</strong><span>LSB + DCT</span></label>
-                    <label class="hv2-profile-option"><input type="radio" name="hv2-robustness" value="classic"> <strong>Rápido</strong><span>LSB clássico</span></label>
-                </div>
-            </section>
+        <section id="config-hv2" class="card hidden" data-shared-hv2-controls>
+            <!--A--><h2 id="shared-hv2-heading">3. Configuração — Hide Video 2 (LSB Steganography)</h2><!--/A--><!--U--><h2 id="shared-hv2-heading-user">3. Configuração — Hide Video 2</h2><!--/U-->
             <!--ADMIN-ONLY:START-->
             <section id="hv2-test-evidence" class="hv2-test-evidence" aria-labelledby="hv2-test-evidence-title">
                 <h3 id="hv2-test-evidence-title">Escolha o nível de robustez</h3>
@@ -737,9 +739,7 @@
 
             <div class="visual-noise-slot" data-visual-noise-mode="hv2"></div>
 
-            <div class="process-buttons-row">
-                <button id="btn-process-hv2" class="btn-primary">Processar com Hide Video 2 <!--A--><span class="info-icon" data-tooltip="Inicia a esteganografia LSB. Muito rápido, não requer GPU.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Inicia o processamento. Muito rápido e não exige placa de vídeo.">i</span><!--/U--></button>
-            </div>
+            <button id="btn-process-hv2" class="btn-primary">Processar com Hide Video 2 <!--A--><span class="info-icon" data-tooltip="Inicia a esteganografia LSB. Muito rápido, não requer GPU.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Inicia o processamento. Muito rápido e não exige placa de vídeo.">i</span><!--/U--></button>
         </section>
 
         <!-- Config Section - Hide Video 3 (Audio + OCR) -->
@@ -1025,20 +1025,25 @@
         </section>
 
         <section id="config-hv7" class="card hidden hv7-panel">
-            <h2>3. Hide Video 7 — Hide Audio</h2>
-            <p class="hint">Envie um MP3 seu para a camada de graves. O mesmo MP3 será aplicado a todos os vídeos e variações deste lote, depois da proteção e das edições HV2.</p>
-            <div class="hv7-route" aria-label="Rota do Hide Audio">
-                <span class="hv7-route__source">Vídeo + trilha original</span><i aria-hidden="true"></i>
-                <span class="hv7-route__branch">Proteção e edições HV2</span><i aria-hidden="true"></i>
-                <span class="hv7-route__branch hv7-route__branch--accent">MP3 no LFE · AAC 5.1</span>
+            <h2>3. Hide Audio</h2>
+            <p class="hint">Envie o MP3 que será inserido no canal de graves da faixa 5.1. O mesmo áudio será aplicado ao vídeo-base e a todas as variações deste envio.</p>
+            <div class="hv7-route" aria-label="Ordem de processamento do Hide Video 7">
+                <span class="hv7-route__source">Proteção HV2</span><i aria-hidden="true"></i>
+                <span class="hv7-route__branch">Edições e variações</span><i aria-hidden="true"></i>
+                <span class="hv7-route__branch hv7-route__branch--accent">Hide Audio 5.1</span>
             </div>
             <div id="hv7-audio-dropzone" class="hv7-audio-dropzone">
-                <input id="hv7-audio-input" type="file" accept="audio/mpeg,.mp3" aria-describedby="hv7-audio-help">
-                <label for="hv7-audio-input"><strong>Escolher ou arrastar um MP3</strong></label>
-                <p id="hv7-audio-help" class="hint">Um arquivo por lote, até 300 MB. O vídeo principal continua separado.</p>
+                <input id="hv7-audio-input" class="sr-only" type="file" accept="audio/mpeg,.mp3">
+                <label for="hv7-audio-input" class="hv7-audio-pick">
+                    <strong>Escolher arquivo MP3</strong>
+                    <span>Use uma faixa MP3 para criar a camada Hide Audio.</span>
+                </label>
             </div>
             <div id="hv7-audio-status" class="hv7-audio-status hidden" role="status" aria-live="polite">
-                <div><strong id="hv7-audio-state">MP3 pronto para o lote</strong><span id="hv7-audio-filename"></span></div>
+                <div>
+                    <strong id="hv7-audio-state">Áudio carregado</strong>
+                    <span id="hv7-audio-filename"></span>
+                </div>
                 <div class="hv7-audio-actions">
                     <button id="hv7-audio-replace" type="button" class="btn-secondary">Substituir</button>
                     <button id="hv7-audio-remove" type="button" class="btn-secondary">Remover</button>
@@ -1046,21 +1051,17 @@
             </div>
             <p id="hv7-audio-error" class="form-error hidden" role="alert"></p>
             <!--ADMIN-ONLY:START-->
-            <div id="hv7-gain-control" class="config-group hv7-gain-control hidden">
-                <label for="hv7-lfe-gain-mode">Nível do MP3 no canal LFE/subwoofer</label>
+            <div class="config-group hv7-gain-control">
+                <label for="hv7-lfe-gain-mode">Nível da camada no canal de graves</label>
                 <select id="hv7-lfe-gain-mode" class="config-select">
                     <option value="attenuated" selected>Atenuado (-18 dB)</option>
                     <option value="original">Original (0 dB)</option>
                 </select>
-                <small>O nível original é exclusivo do administrador. Usuários comuns usam -18 dB.</small>
+                <small>Disponível para comparação administrativa. Usuários comuns sempre recebem o modo atenuado.</small>
             </div>
             <!--ADMIN-ONLY:END-->
-            <p class="hint hv7-channel-note">Saída AAC 5.1 a 48 kHz: trilha do vídeo em FL/FR, MP3 filtrado até 120 Hz no LFE e silêncio em FC/SL/SR. O MP3 repete ou é cortado para acompanhar o vídeo. Sem trilha original, FL/FR recebem silêncio. A audibilidade e a preservação do LFE dependem do reprodutor, do equipamento e de novas conversões.</p>
-            <p class="hint">A proteção HV2, as alterações de áudio e o editor selecionados abaixo também se aplicam ao HV7.</p>
-            <div id="time-estimate-hv7" class="time-estimate-panel hidden"><div class="time-estimate-header"><span class="time-estimate-icon">&#9201;</span><span class="time-estimate-title">Estimativa de processamento (faixa aproximada)</span></div><div class="time-estimate-value" id="time-estimate-value-hv7">--</div><div class="time-estimate-breakdown" id="time-estimate-breakdown-hv7"></div></div>
-            <div class="process-buttons-row">
-                <button id="btn-process-hv7" class="btn-primary">Processar com Hide Video 7</button>
-            </div>
+            <p id="hv7-review-summary" class="hv7-review-summary hidden" role="status" aria-live="polite"></p>
+            <div id="time-estimate-hv7" class="time-estimate-panel hidden"><div class="time-estimate-header"><span class="time-estimate-icon">&#9201;</span><span class="time-estimate-title">Estimativa de processamento</span></div><div class="time-estimate-value" id="time-estimate-value-hv7">--</div><div class="time-estimate-breakdown" id="time-estimate-breakdown-hv7"></div></div>
         </section>
 
         <!-- Config Section - Hide Image 1 (single-image adversarial perturbation) -->
@@ -1128,35 +1129,30 @@
             </div>
         </section>
 
-        <!-- Stage 4: Hide editor is complementary to the selected HV -->
-        <section id="options-stage" class="card hidden">
-            <h2>4. Complementos do arquivo</h2>
-            <section id="config-media-tools" class="media-tools-panel" aria-labelledby="media-tools-title">
-                <div class="media-tools-heading">
-                    <div>
-                        <p class="section-kicker">CAMADA COMPLEMENTAR</p>
-                        <h3 id="media-tools-title">Hide — Edição de arquivo</h3>
-                        <p class="hint">Use junto do HV escolhido para editar metadados, ruído visual e áudio. Este bloco não substitui o módulo principal.</p>
-                    </div>
-                    <label class="noise-switch">
-                        <input type="checkbox" id="hide-editor-enabled">
-                        <span>Ativar edição do arquivo</span>
-                    </label>
-                </div>
-                <div id="hide-editor-options" class="hide-editor-options hidden">
-                </div>
-            </section>
-            <div class="options-stage-divider" aria-hidden="true"></div>
-            <h3 class="options-stage-subtitle">5. Ajustes complementares</h3>
-            <p class="hint">Ajustes adicionais do HV selecionado, quando disponíveis.</p>
-            <div id="options-stage-content"></div>
-        </section>
+        <!-- Standalone metadata and pixel-noise tool (no model attacks) -->
+        <section id="config-media-tools" class="card hidden media-tools-panel">
+            <!--A--><h2>3. Metadados + Ruído</h2><!--/A--><!--U--><h2>3. Ajuste de Arquivo</h2><!--/U-->
+            <p class="hint">Este módulo aceita vídeo ou imagem e executa somente as opções abaixo. Nenhum HV, classificador, OCR ou reconhecimento facial é carregado.</p>
+            <div class="media-tools-boundary" role="note">
+                <strong>Operações independentes</strong>
+                <span>Você pode usar apenas metadados, apenas ruído visual ou combinar os dois.</span>
+            </div>
 
-        <!-- Stage 6: one final action area for every module -->
-        <section id="process-stage" class="card hidden">
-            <h2>6. Revisar e processar</h2>
-            <p id="hv7-review-summary" class="hv7-review-summary hidden" role="status" aria-live="polite"></p>
-            <div id="process-stage-content"></div>
+            <div class="visual-noise-slot" data-visual-noise-mode="media-tools"></div>
+            <div class="metadata-slot" data-metadata-mode="media-tools"></div>
+
+            <div id="time-estimate-media-tools" class="time-estimate-panel hidden">
+                <div class="time-estimate-header">
+                    <span class="time-estimate-icon">&#9201;</span>
+                    <span class="time-estimate-title">Estimativa de processamento local</span>
+                </div>
+                <div class="time-estimate-value" id="time-estimate-value-media-tools">--</div>
+                <div class="time-estimate-breakdown" id="time-estimate-breakdown-media-tools"></div>
+            </div>
+
+            <div class="process-buttons-row">
+                <button id="btn-process-media-tools" class="btn-primary">Aplicar metadados e ruído</button>
+            </div>
         </section>
 
         <!-- Visual pixel noise shared by every Hide Video and Hide Image module -->
@@ -1357,8 +1353,8 @@
 
         <!-- Results Section -->
         <section id="results-section" class="card hidden">
-            <div id="hv7-compact-result" class="hv7-compact-result hidden"></div>
             <h2>5. Comparação: Humano vs. IA</h2>
+            <div id="hv7-compact-result" class="hv7-compact-result hidden"></div>
             <div id="results-mode-badge" class="mode-badge"></div>
             <div id="media-result-report"></div>
 
@@ -1503,6 +1499,10 @@
                     <p>Mede localmente como o Whisper reage ao áudio original (Texto A) e a uma perturbação direcionada ao Texto B. Experimental e sem garantia sobre plataformas externas.</p><!--/A--><!--U--><strong>Hide Video 4 — Teste de Áudio Local</strong>
                     <p>Modo experimental para testar, nesta máquina, como a proteção de áudio se comporta. Sem garantia sobre plataformas externas.</p><!--/U-->
                 </div>
+                <div class="guide-mode-box" data-mode="hide_video_7">
+                    <strong>Hide Video 7 — Proteção visual e áudio 5.1</strong>
+                    <p>Proteção HV2 -> Edições e variações -> Hide Audio 5.1. Envie um MP3 para aplicar a mesma camada no canal de graves do vídeo-base e de todas as variações.</p>
+                </div>
             </div>
             <!--ADMIN-ONLY:START--><div class="guide-test-results">
                 <strong>Escopo dos testes:</strong>
@@ -1519,7 +1519,7 @@
     </main>
 
     <footer>
-        <p>Todos os direitos reservados A&amp;D Publisher e @Juniordairo</p>
+        <p>Ferramenta educacional para pesquisa em adversarial examples e steganografia | Uso local</p>
     </footer>
 
     <script>
@@ -1591,20 +1591,20 @@
     <script src="/js/hv4.js?v=3716371942c0"></script>
     <script src="/js/hv5.js?v=cd71ecf70e4c"></script>
     <script src="/js/hv6.js?v=1d8e052d07dd"></script>
-    <script src="/js/hv7.js?v=b876da8b3aa4"></script>
+    <script src="/js/hv7.js?v=b4fc7e38a0c2"></script>
     <script src="/js/media-result-report.js?v=fe756368c016"></script>
     <script src="/js/media-tools.js?v=ff6e4ac6885a"></script>
     <script src="/js/metadata-controls.js?v=dcfad3875a01"></script>
     <script src="/js/visual-noise.js?v=d0a1005eae83"></script>
     <script src="/js/execution-routing.js?v=d15ba07e1d77"></script>
-    <script src="/js/hv2-robustness.js?v=250dd53b6e91"></script>
+    <script src="/js/hv2-robustness.js?v=44ac68abc641"></script>
     <script src="/js/hv2-variations.js?v=e7af98372065"></script>
-    <script src="/js/process-request.js?v=8ab0e6d0141c"></script>
+    <script src="/js/process-request.js?v=0cc6ff55f702"></script>
     <script src="/js/mode-card-details.js?v=3ddf3cadd6af"></script>
-    <script src="/js/app.js?v=1b59676193f3"></script>
+    <script src="/js/app.js?v=a0ff2416e5ca"></script>
     <script src="/js/multipart-upload.js?v=c53cf4171cab"></script>
-    <script src="/js/upload-validation.js?v=238a63295e19"></script>
-    <script src="/js/upload.js?v=a2461303771e"></script>
+    <script src="/js/upload-validation.js?v=d7310cab03e8"></script>
+    <script src="/js/upload.js?v=2fcb3acdab4f"></script>
     <script src="/js/websocket.js?v=6c8427f2ff8d"></script>
     <script src="/js/comparison.js?v=72f800521e77"></script>
 </body>

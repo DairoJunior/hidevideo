@@ -11,7 +11,7 @@ def test_runpod_image_uses_cuda_and_serverless_handler() -> None:
     assert "COPY backend/" in dockerfile
     assert "COPY packaging/" in dockerfile
     assert "requirements-runpod.txt" in dockerfile
-    assert "backend.runpod.handler" in dockerfile
+    assert "deploy/runpod-entrypoint.sh" in dockerfile
     assert "EXPOSE" not in dockerfile
 
 

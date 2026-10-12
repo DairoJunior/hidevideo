@@ -12,10 +12,11 @@ from backend.core.metadata_cleaner import (
 )
 from backend.core.video_io import get_video_info
 from backend.pipeline.hv2_delivery import reconstruct_hv2_streaming
+from backend.pipeline.perturbation_engine import create_attack
 
 
 def reapply_hv2(source: Path, destination: Path, config: dict, progress_callback=None) -> dict:
-    """Apply only the selected LSB layer and optional robust signature."""
+    """Reapply selected task protections before LSB and the robust signature."""
     source = Path(source)
     destination = Path(destination)
     info = get_video_info(str(source))
@@ -27,10 +28,31 @@ def reapply_hv2(source: Path, destination: Path, config: dict, progress_callback
     )
     profile_name = config.get("hv2_robustness", "classic")
     signature = SignatureTransform(profile_name) if profile_name != "classic" else None
+    selected = [
+        module for option, module in (("ocr_attack", "anti_ocr"), ("face_attack", "anti_face"))
+        if config.get(option)
+    ]
+    processor = create_attack({
+        **config, "hide_mode": "hide_video_1", "target_model": "both",
+        "lambda_yolo": 0.0, "lambda_clip": 0.0,
+    }) if selected else None
+    executed = []
+
+    def record(*modules):
+        for module in modules:
+            if module not in executed:
+                executed.append(module)
 
     def transform(frame):
+        if processor is not None:
+            frame = processor.perturb_frames([frame])[0]
+            record(*selected)
         protected = attack.perturb_frames([frame])[0]
-        return signature(protected) if signature else protected
+        record("lsb")
+        if signature:
+            protected = signature(protected)
+            record("robust_signature")
+        return protected
 
     video_encoder_metadata = {}
     _, intended_samples, sample_indices = reconstruct_hv2_streaming(
@@ -70,4 +92,8 @@ def reapply_hv2(source: Path, destination: Path, config: dict, progress_callback
         "affect_bits": config.get("lsb_affect_bits", 1),
         "metadata": metadata_result,
         "signature_profile": profile_name if signature else None,
+        "module_execution": {
+            "requested": [*selected, "lsb", *(["robust_signature"] if signature else [])],
+            "executed": executed,
+        },
     }

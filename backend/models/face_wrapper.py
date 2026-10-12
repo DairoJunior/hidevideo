@@ -6,7 +6,10 @@ detector for face localization in frames.
 Fully differentiable for adversarial attacks against face recognition.
 """
 
+from __future__ import annotations
+
 import logging
+from pathlib import Path
 from typing import List, Dict, Tuple, Optional
 
 import cv2
@@ -17,6 +20,7 @@ import torch.nn.functional as F
 
 from backend.config import MODELS_DIR
 from backend.core.device import get_device
+from backend.models.errors import ModelCapabilityUnavailable
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +47,7 @@ class ArcFaceModel(nn.Module):
         super().__init__()
         import torchvision.models as models
 
-        backbone = models.resnet50(weights=models.ResNet50_Weights.DEFAULT)
+        backbone = models.resnet50(weights=None)
 
         # Keep everything except the final FC
         self.features = nn.Sequential(
@@ -93,7 +97,7 @@ class CosFaceModel(nn.Module):
         super().__init__()
         import torchvision.models as models
 
-        backbone = models.resnet34(weights=models.ResNet34_Weights.DEFAULT)
+        backbone = models.resnet34(weights=None)
         self.features = nn.Sequential(
             backbone.conv1,
             backbone.bn1,
@@ -130,9 +134,7 @@ class AdaFaceModel(nn.Module):
         super().__init__()
         import torchvision.models as models
 
-        backbone = models.mobilenet_v3_large(
-            weights=models.MobileNet_V3_Large_Weights.DEFAULT,
-        )
+        backbone = models.mobilenet_v3_large(weights=None)
         self.features = backbone.features
         self.pool = nn.AdaptiveAvgPool2d((1, 1))
         self.embedding = nn.Sequential(
@@ -162,7 +164,7 @@ class LightFaceDetector(nn.Module):
         super().__init__()
         import torchvision.models as models
 
-        backbone = models.mobilenet_v2(weights=models.MobileNet_V2_Weights.DEFAULT)
+        backbone = models.mobilenet_v2(weights=None)
         self.features = backbone.features
 
         # Simple detection head
@@ -192,22 +194,35 @@ _cosface_model = None
 _adaface_model = None
 
 
+def _first_existing(*paths: Path) -> Path | None:
+    return next((path for path in paths if path.is_file()), None)
+
+
 def get_cosface_model() -> CosFaceModel:
     """Get or load the CosFace model (singleton)."""
     global _cosface_model
     if _cosface_model is None:
-        device = get_device()
-        logger.info(f"Loading CosFace model (ResNet34) on {device}")
-        _cosface_model = CosFaceModel()
-        weights_path = MODELS_DIR / "cosface_r34.pt"
-        if weights_path.exists():
+        try:
+            weights_path = _first_existing(
+                MODELS_DIR / "face/cosface_r34.pt",
+                MODELS_DIR / "cosface_r34.pt",
+            )
+            if weights_path is None:
+                raise ModelCapabilityUnavailable(("face_ensemble_processor",))
+            device = get_device()
+            logger.info(f"Loading CosFace model (ResNet34) on {device}")
+            model = CosFaceModel()
             state_dict = torch.load(weights_path, map_location=device, weights_only=True)
-            _cosface_model.load_state_dict(state_dict)
+            model.load_state_dict(state_dict, strict=True)
+            model.to(device)
+            model.eval()
             logger.info(f"Loaded CosFace weights from {weights_path}")
-        else:
-            logger.info("No CosFace weights — using ResNet34 ImageNet backbone")
-        _cosface_model.to(device)
-        _cosface_model.eval()
+        except ModelCapabilityUnavailable:
+            raise
+        except Exception:
+            logger.exception("CosFace task model loading failed")
+            raise ModelCapabilityUnavailable(("face_ensemble_processor",)) from None
+        _cosface_model = model
     return _cosface_model
 
 
@@ -215,18 +230,27 @@ def get_adaface_model() -> AdaFaceModel:
     """Get or load the AdaFace model (singleton)."""
     global _adaface_model
     if _adaface_model is None:
-        device = get_device()
-        logger.info(f"Loading AdaFace model (MobileNetV3) on {device}")
-        _adaface_model = AdaFaceModel()
-        weights_path = MODELS_DIR / "adaface_mbv3.pt"
-        if weights_path.exists():
+        try:
+            weights_path = _first_existing(
+                MODELS_DIR / "face/adaface_mbv3.pt",
+                MODELS_DIR / "adaface_mbv3.pt",
+            )
+            if weights_path is None:
+                raise ModelCapabilityUnavailable(("face_ensemble_processor",))
+            device = get_device()
+            logger.info(f"Loading AdaFace model (MobileNetV3) on {device}")
+            model = AdaFaceModel()
             state_dict = torch.load(weights_path, map_location=device, weights_only=True)
-            _adaface_model.load_state_dict(state_dict)
+            model.load_state_dict(state_dict, strict=True)
+            model.to(device)
+            model.eval()
             logger.info(f"Loaded AdaFace weights from {weights_path}")
-        else:
-            logger.info("No AdaFace weights — using MobileNetV3 ImageNet backbone")
-        _adaface_model.to(device)
-        _adaface_model.eval()
+        except ModelCapabilityUnavailable:
+            raise
+        except Exception:
+            logger.exception("AdaFace task model loading failed")
+            raise ModelCapabilityUnavailable(("face_ensemble_processor",)) from None
+        _adaface_model = model
     return _adaface_model
 
 
@@ -234,28 +258,29 @@ def get_face_model() -> ArcFaceModel:
     """Get or load the face recognition model (singleton)."""
     global _face_model
     if _face_model is None:
-        device = get_device()
-        logger.info(f"Loading ArcFace face recognition model (ResNet50) on {device}")
-
-        _face_model = ArcFaceModel()
-
-        # Check for pretrained ArcFace weights
-        weights_path = MODELS_DIR / "arcface_r50.pt"
-        if weights_path.exists():
+        try:
+            weights_path = _first_existing(
+                MODELS_DIR / "face/arcface_r50.pt",
+                MODELS_DIR / "arcface_r50.pt",
+            )
+            if weights_path is None:
+                raise ModelCapabilityUnavailable(("face_processor",))
+            device = get_device()
+            logger.info(f"Loading ArcFace face recognition model (ResNet50) on {device}")
+            model = ArcFaceModel()
             logger.info(f"Loading ArcFace weights from {weights_path}")
             state_dict = torch.load(
                 weights_path, map_location=device, weights_only=True
             )
-            _face_model.load_state_dict(state_dict)
-        else:
-            logger.info(
-                "No ArcFace weights found — using ResNet50 ImageNet backbone "
-                "with random embedding head. The attack will use feature-level "
-                "loss to disrupt face-discriminative patterns."
-            )
-
-        _face_model.to(device)
-        _face_model.eval()
+            model.load_state_dict(state_dict, strict=True)
+            model.to(device)
+            model.eval()
+        except ModelCapabilityUnavailable:
+            raise
+        except Exception:
+            logger.exception("ArcFace task model loading failed")
+            raise ModelCapabilityUnavailable(("face_processor",)) from None
+        _face_model = model
         logger.info("ArcFace model loaded")
 
     return _face_model
@@ -265,26 +290,29 @@ def get_face_detector() -> LightFaceDetector:
     """Get or load the face detector (singleton)."""
     global _face_detector
     if _face_detector is None:
-        device = get_device()
-        logger.info(f"Loading face detector (MobileNetV2-based) on {device}")
-
-        _face_detector = LightFaceDetector()
-
-        weights_path = MODELS_DIR / "face_detector.pt"
-        if weights_path.exists():
+        try:
+            weights_path = _first_existing(
+                MODELS_DIR / "face/face_detector.pt",
+                MODELS_DIR / "face_detector.pt",
+            )
+            if weights_path is None:
+                raise ModelCapabilityUnavailable(("face_processor",))
+            device = get_device()
+            logger.info(f"Loading face detector (MobileNetV2-based) on {device}")
+            model = LightFaceDetector()
             logger.info(f"Loading face detector weights from {weights_path}")
             state_dict = torch.load(
                 weights_path, map_location=device, weights_only=True
             )
-            _face_detector.load_state_dict(state_dict)
-        else:
-            logger.info(
-                "No face detector weights found — using MobileNetV2 backbone. "
-                "Face detection will use OpenCV Haar cascade as fallback."
-            )
-
-        _face_detector.to(device)
-        _face_detector.eval()
+            model.load_state_dict(state_dict, strict=True)
+            model.to(device)
+            model.eval()
+        except ModelCapabilityUnavailable:
+            raise
+        except Exception:
+            logger.exception("Face detector task model loading failed")
+            raise ModelCapabilityUnavailable(("face_processor",)) from None
+        _face_detector = model
         logger.info("Face detector loaded")
 
     return _face_detector
@@ -488,6 +516,8 @@ def face_ensemble_forward(img_tensor: torch.Tensor, models: List[str] = None) ->
                 else:
                     continue
                 embeddings.append(m(img_tensor))
+            except ModelCapabilityUnavailable:
+                raise
             except Exception as e:
                 logger.warning(f"Ensemble model '{name}' failed to load/forward: {e}")
                 continue
