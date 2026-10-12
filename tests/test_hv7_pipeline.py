@@ -96,6 +96,8 @@ def test_classic_hv7_runs_selected_processors_before_lsb_on_base_and_variation(m
     processor_configs = [config for config in factories if config["hide_mode"] != "hide_video_2"]
     assert len(processor_configs) == 2
     assert all(all(config.get(flag) is True for flag in flags) for config in processor_configs)
+    assert all(config["lambda_yolo"] == 0.0 for config in processor_configs)
+    assert all(config["lambda_clip"] == 0.0 for config in processor_configs)
     assert result["module_execution"]["executed"] == [*selected, "lsb"]
     assert result["variations"][0]["module_execution"]["executed"] == [*selected, "lsb"]
 

@@ -646,11 +646,13 @@ def _run_hv2_streaming_pipeline(
         ))
         return result
 
+    profile_name = config.get("hv2_robustness", "classic")
     if attack_config.get("face_attack") or attack_config.get("ocr_attack"):
         composed_config = dict(attack_config)
-        composed_config.update(hide_mode="hide_video_1", target_model="both", lambda_yolo=0.0, lambda_clip=0.0)
+        composed_config.update(hide_mode="hide_video_1", target_model="both")
+        if profile_name == "classic":
+            composed_config.update(lambda_yolo=0.0, lambda_clip=0.0)
         composed_attack = create_attack(composed_config)
-    profile_name = config.get("hv2_robustness", "classic")
     if profile_name != "classic":
         from backend.core.hv2_signature import SignatureTransform
         signature = SignatureTransform(profile_name)

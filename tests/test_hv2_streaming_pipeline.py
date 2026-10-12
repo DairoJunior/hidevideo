@@ -28,6 +28,73 @@ class FakeAttack:
 
 
 class HV2StreamingPipelineTests(unittest.TestCase):
+    def test_robust_hv2_preserves_configured_yolo_and_clip_weights_for_selected_processors(self):
+        frame = np.zeros((8, 8, 3), dtype=np.uint8)
+        attack_configs = []
+
+        class NoOpAttack:
+            def perturb_frames(self, frames):
+                return frames
+
+        class Signature:
+            def __init__(self, _profile):
+                pass
+
+            def __call__(self, value):
+                return value
+
+            def evaluate_video(self, _path, _indices):
+                return {"payload_exact_match": True, "crc_valid": True}
+
+        def create(config):
+            attack_configs.append(dict(config))
+            return NoOpAttack()
+
+        def reconstruct(**kwargs):
+            kwargs["apply_fn"](frame)
+            Path(kwargs["output_path"]).write_bytes(b"mp4")
+            return kwargs["output_path"], [frame], [0]
+
+        with TemporaryDirectory() as root:
+            job = FakeJob(root)
+            job.config.update({
+                "hv2_robustness": "dct_qim_ecc",
+                "ocr_attack": True,
+                "face_attack": True,
+                "lambda_yolo": 0.7,
+                "lambda_clip": 0.3,
+                "visual_noise_enabled": False,
+            })
+            with patch(
+                "backend.pipeline.orchestrator.get_video_info",
+                return_value={
+                    "fps": 30.0, "width": 8, "height": 8,
+                    "total_frames": 1, "duration_sec": 1 / 30,
+                },
+            ), patch(
+                "backend.pipeline.orchestrator.create_attack",
+                side_effect=create,
+            ), patch(
+                "backend.core.hv2_signature.SignatureTransform",
+                Signature,
+            ), patch(
+                "backend.pipeline.orchestrator.reconstruct_hv2_streaming",
+                side_effect=reconstruct,
+            ), patch(
+                "backend.pipeline.orchestrator.validate_hv2_delivery",
+                return_value={"technical_status": "passed", "effect_status": "retained"},
+            ), patch(
+                "backend.pipeline.orchestrator.job_manager",
+            ):
+                run_pipeline(job, str(Path(root) / "input.mp4"))
+
+        processor_config = next(
+            config for config in attack_configs
+            if config["hide_mode"] == "hide_video_1"
+        )
+        self.assertEqual(processor_config["lambda_yolo"], 0.7)
+        self.assertEqual(processor_config["lambda_clip"], 0.3)
+
     def test_plain_hv2_streams_frames_instead_of_materializing_the_video(self):
         frame = np.zeros((8, 8, 3), dtype=np.uint8)
 
