@@ -14,6 +14,43 @@ import numpy as np
 
 from backend.models.artifact_manifest import ModelManifest
 from backend.models.artifact_sync import ArtifactSynchronizer
+from backend.models.capability_catalog import required_processor_capabilities
+from backend.models.capability_runtime import ensure_capabilities_available, inspect_local_capabilities
+from backend.models.errors import ModelCapabilityUnavailable
+
+
+def preflight_process_capabilities(
+    config, *, distributed, repository, model_root, device_class="cpu",
+) -> None:
+    if config.get("hide_mode") not in {"hide_video_2", "hide_video_7"}:
+        return
+    required = tuple(dict.fromkeys((
+        *required_processor_capabilities(config),
+        *config.get("_required_model_capabilities", ()),
+    )))
+    if not required:
+        return
+    if distributed:
+        if repository is None or not repository.ready_worker_for_capabilities(required):
+            raise ModelCapabilityUnavailable(required)
+    else:
+        from backend.config import MODELS_DIR
+        root = model_root or os.environ.get("ADVERSARIAL_VIDEO_MODEL_DIR") or MODELS_DIR
+        ensure_capabilities_available(required, inspect_local_capabilities(root, device_class))
+
+
+def record_worker_capabilities(
+    *, worker_id, model_repository, active_release, root, device_class, worker_class,
+):
+    """Publish stable catalog IDs with the inspector's exact states and reasons."""
+    for capability_id, status in inspect_local_capabilities(root, device_class).items():
+        model_repository.record_worker_state(
+            worker_id=worker_id, release_id=active_release["id"],
+            model_key=capability_id, version=active_release["release"],
+            state=status.state, message=status.reason,
+            worker_class=worker_class,
+            verified_at=datetime.now(timezone.utc) if status.state == "ready" else None,
+        )
 
 
 @dataclass(frozen=True)
@@ -82,7 +119,10 @@ def warm_verified_artifacts(manifest, root: str | Path, *, loader=None) -> None:
     os.replace(temporary, marker)
 
 
-def prepare_worker_models(*, worker_id, object_store, model_repository, manifest_path=None, cache_root=None, warm=None):
+def prepare_worker_models(
+    *, worker_id, object_store, model_repository, manifest_path=None, cache_root=None,
+    warm=None, device_class="gpu", worker_class="model-lab",
+):
     manifest_file = Path(manifest_path or os.environ.get(
         "MODEL_MANIFEST_PATH",
         Path(__file__).resolve().parents[2] / "packaging" / "model_manifest.json",
@@ -102,6 +142,7 @@ def prepare_worker_models(*, worker_id, object_store, model_repository, manifest
                 version=artifact.version,
                 observed_sha256=artifact.sha256,
                 state="warming",
+                worker_class=worker_class,
             )
         (warm or warm_verified_artifacts)(manifest, root)
         for artifact in manifest.artifacts:
@@ -112,8 +153,14 @@ def prepare_worker_models(*, worker_id, object_store, model_repository, manifest
                 version=artifact.version,
                 observed_sha256=artifact.sha256,
                 state="ready",
+                worker_class=worker_class,
                 verified_at=datetime.now(timezone.utc),
             )
+        record_worker_capabilities(
+            worker_id=worker_id, model_repository=model_repository,
+            active_release=active, root=root, device_class=device_class,
+            worker_class=worker_class,
+        )
         return WorkerReadiness("ready", manifest.release, report.verified)
     except Exception as error:
         return WorkerReadiness("blocked", errors=(str(error)[:200],))

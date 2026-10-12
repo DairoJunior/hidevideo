@@ -1,3 +1,6 @@
+import asyncio
+from unittest.mock import Mock
+
 import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -126,6 +129,46 @@ def test_hv7_rejects_non_video_primary_media(media_kind):
 
 def test_hv7_accepts_video_primary_media():
     routes_process.validate_primary_media_kind("hide_video_7", "video")
+
+
+@pytest.mark.parametrize("module", ["hide_video_2", "hide_video_7"])
+def test_build_config_persists_normalized_processor_requirements(module):
+    values = {"video_id": "video-1", "hide_mode": module, "ocr_attack": True,
+              "face_attack": True, "face_ensemble": True}
+    if module == "hide_video_7":
+        values["hv7_audio_upload_id"] = "audio-1"
+    config = build_job_config(ProcessRequest(**values))
+    assert config["_required_model_capabilities"] == [
+        "ocr_processor", "face_processor", "face_ensemble_processor",
+    ]
+
+
+@pytest.mark.parametrize("module", ["hide_video_2", "hide_video_7"])
+def test_route_rejects_missing_capability_before_creating_job(monkeypatch, tmp_path, module):
+    user = User(id="owner-1", username="owner", password_hash="hash", role="admin")
+    monkeypatch.setattr(routes_process, "USE_DISTRIBUTED_WORKERS", False)
+    monkeypatch.setattr(routes_process, "is_desktop_runtime", lambda: True)
+    monkeypatch.setenv("ADVERSARIAL_VIDEO_MODEL_DIR", str(tmp_path))
+    monkeypatch.setattr(routes_process.file_store, "get_file", lambda _: {
+        "path": str(tmp_path / "input.mp4"), "owner_id": user.id, "kind": "video",
+    })
+    monkeypatch.setattr(routes_process, "resolve_hv7_audio_upload", lambda *_: {})
+    create_job = Mock(side_effect=AssertionError("unavailable capability must not create a job"))
+    monkeypatch.setattr(routes_process.job_manager, "create_job", create_job)
+    values = {"video_id": "video-1", "hide_mode": module, "ocr_attack": True}
+    if module == "hide_video_7":
+        values["hv7_audio_upload_id"] = "audio-1"
+
+    with pytest.raises(HTTPException) as raised:
+        asyncio.run(routes_process.start_processing(ProcessRequest(**values), user))
+
+    assert raised.value.status_code == 409
+    assert raised.value.detail == {
+        "message": "A proteção selecionada ainda não está disponível neste ambiente.",
+        "capabilities": ["ocr_processor"],
+    }
+    assert str(tmp_path) not in str(raised.value.detail)
+    create_job.assert_not_called()
 
 
 def test_local_hv7_pipeline_injects_secondary_path_only_during_run(monkeypatch, tmp_path):

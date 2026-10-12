@@ -342,6 +342,32 @@ class PostgresJobRepository:
                 session.execute(self._artifact_upsert(values))
             return True
 
+    def fail_owned(self, job_id: str, worker_id: str, reason_code: str) -> bool:
+        """Fail unavailable model work only while this worker still owns its lease."""
+        if reason_code != "model_capability_unavailable":
+            raise ValueError("Unsupported failure reason")
+        now = datetime.now(timezone.utc)
+        job_uuid = uuid.UUID(job_id)
+        with self.database.get_session() as session:
+            result = session.execute(update(jobs).where(
+                jobs.c.id == job_uuid,
+                jobs.c.state == JobStatus.PROCESSING.value,
+                jobs.c.worker_id == worker_id,
+                jobs.c.lease_expires_at > now,
+            ).values(
+                state=JobStatus.FAILED.value,
+                error_summary=reason_code,
+                message="A proteção selecionada ainda não está disponível neste ambiente.",
+                completed_at=now, lease_expires_at=None, worker_id=None, updated_at=now,
+            ))
+            if result.rowcount != 1:
+                return False
+            session.execute(insert(job_events).values(
+                job_id=job_uuid, event_type=JobStatus.FAILED.value,
+                payload={"schema_version": 1, "reason": reason_code}, created_at=now,
+            ))
+            return True
+
     def block_owned(self, job_id: str, worker_id: str, reason_code: str) -> bool:
         """Atomically finish a leased job without producing an artifact."""
         if reason_code != "content_policy_blocked":

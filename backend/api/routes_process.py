@@ -20,6 +20,9 @@ from backend.storage.job_repository import JobQueueFull
 from backend.storage.file_store import file_store
 from backend.core.metadata_profiles import normalize_metadata_mode
 from backend.video_variations.catalog import CATALOG_BY_ID
+from backend.models.capability_catalog import required_processor_capabilities
+from backend.models.errors import ModelCapabilityUnavailable
+from backend.models.worker_readiness import preflight_process_capabilities
 
 logger = logging.getLogger(__name__)
 
@@ -534,7 +537,10 @@ def build_job_config(request: ProcessRequest, *, is_admin: bool = False) -> dict
     if variation_seed is not None:
         config["_hv2_variation_seed"] = variation_seed
     from backend.core.hv2_signature import normalize_profile_config
-    return normalize_profile_config(config)
+    config = normalize_profile_config(config)
+    if request.hide_mode in {"hide_video_2", "hide_video_7"}:
+        config["_required_model_capabilities"] = list(required_processor_capabilities(config))
+    return config
 
 
 def resolve_hv7_audio_upload(upload_id: str, user: User) -> dict:
@@ -641,6 +647,23 @@ async def start_processing(
     if request.hide_mode == "media_tools":
         config["media_kind"] = media_kind
     apply_execution_decision(config, decision)
+
+    if request.hide_mode in {"hide_video_2", "hide_video_7"}:
+        repository = None
+        if USE_DISTRIBUTED_WORKERS and config["_required_model_capabilities"]:
+            from backend.models.artifact_repository import PostgresModelRepository
+            from backend.persistence.database import get_database
+            repository = PostgresModelRepository(get_database())
+        try:
+            preflight_process_capabilities(
+                config, distributed=USE_DISTRIBUTED_WORKERS,
+                repository=repository, model_root=None,
+            )
+        except ModelCapabilityUnavailable as error:
+            raise HTTPException(status_code=409, detail={
+                "message": "A proteção selecionada ainda não está disponível neste ambiente.",
+                "capabilities": list(error.capabilities),
+            }) from error
 
     # Create job (owned by the requesting user for per-user result access).
     # It starts as PENDING (queued); the single worker flips it to PROCESSING

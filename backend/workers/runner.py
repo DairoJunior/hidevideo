@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from backend.workers.workspace import job_workspace
+from backend.models.errors import ModelCapabilityUnavailable
+from backend.models.worker_readiness import preflight_process_capabilities
 
 logger = logging.getLogger(__name__)
 
@@ -68,12 +70,38 @@ def _heartbeat(repository, job_id, worker_id, lease_seconds, interval):
         thread.join(timeout=max(1.0, interval * 2))
 
 
+@contextmanager
+def _capability_inventory_heartbeat(refresh, interval=None):
+    if refresh is None:
+        yield
+        return
+    from backend.models.artifact_repository import CAPABILITY_HEARTBEAT_MAX_AGE_SECONDS
+    interval = interval or min(60, CAPABILITY_HEARTBEAT_MAX_AGE_SECONDS / 3)
+    stopped = threading.Event()
+
+    def renew():
+        while not stopped.wait(interval):
+            try:
+                refresh()
+            except Exception:
+                logger.warning("Worker capability inventory refresh failed")
+
+    thread = threading.Thread(target=renew, name="capability-inventory", daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stopped.set()
+        thread.join(timeout=1.0)
+
+
 class WorkerRunner:
     def __init__(
         self, *, worker_id, job_repository, upload_repository, object_store,
         pipeline, workspace_root=Path("/var/lib/hidevideo/work"),
         empty_device_cache=None, lease_seconds=300, heartbeat_seconds=None,
         readiness=None, worker_class=None, allowed_modules=None,
+        model_root=None,
     ):
         if not worker_id.strip():
             raise ValueError("worker_id is required")
@@ -88,6 +116,7 @@ class WorkerRunner:
         self.heartbeat_seconds = heartbeat_seconds or max(1.0, lease_seconds / 3)
         self.readiness = readiness
         self.worker_class = worker_class
+        self.model_root = model_root
         self.allowed_modules = (
             tuple(allowed_modules) if allowed_modules is not None else None
         )
@@ -118,6 +147,11 @@ class WorkerRunner:
         if job is None:
             return False
         try:
+            preflight_process_capabilities(
+                job.config, distributed=False, repository=None,
+                model_root=self.model_root,
+                device_class="cpu" if self.worker_class in {"cpu-video", "cpu-audio"} else "gpu",
+            )
             with job_workspace(self.workspace_root, job.job_id) as workspace:
                 upload = self.uploads.get(job.video_id)
                 if not upload or not upload.get("object_key"):
@@ -229,6 +263,10 @@ class WorkerRunner:
                             logger.warning("Unable to remove incomplete worker artifact %s", uploaded_key)
                     raise
                 return True
+        except ModelCapabilityUnavailable:
+            if not self.jobs.fail_owned(job.job_id, self.worker_id, "model_capability_unavailable"):
+                raise LeaseLost(job.job_id)
+            return True
         finally:
             self.empty_device_cache()
 
@@ -277,6 +315,7 @@ def run_worker(worker_id, device_index, stop_event, worker_class="model-lab"):
 
     store = ObjectStore.from_environment()
     readiness = None
+    refresh_inventory = None
     if capabilities.requires_gpu:
         from backend.core.device import empty_cache
         from backend.models.artifact_repository import PostgresModelRepository
@@ -291,6 +330,22 @@ def run_worker(worker_id, device_index, stop_event, worker_class="model-lab"):
             return
     else:
         empty_cache = lambda: None
+        from backend.config import MODELS_DIR
+        from backend.models.artifact_repository import PostgresModelRepository
+        from backend.models.worker_readiness import record_worker_capabilities
+        model_repository = PostgresModelRepository(database)
+
+        def refresh_inventory():
+            active_release = model_repository.active_release()
+            if active_release is not None:
+                record_worker_capabilities(
+                    worker_id=worker_id, model_repository=model_repository,
+                    active_release=active_release,
+                    root=Path(os.environ.get("ADVERSARIAL_VIDEO_MODEL_DIR") or MODELS_DIR),
+                    device_class="cpu", worker_class=capabilities.worker_class,
+                )
+
+        refresh_inventory()
     runner = WorkerRunner(
         worker_id=worker_id,
         job_repository=PostgresJobRepository(database),
@@ -302,11 +357,12 @@ def run_worker(worker_id, device_index, stop_event, worker_class="model-lab"):
         worker_class=capabilities.worker_class,
         allowed_modules=capabilities.allowed_modules,
     )
-    while not stop_event.is_set():
-        try:
-            worked = runner.run_once()
-        except Exception:
-            logger.exception("Worker job failed")
-            worked = True
-        if not worked:
-            stop_event.wait(2)
+    with _capability_inventory_heartbeat(refresh_inventory):
+        while not stop_event.is_set():
+            try:
+                worked = runner.run_once()
+            except Exception:
+                logger.exception("Worker job failed")
+                worked = True
+            if not worked:
+                stop_event.wait(2)
