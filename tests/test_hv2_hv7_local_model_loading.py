@@ -146,6 +146,59 @@ def test_scoped_torchvision_loads_local_state_without_pretrained_fetch(monkeypat
     assert loaded.training is False
 
 
+@pytest.mark.parametrize("module", ["hide_video_2", "hide_video_7"])
+def test_scoped_densenet_strictly_loads_legacy_checkpoint_keys(monkeypatch, models, module):
+    import torchvision.models as backbones
+
+    original_constructor = backbones.densenet121
+    state = original_constructor(weights=None).state_dict()
+    legacy_keys = {
+        "features.denseblock1.denselayer1.norm1.weight": "features.denseblock1.denselayer1.norm.1.weight",
+        "features.denseblock1.denselayer1.norm1.bias": "features.denseblock1.denselayer1.norm.1.bias",
+        "features.denseblock1.denselayer1.norm1.running_mean": "features.denseblock1.denselayer1.norm.1.running_mean",
+        "features.denseblock1.denselayer1.norm1.running_var": "features.denseblock1.denselayer1.norm.1.running_var",
+        "features.denseblock1.denselayer1.conv1.weight": "features.denseblock1.denselayer1.conv.1.weight",
+        "features.denseblock1.denselayer1.norm2.weight": "features.denseblock1.denselayer1.norm.2.weight",
+        "features.denseblock1.denselayer1.norm2.bias": "features.denseblock1.denselayer1.norm.2.bias",
+        "features.denseblock1.denselayer1.norm2.running_mean": "features.denseblock1.denselayer1.norm.2.running_mean",
+        "features.denseblock1.denselayer1.norm2.running_var": "features.denseblock1.denselayer1.norm.2.running_var",
+        "features.denseblock1.denselayer1.conv2.weight": "features.denseblock1.denselayer1.conv.2.weight",
+    }
+    for current, legacy in legacy_keys.items():
+        state[legacy] = torch.full_like(state.pop(current), 0.125)
+    checkpoint = models.root / "torch/hub/checkpoints/densenet121-a639ec97.pth"
+    checkpoint.parent.mkdir(parents=True)
+    torch.save(state, checkpoint)
+
+    def construct(*, weights):
+        assert weights is None
+        return original_constructor(weights=None)
+
+    def forbidden_download(*args, **kwargs):
+        raise DownloadAttempt
+
+    monkeypatch.setattr(backbones, "densenet121", construct)
+    monkeypatch.setattr(torch.hub, "download_url_to_file", forbidden_download)
+    loaded = run_scoped(monkeypatch, module, lambda: ensemble_registry.load_ensemble_model("densenet121"))
+    loaded_state = loaded.state_dict()
+    for current, legacy in legacy_keys.items():
+        assert legacy not in loaded_state
+        assert torch.all(loaded_state[current] == 0.125)
+    assert loaded.training is False
+
+
+def test_scoped_densenet_still_rejects_incomplete_legacy_state(monkeypatch, models):
+    checkpoint = models.root / "torch/hub/checkpoints/densenet121-a639ec97.pth"
+    checkpoint.parent.mkdir(parents=True)
+    torch.save({
+        "features.denseblock1.denselayer1.norm.1.weight": torch.ones(64),
+    }, checkpoint)
+    with pytest.raises(ModelCapabilityUnavailable) as raised:
+        run_scoped(monkeypatch, "hide_video_2", lambda: ensemble_registry.load_ensemble_model("densenet121"))
+    assert raised.value.capabilities == ("vision_ensemble_processor",)
+    assert "densenet121" not in ensemble_registry._ensemble_cache
+
+
 def test_no_download_scope_is_reset_after_failure(monkeypatch, models):
     with pytest.raises(ModelCapabilityUnavailable):
         run_scoped(monkeypatch, "hide_video_2", model_cache.get_clip_model)

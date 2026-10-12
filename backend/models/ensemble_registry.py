@@ -1,6 +1,7 @@
 """Ensemble model registry — load and manage multiple models for ensemble attacks."""
 
 import logging
+import re
 from typing import Dict, List, Tuple
 
 import torch
@@ -154,7 +155,17 @@ def _load_torchvision_model(name: str):
         path = local_torchvision_weight(weights)
         try:
             model = getattr(models, constructor_name)(weights=None)
-            model.load_state_dict(torch.load(path, map_location=device, weights_only=True), strict=True)
+            state = torch.load(path, map_location=device, weights_only=True)
+            if name == "densenet121":
+                # Match torchvision's migration for original DenseNet checkpoints.
+                pattern = re.compile(
+                    r"^(.*denselayer\d+\.(?:norm|relu|conv))\.((?:[12])\.(?:weight|bias|running_mean|running_var))$"
+                )
+                for key in list(state):
+                    match = pattern.match(key)
+                    if match:
+                        state[match.group(1) + match.group(2)] = state.pop(key)
+            model.load_state_dict(state, strict=True)
         except Exception:
             raise ModelCapabilityUnavailable(("vision_ensemble_processor",)) from None
     else:
