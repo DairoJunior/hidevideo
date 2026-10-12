@@ -74,12 +74,13 @@ def _safe_release(row):
 
 
 def _safe_worker(row):
+    # Free-form worker errors may contain private paths or environment values.
+    # Keep detailed messages in operator logs, outside the API response.
     return {
         "worker_id": str(row.get("worker_id", ""))[:128],
         "model_key": str(row.get("model_key", ""))[:96],
         "version": str(row.get("version", ""))[:64],
         "state": str(row.get("state", "blocked"))[:16],
-        "message": str(row.get("message", ""))[:500],
         "verified_at": row.get("verified_at"),
         "last_heartbeat": row.get("last_heartbeat"),
     }

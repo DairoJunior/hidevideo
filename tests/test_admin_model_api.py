@@ -66,6 +66,34 @@ def test_admin_model_status_maps_internal_capability_id_at_api_boundary():
     assert "capability_id" not in response["capabilities"][0]
 
 
+@pytest.mark.parametrize("message", [
+    "Cannot read /private/secret/model.pt",
+    "storage_key=models/releases/secret/weights.pt",
+    "sha256=secret-checksum",
+    "TOKEN=secret-environment-value",
+    "RuntimeError: secret-exception-detail",
+    {"path": "/private/secret", "environment": {"TOKEN": "secret"}},
+])
+def test_admin_worker_status_does_not_forward_private_error_messages(message):
+    class PrivateWorkerRepository(Repository):
+        def worker_inventory(self):
+            return [{
+                "worker_id": "cpu-video-1", "model_key": "ocr_processor",
+                "version": "v1", "state": "blocked", "message": message,
+                "verified_at": None, "last_heartbeat": None,
+            }]
+
+    status, payload, response_text = request_model_status(user(), PrivateWorkerRepository)
+    assert status == 200
+    assert payload["workers"] == [{
+        "worker_id": "cpu-video-1", "model_key": "ocr_processor",
+        "version": "v1", "state": "blocked",
+        "verified_at": None, "last_heartbeat": None,
+    }]
+    assert "secret" not in response_text
+    assert "/private" not in response_text
+
+
 @pytest.mark.parametrize("field,limit", [
     ("id", 96), ("role", 32), ("provider", 64),
     ("model_id", 96), ("state", 32), ("reason", 96),
