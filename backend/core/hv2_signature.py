@@ -282,8 +282,12 @@ class SignatureTransform:
             )
         else:
             payload = raw[:8]
-            report.update(payload_recovered=payload.decode("ascii", errors="replace"),
-                          payload_exact_match=payload == self.profile.payload.encode("ascii"))
+            expected_payload = self.profile.payload.encode("ascii")
+            payload_exact_match = payload == expected_payload
+            report.update(
+                payload_recovered=(self.profile.payload if payload_exact_match else payload.hex()),
+                payload_exact_match=payload_exact_match,
+            )
             if self.profile.ecc:
                 report["crc_valid"] = raw[8:12] == zlib.crc32(payload).to_bytes(4, "big")
         return report

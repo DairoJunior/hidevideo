@@ -75,6 +75,19 @@ class SignatureTests(unittest.TestCase):
                 self.assertEqual(report["spatial_replicas_per_bit"], 1)
         self.assertTrue(np.all(frame == 128), "input was mutated")
 
+    def test_unmarked_lsb_profile_reports_binary_payload_as_safe_hex(self):
+        from backend.core.hv2_signature import SignatureTransform
+        frame = np.full((240, 320, 3), 128, np.uint8)
+        transform = SignatureTransform("lsb_dct")
+
+        report = transform.evaluate_frames(
+            [frame] * transform.profile.temporal_groups
+        )
+
+        self.assertFalse(report["payload_exact_match"])
+        self.assertEqual(report["payload_recovered"], "0000000000000000")
+        self.assertNotIn("\x00", report["payload_recovered"])
+
     def test_ecc_corrects_each_single_bit_error(self):
         from backend.core.hv2_signature import hamming74_encode, hamming74_decode
         self.assertEqual(hamming74_encode([1, 0, 1, 1]), [0, 1, 1, 0, 0, 1, 1])
