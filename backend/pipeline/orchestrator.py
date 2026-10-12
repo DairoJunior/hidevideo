@@ -629,6 +629,27 @@ def _run_hv2_streaming_pipeline(
     signature = None
     composed_attack = None
     lsb_attack = None
+    executed_frame_modules = []
+
+    def record(*modules):
+        for module in modules:
+            if module not in executed_frame_modules:
+                executed_frame_modules.append(module)
+
+    def apply_selected_processors(frame):
+        if composed_attack is None:
+            return frame
+        result = composed_attack.perturb_frames([frame])[0]
+        record(*(
+            module for option, module in (("ocr_attack", "anti_ocr"), ("face_attack", "anti_face"))
+            if attack_config.get(option)
+        ))
+        return result
+
+    if attack_config.get("face_attack") or attack_config.get("ocr_attack"):
+        composed_config = dict(attack_config)
+        composed_config.update(hide_mode="hide_video_1", target_model="both", lambda_yolo=0.0, lambda_clip=0.0)
+        composed_attack = create_attack(composed_config)
     profile_name = config.get("hv2_robustness", "classic")
     if profile_name != "classic":
         from backend.core.hv2_signature import SignatureTransform
@@ -636,32 +657,27 @@ def _run_hv2_streaming_pipeline(
         lsb_config = dict(attack_config)
         lsb_config.update(hide_mode="hide_video_2", face_attack=False, ocr_attack=False)
         lsb_attack = create_attack(lsb_config)
-        # Robust signature profiles may be combined with the explicitly
-        # requested frame modules.  Previously these options were discarded
-        # during config normalization, which made the UI appear to work while
-        # the runtime silently skipped the requested attack.
-        if attack_config.get("face_attack") or attack_config.get("ocr_attack"):
-            composed_config = dict(attack_config)
-            composed_config["hide_mode"] = "hide_video_1"
-            composed_attack = create_attack(composed_config)
-
         def apply_hv2(frame):
-            transformed = frame
-            if composed_attack is not None:
-                transformed = composed_attack.perturb_frames([transformed])[0]
+            transformed = apply_selected_processors(frame)
             transformed = lsb_attack.perturb_frames([transformed])[0]
+            record("lsb")
             if config.get("visual_noise_enabled", False):
                 transformed = visual_noise_from_config(transformed, config)
+                record("visual_noise")
             # Write the robust signature last so the requested transforms do
             # not erase the DCT/QIM/ECC payload before delivery validation.
-            return signature(transformed)
+            result = signature(transformed)
+            record("robust_signature")
+            return result
     else:
         attack = create_attack(attack_config)
 
         def apply_hv2(frame):
-            perturbed = attack.perturb_frames([frame])[0]
+            perturbed = attack.perturb_frames([apply_selected_processors(frame)])[0]
+            record("lsb")
             if config.get("visual_noise_enabled", False):
                 perturbed = visual_noise_from_config(perturbed, config)
+                record("visual_noise")
             return perturbed
 
     progress(25, "Applying LSB steganography (streaming)...")
@@ -743,20 +759,16 @@ def _run_hv2_streaming_pipeline(
         applied_modules.append("metadata")
 
     requested_modules = ["lsb"]
-    executed_modules = ["lsb"]
+    executed_modules = list(executed_frame_modules)
     if attack_config.get("ocr_attack"):
         requested_modules.insert(0, "anti_ocr")
-        executed_modules.insert(0, "anti_ocr")
     if attack_config.get("face_attack"):
         insertion = 1 if attack_config.get("ocr_attack") else 0
         requested_modules.insert(insertion, "anti_face")
-        executed_modules.insert(insertion, "anti_face")
     if config.get("visual_noise_enabled", False):
         requested_modules.append("visual_noise")
-        executed_modules.append("visual_noise")
     if signature is not None:
         requested_modules.append("robust_signature")
-        executed_modules.append("robust_signature")
     if audio_perturb_config and audio_perturb_config.get("enabled"):
         requested_modules.append("audio_perturbation")
         executed_modules.append("audio_perturbation")

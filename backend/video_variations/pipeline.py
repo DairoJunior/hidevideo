@@ -219,6 +219,7 @@ def run_hv2_variations(
                 state="completed",
                 filename=filename,
                 validation={"status": validation["status"]},
+                module_execution=reprotection.get("module_execution", {}),
                 admin_diagnostics={
                     "seed": item["seed"],
                     "validation": validation.get("admin_diagnostics", {}),
