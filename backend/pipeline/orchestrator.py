@@ -19,6 +19,7 @@ from backend.core.metadata_cleaner import (
     process_metadata,
 )
 from backend.core.job_manager import job_manager, Job
+from backend.models.local_loading import artifact_only_video_pipeline
 from backend.pipeline.classifier import classify_frames, format_classification_summary
 from backend.pipeline.perturbation_engine import create_attack, perturb_frames_batch
 from backend.pipeline.video_reconstructor import reconstruct_from_frames, reconstruct_streaming
@@ -62,6 +63,7 @@ def apply_visual_noise_to_video(
         Path(temp_output).unlink(missing_ok=True)
 
 
+@artifact_only_video_pipeline
 def run_pipeline(
     job: Job,
     video_path: str,

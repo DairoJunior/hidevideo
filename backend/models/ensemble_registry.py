@@ -7,6 +7,10 @@ import torch
 import torch.nn.functional as F
 
 from backend.core.device import get_device, empty_cache
+from backend.models.errors import ModelCapabilityUnavailable
+from backend.models.local_loading import (
+    local_models_only, local_yolo_weight, local_clip_weight, local_torchvision_weight,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -83,15 +87,16 @@ def get_available_models() -> Dict[str, dict]:
 
 def _load_yolo_model(name: str):
     """Load a YOLO variant for ensemble."""
+    from backend.core.model_paths import resolve_yolo_weight
+    weight = ENSEMBLE_MODELS[name]["weight"]
+    path = local_yolo_weight(weight) if local_models_only() else resolve_yolo_weight(weight)
     from ultralytics import YOLO
     import numpy as np
 
     device = get_device()
-    weight = ENSEMBLE_MODELS[name]["weight"]
-    from backend.core.model_paths import resolve_yolo_weight
     logger.info(f"Ensemble: loading YOLO model {name} ({weight})")
 
-    model = YOLO(str(resolve_yolo_weight(weight)))
+    model = YOLO(str(path))
     model.to(device)
     # Warmup
     dummy = np.zeros((640, 640, 3), dtype=np.uint8)
@@ -116,12 +121,13 @@ def _load_clip_model(name: str):
         model, _ = get_clip_model()
         return model
 
+    model_source = str(local_clip_weight(name)) if local_models_only() else name
     import clip
     from backend.core.model_paths import clip_download_root
 
     device = get_device()
     logger.info(f"Ensemble: loading CLIP model {name}")
-    model, _ = clip.load(name, device=device, download_root=str(clip_download_root()))
+    model, _ = clip.load(model_source, device=device, download_root=str(clip_download_root()))
     return model
 
 
@@ -133,16 +139,26 @@ def _load_torchvision_model(name: str):
     logger.info(f"Ensemble: loading torchvision model {name}")
 
     model_loaders = {
-        "resnet50": lambda: models.resnet50(weights=models.ResNet50_Weights.DEFAULT),
-        "efficientnet_b0": lambda: models.efficientnet_b0(weights=models.EfficientNet_B0_Weights.DEFAULT),
-        "vit_b_16": lambda: models.vit_b_16(weights=models.ViT_B_16_Weights.DEFAULT),
-        "densenet121": lambda: models.densenet121(weights=models.DenseNet121_Weights.DEFAULT),
+        "resnet50": ("resnet50", "ResNet50_Weights"),
+        "efficientnet_b0": ("efficientnet_b0", "EfficientNet_B0_Weights"),
+        "vit_b_16": ("vit_b_16", "ViT_B_16_Weights"),
+        "densenet121": ("densenet121", "DenseNet121_Weights"),
     }
 
     if name not in model_loaders:
         raise ValueError(f"Unknown torchvision model: {name}")
 
-    model = model_loaders[name]()
+    constructor_name, weights_name = model_loaders[name]
+    weights = getattr(models, weights_name).DEFAULT
+    if local_models_only():
+        path = local_torchvision_weight(weights)
+        try:
+            model = getattr(models, constructor_name)(weights=None)
+            model.load_state_dict(torch.load(path, map_location=device, weights_only=True), strict=True)
+        except Exception:
+            raise ModelCapabilityUnavailable(("vision_ensemble_processor",)) from None
+    else:
+        model = getattr(models, constructor_name)(weights=weights)
     model.eval()
     model.to(device)
     return model
