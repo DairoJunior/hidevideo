@@ -57,9 +57,13 @@ jobs:
           - dockerfile: Dockerfile
             tag: hidevideo-web:test
             cache_scope: web
+            cache_from: type=gha,scope=web
+            cache_to: type=gha,mode=max,scope=web
           - dockerfile: Dockerfile.runpod
             tag: hidevideo-runpod:test
             cache_scope: runpod
+            cache_from: ""
+            cache_to: ""
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -80,5 +84,5 @@ jobs:
           file: ${{ matrix.dockerfile }}
           push: false
           tags: ${{ matrix.tag }}
-          cache-from: type=gha,scope=${{ matrix.cache_scope }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.cache_scope }}
+          cache-from: ${{ matrix.cache_from }}
+          cache-to: ${{ matrix.cache_to }}
