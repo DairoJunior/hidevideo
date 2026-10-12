@@ -68,19 +68,15 @@ class RunPodDispatcher:
         endpoint_id = self._endpoint_for(file_size_bytes)
         if not endpoint_id and not self.api_key:
             return DispatchResult(False, error_code="disabled")
-        if not endpoint_id or not self.api_key:
+        if not endpoint_id or not self.serverless_bridge_ready:
             logger.error("RunPod dispatch is misconfigured for endpoint %s", endpoint_id or "<missing>")
-            return DispatchResult(False, error_code="misconfigured")
-        if bool(self.bridge_url) != bool(self.bridge_secret):
-            logger.error("RunPod bridge configuration is incomplete")
             return DispatchResult(False, error_code="misconfigured")
 
         payload_data = {"job_id": str(job_id), "worker_class": str(worker_class)}
-        if self.bridge_url:
-            payload_data.update({
-                "bridge_url": self.bridge_url,
-                "bridge_token": make_claim(self.bridge_secret, job_id, worker_class),
-            })
+        payload_data.update({
+            "bridge_url": self.bridge_url,
+            "bridge_token": make_claim(self.bridge_secret, job_id, worker_class),
+        })
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",

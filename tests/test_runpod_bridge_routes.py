@@ -200,6 +200,7 @@ def test_completed_validator_result_with_sampled_metrics_is_preserved(tmp_path):
     {"source_faces": 0, "output_faces": 1, "comparable_faces": 1},
     {"mean_cosine_similarity": float("nan")},
     {"mean_cosine_similarity": float("inf")},
+    {"mean_cosine_similarity": 10**400},
     {"mean_cosine_similarity": 1.01},
     {"mean_cosine_similarity": -1.01},
 ])
@@ -235,6 +236,19 @@ def test_validator_accepts_consistent_completed_metrics(validator):
     from backend.api.routes_runpod_bridge import _valid_face_validation_result
 
     assert _valid_face_validation_result(validator) is True
+
+
+def test_requested_validator_rejects_not_requested_skip_but_accepts_visible_unavailability():
+    from backend.api.routes_runpod_bridge import _valid_face_validation_result
+
+    assert _valid_face_validation_result({
+        "status": "skipped", "reason": "not_requested",
+        "model_id": "insightface/antelopev2",
+    }) is False
+    assert _valid_face_validation_result({
+        "status": "skipped", "reason": "artifact_missing",
+        "model_id": "insightface/antelopev2",
+    }) is True
 
 
 def test_hv7_audio_endpoint_returns_only_owned_mp3(tmp_path):

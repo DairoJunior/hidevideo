@@ -29,7 +29,13 @@ def _valid_face_validation_result(result: object) -> bool:
         return False
     status = result.get("status")
     if status in {"skipped", "failed"}:
-        return isinstance(result.get("reason"), str) and bool(result["reason"])
+        reason = result.get("reason")
+        return (
+            result.get("model_id") == CAPABILITIES["face_validator"].model_id
+            and isinstance(reason, str)
+            and bool(reason)
+            and not (status == "skipped" and reason == "not_requested")
+        )
     if status != "completed":
         return False
     sampled_frames = result.get("sampled_frames")
@@ -60,8 +66,8 @@ def _valid_face_validation_result(result: object) -> bool:
     return (
         isinstance(similarity, (int, float))
         and not isinstance(similarity, bool)
+        and -1.0 <= similarity <= 1.0
         and math.isfinite(float(similarity))
-        and -1.0 <= float(similarity) <= 1.0
     )
 
 
