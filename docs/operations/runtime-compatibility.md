@@ -31,6 +31,12 @@ vulnerable Torch 2.8 environment.
   `cpu-video` worker from the active release. Inventory expires after 300 seconds;
   CPU workers refresh it every 60 seconds. Local execution checks its own model
   root instead. Optional validators do not block base processing.
+- CPU inventory readiness requires the local manifest to match the active release
+  name and manifest hash, and each capability artifact to match its declared
+  size/SHA256. Promotion does not relabel unchanged old-release files as ready.
+  Claims require the claiming worker's complete set; post-claim verification
+  closes release races. Model caches are invalidated at job boundaries on a
+  verified release change, not by a busy heartbeat.
 - HV7 belongs to `cpu-video`; `cpu-audio` has an empty module allowlist and
   must not claim HV7 work.
 - Current HV7 requests require an owned, completed MP3 upload plus the closed
