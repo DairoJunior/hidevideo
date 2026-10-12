@@ -25,8 +25,12 @@ def test_catalog_names_modern_validators_without_making_them_required():
         "vision_semantic_validator", "ocr_validator", "face_validator",
         "speech_validator", "audio_semantic_validator",
     ))
+    assert CAPABILITIES["face_validator"].enabled is True
+    assert CAPABILITIES["face_validator"].runtime_dependencies == (
+        "insightface", "onnxruntime",
+    )
     assert all(not CAPABILITIES[key].enabled for key in (
-        "vision_semantic_validator", "ocr_validator", "face_validator",
+        "vision_semantic_validator", "ocr_validator",
         "speech_validator", "audio_semantic_validator",
     ))
 
@@ -96,7 +100,7 @@ def test_filesystem_error_is_bounded_per_capability(monkeypatch, tmp_path, affec
     assert str(tmp_path) not in str(raised.value)
 
 
-def test_artifacts_do_not_mark_unintegrated_validators_ready(tmp_path):
+def test_artifacts_mark_only_integrated_validator_ready(monkeypatch, tmp_path):
     artifacts = (
         "ocr/dbnet_resnet18.pt", "face/arcface_r50.pt", "face/face_detector.pt",
         "face/cosface_r34.pt", "face/adaface_mbv3.pt", "nsfw/nsfw_mobilenetv2.pt",
@@ -110,6 +114,10 @@ def test_artifacts_do_not_mark_unintegrated_validators_ready(tmp_path):
         path = tmp_path / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"weights")
+    monkeypatch.setattr(
+        "backend.models.capability_runtime.importlib.util.find_spec",
+        lambda name: object() if name in {"insightface", "onnxruntime"} else None,
+    )
     for device in ("cpu", "gpu"):
         statuses = inspect_local_capabilities(tmp_path, device_class=device)
         for capability_id in (
@@ -122,14 +130,31 @@ def test_artifacts_do_not_mark_unintegrated_validators_ready(tmp_path):
             assert status.role == CAPABILITIES[capability_id].role
             assert status.provider == CAPABILITIES[capability_id].provider
             assert status.model_id == CAPABILITIES[capability_id].model_id
+        assert statuses["face_validator"].state == "ready"
         for capability_id in (
-            "vision_semantic_validator", "ocr_validator", "face_validator",
+            "vision_semantic_validator", "ocr_validator",
             "speech_validator", "audio_semantic_validator",
             "video_temporal_validator", "multimodal_auditor",
         ):
             assert statuses[capability_id].state == "disabled"
             assert statuses[capability_id].reason == "runtime_not_integrated"
         ensure_capabilities_available(("ocr_processor", "face_processor"), statuses)
+
+
+def test_integrated_validator_reports_missing_runtime_dependency(monkeypatch, tmp_path):
+    for relative in CAPABILITIES["face_validator"].artifacts:
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"weights")
+    monkeypatch.setattr(
+        "backend.models.capability_runtime.importlib.util.find_spec",
+        lambda name: None if name == "onnxruntime" else object(),
+    )
+
+    status = inspect_local_capabilities(tmp_path, "cpu")["face_validator"]
+
+    assert status.state == "missing"
+    assert status.reason == "runtime_dependency_missing"
 
 
 def test_unknown_device_is_incompatible_and_disabled_has_priority(tmp_path):

@@ -76,7 +76,8 @@ publicada e sua prontidão confirmada nesse executor. Consulte o
 
 Consulte o [contrato operacional de modelos](docs/operations/model-capability-runtime.md)
 e a [compatibilidade de runtime](docs/operations/runtime-compatibility.md) para
-diretórios, estados, preparação e licenças. Uma entrada no catálogo não instala
-nem licencia modelos; alterar o frontend não habilita um modelo. Os candidatos
-a validação não representam uma implantação existente nem garantem resultados
-em plataformas externas.
+diretórios, estados e preparação. Uma entrada no catálogo não instala um
+processador; alterar o frontend não habilita um modelo. O AntelopeV2 é integrado
+como validador independente opcional e não bloqueante. Os demais candidatos a
+validação ainda não representam uma implantação existente, e nenhum validador
+garante resultados em plataformas externas.

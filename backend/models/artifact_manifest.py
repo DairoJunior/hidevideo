@@ -25,6 +25,9 @@ class ModelArtifact:
     required: bool
     modules: tuple[str, ...] = ()
     runtime_constraint: str = ""
+    archive_url: str = ""
+    archive_sha256: str = ""
+    archive_member: str = ""
 
 
 @dataclass(frozen=True)
@@ -51,6 +54,9 @@ class ModelManifest:
                     required=bool(item["required"]),
                     modules=tuple(item.get("modules", ())),
                     runtime_constraint=str(item.get("runtime_constraint", "")),
+                    archive_url=str(item.get("archive_url", "")),
+                    archive_sha256=str(item.get("archive_sha256", "")),
+                    archive_member=str(item.get("archive_member", "")),
                 )
                 for item in raw["models"]
             ),
@@ -94,6 +100,15 @@ def validate_manifest(manifest: ModelManifest) -> ModelManifest:
             raise ValueError("invalid_artifact_size")
         if not _SHA256.fullmatch(item.sha256):
             raise ValueError("invalid_artifact_sha256")
+        archive_fields = (item.archive_url, item.archive_sha256, item.archive_member)
+        if any(archive_fields) and not all(archive_fields):
+            raise ValueError("incomplete_archive_source")
+        if item.archive_member:
+            _safe_relative(item.archive_member, "unsafe_archive_member")
+            if not _SHA256.fullmatch(item.archive_sha256):
+                raise ValueError("invalid_archive_sha256")
+            if not item.archive_url.startswith("https://"):
+                raise ValueError("invalid_archive_url")
         ids.add(item.id)
         keys.add(item.r2_key)
         destinations.add(item.destination)

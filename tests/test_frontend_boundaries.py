@@ -64,6 +64,22 @@ def test_advanced_audio_modes_are_admin_only_in_shared_audio_panel():
     assert 'id="config-hv2"' in admin
 
 
+def test_independent_face_validation_control_is_admin_only():
+    html = (ROOT / "frontend/index.html").read_text(encoding="utf-8")
+    from backend.auth.models import User
+    from backend.auth.page_filter import render_index_html
+
+    regular = render_index_html(
+        html, User(id="u", username="user", password_hash="", role="user")
+    )
+    admin = render_index_html(
+        html, User(id="a", username="admin", password_hash="", role="admin")
+    )
+
+    assert 'id="hv2-face-validation-toggle"' not in regular
+    assert 'id="hv2-face-validation-toggle"' in admin
+
+
 def test_batch_cards_have_no_implicit_minimum_width():
     css = (ROOT / "frontend/css/styles.css").read_text(encoding="utf-8")
     assert "minmax(min(100%, 260px), 1fr)" in css

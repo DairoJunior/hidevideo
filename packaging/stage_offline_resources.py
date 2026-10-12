@@ -6,7 +6,9 @@ import hashlib
 import json
 import os
 import shutil
+import tempfile
 import urllib.request
+import zipfile
 from pathlib import Path
 
 
@@ -28,9 +30,33 @@ def source_path(raw: str) -> Path:
     return Path(os.path.expandvars(expanded)).expanduser()
 
 
-def ensure_source(entry: dict, download_missing: bool) -> Path:
+def ensure_source(entry: dict, download_missing: bool, archive_cache=None) -> Path:
     source = source_path(entry["source"])
-    if not source.is_file() and download_missing and entry.get("url"):
+    if not source.is_file() and download_missing and entry.get("archive_member"):
+        archive_cache = archive_cache if archive_cache is not None else {}
+        archive_sha = str(entry.get("archive_sha256") or "")
+        archive_url = str(entry.get("archive_url") or "")
+        if len(archive_sha) != 64 or not archive_url:
+            raise ValueError(f"Archive inválido para {entry['id']}")
+        archive = archive_cache.get(archive_sha)
+        if archive is None:
+            archive = Path(tempfile.gettempdir()) / f"hidevideo-{archive_sha}.zip"
+            partial_archive = archive.with_suffix(".partial")
+            urllib.request.urlretrieve(archive_url, partial_archive)
+            if digest(partial_archive) != archive_sha:
+                partial_archive.unlink(missing_ok=True)
+                raise ValueError(f"Checksum do archive inválido para {entry['id']}")
+            partial_archive.replace(archive)
+            archive_cache[archive_sha] = archive
+        source.parent.mkdir(parents=True, exist_ok=True)
+        partial = source.with_suffix(source.suffix + ".part")
+        try:
+            with zipfile.ZipFile(archive) as bundle, bundle.open(entry["archive_member"]) as archived, partial.open("wb") as output:
+                shutil.copyfileobj(archived, output, length=1024 * 1024)
+            partial.replace(source)
+        finally:
+            partial.unlink(missing_ok=True)
+    elif not source.is_file() and download_missing and entry.get("url"):
         source.parent.mkdir(parents=True, exist_ok=True)
         partial = source.with_suffix(source.suffix + ".part")
         urllib.request.urlretrieve(entry["url"], partial)
@@ -47,14 +73,19 @@ def ensure_source(entry: dict, download_missing: bool) -> Path:
 
 def stage(manifest_path: Path, destination: Path, download_missing: bool) -> None:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    for entry in manifest["models"]:
-        source = ensure_source(entry, download_missing)
-        # Manifest destinations are relative to the runtime model cache. The
-        # offline application bundle keeps that cache below Resources/models.
-        target = destination / "models" / entry["destination"]
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, target)
-        print(f"{entry['id']}: {target}")
+    archive_cache = {}
+    try:
+        for entry in manifest["models"]:
+            source = ensure_source(entry, download_missing, archive_cache)
+            # Manifest destinations are relative to the runtime model cache. The
+            # offline application bundle keeps that cache below Resources/models.
+            target = destination / "models" / entry["destination"]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+            print(f"{entry['id']}: {target}")
+    finally:
+        for archive in set(archive_cache.values()):
+            archive.unlink(missing_ok=True)
 
 
 def main() -> None:

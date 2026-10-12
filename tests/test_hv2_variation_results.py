@@ -12,6 +12,13 @@ def _job():
         status=SimpleNamespace(value="completed"),
         results={
             "hide_mode": "hide_video_2",
+            "model_validation": {
+                "face_validator": {
+                    "status": "completed",
+                    "model_id": "insightface/antelopev2",
+                    "mean_cosine_similarity": 0.42,
+                },
+            },
             "variations": [
                 {
                     "index": 1, "artifact_id": "var01", "template_id": "gelo",
@@ -54,7 +61,7 @@ def test_regular_user_receives_explicit_safe_variation_shape(monkeypatch):
     assert variations[1]["error"] == "Não foi possível gerar esta variação."
     assert "download_url" not in variations[1]
     rendered = repr(variations)
-    for secret in ("seed", "command_summary", "admin_diagnostics", "/private", "object_key", "checksum"):
+    for secret in ("seed", "command_summary", "admin_diagnostics", "/private", "object_key", "checksum", "face_validator", "insightface"):
         assert secret not in rendered
 
 
@@ -65,6 +72,7 @@ def test_admin_retains_variation_diagnostics(monkeypatch):
 
     response = asyncio.run(routes_results.get_job_results("job-1", user=admin))
     first = response["results"]["variations"][0]
+    assert response["results"]["model_validation"]["face_validator"]["status"] == "completed"
     assert first["seed"] == 101
     assert first["command_summary"] == "ffmpeg secret"
     assert first["admin_diagnostics"]["filter"] == "hue=-15"

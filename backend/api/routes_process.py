@@ -148,6 +148,7 @@ _HV7_ALLOWED_FIELDS = frozenset({
     "lambda_ocr",
     "ocr_feature_weight",
     "face_attack",
+    "face_validation",
     "lambda_face",
     "face_feature_weight",
     "face_mode",
@@ -223,6 +224,8 @@ class ProcessRequest(BaseModel):
     ocr_feature_weight: float = Field(default=0.5, ge=0, le=1)
     # Face identity disruption attack
     face_attack: bool = Field(default=False)
+    # Independent, non-blocking post-processing measurement (admin only).
+    face_validation: bool = Field(default=False)
     lambda_face: float = Field(default=0.3, ge=0, le=1)
     face_feature_weight: float = Field(default=0.5, ge=0, le=1)
     face_mode: str = Field(default="disrupt", pattern="^(disrupt|impersonate)$")
@@ -241,6 +244,10 @@ class ProcessRequest(BaseModel):
     def validate_hv2_profile_module(self):
         if self.hv2_robustness != "classic" and self.hide_mode not in {"hide_video_2", "hide_video_7"}:
             raise ValueError("Perfil de robustez disponível somente no HV2 e HV7")
+        if self.face_validation and self.hide_mode not in {"hide_video_2", "hide_video_7"}:
+            raise ValueError(
+                "Validação facial independente disponível somente no HV2 e HV7"
+            )
         return self
 
     lsb_mode: str = Field(default="cloak", pattern="^(cloak|embed)$")
@@ -635,6 +642,12 @@ async def start_processing(
         raise HTTPException(
             status_code=403,
             detail="Perfis experimentais HV2 são exclusivos do administrador.",
+        )
+
+    if request.face_validation and not user.is_admin:
+        raise HTTPException(
+            status_code=403,
+            detail="A validação facial independente é exclusiva do administrador.",
         )
 
     desktop_runtime = is_desktop_runtime()

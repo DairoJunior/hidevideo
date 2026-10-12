@@ -2,11 +2,11 @@
 
 HV2 and HV7 share a backend capability catalog and preparation gate. The catalog
 separates processors selected for a job from independent validation candidates.
-Catalog entries neither install nor license models, and do not establish that a
-validator is deployed or that its inference is integrated into the pipeline.
-No model may be enabled merely by changing frontend state. Installation, license
-review, verified task weights, backend integration, and acceptance checks are
-operator responsibilities.
+Catalog entries do not install models by themselves. No processor may be enabled
+merely by changing frontend state: verified task weights, backend integration,
+and acceptance checks remain operator responsibilities. The AntelopeV2 face
+validator is the exception with a complete install/runtime path in this release;
+its use was separately authorized by the operator.
 
 ## Artifact layout
 
@@ -26,7 +26,7 @@ readiness additionally requires verification against the active release below.
 | `content_classifier_processor` | Processor | `nsfw/nsfw_mobilenetv2.pt` |
 | `vision_semantic_validator` | Validator, not integrated | `siglip2/model.safetensors`, `siglip2/config.json` |
 | `ocr_validator` | Validator, not integrated | `ppocrv5/inference.pdiparams`, `ppocrv5/inference.yml` |
-| `face_validator` | Validator, not integrated | `insightface/antelopev2/glintr100.onnx`, `insightface/antelopev2/scrfd_10g_bnkps.onnx` |
+| `face_validator` | Independent post-processing validator | `insightface/antelopev2/glintr100.onnx`, `insightface/antelopev2/scrfd_10g_bnkps.onnx` |
 | `speech_validator` | Validator, not integrated | `whisper/turbo.pt` |
 | `audio_semantic_validator` | Validator, not integrated | `clap/music_audioset_epoch_15_esc_90.14.pt` |
 | `video_temporal_validator` | Validator | None declared; disabled |
@@ -37,7 +37,8 @@ the root as a legacy fallback, preferring the catalog path when both exist.
 Capability inspection and preflight recognize only the paths in this table;
 move legacy files into that layout before submitting selected protections.
 
-Inspection checks file presence and declared device compatibility only. It does
+Inspection checks file presence, declared device compatibility, and declared
+Python runtime dependencies without importing model frameworks. It does
 not verify checksums, load weights, run inference, or download files. The current
 enabled catalog entries declare CPU and GPU compatibility; that declaration is
 not a measured performance guarantee. The strict named task loaders use local
@@ -51,7 +52,7 @@ as a usable substitute.
 | State | Meaning |
 | --- | --- |
 | `ready` | Every declared file exists and the device is declared compatible; still subject to integrity and actual loading checks. |
-| `missing` | A declared artifact is absent/not a regular file (`artifact_missing`), inaccessible (`artifact_unreadable`), not verified against the active manifest (`release_unverified`/`artifact_unverified`), or distributed mode has no eligible ready worker (`no_ready_worker`). |
+| `missing` | A declared artifact is absent/not a regular file (`artifact_missing`), inaccessible (`artifact_unreadable`), a runtime package is absent (`runtime_dependency_missing`), not verified against the active manifest (`release_unverified`/`artifact_unverified`), or distributed mode has no eligible ready worker (`no_ready_worker`). |
 | `incompatible` | The device class is unsupported (`device_unsupported`). |
 | `disabled` | Backend runtime is not integrated (`runtime_not_integrated`) or the catalog entry is otherwise disabled, regardless of files present. |
 | `optional` | Supported status for a non-required capability; the current file inspector does not emit it. Optional candidates normally appear as `missing` until their files are provisioned. |
@@ -75,7 +76,10 @@ The required processor set comes from `ocr_attack`, `face_attack`, and
 `face_ensemble`, plus backend-recorded `_required_model_capabilities`. The
 `content_classifier_processor` catalog entry is not selected by this mapper.
 Optional validators and auditors are not required by default, so their absence
-does not block base HV2/HV7 processing.
+does not block base HV2/HV7 processing. Administrators may request independent
+face validation without selecting Anti-Face. It runs after protection, edits and
+HV7 audio packaging. Its result is always recorded as `completed`, `skipped`, or
+`failed` with a bounded reason; the generated video remains deliverable.
 
 With `HIDEVIDEO_DISTRIBUTED_WORKERS=0`, request preflight inspects the local root.
 Every required capability must be ready in that one root. Selected missing
@@ -128,7 +132,12 @@ gate does not prove that a particular serverless instance has that release.
 Likewise, local presence-only preflight is not manifest/hash verification. Do not
 enable these options merely because another `cpu-video`/`gpu-video` worker is
 ready. Base cloud HV2/HV7 remains model-free; absent optional validators do not
-block it. See the [RunPod bridge rollout](../deployment/RUNPOD_SERVERLESS.md).
+block it. `Dockerfile.runpod` installs the two exact AntelopeV2 ONNX files under
+`/opt/hidevideo-bundled-models` (outside mountable `/data`) from the official
+archive during image construction and verifies the archive and
+files by SHA-256 and size. InsightFace runs those local files through ONNX
+Runtime and does not download models during a job. See the
+[RunPod bridge rollout](../deployment/RUNPOD_SERVERLESS.md).
 
 Selected OCR and face protections run before LSB in classic streaming HV7 and in
 variation reprotection; robust signatures remain last. Execution reports record
@@ -173,11 +182,12 @@ workflow. Other modules retain their existing loader behavior; configure
    `alembic upgrade head` using the configured migration database connection.
    Migration `0012` (after `0011`) adds `worker_class` and expands the inventory
    state constraint for `missing`, `incompatible`, `disabled`, and `optional`.
-2. Provision licensed, verified artifacts into each relevant worker root. The
-   shipped `packaging/model_manifest.json` is a separate release manifest; adding
-   a capability to the catalog does not add its artifacts to that manifest.
-   Update the reviewed manifest when distributing additional artifacts, including
-   destination, size, checksum, version, and storage metadata.
+2. Provision authorized, verified artifacts into each relevant worker root. The
+   shipped `packaging/model_manifest.json` includes the exact AntelopeV2 detector
+   and recognizer in this release. For local installation, run
+   `python scripts/install_insightface_models.py`; its default destination is
+   the same `~/.cache/hidevideo` root used by the local validator. The installer
+   rejects any archive or extracted file that differs from the reviewed size/SHA-256.
 3. For an already trusted local cache, use
    `python -m scripts.seed_local_models --source /path/to/verified-cache --destination .local-data/model_weights`.
    This copies and verifies required artifacts declared in the chosen manifest;
@@ -216,21 +226,21 @@ downgrade with worker code rollback.
 |---|---|---|---|
 | Vision semantics | SigLIP 2 B/16 384 | Validator | Disabled/not integrated |
 | OCR | PP-OCRv5 | Validator | Disabled/not integrated |
-| Face | Licensed InsightFace-compatible package | Validator | Disabled/not integrated |
+| Face | InsightFace AntelopeV2 | Independent validator | Integrated; optional and admin-controlled |
 | Speech | Whisper large-v3-turbo | Validator | Disabled/not integrated |
 | Audio semantics | LAION-CLAP | Validator | Disabled/not integrated |
 | Temporal video | V-JEPA 2 | Cloud validator | Disabled |
 | Multimodal | Qwen2.5-Omni-7B | Cloud auditor | Disabled |
 
-These are rollout candidates, not installed or licensed components. InsightFace
-public model packs require license review for commercial use; its
-[upstream licensing policy](https://github.com/deepinsight/insightface#license)
-distinguishes code rights from pretrained model rights. A compatible
-package must carry rights appropriate to the deployment. Review each model's
-code, weights, and distribution terms before provisioning or enabling it.
-The catalog's InsightFace identifier and file layout do not grant those rights.
+Except for the integrated face row, these remain rollout candidates rather than
+installed runtime components. The operator is responsible for preserving the
+authorization record for AntelopeV2 and for reviewing code, weights, and
+distribution terms before enabling any other candidate.
 
-File readiness is not evidence of a functioning independent validator. Enabling
-a future validator requires backend integration and measured acceptance on the
-intended worker/device. Neither local validation nor model selection guarantees
+File readiness alone is not evidence of successful inference. The face validator
+therefore reports a distinct load/inference failure after readiness, and its
+container installer verifies exact hashes before the image is created. The
+release manifest covers persistent/offline distribution; the RunPod job-time
+check verifies presence and dependencies but does not rehash the baked files.
+Neither local validation nor model selection guarantees
 an external platform's moderation, recognition, indexing, or publication outcome.

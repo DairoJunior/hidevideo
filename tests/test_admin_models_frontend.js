@@ -82,9 +82,11 @@ test('maps readiness states to safe badge classes', () => {
 
 test('explains capability blockers without hiding the technical reason', () => {
   assert.equal(controls.capabilityReason('no_ready_worker'),
-    'nenhum worker pronto com artefatos verificados (no_ready_worker)');
+    'nenhum worker persistente pronto; o RunPod serverless é confirmado no resultado de cada job (no_ready_worker)');
   assert.equal(controls.capabilityReason('runtime_not_integrated'),
     'runtime ainda não integrado (runtime_not_integrated)');
+  assert.equal(controls.capabilityReason('runtime_dependency_missing'),
+    'dependência de execução ausente (runtime_dependency_missing)');
   assert.equal(controls.capabilityReason('custom_reason'), 'custom_reason');
 });
 

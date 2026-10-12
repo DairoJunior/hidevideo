@@ -8,6 +8,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     TORCH_HOME=/data/torch \
     HF_HOME=/data/huggingface \
     XDG_CACHE_HOME=/data/cache \
+    HIDEVIDEO_FACE_VALIDATOR_ROOT=/opt/hidevideo-bundled-models \
     HIDEVIDEO_WORKER_WORKSPACE=/data/work
 
 RUN apt-get update \
@@ -21,10 +22,12 @@ COPY requirements-runpod.txt requirements.txt ./
 RUN /opt/venv/bin/pip install -r requirements-runpod.txt
 COPY backend/ ./backend/
 COPY packaging/ ./packaging/
+COPY scripts/install_insightface_models.py ./scripts/install_insightface_models.py
 COPY deploy/runpod-entrypoint.sh ./deploy/runpod-entrypoint.sh
 
-RUN useradd --create-home --uid 10001 worker \
-    && mkdir -p /data/model_weights /data/torch /data/huggingface /data/cache /data/work \
+RUN mkdir -p /data/model_weights /data/torch /data/huggingface /data/cache /data/work /opt/hidevideo-bundled-models \
+    && /opt/venv/bin/python /app/scripts/install_insightface_models.py --destination /opt/hidevideo-bundled-models/insightface/antelopev2 \
+    && useradd --create-home --uid 10001 worker \
     && chown -R worker:worker /app /data /opt/venv \
     && chmod +x /app/deploy/runpod-entrypoint.sh
 

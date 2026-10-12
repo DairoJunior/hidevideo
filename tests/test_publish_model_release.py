@@ -35,6 +35,27 @@ def test_publish_dry_run_never_writes(tmp_path):
     assert store.put_calls == []
 
 
+def test_publish_reuses_only_a_remote_object_with_matching_sha256(tmp_path):
+    class ExistingStore(Store):
+        def head(self, key): return ObjectMetadata(key, 5, "multipart-etag")
+        def download_file(self, _key, destination):
+            Path(destination).write_bytes(b"model")
+
+    result = publish(make_manifest(tmp_path), ExistingStore(), dry_run=False)
+
+    assert result.reused == 1
+
+
+def test_publish_refuses_same_size_remote_object_with_wrong_sha256(tmp_path):
+    class CorruptStore(Store):
+        def head(self, key): return ObjectMetadata(key, 5, "multipart-etag")
+        def download_file(self, _key, destination):
+            Path(destination).write_bytes(b"other")
+
+    with pytest.raises(ArtifactIntegrityError, match="remote_artifact_integrity_failed"):
+        publish(make_manifest(tmp_path), CorruptStore(), dry_run=False)
+
+
 def test_publish_refuses_source_hash_mismatch(tmp_path):
     store = Store()
     with pytest.raises(ArtifactIntegrityError, match="source_artifact_integrity_failed"):

@@ -62,6 +62,15 @@ def test_hv7_accepts_the_same_robust_signature_profiles_as_hv2():
     assert config["hv2_signature_profile"]["name"] == "lsb_dct"
 
 
+def test_hv7_persists_independent_face_validation_for_admin():
+    config = build_job_config(
+        hv7_request(face_validation=True),
+        is_admin=True,
+    )
+
+    assert config["face_validation"] is True
+
+
 def test_hv7_rejects_old_audio_laboratory_fields():
     with pytest.raises(ValidationError, match="fields are not allowed"):
         ProcessRequest.model_validate({

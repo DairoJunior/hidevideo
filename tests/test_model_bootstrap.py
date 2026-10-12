@@ -3,6 +3,7 @@ import json
 import os
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -72,6 +73,29 @@ class ModelBootstrapTests(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, "Checksum inválido"):
                 prepare_models(manifest, root / "installed-models")
+
+    def test_downloads_one_verified_member_from_a_verified_archive(self):
+        from desktop.bootstrap import prepare_models
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            archive = root / "models.zip"
+            with zipfile.ZipFile(archive, "w") as bundle:
+                bundle.writestr("pack/model.onnx", b"verified-onnx")
+            manifest = root / "manifest.json"
+            manifest.write_text(json.dumps({"models": [{
+                "id": "archive-model",
+                "destination": "models/model.onnx",
+                "sha256": hashlib.sha256(b"verified-onnx").hexdigest(),
+                "archive_url": archive.as_uri(),
+                "archive_sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
+                "archive_member": "pack/model.onnx",
+            }]}), encoding="utf-8")
+
+            model_root = root / "installed-models"
+            prepare_models(manifest, model_root)
+
+            self.assertEqual((model_root / "model.onnx").read_bytes(), b"verified-onnx")
 
 
 if __name__ == "__main__":

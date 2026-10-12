@@ -96,6 +96,37 @@ def test_complete_receives_and_registers_variation_artifacts(tmp_path):
     assert manager.repository.finalize_bridge_job.call_args.kwargs["payload"] == {"hide_mode": "hide_video_7"}
 
 
+def test_old_executor_reports_missing_validator_without_discarding_video(tmp_path):
+    from backend.api import routes_runpod_bridge
+
+    job = Job(
+        job_id=JOB_ID, video_id="video", owner_id="owner",
+        status=JobStatus.PROCESSING, workspace_root=tmp_path,
+        config={"hide_mode": "hide_video_2", "face_validation": True},
+    )
+    manager = Mock()
+    manager.get_job.return_value = job
+    manager.repository = Mock()
+    manager.repository.finalize_bridge_job.return_value = "completed"
+    with (
+        patch.dict("os.environ", {"RUNPOD_BRIDGE_SIGNING_SECRET": SECRET}, clear=False),
+        patch.object(routes_runpod_bridge, "job_manager", manager),
+    ):
+        result = routes_runpod_bridge.complete_job(
+            JOB_ID, upload("output.mp4", b"base"),
+            json.dumps({"hide_mode": "hide_video_2"}), "[]", [], token(),
+        )
+
+    assert result["status"] == "completed"
+    call = manager.repository.finalize_bridge_job.call_args
+    assert call.args == (JOB_ID, JobStatus.COMPLETED)
+    assert call.kwargs["payload"]["model_validation"]["face_validator"] == {
+        "status": "failed",
+        "reason": "worker_result_missing",
+    }
+    assert callable(call.kwargs["publish"])
+
+
 def test_hv7_audio_endpoint_returns_only_owned_mp3(tmp_path):
     from backend.api import routes_runpod_bridge
 

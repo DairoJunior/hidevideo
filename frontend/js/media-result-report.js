@@ -67,6 +67,21 @@
         return `<section class="result-variations" aria-label="Variações do vídeo"><div class="result-variations__header"><h3>Variações do vídeo</h3>${bundle}</div><ul>${items}</ul></section>`;
     }
 
+    function faceValidationDetail(result, role) {
+        if (role !== 'admin') return '';
+        const validation = result?.model_validation?.face_validator;
+        if (!validation || typeof validation !== 'object') return '';
+        const status = escapeHTML(validation.status || 'unknown');
+        const reason = escapeHTML(validation.reason || '');
+        if (validation.status !== 'completed') {
+            return `<span class="result-evidence__admin"><strong>Validação facial independente</strong><small>status=${status}; reason=${reason || 'n/a'}</small></span>`;
+        }
+        const similarity = validation.mean_cosine_similarity == null
+            ? 'n/a'
+            : Number(validation.mean_cosine_similarity).toFixed(3);
+        return `<span class="result-evidence__admin"><strong>Validação facial independente</strong><small>status=${status}; outcome=${escapeHTML(validation.comparison_outcome || 'n/a')}; pares=${escapeHTML(validation.comparable_faces ?? 0)}; cosseno médio=${similarity}; frames=${escapeHTML(validation.sampled_frames ?? 0)}</small></span>`;
+    }
+
     function renderHV2(result, role, options) {
         const validation = result.delivery_validation || {};
         const signature = result.hv2_robustness;
@@ -102,6 +117,8 @@
                 const seconds = value => `${(Number(value || 0) / 1000).toFixed(2)} s`;
                 details.push(`<span class="result-evidence__admin"><strong>Tempos do processamento</strong><small>módulos + encode=${seconds(timings.frame_modules_and_encode)}; metadados=${seconds(timings.metadata)}; validação=${seconds(timings.delivery_validation)}; assinatura=${seconds(timings.signature_validation)}; total=${seconds(timings.total)}</small></span>`);
             }
+            const faceValidation = faceValidationDetail(result, role);
+            if (faceValidation) details.push(faceValidation);
         }
         return `<section class="result-evidence" aria-label="Evidências do processamento"><h3>Resultado observado</h3><div class="result-evidence__grid">${details.join('')}</div></section>${renderHV2Variations(result, options)}`;
     }
@@ -143,6 +160,8 @@
             const modes = Array.isArray(audio.modes) ? audio.modes.join(', ') : audio.modes;
             details.push(`<span class="result-evidence__admin"><strong>Diagnóstico técnico</strong><small>profile=${escapeHTML(audio.profile)}; modes=${escapeHTML(modes)}; seed=${escapeHTML(audio.seed)}; layout=${escapeHTML(manifest.layout)}</small></span>`);
         }
+        const faceValidation = faceValidationDetail(result, role);
+        if (faceValidation) details.push(faceValidation);
         return `<section class="result-evidence" aria-label="Evidências do processamento"><h3>Resultado observado</h3><div class="result-evidence__grid">${details.join('')}</div></section>`;
     }
 

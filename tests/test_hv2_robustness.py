@@ -55,6 +55,22 @@ class ProfileContractTests(unittest.TestCase):
                 ), user))
             self.assertEqual(raised.exception.status_code, 403)
 
+    def test_independent_face_validation_is_admin_only(self):
+        user = SimpleNamespace(is_admin=False, effective_modules=lambda: ["hide_video_2"])
+
+        with self.assertRaises(HTTPException) as raised:
+            asyncio.run(start_processing(ProcessRequest(
+                video_id="test", hide_mode="hide_video_2", face_validation=True,
+            ), user))
+
+        self.assertEqual(raised.exception.status_code, 403)
+        self.assertIn("validação", str(raised.exception.detail).lower())
+
+    def test_independent_face_validation_is_limited_to_hv2_and_hv7(self):
+        for mode in ("hide_video_1", "hide_video_3", "hide_video_4", "hide_image_1"):
+            with self.subTest(mode=mode), self.assertRaises(ValidationError):
+                ProcessRequest(video_id="test", hide_mode=mode, face_validation=True)
+
 
 class SignatureTests(unittest.TestCase):
     def test_exact_frame_signature_and_no_false_positive_on_flat_frame(self):

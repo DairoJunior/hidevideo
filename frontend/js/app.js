@@ -43,6 +43,7 @@ const PREVIOUS_CONFIG = {
     lambda_ocr: 0.3,
     ocr_feature_weight: 0.5,
     face_attack: false,
+    face_validation: false,
     lambda_face: 0.3,
     face_feature_weight: 0.5,
     face_mode: 'disrupt',
@@ -104,6 +105,7 @@ const APP_STATE = {
         ocr_feature_weight: 0.5,
         // Face attack
         face_attack: false,
+        face_validation: false,
         lambda_face: 0.3,
         face_feature_weight: 0.5,
         face_mode: 'disrupt',
@@ -669,6 +671,10 @@ function syncUIFromConfig() {
     if (hv2FaceToggle) {
         hv2FaceToggle.checked = cfg.face_attack;
         document.getElementById('hv2-face-attack-config')?.classList.toggle('hidden', !cfg.face_attack);
+    }
+    const hv2FaceValidationToggle = document.getElementById('hv2-face-validation-toggle');
+    if (hv2FaceValidationToggle) {
+        hv2FaceValidationToggle.checked = !!cfg.face_validation;
     }
     const hv2FaceSlider = document.getElementById('hv2-face-weight-slider');
     const hv2FaceValue = document.getElementById('hv2-face-weight-value');
@@ -1999,6 +2005,13 @@ function initRobustnessControls() {
         });
     }
 
+    const hv2FaceValidationToggle = document.getElementById('hv2-face-validation-toggle');
+    if (hv2FaceValidationToggle) {
+        hv2FaceValidationToggle.addEventListener('change', () => {
+            APP_STATE.config.face_validation = hv2FaceValidationToggle.checked;
+        });
+    }
+
     const hv2FaceSlider = document.getElementById('hv2-face-weight-slider');
     const hv2FaceWeightValue = document.getElementById('hv2-face-weight-value');
     if (hv2FaceSlider) {
@@ -2242,8 +2255,10 @@ function _syncModeConfig(hideMode) {
         Object.assign(APP_STATE.config, HV2Variations.buildFields(hv2VariationState));
         const hv2Ocr = document.getElementById('hv2-ocr-attack-toggle');
         const hv2Face = document.getElementById('hv2-face-attack-toggle');
+        const hv2FaceValidation = document.getElementById('hv2-face-validation-toggle');
         if (hv2Ocr) APP_STATE.config.ocr_attack = hv2Ocr.checked;
         if (hv2Face) APP_STATE.config.face_attack = hv2Face.checked;
+        APP_STATE.config.face_validation = !!hv2FaceValidation?.checked;
         const hv2OcrSlider = document.getElementById('hv2-ocr-weight-slider');
         const hv2FaceSlider = document.getElementById('hv2-face-weight-slider');
         if (hv2OcrSlider && hv2Ocr?.checked) APP_STATE.config.lambda_ocr = parseInt(hv2OcrSlider.value) / 100;

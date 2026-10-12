@@ -128,6 +128,30 @@ def complete_job(
             raise HTTPException(status_code=404, detail="job_not_found")
         return {"status": state, "job_id": job_id}
 
+    validation_requested = bool(
+        job.config.get("face_attack") or job.config.get("face_validation")
+    )
+    model_validation = payload.get("model_validation")
+    face_validation = (
+        model_validation.get("face_validator", {})
+        if isinstance(model_validation, dict)
+        else {}
+    )
+    if (
+        validation_requested
+        and (
+            not isinstance(face_validation, dict)
+            or face_validation.get("status") not in {"completed", "skipped", "failed"}
+        )
+    ):
+        payload["model_validation"] = {
+            **(model_validation if isinstance(model_validation, dict) else {}),
+            "face_validator": {
+                "status": "failed",
+                "reason": "worker_result_missing",
+            },
+        }
+
     descriptors = []
     seen = set()
     for descriptor, upload in zip(artifact_manifest, artifacts):

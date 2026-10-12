@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+import importlib.util
 from pathlib import Path
 
 from backend.models.capability_catalog import CAPABILITIES, CapabilityStatus
@@ -27,7 +28,15 @@ def inspect_local_capabilities(
         else:
             try:
                 present = all((model_root / artifact).is_file() for artifact in capability.artifacts)
-                state, reason = ("ready", "") if present else ("missing", "artifact_missing")
+                if not present:
+                    state, reason = "missing", "artifact_missing"
+                elif any(
+                    importlib.util.find_spec(module_name) is None
+                    for module_name in capability.runtime_dependencies
+                ):
+                    state, reason = "missing", "runtime_dependency_missing"
+                else:
+                    state, reason = "ready", ""
             except OSError:
                 state, reason = "missing", "artifact_unreadable"
         statuses[capability_id] = CapabilityStatus(
