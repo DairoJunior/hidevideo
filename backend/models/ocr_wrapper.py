@@ -133,15 +133,15 @@ def get_ocr_model() -> DBNetDetector:
     """Get or load the OCR text detector model (singleton)."""
     global _ocr_model
     if _ocr_model is None:
-        weights_path = _first_existing(
-            MODELS_DIR / "ocr/dbnet_resnet18.pt",
-            MODELS_DIR / "dbnet_resnet18.pt",
-        )
-        if weights_path is None:
-            raise ModelCapabilityUnavailable(("ocr_processor",))
-        device = get_device()
-        logger.info(f"Loading OCR text detector (DBNet/ResNet18) on {device}")
         try:
+            weights_path = _first_existing(
+                MODELS_DIR / "ocr/dbnet_resnet18.pt",
+                MODELS_DIR / "dbnet_resnet18.pt",
+            )
+            if weights_path is None:
+                raise ModelCapabilityUnavailable(("ocr_processor",))
+            device = get_device()
+            logger.info(f"Loading OCR text detector (DBNet/ResNet18) on {device}")
             model = DBNetDetector()
             logger.info(f"Loading OCR fine-tuned weights from {weights_path}")
             state_dict = torch.load(
@@ -150,6 +150,8 @@ def get_ocr_model() -> DBNetDetector:
             model.load_state_dict(state_dict, strict=True)
             model.to(device)
             model.eval()
+        except ModelCapabilityUnavailable:
+            raise
         except Exception:
             logger.exception("OCR task model loading failed")
             raise ModelCapabilityUnavailable(("ocr_processor",)) from None

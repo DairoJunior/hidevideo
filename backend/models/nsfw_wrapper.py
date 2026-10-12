@@ -88,21 +88,23 @@ def get_nsfw_model() -> NSFWClassifier:
     """Get or load the NSFW classifier model (singleton)."""
     global _nsfw_model
     if _nsfw_model is None:
-        weights_path = _first_existing(
-            MODELS_DIR / "nsfw/nsfw_mobilenetv2.pt",
-            MODELS_DIR / "nsfw_mobilenetv2.pt",
-        )
-        if weights_path is None:
-            raise ModelCapabilityUnavailable(("content_classifier_processor",))
-        device = get_device()
-        logger.info(f"Loading NSFW classifier (MobileNetV2-based) on {device}")
         try:
+            weights_path = _first_existing(
+                MODELS_DIR / "nsfw/nsfw_mobilenetv2.pt",
+                MODELS_DIR / "nsfw_mobilenetv2.pt",
+            )
+            if weights_path is None:
+                raise ModelCapabilityUnavailable(("content_classifier_processor",))
+            device = get_device()
+            logger.info(f"Loading NSFW classifier (MobileNetV2-based) on {device}")
             model = NSFWClassifier()
             logger.info(f"Loading NSFW fine-tuned weights from {weights_path}")
             state_dict = torch.load(weights_path, map_location=device, weights_only=True)
             model.load_state_dict(state_dict, strict=True)
             model.to(device)
             model.eval()
+        except ModelCapabilityUnavailable:
+            raise
         except Exception:
             logger.exception("NSFW task model loading failed")
             raise ModelCapabilityUnavailable(("content_classifier_processor",)) from None

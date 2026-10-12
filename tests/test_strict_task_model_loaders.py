@@ -2,6 +2,7 @@
 
 import importlib
 import sys
+from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
 import pytest
@@ -58,6 +59,30 @@ def test_named_task_loader_rejects_missing_weights_before_construction(loader, a
 
     assert raised.value.capabilities == (loader.capability,)
     assert str(loader.root) not in str(raised.value)
+    assert loader.constructions == []
+    assert getattr(loader.module, loader.cache_name) is None
+
+
+@pytest.mark.parametrize("layout", ["catalog", "legacy"])
+def test_filesystem_inspection_failure_is_path_safe(loader, monkeypatch, layout):
+    inaccessible_path = loader.root / (
+        loader.artifact if layout == "catalog" else loader.artifact.split("/")[-1]
+    )
+
+    def inspect(path):
+        if path == inaccessible_path:
+            raise PermissionError(13, "Permission denied", str(path))
+        return False
+
+    monkeypatch.setattr(Path, "is_file", inspect)
+    with pytest.raises(ModelCapabilityUnavailable) as raised:
+        loader.load()
+
+    assert raised.value.capabilities == (loader.capability,)
+    assert str(loader.root) not in str(raised.value)
+    assert "Permission denied" not in str(raised.value)
+    assert raised.value.__suppress_context__ is True
+    assert raised.value.__cause__ is None
     assert loader.constructions == []
     assert getattr(loader.module, loader.cache_name) is None
 
