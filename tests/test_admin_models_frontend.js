@@ -2,13 +2,27 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const vm = require('node:vm');
 const controls = require('../frontend/js/admin-models.js');
 
 test('admin page cache-busts the model controller asset', () => {
   const html = fs.readFileSync(path.join(__dirname, '../frontend/admin.html'), 'utf8');
-  const match = html.match(/<script src="(\/js\/admin-models\.js\?v=[a-f0-9]{8,})"><\/script>/);
-  assert.ok(match, 'admin-models.js must use a content-versioned URL');
+  for (const [asset, pattern] of [
+    ['frontend/js/admin-models.js', /<script src="\/js\/admin-models\.js\?v=([a-f0-9]{12})"><\/script>/],
+    ['frontend/css/admin.css', /<link rel="stylesheet" href="\/css\/admin\.css\?v=([a-f0-9]{12})">/],
+  ]) {
+    const match = html.match(pattern);
+    assert.ok(match, `${asset} must use a content-versioned URL`);
+    const content = fs.readFileSync(path.join(__dirname, '..', asset));
+    const digest = crypto.createHash('sha256').update(content).digest('hex').slice(0, 12);
+    assert.equal(match[1], digest, `${asset} cache key must match its content`);
+  }
+});
+
+test('admin warning messages are visibly rendered', () => {
+  const css = fs.readFileSync(path.join(__dirname, '../frontend/css/admin.css'), 'utf8');
+  assert.match(css, /\.msg\.warning\s*\{[^}]*display:\s*block;/s);
 });
 
 test('release summary does not claim base processing is blocked', () => {
