@@ -24,10 +24,12 @@ def inspect_local_capabilities(
             state, reason = "disabled", "capability_disabled"
         elif device_class not in capability.device_classes:
             state, reason = "incompatible", "device_unsupported"
-        elif not all((model_root / artifact).is_file() for artifact in capability.artifacts):
-            state, reason = "missing", "artifact_missing"
         else:
-            state, reason = "ready", ""
+            try:
+                present = all((model_root / artifact).is_file() for artifact in capability.artifacts)
+                state, reason = ("ready", "") if present else ("missing", "artifact_missing")
+            except OSError:
+                state, reason = "missing", "artifact_unreadable"
         statuses[capability_id] = CapabilityStatus(
             capability_id=capability_id,
             role=capability.role,

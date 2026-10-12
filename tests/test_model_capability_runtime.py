@@ -66,6 +66,32 @@ def test_partial_artifacts_and_directories_are_not_ready(tmp_path):
     assert status.reason == "artifact_missing"
 
 
+@pytest.mark.parametrize("affected", ["vision_semantic_validator", "ocr_processor"])
+def test_filesystem_error_is_bounded_per_capability(monkeypatch, tmp_path, affected):
+    artifact = tmp_path / "ocr/dbnet_resnet18.pt"
+    artifact.parent.mkdir()
+    artifact.write_bytes(b"weights")
+    inaccessible = tmp_path / CAPABILITIES[affected].artifacts[0]
+    is_file = Path.is_file
+
+    def inspect(path):
+        if path == inaccessible:
+            raise PermissionError(13, "private filesystem detail", str(path))
+        return is_file(path)
+
+    monkeypatch.setattr(Path, "is_file", inspect)
+    statuses = inspect_local_capabilities(tmp_path, "cpu")
+    assert statuses[affected].state == "missing"
+    assert statuses[affected].reason == "artifact_unreadable"
+    assert str(tmp_path) not in str(statuses)
+    if affected != "ocr_processor":
+        ensure_capabilities_available(("ocr_processor",), statuses)
+        assert statuses["ocr_processor"].state == "ready"
+    with pytest.raises(ModelCapabilityUnavailable) as raised:
+        ensure_capabilities_available((affected,), statuses)
+    assert str(tmp_path) not in str(raised.value)
+
+
 def test_all_declared_artifacts_are_required_for_enabled_capabilities(tmp_path):
     artifacts = (
         "ocr/dbnet_resnet18.pt", "face/arcface_r50.pt", "face/face_detector.pt",
