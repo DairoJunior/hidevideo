@@ -20,11 +20,16 @@ def reapply_hv2(source: Path, destination: Path, config: dict, progress_callback
     source = Path(source)
     destination = Path(destination)
     info = get_video_info(str(source))
+    lsb_seed = config.get("lsb_seed", config.get("_hv2_variation_seed"))
+    if lsb_seed is not None:
+        # Persisted variation seeds use a wider range than NumPy's legacy
+        # RandomState accepts. Preserve determinism at that narrow boundary.
+        lsb_seed = int(lsb_seed) % 2**32
     attack = LSBAttack(
         mode=config.get("lsb_mode", "cloak"),
         intensity=config.get("lsb_intensity", 0.8),
         affect_bits=config.get("lsb_affect_bits", 1),
-        seed=config.get("lsb_seed", config.get("_hv2_variation_seed")),
+        seed=lsb_seed,
     )
     profile_name = config.get("hv2_robustness", "classic")
     signature = SignatureTransform(profile_name) if profile_name != "classic" else None

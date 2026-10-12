@@ -98,7 +98,7 @@ def test_manual_and_automatic_hv2_variations_complete_real_media_workflow(monkey
                 "hv2_variation_mode": "automatic",
                 "hv2_variation_template_ids": [],
                 "hv2_variation_count": 5,
-                "_hv2_variation_seed": 42,
+                "_hv2_variation_seed": 2**60 + 42,
                 "lsb_mode": "embed",
                 "lsb_intensity": 0.37,
                 "lsb_affect_bits": 2,

@@ -10,6 +10,7 @@ from backend.video_variations import pipeline as variation_pipeline
 @pytest.mark.parametrize("mode", ["cloak", "embed"])
 def test_reapply_hv2_reuses_selected_lsb_parameters(monkeypatch, tmp_path, mode):
     observed = {}
+    persisted_seed = 2**60 + 123
 
     class Attack:
         def __init__(self, **kwargs):
@@ -32,12 +33,14 @@ def test_reapply_hv2_reuses_selected_lsb_parameters(monkeypatch, tmp_path, mode)
     result = hv2_reprotect.reapply_hv2(
         tmp_path / "edited.mp4", tmp_path / "final.mp4",
         {"lsb_mode": mode, "lsb_intensity": 0.37, "lsb_affect_bits": 3,
-         "metadata_clean": False, "hv2_robustness": "classic"},
+         "metadata_clean": False, "hv2_robustness": "classic",
+         "_hv2_variation_seed": persisted_seed},
     )
 
     assert observed["mode"] == mode
     assert observed["intensity"] == 0.37
     assert observed["affect_bits"] == 3
+    assert observed["seed"] == persisted_seed % 2**32
     assert observed["calls"] == 1
     assert result["sample_indices"] == [0]
 
