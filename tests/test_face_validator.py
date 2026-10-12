@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from backend.models import face_validator
 
@@ -61,6 +62,18 @@ def test_validator_reports_no_comparable_faces(monkeypatch, tmp_path):
         "comparable_faces": 0,
         "mean_cosine_similarity": None,
     }
+
+
+def test_validator_rejects_when_no_frame_pair_can_be_sampled(monkeypatch, tmp_path):
+    monkeypatch.setattr(face_validator, "_sample_video_frames", lambda *_args, **_kwargs: [])
+
+    with pytest.raises(ValueError, match="face_validator_no_sampled_frames"):
+        face_validator.validate_face_video(
+            tmp_path / "source.mp4",
+            tmp_path / "output.mp4",
+            model_root=tmp_path,
+            analyzer_factory=lambda *_args, **_kwargs: FakeAnalyzer([]),
+        )
 
 
 def test_analyzer_uses_exact_local_directory_without_download(monkeypatch, tmp_path):

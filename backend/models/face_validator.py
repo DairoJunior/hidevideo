@@ -140,6 +140,8 @@ def validate_face_video(
     source_frames = _sample_video_frames(Path(source_path), bounded_count)
     output_frames = _sample_video_frames(Path(output_path), bounded_count)
     paired_frames = min(len(source_frames), len(output_frames))
+    if paired_frames == 0:
+        raise ValueError("face_validator_no_sampled_frames")
     similarities = []
     source_faces = 0
     output_faces = 0

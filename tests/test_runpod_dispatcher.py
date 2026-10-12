@@ -22,6 +22,31 @@ def test_dispatcher_is_disabled_when_credentials_are_absent() -> None:
     post.assert_not_called()
 
 
+def test_serverless_bridge_readiness_requires_endpoint_credentials_and_bridge() -> None:
+    complete = RunPodDispatcher({
+        "RUNPOD_ENDPOINT_ID": "endpoint-123",
+        "RUNPOD_API_KEY": "secret-token",
+        "RUNPOD_BRIDGE_URL": "https://app.example.com",
+        "RUNPOD_BRIDGE_SIGNING_SECRET": "bridge-secret",
+    })
+    missing_bridge = RunPodDispatcher({
+        "RUNPOD_ENDPOINT_ID": "endpoint-123",
+        "RUNPOD_API_KEY": "secret-token",
+    })
+
+    assert complete.serverless_bridge_ready is True
+    assert missing_bridge.serverless_bridge_ready is False
+
+    with patch("backend.runpod.dispatcher.requests.post") as post:
+        result = missing_bridge.submit(
+            "00000000-0000-0000-0000-000000000001", "gpu-video"
+        )
+
+    assert result.submitted is False
+    assert result.error_code == "misconfigured"
+    post.assert_not_called()
+
+
 def test_dispatcher_submits_job_to_runpod() -> None:
     response = Mock()
     response.json.return_value = {"id": "runpod-job-1"}
@@ -29,12 +54,17 @@ def test_dispatcher_submits_job_to_runpod() -> None:
     environ = {
         "RUNPOD_ENDPOINT_ID": "endpoint-123",
         "RUNPOD_API_KEY": "secret-token",
+        "RUNPOD_BRIDGE_URL": "https://app.example.com",
+        "RUNPOD_BRIDGE_SIGNING_SECRET": "bridge-secret",
         "RUNPOD_DISPATCH_TIMEOUT_SECONDS": "7",
         "RUNPOD_DISPATCH_RETRIES": "0",
     }
     dispatcher = RunPodDispatcher(environ)
 
-    with patch("backend.runpod.dispatcher.requests.post", return_value=response) as post:
+    with (
+        patch("backend.runpod.dispatcher.make_claim", return_value="signed-claim"),
+        patch("backend.runpod.dispatcher.requests.post", return_value=response) as post,
+    ):
         result = dispatcher.submit(
             "00000000-0000-0000-0000-000000000001", worker_class="model-lab"
         )
@@ -48,6 +78,8 @@ def test_dispatcher_submits_job_to_runpod() -> None:
             "input": {
                 "job_id": "00000000-0000-0000-0000-000000000001",
                 "worker_class": "model-lab",
+                "bridge_url": "https://app.example.com",
+                "bridge_token": "signed-claim",
             }
         },
         timeout=7.0,
@@ -60,9 +92,11 @@ def test_dispatcher_retries_timeout() -> None:
     response.raise_for_status.return_value = None
     dispatcher = RunPodDispatcher(
         {
-            "RUNPOD_ENDPOINT_ID": "endpoint-123",
-            "RUNPOD_API_KEY": "secret-token",
-            "RUNPOD_DISPATCH_RETRIES": "1",
+                "RUNPOD_ENDPOINT_ID": "endpoint-123",
+                "RUNPOD_API_KEY": "secret-token",
+                "RUNPOD_BRIDGE_URL": "https://app.example.com",
+                "RUNPOD_BRIDGE_SIGNING_SECRET": "bridge-secret",
+                "RUNPOD_DISPATCH_RETRIES": "1",
         }
     )
 
@@ -82,7 +116,11 @@ def test_dispatcher_retries_timeout() -> None:
 def test_dispatcher_does_not_return_or_log_api_key(caplog: pytest.LogCaptureFixture) -> None:
     secret = "secret-token"
     dispatcher = RunPodDispatcher(
-        {"RUNPOD_ENDPOINT_ID": "endpoint-123", "RUNPOD_API_KEY": secret}
+        {
+            "RUNPOD_ENDPOINT_ID": "endpoint-123", "RUNPOD_API_KEY": secret,
+            "RUNPOD_BRIDGE_URL": "https://app.example.com",
+            "RUNPOD_BRIDGE_SIGNING_SECRET": "bridge-secret",
+        }
     )
 
     with patch(
@@ -128,6 +166,8 @@ def test_dispatcher_selects_large_endpoint_above_threshold() -> None:
         "RUNPOD_LARGE_ENDPOINT_ID": "endpoint-large",
         "RUNPOD_LARGE_FILE_THRESHOLD_BYTES": "100",
         "RUNPOD_API_KEY": "secret-token",
+        "RUNPOD_BRIDGE_URL": "https://app.example.com",
+        "RUNPOD_BRIDGE_SIGNING_SECRET": "bridge-secret",
     })
 
     with patch("backend.runpod.dispatcher.requests.post", return_value=response) as post:

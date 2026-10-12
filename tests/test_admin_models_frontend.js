@@ -87,6 +87,8 @@ test('explains capability blockers without hiding the technical reason', () => {
     'runtime ainda não integrado (runtime_not_integrated)');
   assert.equal(controls.capabilityReason('runtime_dependency_missing'),
     'dependência de execução ausente (runtime_dependency_missing)');
+  assert.equal(controls.capabilityReason('serverless_per_job_result'),
+    'validador Serverless verificado no resultado de cada processamento (serverless_per_job_result)');
   assert.equal(controls.capabilityReason('custom_reason'), 'custom_reason');
 });
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import hashlib
+import math
 import os
 import re
 import shutil
@@ -16,10 +17,58 @@ from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
 from backend.core.job_manager import JobStatus, job_manager
+from backend.models.capability_catalog import CAPABILITIES
 from backend.runpod.bridge import verify_claim
 from backend.storage.file_store import file_store
 
 router = APIRouter(prefix="/api/internal/runpod", tags=["runpod-bridge"])
+
+
+def _valid_face_validation_result(result: object) -> bool:
+    if not isinstance(result, dict):
+        return False
+    status = result.get("status")
+    if status in {"skipped", "failed"}:
+        reason = result.get("reason")
+        return (
+            result.get("model_id") == CAPABILITIES["face_validator"].model_id
+            and isinstance(reason, str)
+            and bool(reason)
+            and not (status == "skipped" and reason == "not_requested")
+        )
+    if status != "completed":
+        return False
+    sampled_frames = result.get("sampled_frames")
+    source_faces = result.get("source_faces")
+    output_faces = result.get("output_faces")
+    comparable_faces = result.get("comparable_faces")
+    counts = (sampled_frames, source_faces, output_faces, comparable_faces)
+    similarity = result.get("mean_cosine_similarity")
+    if (
+        result.get("model_id") != CAPABILITIES["face_validator"].model_id
+        or not all(
+            isinstance(value, int) and not isinstance(value, bool) and value >= 0
+            for value in counts
+        )
+        or sampled_frames <= 0
+    ):
+        return False
+
+    outcome = result.get("comparison_outcome")
+    if outcome == "no_comparable_faces":
+        return comparable_faces == 0 and similarity is None
+    if outcome != "measured" or not (
+        0 < comparable_faces <= sampled_frames
+        and comparable_faces <= source_faces
+        and comparable_faces <= output_faces
+    ):
+        return False
+    return (
+        isinstance(similarity, (int, float))
+        and not isinstance(similarity, bool)
+        and -1.0 <= similarity <= 1.0
+        and math.isfinite(float(similarity))
+    )
 
 
 def _sha256(path: Path) -> str:
@@ -139,16 +188,14 @@ def complete_job(
     )
     if (
         validation_requested
-        and (
-            not isinstance(face_validation, dict)
-            or face_validation.get("status") not in {"completed", "skipped", "failed"}
-        )
+        and not _valid_face_validation_result(face_validation)
     ):
+        reason = "worker_result_missing" if not face_validation else "invalid_worker_result"
         payload["model_validation"] = {
             **(model_validation if isinstance(model_validation, dict) else {}),
             "face_validator": {
                 "status": "failed",
-                "reason": "worker_result_missing",
+                "reason": reason,
             },
         }
 

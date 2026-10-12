@@ -192,6 +192,52 @@ def test_production_dependency_uses_repository_readiness_in_distributed_mode(mon
     assert str(tmp_path) not in text
 
 
+def test_serverless_validator_is_distinguished_from_persistent_worker_readiness(monkeypatch, tmp_path):
+    from backend import config
+
+    monkeypatch.setattr(config, "USE_DISTRIBUTED_WORKERS", True)
+    monkeypatch.setattr(config, "MODELS_DIR", tmp_path)
+    monkeypatch.setenv("RUNPOD_ENDPOINT_ID", "endpoint-configured")
+    monkeypatch.setenv("RUNPOD_API_KEY", "private-key")
+    monkeypatch.setenv("RUNPOD_BRIDGE_URL", "https://app.example.com")
+    monkeypatch.setenv("RUNPOD_BRIDGE_SIGNING_SECRET", "private-signing-secret")
+
+    class NoReadyWorkers(Repository):
+        def ready_worker_for_capabilities(self, _model_keys):
+            return False
+
+    status, payload, text = request_model_status(user(), NoReadyWorkers)
+    assert status == 200
+    capabilities = {row["id"]: row for row in payload["capabilities"]}
+    assert capabilities["face_validator"]["state"] == "optional"
+    assert capabilities["face_validator"]["reason"] == "serverless_per_job_result"
+    assert "endpoint-configured" not in text
+    assert "private-key" not in text
+
+
+def test_incomplete_serverless_bridge_is_not_reported_as_available(monkeypatch, tmp_path):
+    from backend import config
+
+    monkeypatch.setattr(config, "USE_DISTRIBUTED_WORKERS", True)
+    monkeypatch.setattr(config, "MODELS_DIR", tmp_path)
+    monkeypatch.setenv("RUNPOD_ENDPOINT_ID", "endpoint-configured")
+    monkeypatch.setenv("RUNPOD_API_KEY", "private-key")
+    monkeypatch.delenv("RUNPOD_BRIDGE_URL", raising=False)
+    monkeypatch.delenv("RUNPOD_BRIDGE_SIGNING_SECRET", raising=False)
+
+    class NoReadyWorkers(Repository):
+        def ready_worker_for_capabilities(self, _model_keys):
+            return False
+
+    status, payload, text = request_model_status(user(), NoReadyWorkers)
+    assert status == 200
+    capabilities = {row["id"]: row for row in payload["capabilities"]}
+    assert capabilities["face_validator"]["state"] == "missing"
+    assert capabilities["face_validator"]["reason"] == "no_ready_worker"
+    assert "endpoint-configured" not in text
+    assert "private-key" not in text
+
+
 def test_mutation_requires_enabled_2fa_and_explicit_confirmation():
     payload = ReleaseAction(release_id=str(uuid4()), confirmation="PROMOVER")
     with pytest.raises(HTTPException) as raised:

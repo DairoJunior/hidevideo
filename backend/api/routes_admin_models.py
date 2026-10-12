@@ -12,6 +12,7 @@ from backend.models.artifact_repository import PostgresModelRepository
 from backend.models.capability_catalog import CAPABILITIES, CapabilityStatus
 from backend.models.capability_runtime import inspect_local_capabilities
 from backend.persistence.database import get_database
+from backend.runpod.dispatcher import RunPodDispatcher
 
 router = APIRouter(prefix="/api/admin/models", tags=["admin-models"])
 
@@ -33,11 +34,14 @@ def _capability_statuses(_admin: User = Depends(require_admin), repository=Depen
         return list(inspect_local_capabilities(config.MODELS_DIR, "cpu").values())
 
     statuses = []
+    serverless_configured = RunPodDispatcher().serverless_bridge_ready
     for capability_id, capability in CAPABILITIES.items():
         if not capability.enabled:
             state, reason = "disabled", capability.disabled_reason
         elif repository.ready_worker_for_capabilities((capability_id,)):
             state, reason = "ready", ""
+        elif capability_id == "face_validator" and serverless_configured:
+            state, reason = "optional", "serverless_per_job_result"
         else:
             state, reason = "missing", "no_ready_worker"
         statuses.append(CapabilityStatus(
