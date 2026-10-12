@@ -47,3 +47,27 @@ Os arquivos individuais seguem o padrão
 `approved_<nome-original>-hv2-varNN.mp4`. O resultado também oferece um ZIP
 por vídeo de origem com o arquivo-base e as variações concluídas. Os controles
 e downloads herdam a mesma permissão do HV2; não existe um módulo separado.
+
+## Runtime de modelos e HV7
+
+HV2 e HV7 usam o mesmo catálogo de capacidades no backend. As proteções de OCR,
+face e ensemble de face selecionadas exigem os respectivos pesos treinados
+locais. Pesos ausentes ou incompletos bloqueiam a proteção solicitada;
+validadores opcionais ausentes não impedem o processamento-base.
+
+O HV7 executa proteção HV2, edições e variações visuais com nova proteção e, por
+fim, Hide Audio AAC 5.1/LFE no vídeo-base e nas variações concluídas. Ele requer
+um upload MP3 concluído pertencente ao usuário e o modo de ganho aceito pelo
+backend.
+
+Para atualizar um ambiente distribuído, aplique a migração Alembic `0012` e
+reinicie os workers com a mesma versão da aplicação. As capacidades necessárias
+devem estar juntas em um único worker `cpu-video` da release ativa, com inventário
+mais recente que 300 segundos; os workers CPU o renovam a cada 60 segundos.
+
+Consulte o [contrato operacional de modelos](docs/operations/model-capability-runtime.md)
+e a [compatibilidade de runtime](docs/operations/runtime-compatibility.md) para
+diretórios, estados, preparação e licenças. Uma entrada no catálogo não instala
+nem licencia modelos; alterar o frontend não habilita um modelo. Os candidatos
+a validação não representam uma implantação existente nem garantem resultados
+em plataformas externas.

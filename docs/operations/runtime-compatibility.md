@@ -25,6 +25,12 @@ vulnerable Torch 2.8 environment.
 ## HV7 rollout contract
 
 - Deploy the web image and the `cpu-video` worker image from the same commit.
+- Apply Alembic migration `0012` before upgraded workers publish inventory, then
+  restart workers so `worker_class` and fresh capability states are recorded.
+- Selected HV2/HV7 processors require the complete ready set on one eligible
+  `cpu-video` worker from the active release. Inventory expires after 300 seconds;
+  CPU workers refresh it every 60 seconds. Local execution checks its own model
+  root instead. Optional validators do not block base processing.
 - HV7 belongs to `cpu-video`; `cpu-audio` has an empty module allowlist and
   must not claim HV7 work.
 - Current HV7 requests require an owned, completed MP3 upload plus the closed
@@ -33,3 +39,10 @@ vulnerable Torch 2.8 environment.
 - One MP3 can be referenced by every video in a batch. Retention cleanup keeps
   that upload while any job still references it and deletes it after the last
   referencing job expires.
+- HV7 runs HV2 protection, visual edits/variations and reprotection, then Hide
+  Audio AAC 5.1/LFE on the base and successful variations.
+
+See [Model capability runtime](model-capability-runtime.md) for artifact paths,
+state meanings, preflight, operator commands, licensing, and staged validation.
+Catalog entries neither install nor license models; frontend state cannot enable
+a model, and readiness does not guarantee any external platform outcome.
