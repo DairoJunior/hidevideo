@@ -19,6 +19,30 @@
         if (state === 'optional') return 'neutral';
         return 'off';
     }
+    function capabilityReason(reason) {
+        const explanations = {
+            no_ready_worker: 'nenhum worker pronto com artefatos verificados (no_ready_worker)',
+            runtime_not_integrated: 'runtime ainda não integrado (runtime_not_integrated)',
+            artifact_missing: 'artefato ausente (artifact_missing)',
+            capability_disabled: 'capacidade desativada (capability_disabled)',
+        };
+        return explanations[reason] || reason || '';
+    }
+    function releaseSummary(releases) {
+        const active = Array.isArray(releases)
+            ? releases.find(item => item && item.active)
+            : null;
+        if (!active) {
+            return {
+                text: 'Nenhuma release de modelos avançados ativa. HV2/HV7 básico continua disponível; opções Anti-OCR e Anti-Face permanecem indisponíveis.',
+                state: 'warning',
+            };
+        }
+        return {
+            text: `Release ativa ${String(active.release || '')}: ${Number(active.artifact_count) || 0} artefatos.`,
+            state: 'success',
+        };
+    }
     function summarizeWorkers(workers) {
         const grouped = {};
         (workers || []).forEach(item => {
@@ -30,5 +54,8 @@
         });
         return Object.values(grouped);
     }
-    return Object.freeze({ badgeClass, summarizeWorkers, normalizeCapabilities, capabilityBadge });
+    return Object.freeze({
+        badgeClass, summarizeWorkers, normalizeCapabilities, capabilityBadge,
+        capabilityReason, releaseSummary,
+    });
 });

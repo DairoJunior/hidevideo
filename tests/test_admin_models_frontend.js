@@ -5,6 +5,20 @@ const path = require('node:path');
 const vm = require('node:vm');
 const controls = require('../frontend/js/admin-models.js');
 
+test('release summary does not claim base processing is blocked', () => {
+  assert.equal(typeof controls.releaseSummary, 'function');
+  assert.deepEqual(controls.releaseSummary([]), {
+    text: 'Nenhuma release de modelos avançados ativa. HV2/HV7 básico continua disponível; opções Anti-OCR e Anti-Face permanecem indisponíveis.',
+    state: 'warning',
+  });
+  assert.deepEqual(controls.releaseSummary([{
+    active: true, release: '2026.10.12.1', artifact_count: 7,
+  }]), {
+    text: 'Release ativa 2026.10.12.1: 7 artefatos.',
+    state: 'success',
+  });
+});
+
 test('normalizes only bounded capability fields without private data', () => {
   assert.equal(typeof controls.normalizeCapabilities, 'function');
   const item = {
@@ -44,6 +58,14 @@ test('maps readiness states to safe badge classes', () => {
     ['blocked', 'off'], ['approved', 'off'], ['anything-else', 'off'],
     ['on" onclick="attack()', 'off'], [null, 'off'],
   ]) assert.equal(controls.capabilityBadge(state), expected);
+});
+
+test('explains capability blockers without hiding the technical reason', () => {
+  assert.equal(controls.capabilityReason('no_ready_worker'),
+    'nenhum worker pronto com artefatos verificados (no_ready_worker)');
+  assert.equal(controls.capabilityReason('runtime_not_integrated'),
+    'runtime ainda não integrado (runtime_not_integrated)');
+  assert.equal(controls.capabilityReason('custom_reason'), 'custom_reason');
 });
 
 // Execute the page's real loader with a small DOM boundary double. Capability

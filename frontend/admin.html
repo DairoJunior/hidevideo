@@ -242,10 +242,8 @@
                 const resp = await api('/api/admin/models');
                 if (!resp.ok) throw new Error('request_failed');
                 const data = await resp.json();
-                const active = (data.releases || []).find(item => item.active);
-                setMsg(status, active
-                    ? `Release ativa ${active.release}: ${active.artifact_count} artefatos.`
-                    : 'Nenhuma release ativa. Processamento bloqueado por segurança.', active ? 'success' : 'error');
+                const release = window.AdminModelControls.releaseSummary(data.releases);
+                setMsg(status, release.text, release.state);
                 const tbody = document.getElementById('model-workers');
                 tbody.innerHTML = '';
                 window.AdminModelControls.summarizeWorkers(data.workers).forEach(worker => {
@@ -272,7 +270,7 @@
                     if (item.reason) {
                         const reason = document.createElement('div');
                         reason.className = 'modules-cell';
-                        reason.textContent = item.reason;
+                        reason.textContent = window.AdminModelControls.capabilityReason(item.reason);
                         td.appendChild(reason);
                     }
                     tr.appendChild(td);

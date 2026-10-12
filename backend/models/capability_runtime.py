@@ -21,7 +21,7 @@ def inspect_local_capabilities(
     statuses = {}
     for capability_id, capability in CAPABILITIES.items():
         if not capability.enabled:
-            state, reason = "disabled", "capability_disabled"
+            state, reason = "disabled", capability.disabled_reason
         elif device_class not in capability.device_classes:
             state, reason = "incompatible", "device_unsupported"
         else:

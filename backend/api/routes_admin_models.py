@@ -35,7 +35,7 @@ def _capability_statuses(_admin: User = Depends(require_admin), repository=Depen
     statuses = []
     for capability_id, capability in CAPABILITIES.items():
         if not capability.enabled:
-            state, reason = "disabled", "capability_disabled"
+            state, reason = "disabled", capability.disabled_reason
         elif repository.ready_worker_for_capabilities((capability_id,)):
             state, reason = "ready", ""
         else:

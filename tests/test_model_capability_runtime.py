@@ -25,6 +25,10 @@ def test_catalog_names_modern_validators_without_making_them_required():
         "vision_semantic_validator", "ocr_validator", "face_validator",
         "speech_validator", "audio_semantic_validator",
     ))
+    assert all(not CAPABILITIES[key].enabled for key in (
+        "vision_semantic_validator", "ocr_validator", "face_validator",
+        "speech_validator", "audio_semantic_validator",
+    ))
 
 
 def test_hv2_and_hv7_require_only_processors_explicitly_selected():
@@ -66,7 +70,7 @@ def test_partial_artifacts_and_directories_are_not_ready(tmp_path):
     assert status.reason == "artifact_missing"
 
 
-@pytest.mark.parametrize("affected", ["vision_semantic_validator", "ocr_processor"])
+@pytest.mark.parametrize("affected", ["content_classifier_processor", "ocr_processor"])
 def test_filesystem_error_is_bounded_per_capability(monkeypatch, tmp_path, affected):
     artifact = tmp_path / "ocr/dbnet_resnet18.pt"
     artifact.parent.mkdir()
@@ -92,7 +96,7 @@ def test_filesystem_error_is_bounded_per_capability(monkeypatch, tmp_path, affec
     assert str(tmp_path) not in str(raised.value)
 
 
-def test_all_declared_artifacts_are_required_for_enabled_capabilities(tmp_path):
+def test_artifacts_do_not_mark_unintegrated_validators_ready(tmp_path):
     artifacts = (
         "ocr/dbnet_resnet18.pt", "face/arcface_r50.pt", "face/face_detector.pt",
         "face/cosface_r34.pt", "face/adaface_mbv3.pt", "nsfw/nsfw_mobilenetv2.pt",
@@ -110,9 +114,7 @@ def test_all_declared_artifacts_are_required_for_enabled_capabilities(tmp_path):
         statuses = inspect_local_capabilities(tmp_path, device_class=device)
         for capability_id in (
             "ocr_processor", "face_processor", "face_ensemble_processor",
-            "content_classifier_processor", "vision_semantic_validator",
-            "ocr_validator", "face_validator", "speech_validator",
-            "audio_semantic_validator",
+            "content_classifier_processor",
         ):
             status = statuses[capability_id]
             assert status.state == "ready"
@@ -120,7 +122,13 @@ def test_all_declared_artifacts_are_required_for_enabled_capabilities(tmp_path):
             assert status.role == CAPABILITIES[capability_id].role
             assert status.provider == CAPABILITIES[capability_id].provider
             assert status.model_id == CAPABILITIES[capability_id].model_id
-        assert statuses["multimodal_auditor"].state == "disabled"
+        for capability_id in (
+            "vision_semantic_validator", "ocr_validator", "face_validator",
+            "speech_validator", "audio_semantic_validator",
+            "video_temporal_validator", "multimodal_auditor",
+        ):
+            assert statuses[capability_id].state == "disabled"
+            assert statuses[capability_id].reason == "runtime_not_integrated"
         ensure_capabilities_available(("ocr_processor", "face_processor"), statuses)
 
 

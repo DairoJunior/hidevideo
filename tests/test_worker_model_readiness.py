@@ -71,7 +71,7 @@ def test_cpu_startup_records_local_catalog_without_sync_or_warmup(monkeypatch, t
     assert ocr["message"] == "artifact_missing"
     auditor = next(row for row in rows if row["model_key"] == "multimodal_auditor")
     assert auditor["state"] == "disabled"
-    assert auditor["message"] == "capability_disabled"
+    assert auditor["message"] == "runtime_not_integrated"
 
 
 def test_inventory_heartbeat_refreshes_catalog_when_worker_is_busy(monkeypatch, tmp_path):

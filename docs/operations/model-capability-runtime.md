@@ -24,11 +24,11 @@ readiness additionally requires verification against the active release below.
 | `face_processor` | Processor | `face/arcface_r50.pt`, `face/face_detector.pt` |
 | `face_ensemble_processor` | Processor | `face/cosface_r34.pt`, `face/adaface_mbv3.pt` |
 | `content_classifier_processor` | Processor | `nsfw/nsfw_mobilenetv2.pt` |
-| `vision_semantic_validator` | Validator | `siglip2/model.safetensors`, `siglip2/config.json` |
-| `ocr_validator` | Validator | `ppocrv5/inference.pdiparams`, `ppocrv5/inference.yml` |
-| `face_validator` | Validator | `insightface/antelopev2/glintr100.onnx`, `insightface/antelopev2/scrfd_10g_bnkps.onnx` |
-| `speech_validator` | Validator | `whisper/turbo.pt` |
-| `audio_semantic_validator` | Validator | `clap/music_audioset_epoch_15_esc_90.14.pt` |
+| `vision_semantic_validator` | Validator, not integrated | `siglip2/model.safetensors`, `siglip2/config.json` |
+| `ocr_validator` | Validator, not integrated | `ppocrv5/inference.pdiparams`, `ppocrv5/inference.yml` |
+| `face_validator` | Validator, not integrated | `insightface/antelopev2/glintr100.onnx`, `insightface/antelopev2/scrfd_10g_bnkps.onnx` |
+| `speech_validator` | Validator, not integrated | `whisper/turbo.pt` |
+| `audio_semantic_validator` | Validator, not integrated | `clap/music_audioset_epoch_15_esc_90.14.pt` |
 | `video_temporal_validator` | Validator | None declared; disabled |
 | `multimodal_auditor` | Auditor | None declared; disabled |
 
@@ -53,7 +53,7 @@ as a usable substitute.
 | `ready` | Every declared file exists and the device is declared compatible; still subject to integrity and actual loading checks. |
 | `missing` | A declared artifact is absent/not a regular file (`artifact_missing`), inaccessible (`artifact_unreadable`), not verified against the active manifest (`release_unverified`/`artifact_unverified`), or distributed mode has no eligible ready worker (`no_ready_worker`). |
 | `incompatible` | The device class is unsupported (`device_unsupported`). |
-| `disabled` | Backend catalog entry is disabled (`capability_disabled`), regardless of files present. |
+| `disabled` | Backend runtime is not integrated (`runtime_not_integrated`) or the catalog entry is otherwise disabled, regardless of files present. |
 | `optional` | Supported status for a non-required capability; the current file inspector does not emit it. Optional candidates normally appear as `missing` until their files are provisioned. |
 
 Worker inventory also retains preparation lifecycle states: `starting`, `syncing`,
@@ -214,11 +214,11 @@ downgrade with worker code rollback.
 
 | Capability | Candidate | First role | Default state |
 |---|---|---|---|
-| Vision semantics | SigLIP 2 B/16 384 | Validator | Optional/missing |
-| OCR | PP-OCRv5 | Validator | Optional/missing |
-| Face | Licensed InsightFace-compatible package | Validator | Optional/missing |
-| Speech | Whisper large-v3-turbo | Validator | Optional/missing |
-| Audio semantics | LAION-CLAP | Validator | Optional/missing |
+| Vision semantics | SigLIP 2 B/16 384 | Validator | Disabled/not integrated |
+| OCR | PP-OCRv5 | Validator | Disabled/not integrated |
+| Face | Licensed InsightFace-compatible package | Validator | Disabled/not integrated |
+| Speech | Whisper large-v3-turbo | Validator | Disabled/not integrated |
+| Audio semantics | LAION-CLAP | Validator | Disabled/not integrated |
 | Temporal video | V-JEPA 2 | Cloud validator | Disabled |
 | Multimodal | Qwen2.5-Omni-7B | Cloud auditor | Disabled |
 

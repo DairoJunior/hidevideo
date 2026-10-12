@@ -18,6 +18,7 @@ class ModelCapability:
     device_classes: tuple[str, ...] = ("cpu", "gpu")
     required_by_default: bool = False
     enabled: bool = True
+    disabled_reason: str = "capability_disabled"
     license_note: str = ""
 
 
@@ -61,12 +62,14 @@ CAPABILITIES: dict[str, ModelCapability] = {
         model_id="google/siglip2-base-patch16-384",
         artifacts=("siglip2/model.safetensors", "siglip2/config.json"),
         modules=("hide_video_2", "hide_video_7"),
+        enabled=False, disabled_reason="runtime_not_integrated",
     ),
     "ocr_validator": ModelCapability(
         id="ocr_validator", role="validator", provider="paddleocr",
         model_id="PP-OCRv5",
         artifacts=("ppocrv5/inference.pdiparams", "ppocrv5/inference.yml"),
         modules=("hide_video_2", "hide_video_7"),
+        enabled=False, disabled_reason="runtime_not_integrated",
     ),
     "face_validator": ModelCapability(
         id="face_validator", role="validator", provider="onnxruntime",
@@ -76,28 +79,33 @@ CAPABILITIES: dict[str, ModelCapability] = {
             "insightface/antelopev2/scrfd_10g_bnkps.onnx",
         ),
         modules=("hide_video_2", "hide_video_7"),
+        enabled=False, disabled_reason="runtime_not_integrated",
         license_note="Review the pretrained InsightFace package license before deployment.",
     ),
     "speech_validator": ModelCapability(
         id="speech_validator", role="validator", provider="whisper",
         model_id="whisper-large-v3-turbo", artifacts=("whisper/turbo.pt",),
         modules=("hide_video_2", "hide_video_7"),
+        enabled=False, disabled_reason="runtime_not_integrated",
     ),
     "audio_semantic_validator": ModelCapability(
         id="audio_semantic_validator", role="validator", provider="laion_clap",
         model_id="laion-clap",
         artifacts=("clap/music_audioset_epoch_15_esc_90.14.pt",),
         modules=("hide_video_2", "hide_video_7"),
+        enabled=False, disabled_reason="runtime_not_integrated",
     ),
     "video_temporal_validator": ModelCapability(
         id="video_temporal_validator", role="validator", provider="pytorch",
         model_id="V-JEPA 2", artifacts=(),
         modules=("hide_video_2", "hide_video_7"), enabled=False,
+        disabled_reason="runtime_not_integrated",
     ),
     "multimodal_auditor": ModelCapability(
         id="multimodal_auditor", role="auditor", provider="transformers",
         model_id="Qwen2.5-Omni", artifacts=(),
         modules=("hide_video_2", "hide_video_7"), enabled=False,
+        disabled_reason="runtime_not_integrated",
     ),
 }
 
