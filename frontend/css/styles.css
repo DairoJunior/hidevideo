@@ -144,24 +144,61 @@ footer {
     letter-spacing: 0.08em;
 }
 
-.media-tools-boundary {
-    display: grid;
-    gap: 0.2rem;
-    margin: 0.9rem 0 1.1rem;
-    padding: 0.85rem 1rem;
-    border-left: 3px solid var(--accent);
+.media-tools-panel .visual-noise-panel,
+.media-tools-panel #metadata-section {
+    margin-top: 1rem;
+}
+
+.media-tools-panel {
+    margin: 0;
+    padding: 1rem;
+    border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     background: var(--bg-secondary);
 }
 
-.media-tools-boundary span {
-    color: var(--text-secondary);
-    font-size: 0.84rem;
+.media-tools-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
 }
 
-.media-tools-panel .visual-noise-panel,
-.media-tools-panel #metadata-section {
+.media-tools-heading h3 {
+    margin: 0.15rem 0 0.35rem;
+}
+
+.hide-editor-options {
     margin-top: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+/* Each complementary layer is its own card so the editor workflow stays
+   readable instead of looking like one undifferentiated gray block. */
+#hide-editor-options .hv2-variation-section,
+#hide-editor-options > .visual-noise-panel,
+#hide-editor-options > #audio-section,
+#hide-editor-options > #metadata-section {
+    width: 100%;
+    margin: 0;
+    padding: 1.25rem;
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--accent);
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+    box-shadow: 0 8px 20px rgba(17, 27, 56, 0.06);
+}
+
+.options-stage-divider {
+    height: 1px;
+    margin: 1.25rem 0;
+    background: var(--border);
+}
+
+.options-stage-subtitle {
+    margin-bottom: 0.25rem;
 }
 
 /* HV5 owns these selects and layers; keep native dropdown menus inside the
@@ -947,7 +984,7 @@ input[type="range"]::-webkit-slider-thumb {
 /* === Mode Selector === */
 .mode-selector {
     display: grid;
-    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
     gap: 1rem;
 }
 
@@ -959,6 +996,11 @@ input[type="range"]::-webkit-slider-thumb {
     cursor: pointer;
     transition: all 0.25s ease;
     text-align: center;
+    aspect-ratio: 1 / 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
 }
 
 .mode-card:hover {
@@ -1000,6 +1042,48 @@ input[type="range"]::-webkit-slider-thumb {
     color: var(--text-secondary);
     line-height: 1.5;
     margin-bottom: 0.75rem;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    overflow: hidden;
+}
+
+.hv2-user-profile {
+    margin: 0 0 1rem;
+    padding: 1rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-secondary);
+}
+
+.hv2-user-profile h3 {
+    margin: 0 0 0.35rem;
+}
+
+.hv2-user-profile-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 0.65rem;
+}
+
+.hv2-profile-option {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+}
+
+.hv2-profile-option.selected {
+    border-color: var(--accent);
+    background: var(--accent-glow);
+}
+
+.hv2-profile-option span {
+    color: var(--text-muted);
+    font-size: 0.8rem;
 }
 
 .mode-tags {
@@ -2648,8 +2732,7 @@ main {
 .batch-overall,
 .batch-card,
 .batch-result-item,
-.guide-test-results,
-.media-tools-boundary {
+.guide-test-results {
     background: rgba(237, 242, 251, 0.78);
     border-color: var(--border);
     border-radius: var(--radius-sm);

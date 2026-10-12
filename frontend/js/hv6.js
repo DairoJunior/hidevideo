@@ -8,7 +8,10 @@
     const STRENGTHS = new Set(['light', 'balanced', 'intense']);
     const FACE_POLICIES = new Set(['continuous', 'strict']);
     const VISUAL_TYPES = new Set(['gaussian', 'uniform', 'salt_pepper']);
-    const AUDIO_MODES = new Set(['noise', 'jitter', 'combined', 'psycho', 'pitch', 'formant', 'notch', 'room', 'all']);
+    const AUDIO_MODES = new Set([
+        'noise', 'jitter', 'combined', 'psycho', 'pitch', 'formant',
+        'notch', 'room', 'phase', 'quantize', 'dither', 'all',
+    ]);
 
     function buildHV6Fields(values) {
         const audioProfiles = (typeof globalThis !== 'undefined' && globalThis.AudioProfiles)

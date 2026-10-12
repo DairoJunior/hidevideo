@@ -21,8 +21,11 @@
         complete: Object.freeze({
             userLabel: 'Completo',
             userDescription: 'Aplica todas as camadas sonoras disponíveis em CPU.',
-            adminDetail: 'noise + jitter + psycho + pitch + formant + notch + room',
-            modes: Object.freeze(['noise', 'jitter', 'psycho', 'pitch', 'formant', 'notch', 'room']),
+            adminDetail: 'noise + jitter + psycho + pitch + formant + notch + room + phase + quantize + dither',
+            modes: Object.freeze([
+                'noise', 'jitter', 'psycho', 'pitch', 'formant', 'notch', 'room',
+                'phase', 'quantize', 'dither',
+            ]),
         }),
         custom: Object.freeze({
             userLabel: 'Personalizado',

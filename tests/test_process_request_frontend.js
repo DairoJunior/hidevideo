@@ -36,7 +36,7 @@ test('non-finite stale values are omitted instead of becoming JSON null', () => 
   assert.equal(request.eps, 4 / 255);
 });
 
-test('HV2 variation fields survive only the HV2 request envelope', () => {
+test('HV2 variation fields survive the HV2 and HV7 request envelopes', () => {
   const variationFields = {
     hv2_variation_mode: 'automatic',
     hv2_variation_template_ids: [],
@@ -45,6 +45,10 @@ test('HV2 variation fields survive only the HV2 request envelope', () => {
   const hv2 = ProcessRequest.buildLegacyRequest('upload-2', 'hide_video_2', 'auto', variationFields);
   assert.equal(hv2.hv2_variation_mode, 'automatic');
   assert.equal(hv2.hv2_variation_count, 5);
+
+  const hv7 = ProcessRequest.buildLegacyRequest('upload-7', 'hide_video_7', 'auto', variationFields);
+  assert.equal(hv7.hv2_variation_mode, 'automatic');
+  assert.equal(hv7.hv2_variation_count, 5);
 
   for (const mode of ['hide_video_1', 'hide_video_3', 'hide_image_1', 'media_tools']) {
     const request = ProcessRequest.buildLegacyRequest('upload-other', mode, 'auto', variationFields);

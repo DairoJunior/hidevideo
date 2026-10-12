@@ -1,153 +1,359 @@
-"""Regenera o catálogo de modelos a partir do manifesto e do código atual."""
+"""Gera um PDF explicando os modelos de IA usados na ferramenta.
 
-from __future__ import annotations
+Uso:
+    python scripts/gerar_doc_modelos.py
 
-import json
+Saída:
+    docs/Modelos_IA_Explicados.pdf
+"""
+
 from pathlib import Path
 
-from pdf_theme import (
-    AMBER, BLUE, CYAN, GREEN, RED, BODY, H1, H2, SMALL,
-    build_pdf, bullet, callout, cover, data_table, para, rule, section_break,
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER, TA_LEFT
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import cm
+from reportlab.platypus import (
+    HRFlowable,
+    PageBreak,
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
+    Table,
+    TableStyle,
 )
 
-ROOT = Path(__file__).resolve().parents[1]
-MANIFEST = ROOT / "packaging/model_manifest.json"
-OUTPUT = ROOT / "docs/Modelos_IA_Explicados.pdf"
+# ── Paleta de cores ──────────────────────────────────────────────
+AZUL = colors.HexColor("#2563eb")
+AZUL_ESCURO = colors.HexColor("#1e3a8a")
+LARANJA = colors.HexColor("#fb923c")
+VERDE = colors.HexColor("#22c55e")
+CINZA = colors.HexColor("#64748b")
+CINZA_CLARO = colors.HexColor("#f1f5f9")
+VERMELHO = colors.HexColor("#ef4444")
+PRETO = colors.HexColor("#0f172a")
+
+# ── Estilos ──────────────────────────────────────────────────────
+styles = getSampleStyleSheet()
+
+TITULO = ParagraphStyle(
+    "TituloDoc", parent=styles["Title"], fontSize=26, textColor=AZUL_ESCURO,
+    spaceAfter=6, leading=30,
+)
+SUBTITULO = ParagraphStyle(
+    "SubtituloDoc", parent=styles["Normal"], fontSize=13, textColor=CINZA,
+    alignment=TA_CENTER, spaceAfter=20,
+)
+H1 = ParagraphStyle(
+    "H1", parent=styles["Heading1"], fontSize=18, textColor=AZUL,
+    spaceBefore=18, spaceAfter=8, leading=22,
+)
+H2 = ParagraphStyle(
+    "H2", parent=styles["Heading2"], fontSize=14, textColor=AZUL_ESCURO,
+    spaceBefore=12, spaceAfter=6, leading=18,
+)
+CORPO = ParagraphStyle(
+    "Corpo", parent=styles["Normal"], fontSize=10.5, textColor=PRETO,
+    leading=16, spaceAfter=8, alignment=TA_LEFT,
+)
+CORPO_BULLET = ParagraphStyle(
+    "Bullet", parent=CORPO, leftIndent=16, bulletIndent=4, spaceAfter=4,
+)
+NOTA = ParagraphStyle(
+    "Nota", parent=CORPO, fontSize=9.5, textColor=CINZA, leftIndent=10,
+    borderPadding=6,
+)
+CELULA = ParagraphStyle(
+    "Celula", parent=styles["Normal"], fontSize=8.5, leading=11, textColor=PRETO,
+)
+CELULA_HEADER = ParagraphStyle(
+    "CelulaHeader", parent=CELULA, textColor=colors.white, fontSize=9,
+    alignment=TA_CENTER,
+)
 
 
-def mb(value: int) -> str:
-    return f"{value / 1_000_000:.1f} MB"
+def p(txt, style=CORPO):
+    return Paragraph(txt, style)
 
 
-def build() -> Path:
-    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
-    artifacts = manifest["models"]
-    total = sum(item["size_bytes"] for item in artifacts)
-    story: list = []
+def bullet(txt):
+    return Paragraph(f"•&nbsp;&nbsp;{txt}", CORPO_BULLET)
 
-    cover(
-        story,
-        "Modelos e artefatos de IA",
-        "Inventário verificável, uso por módulo, requisitos de hardware e operação distribuída",
-        "2026.09",
+
+def linha():
+    return HRFlowable(width="100%", thickness=1, color=colors.HexColor("#e2e8f0"),
+                      spaceBefore=6, spaceAfter=10)
+
+
+def caixa(titulo, texto, cor=AZUL):
+    """Caixa de destaque colorida."""
+    data = [[Paragraph(f"<b>{titulo}</b><br/><br/>{texto}", CELULA)]]
+    t = Table(data, colWidths=[16 * cm])
+    t.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), CINZA_CLARO),
+        ("BOX", (0, 0), (-1, -1), 1.5, cor),
+        ("LINEBEFORE", (0, 0), (0, -1), 4, cor),
+        ("TOPPADDING", (0, 0), (-1, -1), 10),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
+        ("LEFTPADDING", (0, 0), (-1, -1), 14),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 12),
+    ]))
+    return t
+
+
+def build():
+    out_dir = Path(__file__).resolve().parent.parent / "docs"
+    out_dir.mkdir(exist_ok=True)
+    out_path = out_dir / "Modelos_IA_Explicados.pdf"
+
+    doc = SimpleDocTemplate(
+        str(out_path), pagesize=A4,
+        topMargin=2 * cm, bottomMargin=2 * cm,
+        leftMargin=2.5 * cm, rightMargin=2.5 * cm,
+        title="Modelos de IA - Adversarial Video Tool",
     )
-    story.append(para(
-        "Este documento substitui o catálogo antigo de sete modelos. A versão atual usa "
-        f"<b>{len(artifacts)} artefatos versionados</b>, totalizando <b>{total / 1_000_000_000:.2f} GB</b>. "
-        "Os arquivos são declarados no manifesto de release, verificados por tamanho e SHA-256 e "
-        "carregados somente pelos módulos que realmente precisam deles."
-    ))
-    story.append(callout(
-        "Como interpretar o catálogo",
-        "Artefato é o arquivo de pesos ou definição. Modelo é a arquitetura que o consome. "
-        "HV6 e Ferramentas de Mídia são CPU-only. HV2/HV7 não dependem desses pesos para "
-        "transformar mídia, mas podem acelerar opcionalmente o encode visual com gpu-video.", CYAN,
-    ))
-    story.append(para("Resumo executivo", H1))
-    story.append(data_table(
-        ["Família", "Artefatos", "Função", "Execução preferida"],
-        [
-            ["Whisper", "tiny, base, small", "Laboratório ASR do HV4", "GPU/MPS; tiny é o menor"],
-            ["CLIP", "ViT-B/32, RN50", "Semântica e embeddings visuais", "Worker GPU model-lab"],
-            ["YOLOv8", "n, s, m", "Objetos e gradientes visuais", "Worker GPU model-lab"],
-            ["Torchvision", "ResNet50, EfficientNet-B0, ViT-B/16, DenseNet121", "Ensemble e transferibilidade", "Worker GPU model-lab"],
-            ["ResNet18", "checkpoint ImageNet", "Base leve para OCR/classificação auxiliar", "GPU ou CPU conforme fluxo"],
-            ["OpenNSFW", "prototxt + Caffe weights", "Triagem defensiva anterior ao HV5", "Worker GPU model-lab"],
-        ], [2.4, 3.8, 5.2, 4.3],
-    ))
-    story.append(para(
-        "Nota: Face no HV6 usa detecção OpenCV e transformação NumPy/OpenCV. O documento antigo "
-        "descrevia ArcFace, CosFace e AdaFace como pesos obrigatórios do release atual; eles não "
-        "constam no manifesto 2026.08.22.1 e não devem ser tratados como dependência implantável.", SMALL,
-    ))
 
-    story.append(section_break())
-    story.append(para("1. Inventário do release", H1))
-    story.append(para(
-        f"Release <b>{manifest['release']}</b>, schema {manifest['schema_version']}. "
-        "A coluna Módulos reflete o manifesto atual; não é uma promessa de eficácia fora desses fluxos."
-    ))
-    rows = [[item["id"], mb(item["size_bytes"]), ", ".join(item["modules"]), item["sha256"][:12] + "..."] for item in artifacts]
-    story.append(data_table(["Artefato", "Tamanho", "Módulos declarados", "SHA-256"], rows, [4.5, 2.0, 5.9, 3.3]))
+    story = []
 
-    story.append(section_break())
-    story.append(para("2. Famílias de modelos", H1))
-    families = [
-        ("YOLOv8 n/s/m", "Detectores de objetos", "O modelo n é o padrão e o mais leve. As variantes s e m ampliam capacidade e custo. O sistema acessa o módulo interno com gradientes para HV1/HV5 e pode usá-las em ensembles.", "6.5 MB, 22.6 MB e 52.1 MB", BLUE),
-        ("CLIP ViT-B/32 e RN50", "Semântica imagem-texto", "Produzem embeddings visuais comparáveis com textos. ViT-B/32 é o padrão; RN50 é alternativa de ensemble. São pesos grandes e devem ficar no worker model-lab.", "353.9 MB e 255.8 MB", RED),
-        ("Torchvision ensemble", "Diversidade de arquiteturas", "ResNet50, EfficientNet-B0, ViT-B/16 e DenseNet121 fornecem objetivos adicionais para diversidade experimental e transferibilidade.", "21.4 MB a 346.3 MB", AMBER),
-        ("Whisper tiny/base/small", "Reconhecimento automático de fala", "Usados pelo laboratório HV4 para comparar áudio de referência e perturbação direcionada. O modelo escolhido altera memória, latência e precisão.", "75.6 MB, 145.3 MB e 483.6 MB", CYAN),
-        ("ResNet18", "Backbone auxiliar", "Checkpoint versionado para fluxos de OCR/classificação associados a HV3 e Hide Image 2. O arquivo fica no cache Torch compartilhado.", "46.8 MB", GREEN),
-        ("OpenNSFW Caffe", "Triagem defensiva", "O HV5 amostra até 12 frames antes da transformação. Resultado acima do limiar bloqueia o job; o módulo não usa esse classificador para suprimir moderação.", "23.9 MB + definição", GREEN),
+    # ── CAPA ──
+    story.append(Spacer(1, 1 * cm))
+    story.append(p("Modelos de IA da Ferramenta", TITULO))
+    story.append(p("Guia simples e completo: o que cada modelo faz, "
+                   "quanto pesa, como usamos e as melhores combinações", SUBTITULO))
+    story.append(linha())
+
+    story.append(p(
+        "Esta ferramenta \"engana\" sistemas de inteligência artificial que "
+        "analisam vídeos. Ela adiciona pequenas alterações — invisíveis para o "
+        "olho humano — que confundem os modelos de IA (detectores de objetos, "
+        "rostos, texto, conteúdo, etc.). Este documento explica cada modelo "
+        "usado, de forma direta.", CORPO))
+
+    story.append(caixa(
+        "Ideia central em 1 frase",
+        "Cada modelo é um \"detector\" diferente. Para enganar um detector, "
+        "precisamos rodá-lo e calcular como alterar os pixels para que ele erre. "
+        "Quanto mais detectores você ataca ao mesmo tempo, mais lento e pesado fica.",
+        VERDE))
+
+    # ── SEÇÃO 1: TABELA RESUMO ──
+    story.append(p("1. Visão geral rápida", H1))
+    story.append(p("Todos os 7 modelos numa tabela. Use como referência rápida.", CORPO))
+
+    header = [
+        Paragraph("<b>Modelo</b>", CELULA_HEADER),
+        Paragraph("<b>O que detecta</b>", CELULA_HEADER),
+        Paragraph("<b>Arquitetura</b>", CELULA_HEADER),
+        Paragraph("<b>Tamanho</b>", CELULA_HEADER),
+        Paragraph("<b>Peso*</b>", CELULA_HEADER),
+        Paragraph("<b>Precisa GPU?</b>", CELULA_HEADER),
     ]
-    for title, role, detail, size, color in families:
-        story.append(para(title, H2))
-        story.append(para(f"<b>Papel:</b> {role}. <b>Arquivos:</b> {size}."))
-        story.append(callout("Como o sistema usa", detail, color))
+    rows = [
+        ["YOLO", "Objetos (pessoas, carros, animais...)", "YOLOv8n", "6,5 MB", "Leve", "Não (roda em CPU)"],
+        ["CLIP", "Cena / significado da imagem", "ViT-B/32", "340 MB", "Pesado", "Recomenda GPU"],
+        ["Face", "Rostos e identidade", "ResNet50 (ArcFace)", "98 MB", "Pesado", "Recomenda GPU"],
+        ["OCR", "Texto / legendas", "ResNet18 (DBNet)", "45 MB", "Médio", "Não (ok em CPU)"],
+        ["NSFW", "Conteúdo adulto", "MobileNetV2", "11 MB", "Muito leve", "Não (ok em CPU)"],
+        ["CosFace", "Rosto (variante extra)", "ResNet34", "83 MB", "Pesado", "Recomenda GPU"],
+        ["AdaFace", "Rosto (variante leve)", "MobileNetV3", "21 MB", "Leve", "Não (ok em CPU)"],
+    ]
+    table_data = [header]
+    for r in rows:
+        table_data.append([Paragraph(c, CELULA) for c in r])
 
-    story.append(section_break())
-    story.append(para("3. Módulos e dependências reais", H1))
-    story.append(data_table(
-        ["Módulo", "Modelos / motor", "Worker", "Observação operacional"],
-        [
-            ["HV1", "YOLO + CLIP; ensemble opcional", "model-lab", "Ataque por gradientes; maior custo visual"],
-            ["HV2", "NumPy/OpenCV; DCT opcional", "cpu-video / gpu-video", "Sem pesos; GPU opcional no encode de vídeo"],
-            ["HV3", "OCR/ResNet18 + áudio", "model-lab", "Contrato atual exige modelos e aceleração"],
-            ["HV4", "Whisper tiny/base/small", "model-lab", "Laboratório ASR local, sem promessa externa"],
-            ["HV5", "YOLO + CLIP + ResNet50 + OpenNSFW", "model-lab", "Triagem, streaming, LSB e compressão"],
-            ["HV6", "OpenCV + NumPy", "cpu-video", "CPU-only; face tracking e cobertura"],
-            ["HV7", "Base HV2 + DSP + FFmpeg", "gpu-video / cpu-video", "GPU opcional na base visual; mux final copia vídeo e gera AAC 5.1"],
-            ["Hide Image 1/2", "Modelos visuais conforme modo", "model-lab", "Processamento de imagem única"],
-            ["Media Tools", "OpenCV + FFmpeg", "cpu-video", "Sem modelos; metadados e ruído"],
-        ], [2.3, 4.8, 3.1, 5.5],
-    ))
+    tabela = Table(table_data, colWidths=[1.9 * cm, 4.0 * cm, 2.9 * cm, 1.6 * cm, 1.7 * cm, 2.9 * cm])
+    tabela.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), AZUL),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, CINZA_CLARO]),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("LEFTPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    story.append(tabela)
+    story.append(p("* Peso = quanto consome de memória e processamento da máquina.", NOTA))
 
-    story.append(section_break())
-    story.append(para("4. Cache, verificação e prontidão", H1))
-    for text in [
-        "O manifesto define id, versão, origem, destino, chave R2, tamanho e SHA-256 de cada artefato.",
-        "Workers model-lab sincronizam e verificam pesos antes de aceitar jobs; falha de integridade bloqueia a prontidão.",
-        "MODEL_OFFLINE_REQUIRED=1 impede download silencioso durante a execução web.",
-        "ADVERSARIAL_VIDEO_MODEL_DIR, TORCH_HOME e caches devem apontar para armazenamento persistente da instância GPU.",
-        "Workers CPU não devem carregar Torch, CLIP ou Whisper para HV2, HV6, HV7 e Ferramentas de Mídia.",
-    ]:
-        story.append(bullet(text))
-    story.append(callout(
-        "Regra de implantação",
-        "Web e workers compartilham PostgreSQL/Supabase e R2, mas não compartilham memória nem disco temporário. "
-        "O R2 transporta uploads, resultados e releases; o banco coordena estado, leases e capabilities.", BLUE,
-    ))
-    story.append(para("5. Hardware e dimensionamento", H1))
-    story.append(data_table(
-        ["Classe", "Módulos", "Mínimo lógico", "Recomendação"],
-        [
-            ["cpu-video", "HV2, HV6, HV7, Media Tools", "4-8 GiB RAM, FFmpeg", "Fallback CPU mantido na Contabo"],
-            ["gpu-video", "Somente HV2 e HV7", "NVIDIA/CUDA e FFmpeg NVENC", "Aceleração opcional do encode; não executa model-lab"],
-            ["model-lab", "HV1, HV3, HV4, HV5, imagens", "CUDA, 8-16 GiB RAM, 4-8 GiB VRAM", "GPU NVIDIA e cache persistente"],
-        ], [2.5, 4.5, 4.2, 4.5],
-    ))
-    story.append(callout(
-        "GPU de vídeo não é GPU de modelos",
-        "Para HV7, gpu-video é preferido e cpu-video é o fallback. "
-        "Um host separado usa WORKER_CLASS=gpu-video; o runner habilita HIDEVIDEO_GPU_ACCELERATION=1. "
-        "Após probe, h264_nvenc acelera apenas os caminhos que reencodam vídeo; libx264 é o fallback. "
-        "NumPy/OpenCV e DSP de áudio não passam automaticamente à GPU. No HV7, o mux final usa -c:v copy. "
-        "Confira worker_class e video_encoder no resultado. A API/fila permanece na Contabo; "
-        "o host GPU acessa o mesmo PostgreSQL e R2 com segredos privados, nunca publicados neste guia. "
-        "Runbook: docs/gpu-video-worker-runbook.md.", CYAN,
-    ))
-    story.append(callout(
-        "Limite de interpretação",
-        "Tamanho do arquivo não equivale à memória em execução. Gradientes, ativações, frames e ensembles "
-        "podem multiplicar o consumo. Valide capacidades com mídia representativa antes da produção.", AMBER,
-    ))
-    story.append(rule())
-    story.append(para(
-        "Fonte: packaging/model_manifest.json, backend/models/ensemble_registry.py, "
-        "backend/core/execution_policy.py e backend/workers/runner.py.", SMALL,
-    ))
-    return build_pdf(OUTPUT, "Modelos e artefatos de IA - HideVideo", "Catálogo técnico-operacional", story)
+    story.append(caixa(
+        "O mais pesado de todos: CLIP",
+        "O CLIP (340 MB, ~123 milhões de parâmetros) é o campeão de consumo. "
+        "Ele entende o \"significado\" da cena inteira, o que exige muito cálculo. "
+        "Se a máquina estiver lenta, desligar o CLIP dá o maior ganho de velocidade. "
+        "Em segundo lugar vêm os modelos de rosto (ArcFace/CosFace).",
+        VERMELHO))
+
+    story.append(PageBreak())
+
+    # ── SEÇÃO 2: DETALHE DE CADA MODELO ──
+    story.append(p("2. O que cada modelo faz", H1))
+
+    modelos = [
+        ("YOLO — Detector de objetos", AZUL,
+         "Encontra e desenha caixas em torno de objetos: pessoas, carros, animais, "
+         "objetos do dia a dia (80 tipos ao todo).",
+         "Enganamos o YOLO para que ele <b>pare de ver os objetos</b> (supressão) "
+         "ou <b>veja a coisa errada</b> (ex.: enxergar um cachorro onde há uma pessoa).",
+         "6,5 MB · muito rápido · roda bem até em CPU. É o carro-chefe do modo HV1."),
+
+        ("CLIP — Entende o significado da cena", VERMELHO,
+         "Não olha objeto por objeto — ele entende a cena como um todo e compara com "
+         "descrições em texto (ex.: \"uma pessoa dançando\", \"um carro na estrada\").",
+         "Empurramos a imagem para que o CLIP a associe a um <b>texto alvo falso</b> "
+         "(ex.: \"uma sala vazia\"), fazendo a IA descrever a cena de forma errada.",
+         "340 MB · o mais pesado · <b>pede GPU</b> para ir rápido. Usado no modo HV1."),
+
+        ("Face — Reconhecimento de rostos", AZUL_ESCURO,
+         "Detecta rostos e cria uma \"impressão digital\" de identidade de cada pessoa "
+         "(um vetor de 512 números que representa quem é).",
+         "Dois modos: <b>Disrupção</b> (a IA não reconhece mais a pessoa) e "
+         "<b>Impersonação</b> (a IA acha que é outra pessoa, usando uma foto de "
+         "referência). Pode usar 3 modelos juntos (ArcFace + CosFace + AdaFace) para "
+         "ser mais robusto.",
+         "ArcFace 98 MB + CosFace 83 MB + AdaFace 21 MB · pesado quando usa os 3 · "
+         "GPU recomendada. Recurso avançado do HV1."),
+
+        ("OCR — Leitor de texto", LARANJA,
+         "Encontra regiões com texto na imagem (legendas, títulos, textos sobrepostos). "
+         "É a base de qualquer leitor automático de texto.",
+         "Perturbamos os pixels na área do texto para que o leitor de OCR <b>não "
+         "consiga ler</b> — mas humanos continuam lendo normalmente.",
+         "45 MB · peso médio · roda bem em CPU. É o coração do novo modo HV3."),
+
+        ("NSFW — Detector de conteúdo adulto", VERDE,
+         "Classifica a imagem em duas categorias: \"seguro\" ou \"conteúdo adulto\".",
+         "Suprimimos a confiança do detector para que conteúdo seja marcado como "
+         "<b>\"seguro\"</b> (evasão de moderação de conteúdo).",
+         "11 MB · o mais leve de todos · roda tranquilo em CPU. Opcional no HV1."),
+    ]
+
+    for titulo, cor, oque, como, peso in modelos:
+        story.append(p(titulo, H2))
+        story.append(p(f"<b>O que é:</b> {oque}", CORPO))
+        story.append(p(f"<b>Como usamos:</b> {como}", CORPO))
+        story.append(p(f"<b>Peso e hardware:</b> {peso}", CORPO))
+        story.append(linha())
+
+    story.append(PageBreak())
+
+    # ── SEÇÃO 3: COMO USAMOS EM CADA MODO ──
+    story.append(p("3. Como os modelos são usados em cada modo", H1))
+
+    story.append(p("HV1 — Perturbação Adversarial (o mais completo)", H2))
+    story.append(bullet("<b>Modelos:</b> YOLO + CLIP (padrão). Opcionais: Face, OCR, NSFW."))
+    story.append(bullet("<b>Pesos padrão:</b> YOLO 50% + CLIP 50% (equilibrado)."))
+    story.append(bullet("<b>Uso:</b> o mais poderoso e o mais pesado. Ideal quando você quer enganar tudo."))
+
+    story.append(p("HV2 — Esteganografia LSB (sem IA)", H2))
+    story.append(bullet("<b>Modelos:</b> nenhum modelo de IA pesado."))
+    story.append(bullet("<b>Uso:</b> altera bits invisíveis do arquivo. Muito rápido, não precisa de GPU. "
+                        "Testado e aprovado no Meta Ads."))
+
+    story.append(p("HV3 — OCR + Áudio (novo, leve e focado)", H2))
+    story.append(bullet("<b>Modelos:</b> apenas OCR + perturbação de áudio."))
+    story.append(bullet("<b>Pesos padrão:</b> OCR 100% (foco total no texto)."))
+    story.append(bullet("<b>Uso:</b> ideal para vídeos com legendas, narração e texto. "
+                        "Sem o peso de YOLO/CLIP/Face — roda leve até em CPU."))
+
+    story.append(caixa(
+        "Detalhe importante sobre o HV3",
+        "Mesmo no HV3, o CLIP e o YOLO são carregados uma vez só para gerar a "
+        "análise \"antes/depois\" (comparação de resultados). Mas o <b>ataque em si</b> "
+        "só calcula o OCR — por isso ele é bem mais rápido que o HV1.",
+        LARANJA))
+
+    story.append(PageBreak())
+
+    # ── SEÇÃO 4: MELHORES COMBINAÇÕES ──
+    story.append(p("4. Melhores combinações (efetividade × velocidade × consumo)", H1))
+    story.append(p("Escolha a combinação conforme seu objetivo e o hardware disponível.", CORPO))
+
+    combos_header = [
+        Paragraph("<b>Objetivo</b>", CELULA_HEADER),
+        Paragraph("<b>Modelos a usar</b>", CELULA_HEADER),
+        Paragraph("<b>Velocidade</b>", CELULA_HEADER),
+        Paragraph("<b>Consumo</b>", CELULA_HEADER),
+        Paragraph("<b>Precisa GPU?</b>", CELULA_HEADER),
+    ]
+    combos = [
+        ["Máxima efetividade\n(enganar tudo)", "YOLO + CLIP + Face + OCR (HV1 completo)", "Lenta", "Muito alto", "Sim"],
+        ["Equilíbrio bom\n(recomendado)", "YOLO + CLIP (HV1 padrão)", "Média", "Alto", "Ajuda muito"],
+        ["Rápido em CPU\n(sem GPU)", "YOLO sozinho, ou HV3 (OCR)", "Rápida", "Baixo", "Não"],
+        ["Vídeo com texto\n/legendas", "OCR + Áudio (HV3)", "Rápida", "Baixo", "Não"],
+        ["Só mudar o\nfingerprint", "Nenhum (HV2 - LSB)", "Muito rápida", "Mínimo", "Não"],
+        ["Esconder pessoas\nespecíficas", "YOLO + Face (impersonação)", "Média/Lenta", "Alto", "Sim"],
+        ["Fugir de moderação\nde conteúdo", "NSFW + YOLO", "Rápida", "Baixo", "Não"],
+    ]
+    combo_data = [combos_header]
+    for r in combos:
+        combo_data.append([Paragraph(c.replace("\n", "<br/>"), CELULA) for c in r])
+
+    tcombo = Table(combo_data, colWidths=[3.0 * cm, 4.6 * cm, 2.3 * cm, 2.0 * cm, 2.1 * cm])
+    tcombo.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), AZUL_ESCURO),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, CINZA_CLARO]),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("LEFTPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    story.append(tcombo)
+
+    story.append(Spacer(1, 0.4 * cm))
+    story.append(caixa(
+        "Regra de ouro para performance",
+        "1) Quer VELOCIDADE? Use HV2 (LSB) ou HV3 (OCR). Nenhum precisa de GPU.<br/>"
+        "2) Quer EFETIVIDADE máxima? Use HV1 com YOLO + CLIP + Face — mas tenha GPU.<br/>"
+        "3) SEM GPU e precisa de HV1? Use o preset \"Normal (CPU)\", que ativa o modo "
+        "UAP (calcula a perturbação em poucos quadros e reaplica em todos = muito "
+        "mais rápido).<br/>"
+        "4) O maior vilão de performance é o CLIP. Desligá-lo (peso 0) acelera bastante.",
+        VERDE))
+
+    story.append(PageBreak())
+
+    # ── SEÇÃO 5: GPU vs CPU ──
+    story.append(p("5. Quem precisa de GPU e quem não precisa", H1))
+
+    story.append(p("Roda tranquilo em CPU (não precisa de GPU):", H2))
+    story.append(bullet("<b>YOLO</b> — muito otimizado, rápido mesmo sem GPU."))
+    story.append(bullet("<b>OCR</b> — modelo pequeno (ResNet18)."))
+    story.append(bullet("<b>NSFW</b> — modelo minúsculo (MobileNetV2)."))
+    story.append(bullet("<b>AdaFace</b> — variante leve de rosto (MobileNetV3)."))
+    story.append(bullet("<b>HV2 (LSB)</b> — nem usa IA, é operação de bits."))
+
+    story.append(p("Recomenda GPU (fica lento na CPU):", H2))
+    story.append(bullet("<b>CLIP</b> — o mais pesado; na CPU pode ficar bem devagar."))
+    story.append(bullet("<b>Face (ArcFace/CosFace)</b> — ResNet50/34 são grandes."))
+    story.append(bullet("<b>HV1 completo</b> — quando junta vários modelos ao mesmo tempo."))
+
+    story.append(caixa(
+        "Este projeto e a GPU da Apple (MPS)",
+        "O sistema detecta automaticamente a GPU. Em Macs com chip Apple Silicon "
+        "(M1/M2/M3...), ele usa a aceleração <b>MPS</b>. Em outros casos, usa CPU. "
+        "Você não precisa configurar nada — ele escolhe sozinho o melhor disponível.",
+        AZUL))
+
+    story.append(Spacer(1, 0.3 * cm))
+    story.append(p("6. Resumo final em 5 pontos", H1))
+    story.append(bullet("<b>Mais pesado:</b> CLIP (340 MB). Depois, os modelos de rosto."))
+    story.append(bullet("<b>Mais leves:</b> NSFW (11 MB), YOLO (6,5 MB) e OCR (45 MB)."))
+    story.append(bullet("<b>Sem GPU?</b> Prefira HV3 (OCR), HV2 (LSB) ou YOLO sozinho."))
+    story.append(bullet("<b>Com GPU e quer o máximo?</b> HV1 com YOLO + CLIP + Face."))
+    story.append(bullet("<b>Truque de velocidade:</b> preset \"Normal (CPU)\" usa UAP e "
+                        "acelera muito o HV1."))
+
+    story.append(Spacer(1, 0.8 * cm))
+    story.append(HRFlowable(width="100%", thickness=2, color=AZUL))
+    story.append(p("Documento gerado automaticamente · Adversarial Video Tool · "
+                   "Uso educacional e de pesquisa em segurança.",
+                   ParagraphStyle("rodape", parent=NOTA, alignment=TA_CENTER)))
+
+    doc.build(story)
+    return out_path
 
 
 if __name__ == "__main__":
-    print(f"PDF gerado: {build()}")
+    path = build()
+    print(f"PDF gerado: {path}")

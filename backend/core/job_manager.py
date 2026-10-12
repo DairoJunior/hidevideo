@@ -243,6 +243,7 @@ class JobManager:
         # Import here to avoid a module-level dependency cycle.
         from backend.storage.file_store import file_store
         import shutil
+        secondary_candidates = set()
 
         for jid in to_remove:
             job = self.get_job(jid)
@@ -268,8 +269,26 @@ class JobManager:
                 file_store.delete_file(job.video_id)
             except Exception:
                 pass
+            secondary_id = str(job.config.get("hv7_audio_upload_id") or "")
+            if secondary_id:
+                secondary_candidates.add(secondary_id)
             logger.info(f"Cleaned up job {jid}")
             self.repository.delete(jid)
+
+        # An MP3 may be shared by every video in a batch. Delete it only after
+        # the last job that references it has itself been removed. Re-reading
+        # the repository also preserves the file when an expired job could not
+        # be cleaned because its remote result deletion failed above.
+        remaining_secondary_ids = {
+            str(job.config.get("hv7_audio_upload_id"))
+            for job in self.list_jobs()
+            if job.config.get("hv7_audio_upload_id")
+        }
+        for upload_id in secondary_candidates - remaining_secondary_ids:
+            try:
+                file_store.delete_file(upload_id)
+            except Exception:
+                logger.warning("Unable to delete unreferenced HV7 audio %s", upload_id)
         return len(to_remove)
 
 

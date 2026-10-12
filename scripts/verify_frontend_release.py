@@ -25,6 +25,10 @@ MODE_SUFFIX = {
     "media_tools": "media-tools",
 }
 
+PROCESS_BUTTON_SUFFIX = {
+    "hide_video_7": "hv2",
+}
+
 HV2_VARIATION_CONTROL_IDS = {
     "hv2-variation-mode-none",
     "hv2-variation-mode-manual",
@@ -90,7 +94,7 @@ def verify(root: Path) -> list[str]:
         if not suffix:
             continue
         config_id = f"config-{suffix}"
-        button_id = f"btn-process-{suffix}"
+        button_id = f"btn-process-{PROCESS_BUTTON_SUFFIX.get(mode, suffix)}"
         if config_id not in parser.ids:
             errors.append(f"configuração ausente para {mode}: {config_id}")
         if button_id not in parser.ids:

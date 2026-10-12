@@ -444,7 +444,10 @@ class ProcessRequest(BaseModel):
     @field_validator("audio_mode", "hv5_audio_mode", "hv6_audio_mode")
     @classmethod
     def validate_audio_mode(cls, v):
-        valid = {"noise", "jitter", "combined", "psycho", "pitch", "formant", "notch", "room", "all"}
+        valid = {
+            "noise", "jitter", "combined", "psycho", "pitch", "formant",
+            "notch", "room", "phase", "quantize", "dither", "all",
+        }
         modes = [m.strip() for m in v.split(",")]
         for m in modes:
             if m not in valid:
@@ -510,10 +513,10 @@ def apply_execution_decision(config, decision):
     return config
 
 
-def dispatch_cloud_job(job_id: str, module_id: str):
+def dispatch_cloud_job(job_id: str, module_id: str, *, file_size_bytes: Optional[int] = None):
     """Submit one cloud job and fail closed if RunPod cannot accept it."""
     worker_class = worker_class_for_module(module_id)
-    result = RunPodDispatcher().submit(job_id, worker_class)
+    result = RunPodDispatcher().submit(job_id, worker_class, file_size_bytes=file_size_bytes)
     if not result.submitted:
         raise RuntimeError(f"runpod_dispatch_{result.error_code or 'request_failed'}")
     return result
@@ -656,7 +659,15 @@ async def start_processing(
 
     if decision["selected_route"] == "cloud":
         try:
-            dispatch = dispatch_cloud_job(job.job_id, request.hide_mode)
+            try:
+                file_size_bytes = Path(str(video_path)).stat().st_size
+            except (OSError, TypeError, ValueError):
+                file_size_bytes = None
+            dispatch = dispatch_cloud_job(
+                job.job_id,
+                request.hide_mode,
+                file_size_bytes=file_size_bytes,
+            )
         except RuntimeError as exc:
             job_manager.mark_failed(job.job_id, str(exc))
             raise HTTPException(

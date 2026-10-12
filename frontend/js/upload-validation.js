@@ -33,7 +33,7 @@
         return `Nenhum arquivo foi enviado. ${detail}`;
     }
 
-    function moduleAvailabilityForMedia(mediaKind, moduleId) {
+    function moduleAvailabilityForMedia(mediaKind, moduleId, mediaInfo) {
         const kind = mediaKind || 'video';
         let compatible = true;
         let message = '';
@@ -48,7 +48,9 @@
             if (!compatible) message = 'Envie um vídeo para usar este módulo.';
         } else {
             compatible = moduleId.startsWith('hide_video_') || moduleId === 'media_tools';
-            if (!compatible) message = 'Envie uma imagem para usar este módulo.';
+            if (!compatible) {
+                message = 'Envie uma imagem para usar este módulo.';
+            }
         }
 
         return { compatible, hidden: false, message };

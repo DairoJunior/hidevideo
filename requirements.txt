@@ -39,7 +39,7 @@ networkx==3.2.1
 sympy==1.14.0
 mpmath==1.3.0
 filelock==3.20.3
-fsspec==2025.10.0
+fsspec==2026.6.0
 
 # CLIP (instalado a partir do repositório oficial; no venv local vinha de
 # file:///tmp/CLIP, o que não é reproduzível no Docker).

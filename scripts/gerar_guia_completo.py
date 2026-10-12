@@ -1,295 +1,740 @@
-"""Regenera o guia funcional dos módulos a partir do contrato atual do produto."""
+"""Gera um GUIA DIDÁTICO COMPLETO (PDF) de todos os módulos e funções da ferramenta.
 
-from __future__ import annotations
+Diferente do HV4_Relatorio_Tecnico.pdf (que é raso/técnico), este documento explica,
+de forma clara e prática, o que cada função faz, com pelo menos um exemplo por módulo,
+e termina com as melhores combinações separadas por consumo de GPU.
+
+Uso:
+    venv/bin/python scripts/gerar_guia_completo.py
+
+Saída:
+    docs/Guia_Completo_Modulos.pdf
+"""
 
 from pathlib import Path
 
-from reportlab.platypus import KeepTogether
-
-from pdf_theme import (
-    AMBER, BLUE, CYAN, GREEN, RED, BODY, H1, H2, H3, SMALL,
-    build_pdf, bullet, callout, cover, data_table, para, rule, section_break,
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER, TA_LEFT
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import cm
+from reportlab.platypus import (
+    HRFlowable,
+    PageBreak,
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
+    Table,
+    TableStyle,
 )
 
-ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "docs/Guia_Completo_Modulos.pdf"
+# ── Paleta de cores (igual ao gerar_doc_modelos.py) ──────────────
+AZUL = colors.HexColor("#2563eb")
+AZUL_ESCURO = colors.HexColor("#1e3a8a")
+LARANJA = colors.HexColor("#fb923c")
+VERDE = colors.HexColor("#22c55e")
+CINZA = colors.HexColor("#64748b")
+CINZA_CLARO = colors.HexColor("#f1f5f9")
+VERMELHO = colors.HexColor("#ef4444")
+PRETO = colors.HexColor("#0f172a")
+MONO_BG = colors.HexColor("#0f172a")
+ROXO = colors.HexColor("#7c3aed")
+
+# ── Estilos ──────────────────────────────────────────────────────
+styles = getSampleStyleSheet()
+
+TITULO = ParagraphStyle(
+    "TituloDoc", parent=styles["Title"], fontSize=26, textColor=AZUL_ESCURO,
+    spaceAfter=6, leading=30,
+)
+SUBTITULO = ParagraphStyle(
+    "SubtituloDoc", parent=styles["Normal"], fontSize=13, textColor=CINZA,
+    alignment=TA_CENTER, spaceAfter=20,
+)
+H1 = ParagraphStyle(
+    "H1", parent=styles["Heading1"], fontSize=18, textColor=AZUL,
+    spaceBefore=18, spaceAfter=8, leading=22,
+)
+H2 = ParagraphStyle(
+    "H2", parent=styles["Heading2"], fontSize=14, textColor=AZUL_ESCURO,
+    spaceBefore=12, spaceAfter=6, leading=18,
+)
+H3 = ParagraphStyle(
+    "H3", parent=styles["Heading3"], fontSize=11.5, textColor=ROXO,
+    spaceBefore=8, spaceAfter=4, leading=15,
+)
+CORPO = ParagraphStyle(
+    "Corpo", parent=styles["Normal"], fontSize=10.5, textColor=PRETO,
+    leading=16, spaceAfter=8, alignment=TA_LEFT,
+)
+CORPO_BULLET = ParagraphStyle(
+    "Bullet", parent=CORPO, leftIndent=16, bulletIndent=4, spaceAfter=4,
+)
+NOTA = ParagraphStyle(
+    "Nota", parent=CORPO, fontSize=9.5, textColor=CINZA, leftIndent=10,
+    borderPadding=6,
+)
+CODE = ParagraphStyle(
+    "Code", parent=styles["Normal"], fontName="Courier", fontSize=8.5,
+    textColor=colors.white, leading=12,
+)
+CELULA = ParagraphStyle(
+    "Celula", parent=styles["Normal"], fontSize=8.5, leading=11, textColor=PRETO,
+)
+CELULA_HEADER = ParagraphStyle(
+    "CelulaHeader", parent=CELULA, textColor=colors.white, fontSize=9,
+    alignment=TA_CENTER,
+)
 
 
-def module(story, name, subtitle, summary, engine, execution, controls, evidence, color=BLUE):
-    story.append(KeepTogether([
-        para(name, H2),
-        para(f"<b>{subtitle}</b> - {summary}"),
-        data_table(
-            ["Motor", "Execução", "Controles principais"],
-            [[engine, execution, controls]], [5.0, 3.3, 7.4], color,
-        ),
-        callout("O que o resultado informa", evidence, color),
+def p(txt, style=CORPO):
+    return Paragraph(txt, style)
+
+
+def bullet(txt):
+    return Paragraph(f"•&nbsp;&nbsp;{txt}", CORPO_BULLET)
+
+
+def linha():
+    return HRFlowable(width="100%", thickness=1, color=colors.HexColor("#e2e8f0"),
+                      spaceBefore=6, spaceAfter=10)
+
+
+def caixa(titulo, texto, cor=AZUL):
+    """Caixa de destaque colorida."""
+    data = [[Paragraph(f"<b>{titulo}</b><br/><br/>{texto}", CELULA)]]
+    t = Table(data, colWidths=[16 * cm])
+    t.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), CINZA_CLARO),
+        ("BOX", (0, 0), (-1, -1), 1.5, cor),
+        ("LINEBEFORE", (0, 0), (0, -1), 4, cor),
+        ("TOPPADDING", (0, 0), (-1, -1), 10),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
+        ("LEFTPADDING", (0, 0), (-1, -1), 14),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 12),
     ]))
+    return t
 
 
-def build() -> Path:
-    story: list = []
-    cover(
-        story,
-        "Guia completo dos módulos",
-        "Contrato atual dos 10 módulos, execução local/nuvem, evidências e limites operacionais",
-        "2026.10",
+def exemplo(texto):
+    """Caixa de exemplo prático (fundo escuro, estilo terminal/código)."""
+    data = [[Paragraph(texto, CODE)]]
+    t = Table(data, colWidths=[16 * cm])
+    t.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), MONO_BG),
+        ("BOX", (0, 0), (-1, -1), 1, VERDE),
+        ("TOPPADDING", (0, 0), (-1, -1), 8),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+        ("LEFTPADDING", (0, 0), (-1, -1), 12),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 12),
+    ]))
+    return t
+
+
+def funcao(story, titulo, o_que, na_pratica, exemplo_txt, cor=AZUL_ESCURO):
+    """Bloco padrão: título + 'O que é' + 'O que faz na prática' + exemplo."""
+    story.append(p(titulo, H3))
+    story.append(p(f"<b>O que é:</b> {o_que}", CORPO))
+    story.append(p(f"<b>O que faz na prática:</b> {na_pratica}", CORPO))
+    story.append(exemplo(f"<b>Exemplo:</b><br/>{exemplo_txt}"))
+    story.append(Spacer(1, 0.25 * cm))
+
+
+def build():
+    out_dir = Path(__file__).resolve().parent.parent / "docs"
+    out_dir.mkdir(exist_ok=True)
+    out_path = out_dir / "Guia_Completo_Modulos.pdf"
+
+    doc = SimpleDocTemplate(
+        str(out_path), pagesize=A4,
+        topMargin=2 * cm, bottomMargin=2 * cm,
+        leftMargin=2.5 * cm, rightMargin=2.5 * cm,
+        title="Guia Completo dos Módulos - Adversarial Video Tool",
     )
-    story.append(para(
-        "Este guia foi reescrito para o sistema atual. Ele descreve os módulos que a interface "
-        "realmente publica, as classes de worker que podem executá-los e as evidências devolvidas "
-        "ao usuário. O foco é operacional: o que cada fluxo faz, do que depende e como interpretar "
-        "o resultado sem transformar intenção experimental em garantia."
-    ))
-    story.append(callout(
-        "Escopo responsável",
-        "Os modos adversariais são laboratórios de robustez e privacidade para uso autorizado. "
-        "Resultados dependem da mídia, do modelo, da intensidade e da recompressão. Nenhum modo "
-        "garante comportamento em plataformas ou classificadores externos.", AMBER,
-    ))
-    story.append(para("O que mudou desde a edição anterior", H1))
-    for text in [
-        "O catálogo cresceu de 6 para 10 módulos: HV1-HV7, Hide Image 1/2 e Ferramentas de Mídia.",
-        "HV2 ganhou perfis de assinatura DCT/QIM com métricas observadas no arquivo entregue.",
-        "HV5 ganhou triagem defensiva, streaming com memória limitada e validação de saída.",
-        "HV6 passou a ser CPU-only, com cobertura facial, integral ou híbrida.",
-        "HV2/HV7 podem usar gpu-video para aceleração opcional do encode visual; DSP de áudio continua em CPU.",
-        "Metadados agora usam modos fechados: preservar, remover, simular iPhone e simular celular.",
-        "A nuvem usa PostgreSQL/Supabase, R2 e workers separados por capability.",
+
+    story = []
+
+    # ══════════════════════════════════════════════════════════════
+    # CAPA
+    # ══════════════════════════════════════════════════════════════
+    story.append(Spacer(1, 1 * cm))
+    story.append(p("Guia Completo dos Módulos", TITULO))
+    story.append(p("O que cada função é, o que ela faz na prática, exemplos, "
+                   "e as melhores combinações por consumo de GPU", SUBTITULO))
+    story.append(linha())
+
+    story.append(p(
+        "Este guia foi escrito a partir do <b>código-fonte real</b> do projeto. "
+        "Ele cobre os 6 modos da ferramenta (HV1, HV2, HV3, HV4, Hide Image 1 e "
+        "Hide Image 2) e cada função por dentro deles, de forma didática: primeiro "
+        "o que a função é, depois o que ela faz na prática e, por fim, um exemplo "
+        "concreto. No final, você encontra as melhores combinações separadas em "
+        "\"exige mais GPU\" e \"usa menos GPU\".", CORPO))
+
+    story.append(caixa(
+        "Nota importante de honestidade",
+        "A eficácia descrita aqui é medida em cenário <b>white-box</b> — ou seja, "
+        "contra os modelos exatos que a ferramenta ataca. Contra modelos "
+        "desconhecidos, ou após recompressão pesada de plataformas, a eficácia "
+        "diminui. Frases como \"quebra o reconhecimento\" descrevem a <b>intenção "
+        "de projeto</b>, não uma garantia medida em todos os cenários.",
+        LARANJA))
+
+    # ── Índice ──
+    story.append(p("Índice", H2))
+    for item in [
+        "1. Visão geral dos 6 modos",
+        "2. HV1 — Perturbação Adversarial (todos os sub-ataques)",
+        "3. HV2 — Esteganografia LSB",
+        "4. HV3 — Áudio + OCR",
+        "5. HV4 — Ataque ASR (Whisper)",
+        "6. Perturbação de Áudio (9 modos)",
+        "6.1 Ruído de imagem (Gaussiano / Uniforme / Sal e Pimenta)",
+        "7. Metadados (limpar / falsificar)",
+        "8. Hide Image 1 e 2",
+        "9. MELHORES COMBINAÇÕES (mais GPU vs menos GPU)",
     ]:
-        story.append(bullet(text))
+        story.append(bullet(item))
 
-    story.append(section_break())
-    story.append(para("1. Mapa rápido", H1))
-    story.append(data_table(
-        ["Módulo", "Objetivo atual", "Hardware", "Worker web"],
-        [
-            ["HV1", "Experimento visual por gradientes", "GPU/MPS", "model-lab"],
-            ["HV2", "LSB e assinatura mensurável", "CPU; NVENC opcional", "cpu-video / gpu-video"],
-            ["HV3", "Áudio e OCR", "GPU/MPS", "model-lab"],
-            ["HV4", "Laboratório ASR Whisper", "GPU/MPS", "model-lab"],
-            ["HV5", "Proteção adaptativa em streaming", "GPU", "model-lab"],
-            ["HV6", "Cobertura visual controlada", "CPU + FFmpeg", "cpu-video"],
-            ["HV7", "Visual HV2 + áudio 5.1", "CPU; NVENC opcional", "gpu-video / cpu-video"],
-            ["Hide Image 1", "Perturbação de imagem", "GPU/MPS", "model-lab"],
-            ["Hide Image 2", "Imagem multiobjetivo", "GPU/MPS", "model-lab"],
-            ["Media Tools", "Metadados e ruído visual", "CPU + FFmpeg", "cpu-video"],
-        ], [2.5, 6.4, 3.2, 3.6],
-    ))
-    story.append(callout(
-        "Rotas de execução",
-        "A interface aceita Automático, Neste computador e Nuvem. Execução nativa exige o "
-        "HideVideo Desktop e capabilities suficientes. Na web, jobs são enfileirados para a classe "
-        "de worker compatível; um worker não deve reivindicar módulos de outra classe.", CYAN,
-    ))
+    story.append(PageBreak())
 
-    story.append(section_break())
-    story.append(para("2. Módulos visuais baseados em modelos", H1))
-    module(
-        story, "HV1 - Adversarial", "Laboratório visual completo",
-        "Combina objetivos de YOLO e CLIP, com recursos opcionais de ensemble, face, OCR, hash, diversidade e robustez à compressão.",
-        "PyTorch, YOLO, CLIP e modelos auxiliares", "GPU CUDA ou MPS; fallback CPU não é a rota recomendada",
-        "método, qualidade, epsilon, alvo semântico e camadas opcionais",
-        "Comparação antes/depois, parâmetros executados e arquivos de saída. A leitura deve ser white-box: efeito contra o modelo executado, não promessa externa.", BLUE,
-    )
-    module(
-        story, "HV3 - Áudio + OCR", "Foco em fala e texto visível",
-        "Mantém o fluxo de ataque visual concentrado em OCR e adiciona perturbação de áudio. O contrato atual ainda exige a classe model-lab.",
-        "Backbone OCR, cadeia de áudio e reconstrução", "GPU/MPS no perfil publicado",
-        "qualidade visual, intensidade e modo de áudio",
-        "Relata configuração aplicada e valida o arquivo final. Resultados de OCR/ASR dependem do modelo e da recompressão.", CYAN,
-    )
-    module(
-        story, "HV4 - Laboratório ASR", "Whisper local",
-        "Compara um áudio de referência com uma perturbação direcionada a um texto alvo usando o modelo Whisper selecionado.",
-        "Whisper tiny, base ou small", "model-lab; GPU/MPS recomendado",
-        "texto alvo, idioma, modelo, epsilon e passos",
-        "SNR, norma da perturbação e transcrição observada. O relatório vale para o modelo executado, não para serviços externos.", AMBER,
-    )
-    module(
-        story, "HV5 - Proteção adaptativa", "Streaming e defesa em camadas",
-        "Primeiro faz triagem defensiva; depois aplica estágio adversarial, diversidade, robustez à compressão, LSB e camadas opcionais de ruído e áudio.",
-        "OpenNSFW, YOLO, CLIP, ResNet50, LSB e FFmpeg", "GPU model-lab",
-        "perfil light/balanced, faixa de compressão, diversidade, áudio, ruído e metadados",
-        "Informa triagem, streaming, camadas executadas e valida duração, frames e presença de áudio. Conteúdo bloqueado termina sem resultado transformado.", RED,
-    )
-    module(
-        story, "Hide Image 1", "Imagem adversarial",
-        "Aplica o fluxo principal de perturbação a uma imagem única com objetivos YOLO/CLIP.",
-        "YOLO + CLIP", "GPU/MPS model-lab",
-        "método, qualidade, epsilon e alvo",
-        "Entrega imagem e métricas do modelo executado; não inclui semântica de vídeo ou áudio.", BLUE,
-    )
-    module(
-        story, "Hide Image 2", "Imagem multiobjetivo",
-        "Combina objetivos de rosto, OCR, conteúdo e hash em uma única imagem.",
-        "Modelos visuais auxiliares", "GPU/MPS model-lab",
-        "força e objetivos habilitados",
-        "Relata somente os objetivos realmente executados e o arquivo final validado.", BLUE,
+    # ══════════════════════════════════════════════════════════════
+    # SEÇÃO 1 — VISÃO GERAL
+    # ══════════════════════════════════════════════════════════════
+    story.append(p("1. Visão geral dos 6 modos", H1))
+    story.append(p("Cada \"modo\" (Hide Video / Hide Image) combina um conjunto de "
+                   "funções para um objetivo diferente.", CORPO))
+
+    header = [
+        Paragraph("<b>Modo</b>", CELULA_HEADER),
+        Paragraph("<b>O que faz</b>", CELULA_HEADER),
+        Paragraph("<b>Técnica principal</b>", CELULA_HEADER),
+        Paragraph("<b>GPU?</b>", CELULA_HEADER),
+    ]
+    rows = [
+        ["HV1", "Engana detectores de IA no vídeo (objetos, cena, rosto, texto, conteúdo)", "Perturbação adversarial (PGD/FGSM)", "Ajuda muito"],
+        ["HV2", "Muda a 'impressão digital' estatística do arquivo", "Esteganografia LSB (bits)", "Não"],
+        ["HV3", "Foca em legendas/texto do vídeo + áudio", "OCR + perturbação de áudio", "Não (leve)"],
+        ["HV4", "Faz a transcrição automática (Whisper) ouvir outro texto", "Ataque adversarial de ASR", "Não (CPU)"],
+        ["Hide Image 1", "Perturbação adversarial em uma imagem", "PGD/FGSM em imagem", "Ajuda"],
+        ["Hide Image 2", "Todos os ataques de imagem combinados", "Multi-objetivo em imagem", "Sim"],
+    ]
+    table_data = [header]
+    for r in rows:
+        table_data.append([Paragraph(c, CELULA) for c in r])
+
+    tabela = Table(table_data, colWidths=[2.2 * cm, 6.2 * cm, 4.4 * cm, 2.2 * cm])
+    tabela.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), AZUL),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, CINZA_CLARO]),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("LEFTPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    story.append(tabela)
+
+    story.append(caixa(
+        "Como ler o resto do guia",
+        "Para cada função você verá 3 partes: <b>O que é</b> (a definição simples), "
+        "<b>O que faz na prática</b> (o efeito real no vídeo/imagem) e um "
+        "<b>Exemplo</b> em caixa escura (um caso de uso concreto).",
+        VERDE))
+
+    story.append(PageBreak())
+
+    # ══════════════════════════════════════════════════════════════
+    # SEÇÃO 2 — HV1
+    # ══════════════════════════════════════════════════════════════
+    story.append(p("2. HV1 — Perturbação Adversarial", H1))
+    story.append(p("O HV1 é o modo mais completo. Ele soma vários \"sub-ataques\", "
+                   "cada um mirando um detector de IA diferente. Você liga/desliga cada "
+                   "um e ajusta seu peso (lambda). O motor combina os gradientes de todos "
+                   "num único passo PGD/FGSM. Arquivo: "
+                   "<font name='Courier'>backend/attacks/combined_attack.py</font>.", CORPO))
+
+    funcao(
+        story, "YOLO attack (suppress / misclassify)",
+        "Ataque contra o YOLOv8n, o detector de objetos (pessoas, carros, animais — "
+        "80 classes). Roda a 640x640.",
+        "No modo <b>suppress</b>, empurra os pixels para que o YOLO pare de detectar "
+        "os objetos (caixas somem). No modo <b>misclassify</b>, faz o YOLO trocar a "
+        "classe (ex.: ver um objeto onde há uma pessoa).",
+        "Você tem um vídeo com pessoas. Liga YOLO em modo <b>suppress</b> com "
+        "eps=4/255. Depois, ao rodar um detector, as caixas de 'person' não aparecem "
+        "mais, mas para o olho humano o vídeo é idêntico.",
     )
 
-    story.append(section_break())
-    story.append(para("3. Módulos CPU e mídia", H1))
-    module(
-        story, "HV2 - LSB e assinatura", "Experimento estatístico mensurável",
-        "O modo clássico altera bits baixos. Os perfis lsb_dct e dct_qim_ecc incorporam payload em coeficientes DCT e medem recuperação no arquivo entregue.",
-        "NumPy, OpenCV, DCT/QIM e Hamming(7,4)", "cpu-video; gpu-video opcional no encode",
-        "classic, lsb_dct ou dct_qim_ecc; parâmetros são definidos pelo servidor",
-        "Acurácia de bits, consistência temporal, payload recuperado e CRC quando aplicável. Percentuais históricos da interface não são resultados do job.", GREEN,
+    funcao(
+        story, "CLIP attack (targeted text)",
+        "Ataque contra o CLIP (ViT-B/32, 224x224), que entende o 'significado' da cena "
+        "comparando a imagem com frases de texto.",
+        "Empurra a imagem para longe do texto original e em direção a um "
+        "<b>texto-alvo falso</b>. Assim, sistemas que usam CLIP descrevem a cena de "
+        "forma errada.",
+        "Original: 'a person dancing'. Alvo (clip_target_text): 'an empty room'. "
+        "Após o ataque, o CLIP passa a associar o frame à 'sala vazia' com maior "
+        "confiança do que à cena real.",
     )
-    story.append(data_table(
-        ["Perfil HV2", "Composição", "Evidência"],
-        [
-            ["classic", "LSB cloak/embed", "Relatório LSB do arquivo final"],
-            ["lsb_dct", "LSB + DCT parity QIM", "Payload e acurácia observada"],
-            ["dct_qim_ecc", "DCT QIM + 5 réplicas + Hamming/CRC", "Payload, CRC e correções ECC"],
-        ], [3.0, 6.2, 6.5], GREEN,
-    ))
-    module(
-        story, "HV6 - Cobertura visual", "CPU-only e memória limitada",
-        "Aplica transformação visual limitada por intensidade e escolhe cobertura facial, quadro inteiro ou híbrida. Se não houver face, a política contínua usa fallback global; a estrita interrompe.",
-        "OpenCV, NumPy, face tracking e FFmpeg", "CPU + FFmpeg, worker cpu-video",
-        "strategy, strength, face policy, ruído, áudio e metadados",
-        "Registra fallback, falhas do detector, frames sem região facial e reutilização de tracking. Os toggles OCR/content/hash são alvos declarados; o motor atual aplica uma transformação visual CPU compartilhada.", CYAN,
-    )
-    story.append(section_break())
-    module(
-        story, "HV7 - Visual e áudio", "Base HV2 + áudio AAC 5.1",
-        "Processa a base visual HV2 antes do áudio 5.1. O mux final usa -c:v copy e não reencoda o vídeo já renderizado. DSP e áudio permanecem em CPU.",
-        "HV2 + DSP NumPy + FFmpeg/ffprobe", "gpu-video preferido; cpu-video como fallback",
-        "proteção HV2, variações/edições, MP3 secundário e ganho LFE",
-        "Valida streams, duração, vídeo copiado no mux final e áudio AAC 5.1. Registra o encoder da base visual e as variações concluídas.", GREEN,
-    )
-    module(
-        story, "Ferramentas de Mídia", "Sem modelos de IA",
-        "Processa vídeo ou imagem com metadados e ruído visual. Sem ruído, vídeo é copiado antes da etapa de metadados.",
-        "OpenCV + FFmpeg", "CPU, worker cpu-video",
-        "ruído gaussiano/uniforme/sal e pimenta; metadados e seed",
-        "Distingue mídia, confirma ausência de processamento por modelo e descreve ruído/metadados executados.", GREEN,
-    )
-    story.append(para("Escolha rápida entre os módulos CPU", H2))
-    story.append(data_table(
-        ["Necessidade", "Use", "Motivo"],
-        [
-            ["Assinatura mensurável", "HV2", "Relata recuperação, consistência e CRC conforme o perfil"],
-            ["Cobertura visual em vídeo", "HV6", "Streaming CPU com face tracking e fallback explícito"],
-            ["Visual HV2 + áudio 5.1", "HV7", "Copia a base visual já renderizada no mux final"],
-            ["Privacidade/acabamento", "Media Tools", "Metadados e ruído sem executar modelos"],
-        ], [5.0, 2.5, 8.2], GREEN,
-    ))
 
-    story.append(section_break())
-    story.append(para("4. Áudio, metadados e ruído", H1))
-    story.append(para("Perfis de áudio", H2))
-    story.append(data_table(
-        ["Perfil", "Transformações", "Intensidade padrão"],
-        [
-            ["gentle", "psycho", "0.20"],
-            ["balanced", "noise, jitter, psycho", "0.35"],
-            ["complete", "noise, jitter, psycho, pitch, formant, notch, room", "0.50"],
-            ["custom", "subconjunto validado das sete transformações", "definida no pedido"],
-        ], [3.0, 9.2, 3.5], CYAN,
-    ))
-    story.append(para(
-        "combined é um alias legado para noise+jitter; all expande para o perfil completo. "
-        "Todos os perfis atuais são CPU-only e aceitam seed para reprodutibilidade quando o módulo expõe o campo.", SMALL,
-    ))
-    story.append(para("Metadados", H2))
-    for text in [
-        "preserve: mantém as informações existentes.",
-        "strip: remove metadados do arquivo final.",
-        "simulate_iphone: gera perfil explicitamente marcado como simulado de dispositivo Apple.",
-        "simulate_mobile: gera perfil simulado Apple, Samsung, Google ou Xiaomi.",
-        "Localização simulada só é incluída quando a opção específica está habilitada.",
-    ]:
-        story.append(bullet(text))
-    story.append(callout(
-        "Mudança de vocabulário",
-        "O alias antigo spoof é normalizado para simulate_mobile. A interface e os relatórios devem dizer "
-        "simulado, nunca apresentar os dados gerados como origem real.", AMBER,
-    ))
-    story.append(para("Ruído visual", H2))
-    story.append(data_table(
-        ["Tipo", "Comportamento", "Uso cuidadoso"],
-        [
-            ["gaussian", "Variações concentradas perto de zero", "Mais discreto em baixa intensidade"],
-            ["uniform", "Variações equiprováveis dentro da faixa", "Distribuição mais homogênea"],
-            ["salt_pepper", "Pixels impulsivos pretos/brancos", "Mais visível; use baixa intensidade"],
-        ], [3.0, 7.1, 5.6], GREEN,
-    ))
+    funcao(
+        story, "Face attack (disrupt / impersonate)",
+        "Ataque contra reconhecimento facial. Usa embeddings de identidade (vetores de "
+        "512 números) de modelos como ArcFace (ResNet50), CosFace (ResNet34) e AdaFace "
+        "(MobileNetV3), a 112x112.",
+        "No modo <b>disrupt</b>, afasta o embedding do rosto do seu próprio original "
+        "(o sistema deixa de reconhecer a pessoa). No modo <b>impersonate</b>, aproxima "
+        "o embedding de um rosto de referência (o sistema 'acha' que é outra pessoa). "
+        "Opções avançadas: <b>ensemble</b> (3 modelos juntos), <b>freq_attack</b> "
+        "(perturba no domínio de frequência via FFT) e <b>makeup_attack</b>.",
+        "face_attack=True, face_mode='disrupt', face_ensemble=True. O rosto no vídeo "
+        "continua igual para humanos, mas ArcFace+CosFace+AdaFace não conseguem casar "
+        "a identidade com o banco de referência.",
+    )
 
-    story.append(section_break())
-    story.append(para("5. Arquitetura web distribuída", H1))
-    story.append(data_table(
-        ["Componente", "Responsabilidade", "Não deve fazer"],
-        [
-            ["Web/API", "Auth, upload, presigned URLs, jobs, resultados e UI", "Executar modelos pesados no processo web"],
-            ["PostgreSQL/Supabase", "Usuários, uploads, jobs, leases, billing, migrations", "Armazenar mídia binária"],
-            ["R2", "Uploads, resultados e releases de modelos", "Coordenar estado transacional"],
-            ["cpu-video", "HV2, HV6, HV7 e Media Tools", "Reivindicar jobs model-lab"],
-            ["gpu-video", "Somente HV2 e HV7; encode NVENC opcional", "Reivindicar HV1/HV3/HV4/HV5 ou imagens"],
-            ["model-lab GPU", "HV1, HV3, HV4, HV5 e imagens", "Baixar pesos não verificados em runtime"],
-        ], [3.1, 7.1, 5.5], BLUE,
-    ))
-    story.append(callout(
-        "Aceleração opcional e verificável",
-        "gpu-video exige host NVIDIA separado com runtime CUDA e FFmpeg NVENC utilizável. "
-        "WORKER_CLASS=gpu-video e HIDEVIDEO_GPU_ACCELERATION=1 são exemplos de configuração; "
-        "o runner habilita a flag por classe. O encoder é h264_nvenc apenas após probe bem-sucedido; "
-        "sem suporte, usa libx264. Nem todo caminho reencoda vídeo: cópia de streams não usa NVENC. "
-        "Confira worker_class e video_encoder no resultado. Contabo mantém API/fila e cpu-video; "
-        "o host GPU compartilha PostgreSQL e R2 por credenciais privadas. Runbook: docs/gpu-video-worker-runbook.md.", CYAN,
-    ))
-    story.append(para("Fluxo de um job", H2))
-    for text in [
-        "1. O navegador autentica, valida o arquivo e cria upload multipart quando habilitado.",
-        "2. O arquivo vai ao R2; o banco recebe upload, owner e checksum/estado.",
-        "3. A API cria o job com módulo e worker_class compatível.",
-        "4. O worker reivindica lease, baixa para workspace temporário e renova heartbeat.",
-        "5. O pipeline valida a saída, envia o resultado ao R2 e conclui o job de forma atômica.",
-        "6. A UI acompanha status e apresenta somente evidências realmente observadas.",
-    ]:
-        story.append(bullet(text))
-    story.append(callout(
-        "Falha segura",
-        "Lease perdido impede conclusão; resultado órfão é removido. Worker GPU sem modelos verificados não aceita jobs. "
-        "Banco fora da revisão esperada coloca a web em manutenção. Saídas inválidas são apagadas.", RED,
-    ))
+    funcao(
+        story, "OCR attack",
+        "Ataque contra detecção de texto (DBNet com backbone ResNet18, a 640x640) — a "
+        "base de leitores automáticos de legendas/textos na imagem.",
+        "Perturba a região do texto para que o detector de OCR <b>não encontre/leia</b> "
+        "o texto, enquanto humanos continuam lendo normalmente.",
+        "Vídeo com legenda embutida. Liga ocr_attack=True, lambda_ocr=0.3. O leitor "
+        "automático passa a falhar em extrair a legenda; a legenda continua visível "
+        "para você.",
+    )
 
-    story.append(section_break())
-    story.append(para("6. Limites, validação e leitura dos resultados", H1))
-    story.append(data_table(
-        ["Camada", "Validação"],
-        [
-            ["Upload", "Tipo real, magic bytes, tamanho, duração, dimensões e limites de concorrência"],
-            ["Processamento", "Contrato fechado por módulo; campos incompatíveis são rejeitados ou omitidos"],
-            ["Saída", "Arquivo não vazio, frames/duração, áudio preservado quando exigido e checksum"],
-            ["Relatório", "Separa parâmetros, evidência observada e limitações; admin recebe diagnóstico técnico adicional"],
-            ["Retenção", "Jobs e uploads finalizados são removidos conforme política de retenção"],
-        ], [3.5, 12.2],
-    ))
-    story.append(callout(
-        "Regra de honestidade",
-        "Um resultado pode confirmar que o pipeline executou, que um payload foi recuperado ou que um modelo local mudou de resposta. "
-        "Isso não comprova evasão, proteção ou persistência em uma plataforma externa.", AMBER,
-    ))
-    story.append(para("Checklist operacional", H2))
-    for text in [
-        "Web: /health/live responde 200 e /health/ready confirma banco e migration 0010.",
-        "R2: CORS, multipart, download e limpeza de objetos foram testados com credenciais limitadas.",
-        "Workers: cada classe anuncia capabilities e processa somente seus módulos permitidos.",
-        "GPU: os 16 artefatos do manifesto passam tamanho e SHA-256 antes do primeiro job.",
-        "Observabilidade: falhas de lease, readiness, pipeline e upload são visíveis sem registrar segredos.",
-        "Aceitação: um job real de cada classe termina, baixa e reproduz o resultado.",
-    ]:
-        story.append(bullet(text))
-    story.append(rule())
-    story.append(para(
-        "Fontes principais: frontend/index.html; backend/pipeline/*; backend/core/execution_policy.py; "
-        "backend/workers/runner.py; packaging/model_manifest.json. Revisão documental 2026.09.", SMALL,
-    ))
-    return build_pdf(OUTPUT, "Guia completo dos módulos - HideVideo", "Contrato funcional e operacional", story)
+    funcao(
+        story, "NSFW attack",
+        "Ataque contra o classificador de conteúdo adulto (MobileNetV2, 224x224), que "
+        "decide 'seguro' vs 'adulto'.",
+        "Suprime a confiança do classificador para reduzir a pontuação de 'conteúdo "
+        "adulto' (evasão de moderação).",
+        "nsfw_attack=True, lambda_nsfw=0.4. A pontuação NSFW do frame cai; a imagem "
+        "não muda visivelmente.",
+    )
+    story.append(p("<i>Observação de escopo:</i> reduzir a pontuação de um classificador "
+                   "NSFW é um recurso de <b>evasão de moderação</b>. O guia documenta o "
+                   "comportamento; a decisão de uso é responsabilidade de quem opera a "
+                   "ferramenta.", NOTA))
+
+    story.append(PageBreak())
+
+    # HV1 — robustez / avançados
+    story.append(p("2.1 HV1 — funções de robustez e avançadas", H2))
+
+    funcao(
+        story, "Hash attack (pHash / dHash)",
+        "Ataque contra hashes perceptuais (pHash e dHash), usados por plataformas para "
+        "identificar cópias de um mesmo conteúdo.",
+        "Maximiza a <b>distância de Hamming</b> entre o hash do frame perturbado e o "
+        "hash original, de forma diferenciável — muda o 'fingerprint' perceptual sem "
+        "mudar a aparência.",
+        "hash_attack=True, lambda_hash=0.3. Duas cópias visualmente idênticas passam a "
+        "ter hashes perceptuais diferentes, dificultando o match automático.",
+        cor=ROXO,
+    )
+
+    funcao(
+        story, "Embedding diversity (anti-clustering)",
+        "Empurra os embeddings do CLIP dos frames para <b>longe uns dos outros</b> "
+        "(distância de cosseno).",
+        "Impede que sistemas de busca agrupem (cluster) frames do mesmo vídeo pela "
+        "similaridade de embedding.",
+        "embedding_diversity=True, lambda_diversity=0.3. Frames que antes caíam no "
+        "mesmo 'grupo' de embeddings ficam espalhados no espaço vetorial.",
+        cor=ROXO,
+    )
+
+    funcao(
+        story, "Compression robust (EOT / JPEG diferenciável)",
+        "Torna a perturbação resistente à recompressão, simulando JPEG diferenciável "
+        "com qualidade variando (~50-95) via EOT (Expectation Over Transformation).",
+        "Otimiza a perturbação para que ela <b>sobreviva</b> à compressão que as "
+        "plataformas aplicam ao re-encodar o vídeo.",
+        "compression_robust=True. A perturbação continua ativa mesmo depois de o vídeo "
+        "ser recomprimido em qualidade 70, em vez de sumir.",
+        cor=ROXO,
+    )
+
+    funcao(
+        story, "UAP (Universal Adversarial Perturbation)",
+        "Calcula UMA perturbação universal a partir de uma amostra de frames e a "
+        "reaplica em todos os quadros.",
+        "Em vez de otimizar cada frame (lento), otimiza uma perturbação única — muito "
+        "mais rápido, ideal para CPU. É o coração do preset <b>vps_cpu</b>.",
+        "uap_mode=True, uap_sample_size=15, uap_epochs=3. O tempo de processamento cai "
+        "bastante porque o motor não recalcula quadro a quadro.",
+        cor=ROXO,
+    )
+
+    funcao(
+        story, "Ensemble attack (transferabilidade)",
+        "Ataca vários modelos ao mesmo tempo (padrão: yolov8n + ViT-B/32 + resnet50), "
+        "somando seus gradientes.",
+        "Aumenta a chance de a perturbação <b>transferir</b> para modelos que não são "
+        "exatamente os atacados (melhor generalização black-box).",
+        "ensemble_enabled=True. A perturbação tende a atrapalhar também detectores "
+        "parecidos que não estavam na lista original.",
+        cor=ROXO,
+    )
+
+    story.append(p("2.2 Como combinar os pesos (lambda) e presets", H2))
+    story.append(bullet("<b>Pesos (lambda):</b> yolo, clip, hash, diversity, nsfw, ocr, "
+                        "face — cada um de 0 a 1. Padrões: yolo/clip 0.5; hash/diversity/ocr/face 0.3; nsfw 0.4."))
+    story.append(bullet("<b>eps</b> (força): padrão 4/255 (máx 32/255). Maior = mais forte "
+                        "e mais visível."))
+    story.append(bullet("<b>Presets de qualidade</b> (backend/config.py):"))
+    story.append(bullet("&nbsp;&nbsp;• <b>preview</b>: FGSM, keyframe 30, 1 passo — só pré-visualizar."))
+    story.append(bullet("&nbsp;&nbsp;• <b>fast</b>: FGSM, keyframe 5, 1 passo — rápido."))
+    story.append(bullet("&nbsp;&nbsp;• <b>standard</b>: PGD, keyframe 5, 10 passos — equilíbrio."))
+    story.append(bullet("&nbsp;&nbsp;• <b>high</b>: PGD, keyframe 1, 20 passos — máxima qualidade (mais GPU)."))
+    story.append(bullet("&nbsp;&nbsp;• <b>vps_cpu</b>: PGD 1 passo + UAP — feito para servidores sem GPU."))
+
+    story.append(PageBreak())
+
+    # ══════════════════════════════════════════════════════════════
+    # SEÇÃO 3 — HV2
+    # ══════════════════════════════════════════════════════════════
+    story.append(p("3. HV2 — Esteganografia LSB", H1))
+    story.append(p("Não usa modelos de IA — trabalha diretamente nos bits menos "
+                   "significativos (LSB) dos pixels. Roda 100% em NumPy/CPU. Arquivo: "
+                   "<font name='Courier'>backend/attacks/lsb_attack.py</font>.", CORPO))
+
+    funcao(
+        story, "Modo cloak (adaptativo ao conteúdo)",
+        "Manipula os LSBs de forma adaptativa, mais forte em regiões escuras, mirando "
+        "um viés estatístico alvo (target_bias ~0.35).",
+        "Mascara a <b>assinatura estatística</b> do vídeo (o padrão de bits que "
+        "delataria a origem/edição), tornando a classificação automática menos "
+        "confiável. Mudanças de ±1 no valor do pixel — invisíveis.",
+        "lsb_mode='cloak', lsb_intensity=0.8, lsb_affect_bits=1. O histograma de LSBs "
+        "muda o suficiente para confundir análises estatísticas, sem alterar a imagem "
+        "para o olho.",
+    )
+    funcao(
+        story, "Modo embed (padrão pseudoaleatório)",
+        "Insere um padrão de ruído nos LSBs (pode afetar 1 a 3 bits).",
+        "Adiciona informação nos bits baixos para embaralhar análises que dependem da "
+        "estatística fina dos pixels.",
+        "lsb_mode='embed', lsb_affect_bits=2. Dois bits menos significativos recebem um "
+        "padrão controlado por seed, reproduzível.",
+    )
+
+    story.append(PageBreak())
+
+    # ══════════════════════════════════════════════════════════════
+    # SEÇÃO 4 — HV3
+    # ══════════════════════════════════════════════════════════════
+    story.append(p("4. HV3 — Áudio + OCR", H1))
+    story.append(p("Modo leve e focado: combina o ataque de OCR (texto) com a "
+                   "perturbação de áudio. O orquestrador força a configuração para "
+                   "priorizar o texto.", CORPO))
+    story.append(bullet("Força <font name='Courier'>target_model='both'</font>, "
+                        "<font name='Courier'>lambda_yolo=0</font>, "
+                        "<font name='Courier'>lambda_clip=0</font>, "
+                        "<font name='Courier'>ocr_attack=True</font>."))
+    story.append(bullet("YOLO/CLIP são carregados só para a comparação 'antes/depois'; "
+                        "o ataque em si calcula apenas o OCR — por isso é leve."))
+    story.append(exemplo(
+        "<b>Exemplo:</b><br/>Vídeo com narração e legendas. HV3 perturba o texto "
+        "(OCR não lê a legenda) e aplica perturbação de áudio (modo 'combined'). "
+        "Roda bem em CPU, sem YOLO/CLIP/Face pesando."))
+
+    story.append(PageBreak())
+
+    # ══════════════════════════════════════════════════════════════
+    # SEÇÃO 5 — HV4
+    # ══════════════════════════════════════════════════════════════
+    story.append(p("5. HV4 — Ataque ASR (Whisper)", H1))
+    story.append(p("Ataque adversarial de transcrição automática. Dado um áudio "
+                   "original (Texto A) e um texto-alvo (Texto B), otimiza uma "
+                   "perturbação quase inaudível para que o Whisper transcreva o Texto B, "
+                   "enquanto o humano ainda ouve o Texto A. Arquivo: "
+                   "<font name='Courier'>backend/audio/asr_attack.py</font>. "
+                   "(Um relatório técnico dedicado já existe em "
+                   "<font name='Courier'>HV4_Relatorio_Tecnico.pdf</font>.)", CORPO))
+    funcao(
+        story, "Ataque targeted de ASR (estilo Carlini & Wagner)",
+        "Otimização PGD/Adam sobre a perturbação delta, usando teacher-forcing do "
+        "texto-alvo e perda de entropia cruzada no decoder do Whisper. Processa em "
+        "janelas de 30s.",
+        "Faz a transcrição automática 'ouvir' o Texto B mesmo com o áudio soando como "
+        "o Texto A. A perturbação é limitada por epsilon (L-infinito) para ficar quase "
+        "inaudível.",
+        "hv4_target_text='texto desejado', hv4_model='tiny', hv4_epsilon=0.01, "
+        "hv4_steps=150. O Whisper transcreve o Texto B; a métrica SNR/Linf mostra o "
+        "quão inaudível ficou.",
+    )
+    story.append(caixa(
+        "Limitação honesta do HV4",
+        "É um ataque <b>white-box</b> contra o Whisper específico atacado. Contra "
+        "outros modelos de ASR, ou após recompressão de áudio, a eficácia cai. "
+        "Não é uma garantia universal.",
+        LARANJA))
+
+    story.append(PageBreak())
+
+    # ══════════════════════════════════════════════════════════════
+    # SEÇÃO 6 — ÁUDIO
+    # ══════════════════════════════════════════════════════════════
+    story.append(p("6. Perturbação de Áudio (9 modos)", H1))
+    story.append(p("Aplica alterações imperceptíveis na trilha de áudio para atrapalhar "
+                   "análises de IA de fala/áudio. Tudo em <b>NumPy puro (CPU)</b> — sem "
+                   "scipy/librosa/torchaudio. Arquivo: "
+                   "<font name='Courier'>backend/audio/audio_perturb.py</font>.", CORPO))
+
+    audio_modes = [
+        ("noise", "Ruído de alta frequência (>14kHz), quase inaudível para humanos.",
+         "Confunde espectrogramas usados por classificadores de áudio.",
+         "audio_mode='noise' — adiciona energia acima de 14kHz; você não ouve diferença."),
+        ("jitter", "Micro deslocamentos temporais.",
+         "Quebra o alinhamento fonético que sistemas de fala usam.",
+         "audio_mode='jitter' — pequenos 'tremores' no tempo desalinham o reconhecimento."),
+        ("psycho", "Mascaramento psicoacústico: ruído escondido abaixo do limiar de percepção.",
+         "Injeta perturbação onde o ouvido humano não percebe, mas a IA sim.",
+         "audio_mode='psycho' — ruído colocado 'na sombra' de sons mais fortes."),
+        ("pitch", "Micro-deslocamento de pitch (tom).",
+         "Muda sutilmente o tom para quebrar features de ASR/speaker-ID.",
+         "audio_mode='pitch' — leve variação de tom, imperceptível numa fala normal."),
+        ("formant", "Perturbação de formantes (ressonâncias vocais) via LPC (Levinson-Durbin).",
+         "Mira as ressonâncias que identificam o falante, dificultando speaker-ID.",
+         "audio_mode='formant' — altera formantes; a voz soa igual, mas o 'perfil' muda."),
+        ("notch", "Injeção de notch espectral (artefatos IIR de banda estreita).",
+         "Cria buracos finos no espectro, invisíveis ao ouvido.",
+         "audio_mode='notch' — filtros estreitos removem faixas específicas."),
+        ("room", "Spoofing de resposta ao impulso da sala (reverb sintético/RIR).",
+         "Simula um ambiente acústico diferente para confundir modelos de autenticidade.",
+         "audio_mode='room' — adiciona um reverb sutil como se fosse outra sala."),
+        ("combined", "Ruído + jitter juntos (o padrão).",
+         "Combinação equilibrada de duas técnicas complementares.",
+         "audio_mode='combined' — padrão recomendado, bom custo-benefício."),
+        ("all", "Aplica todas as técnicas em sequência.",
+         "Máxima cobertura, empilhando todos os efeitos.",
+         "audio_mode='all' — pitch → jitter → noise → psycho → formant → notch → room."),
+    ]
+    for nome, o_que, na_pratica, ex in audio_modes:
+        story.append(p(f"Modo <font name='Courier'>{nome}</font>", H3))
+        story.append(p(f"<b>O que é:</b> {o_que} <b>Na prática:</b> {na_pratica}", CORPO))
+        story.append(exemplo(f"<b>Exemplo:</b> {ex}"))
+        story.append(Spacer(1, 0.15 * cm))
+
+    story.append(caixa(
+        "Nota de honestidade sobre o áudio",
+        "As descrições (\"quebra speaker-ID\", \"confunde autenticidade\") refletem a "
+        "<b>intenção</b> de cada técnica conforme documentado no código. O efeito real "
+        "depende do modelo-alvo e da intensidade (0.1 a 1.0).",
+        LARANJA))
+
+    story.append(PageBreak())
+
+    # ══════════════════════════════════════════════════════════════
+    # SEÇÃO 6.1 — RUÍDO DE IMAGEM
+    # ══════════════════════════════════════════════════════════════
+    story.append(p("6.1 Ruído de imagem (Gaussiano / Uniforme / Sal e Pimenta)", H1))
+    story.append(p("Ruído de imagem adiciona pequenas variações aleatórias aos pixels de "
+                   "cada frame. É uma técnica clássica (usada em aumento de dados e teste "
+                   "de robustez de modelos) e, aqui, pode ser aplicada aos vídeos para "
+                   "degradar a 'impressão digital' visual. Existem 3 tipos disponíveis na "
+                   "interface.", CORPO))
+    story.append(caixa(
+        "Nota de escopo (honesta)",
+        "Aplicar ruído a cada frame para atrapalhar a análise automática de "
+        "plataformas é uma técnica de <b>evasão</b>. Este guia documenta o que cada "
+        "tipo de ruído é e como se comporta; o uso é responsabilidade de quem opera "
+        "a ferramenta. A eficácia depende do modelo-alvo e cai após recompressão.",
+        LARANJA))
+
+    funcao(
+        story, "Ruído Gaussiano",
+        "Ruído com distribuição normal (curva de sino): a maioria das variações é "
+        "pequena (perto de zero) e valores extremos são raros. Matematicamente, cada "
+        "pixel recebe um valor amostrado de N(0, sigma), onde sigma cresce com a "
+        "intensidade.",
+        "Adiciona uma 'poeira' fina e natural sobre a imagem. É o ruído mais parecido "
+        "com o de sensores de câmera reais, por isso costuma passar mais despercebido "
+        "ao olho humano.",
+        "Intensidade 30%: cada pixel varia ~±8 níveis (de 0-255) na média. O vídeo "
+        "parece igual, mas o histograma fino de pixels muda.",
+    )
+    funcao(
+        story, "Ruído Uniforme",
+        "Ruído com distribuição uniforme: todas as variações dentro de uma faixa "
+        "[-a, +a] têm a MESMA probabilidade (diferente do gaussiano, onde valores "
+        "pequenos são mais prováveis).",
+        "Espalha as variações de forma mais 'plana' e homogênea. Tende a ser um pouco "
+        "mais perceptível que o gaussiano na mesma intensidade, porque não concentra "
+        "as variações perto de zero.",
+        "Intensidade 30%: cada pixel pode variar qualquer valor entre -38 e +38 com "
+        "igual chance. Bom para embaralhar estatísticas de pixel de forma uniforme.",
+    )
+    funcao(
+        story, "Sal e Pimenta",
+        "Ruído impulsivo: uma fração dos pixels é trocada por preto (0, 'pimenta') ou "
+        "branco (255, 'sal') de forma totalmente aleatória. A fração afetada cresce "
+        "com a intensidade.",
+        "Cria pontinhos pretos e brancos espalhados. É o mais visível dos três em "
+        "intensidade alta, mas em intensidade baixa (poucos pixels) atrapalha "
+        "detectores sem estragar a imagem para humanos.",
+        "Intensidade 10%: cerca de 10% dos pixels viram preto ou branco. Em vídeo, "
+        "some rápido para o olho por causa do movimento, mas confunde análise "
+        "quadro-a-quadro.",
+    )
+    story.append(caixa(
+        "Qual escolher?",
+        "<b>Gaussiano</b> = mais natural e discreto (recomendado como padrão).<br/>"
+        "<b>Uniforme</b> = embaralha estatísticas de forma homogênea.<br/>"
+        "<b>Sal e Pimenta</b> = mais agressivo; use intensidade baixa em vídeo.<br/>"
+        "Todos rodam bem em CPU (operação simples de pixels, sem GPU).",
+        VERDE))
+
+    story.append(PageBreak())
+
+    # ══════════════════════════════════════════════════════════════
+    # SEÇÃO 7 — METADADOS
+    # ══════════════════════════════════════════════════════════════
+    story.append(p("7. Metadados (limpar / falsificar)", H1))
+    story.append(p("Processa os metadados do arquivo de vídeo. Arquivo: "
+                   "<font name='Courier'>backend/.../metadata_cleaner.py</font>.", CORPO))
+    funcao(
+        story, "Modo strip (limpar)",
+        "Remove todos os metadados do arquivo (via ffmpeg map_metadata -1).",
+        "Apaga informações como dispositivo, data, software e localização embutidas no "
+        "arquivo.",
+        "metadata_clean=True, metadata_mode='strip'. O arquivo de saída não carrega "
+        "mais o EXIF/tags do original.",
+    )
+    funcao(
+        story, "Modo spoof (falsificar)",
+        "Substitui os metadados por valores falsos (dispositivos, GPS, timestamps "
+        "fictícios).",
+        "Faz o arquivo parecer ter vindo de outro dispositivo/local/data.",
+        "metadata_mode='spoof'. O vídeo passa a declarar, por exemplo, um modelo de "
+        "câmera e coordenadas GPS que não são os reais.",
+    )
+
+    story.append(PageBreak())
+
+    # ══════════════════════════════════════════════════════════════
+    # SEÇÃO 8 — HIDE IMAGE
+    # ══════════════════════════════════════════════════════════════
+    story.append(p("8. Hide Image 1 e 2", H1))
+    story.append(p("Versões para imagem única dos ataques adversariais.", CORPO))
+    story.append(p("Hide Image 1 — Perturbação adversarial simples", H3))
+    story.append(p("<b>O que é:</b> aplica PGD/FGSM numa imagem única contra os "
+                   "detectores selecionados (YOLO/CLIP/etc.).", CORPO))
+    story.append(exemplo("<b>Exemplo:</b> uma foto que 'some' para um detector de "
+                         "objetos, mas continua idêntica para humanos."))
+    story.append(p("Hide Image 2 — Todos os ataques combinados", H3))
+    story.append(p("<b>O que é:</b> combina todos os sub-ataques de imagem "
+                   "(objeto + cena + rosto + texto + conteúdo + hash) num só passo "
+                   "multi-objetivo.", CORPO))
+    story.append(exemplo("<b>Exemplo:</b> uma imagem endurecida contra vários "
+                         "detectores ao mesmo tempo — o mais pesado, exige GPU."))
+
+    story.append(PageBreak())
+
+    # ══════════════════════════════════════════════════════════════
+    # SEÇÃO 9 — MELHORES COMBINAÇÕES
+    # ══════════════════════════════════════════════════════════════
+    story.append(p("9. Melhores combinações", H1))
+    story.append(p("Duas listas: as que <b>exigem mais GPU</b> (máxima eficácia) e as "
+                   "que <b>usam menos GPU</b> (leves, mas ainda muito boas).", CORPO))
+
+    # --- Bloco A: mais GPU ---
+    story.append(p("9.1 Exigem mais GPU (máxima eficácia)", H2))
+    a_header = [
+        Paragraph("<b>Combinação</b>", CELULA_HEADER),
+        Paragraph("<b>Modelos / funções</b>", CELULA_HEADER),
+        Paragraph("<b>Quando usar</b>", CELULA_HEADER),
+    ]
+    a_rows = [
+        ["HV1 preset high (máximo)", "YOLO + CLIP + Face(ensemble) + PGD 20 passos, keyframe 1", "Quando você tem GPU e quer o ataque mais forte possível"],
+        ["HV1 + robustez total", "YOLO + CLIP + compression_robust + ensemble + hash", "Para sobreviver à recompressão de plataformas"],
+        ["Rosto robusto", "Face(disrupt) + face_ensemble + face_freq_attack", "Quando o alvo é reconhecimento facial de verdade"],
+        ["Hide Image 2", "Todos os ataques de imagem combinados", "Imagem única que precisa enganar vários detectores"],
+    ]
+    a_data = [a_header]
+    for r in a_rows:
+        a_data.append([Paragraph(c, CELULA) for c in r])
+    ta = Table(a_data, colWidths=[3.6 * cm, 6.2 * cm, 5.2 * cm])
+    ta.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), VERMELHO),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, CINZA_CLARO]),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("LEFTPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    story.append(ta)
+    story.append(p("O maior vilão de consumo é o <b>CLIP</b>, seguido pelos modelos de "
+                   "rosto (ResNet50/34) e pelo compression_robust (EOT roda o ataque "
+                   "várias vezes).", NOTA))
+
+    story.append(Spacer(1, 0.4 * cm))
+
+    # --- Bloco B: menos GPU ---
+    story.append(p("9.2 Usam menos GPU (leves e ainda muito boas)", H2))
+    b_header = [
+        Paragraph("<b>Combinação</b>", CELULA_HEADER),
+        Paragraph("<b>Modelos / funções</b>", CELULA_HEADER),
+        Paragraph("<b>Por que funciona bem</b>", CELULA_HEADER),
+    ]
+    b_rows = [
+        ["HV2 (LSB)", "Só operação de bits (NumPy)", "Não usa IA nenhuma; muito rápido e imperceptível"],
+        ["HV1 preset vps_cpu", "UAP (1 perturbação reaplicada) + PGD 1 passo", "Feito para servidor sem GPU; ótimo custo-benefício"],
+        ["HV3 (OCR + áudio)", "OCR (ResNet18) + áudio NumPy", "Sem YOLO/CLIP/Face; leve e focado em texto/legenda"],
+        ["HV4 tiny", "Whisper tiny em CPU", "Ataque de ASR roda em CPU; modelo pequeno"],
+        ["Áudio sozinho", "Qualquer modo de audio_perturb (NumPy)", "100% CPU; combined é o padrão equilibrado"],
+        ["Ruído de imagem", "Gaussiano / Uniforme / Sal e Pimenta", "Operação simples de pixels; roda em CPU/navegador"],
+        ["Metadados", "strip ou spoof (ffmpeg)", "Instantâneo; zero IA"],
+    ]
+    b_data = [b_header]
+    for r in b_rows:
+        b_data.append([Paragraph(c, CELULA) for c in r])
+    tb = Table(b_data, colWidths=[3.6 * cm, 5.6 * cm, 5.8 * cm])
+    tb.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), VERDE),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, CINZA_CLARO]),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("LEFTPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    story.append(tb)
+
+    story.append(Spacer(1, 0.4 * cm))
+    story.append(caixa(
+        "Regra de ouro",
+        "1) SEM GPU e quer eficácia? Use <b>HV1 vps_cpu (UAP)</b> ou <b>HV3</b>.<br/>"
+        "2) COM GPU e quer o máximo? <b>HV1 high</b> + CLIP + Face(ensemble) + "
+        "compression_robust.<br/>"
+        "3) Só precisa mudar o fingerprint sem IA? <b>HV2 (LSB)</b> ou metadados.<br/>"
+        "4) Áudio/transcrição? <b>HV4 tiny</b> ou modos de áudio — todos rodam em CPU.<br/>"
+        "5) Desligar o <b>CLIP</b> (lambda_clip=0) é o maior ganho de velocidade no HV1.",
+        VERDE))
+
+    story.append(Spacer(1, 0.4 * cm))
+    story.append(caixa(
+        "Lembrete final de honestidade e escopo",
+        "Todos os resultados são melhores no cenário <b>white-box</b> (contra os "
+        "modelos exatos atacados). Recompressão pesada de plataformas, modelos "
+        "desconhecidos e defesas específicas reduzem a eficácia. Use para pesquisa, "
+        "testes de robustez e fins educacionais autorizados.",
+        LARANJA))
+
+    story.append(Spacer(1, 0.8 * cm))
+    story.append(HRFlowable(width="100%", thickness=2, color=AZUL))
+    story.append(p("Documento gerado automaticamente a partir do código-fonte · "
+                   "Adversarial Video Tool · Uso educacional e de pesquisa em segurança.",
+                   ParagraphStyle("rodape", parent=NOTA, alignment=TA_CENTER)))
+
+    doc.build(story)
+    return out_path
 
 
 if __name__ == "__main__":
-    print(f"PDF gerado: {build()}")
+    path = build()
+    print(f"PDF gerado: {path}")

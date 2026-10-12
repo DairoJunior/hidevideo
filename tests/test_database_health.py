@@ -67,7 +67,7 @@ class DatabaseHealthTests(unittest.TestCase):
             database_url="postgresql+psycopg://app:pw@db/app",
             migration_database_url="postgresql+psycopg://migrate:pw@db/app",
         )
-        readiness = Database(settings, engine=_Engine(_Connection("0010"))).check_ready()
+        readiness = Database(settings, engine=_Engine(_Connection("0011"))).check_ready()
 
         self.assertTrue(readiness.ready)
 

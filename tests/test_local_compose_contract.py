@@ -2,6 +2,8 @@ import json
 import unittest
 from pathlib import Path
 
+from backend.workers.runner import resolve_worker_capabilities
+
 
 class LocalComposeContractTests(unittest.TestCase):
     @classmethod
@@ -46,6 +48,16 @@ class LocalComposeContractTests(unittest.TestCase):
     def test_local_runtime_data_is_excluded_from_docker_build_context(self):
         dockerignore = Path(".dockerignore").read_text(encoding="utf-8").splitlines()
         self.assertIn(".local-data/", dockerignore)
+
+    def test_hv7_is_owned_by_cpu_video_not_cpu_audio(self):
+        self.assertIn(
+            "hide_video_7",
+            resolve_worker_capabilities("cpu-video").allowed_modules,
+        )
+        self.assertNotIn(
+            "hide_video_7",
+            resolve_worker_capabilities("cpu-audio").allowed_modules,
+        )
 
 
 if __name__ == "__main__":

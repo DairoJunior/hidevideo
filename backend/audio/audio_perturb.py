@@ -8,6 +8,9 @@ Applies imperceptible modifications to audio that disrupt AI analysis:
 - Formant perturbation: disrupts speaker ID by perturbing vocal resonances
 - Spectral notch injection: narrow-band IIR artifacts invisible to humans
 - Room impulse response spoofing: synthetic reverb confuses authenticity models
+- Phase randomization: small content-aware spectral phase offsets
+- Non-uniform quantization: mu-law companding with intensity-controlled precision
+- Psychoacoustic dithering: low-level triangular, noise-shaped dither
 - Combined: noise + jitter together
 - All: every technique in sequence
 
@@ -28,6 +31,7 @@ logger = logging.getLogger(__name__)
 VALID_MODES = {
     "noise", "jitter", "combined",
     "psycho", "pitch", "formant", "notch", "room",
+    "phase", "quantize", "dither",
     "all",
 }
 
@@ -40,6 +44,9 @@ _ALL_MODE_CHAIN = [
     "_apply_formant_perturbation",
     "_apply_spectral_notch_injection",
     "_apply_room_impulse_response",
+    "_apply_phase_randomization",
+    "_apply_non_uniform_quantization",
+    "_apply_psychoacoustic_dither",
 ]
 
 # Map mode name → method name (for multi-mode dispatch)
@@ -51,6 +58,9 @@ _MODE_DISPATCH = {
     "formant": "_apply_formant_perturbation",
     "notch": "_apply_spectral_notch_injection",
     "room": "_apply_room_impulse_response",
+    "phase": "_apply_phase_randomization",
+    "quantize": "_apply_non_uniform_quantization",
+    "dither": "_apply_psychoacoustic_dither",
 }
 
 
@@ -311,6 +321,96 @@ class AudioPerturber:
         return result
 
     # ── New methods ──
+
+    def _apply_phase_randomization(
+        self, audio: np.ndarray, sample_rate: int
+    ) -> np.ndarray:
+        """Apply subtle, block-wise spectral phase offsets.
+
+        Magnitudes are preserved. Hann overlap-add keeps frame boundaries
+        continuous so the transform does not introduce clicks or change the
+        number of samples.
+        """
+        n_samples = len(audio)
+        if n_samples < 64:
+            return audio.copy()
+
+        preferred = 1024 if sample_rate >= 32000 else 512
+        frame_size = min(preferred, 1 << int(np.floor(np.log2(n_samples))))
+        if frame_size < 64:
+            return audio.copy()
+        hop_size = frame_size // 2
+        left_pad = frame_size // 2
+        padded = np.pad(audio, (left_pad, left_pad + frame_size), mode="reflect")
+        window = np.hanning(frame_size)
+        accumulated = np.zeros_like(padded, dtype=np.float64)
+        weights = np.zeros_like(padded, dtype=np.float64)
+        max_phase = np.deg2rad(0.75 + 5.25 * self.intensity)
+
+        for start in range(0, len(padded) - frame_size + 1, hop_size):
+            frame = padded[start:start + frame_size] * window
+            spectrum = np.fft.rfft(frame)
+            offsets = self.rng.normal(0.0, max_phase, len(spectrum))
+            if len(offsets) > 4:
+                offsets = np.convolve(offsets, np.ones(5) / 5.0, mode="same")
+            offsets[0] = 0.0
+            if frame_size % 2 == 0:
+                offsets[-1] = 0.0
+            shifted = np.fft.irfft(
+                np.abs(spectrum) * np.exp(1j * (np.angle(spectrum) + offsets)),
+                n=frame_size,
+            )
+            accumulated[start:start + frame_size] += shifted * window
+            weights[start:start + frame_size] += window * window
+
+        valid = weights > 1e-10
+        accumulated[valid] /= weights[valid]
+        accumulated[~valid] = padded[~valid]
+        return accumulated[left_pad:left_pad + n_samples]
+
+    def _apply_non_uniform_quantization(
+        self, audio: np.ndarray, sample_rate: int
+    ) -> np.ndarray:
+        """Quantize in a mu-law companded domain, preserving quiet detail."""
+        del sample_rate  # The companding curve is sample-rate independent.
+        clipped = np.clip(audio, -1.0, 1.0)
+        mu = 63.0 + 192.0 * self.intensity
+        compressed = np.sign(clipped) * np.log1p(mu * np.abs(clipped)) / np.log1p(mu)
+        bits = int(round(15.0 - 5.0 * self.intensity))
+        bits = max(9, min(15, bits))
+        levels = float((1 << bits) - 1)
+        quantized = np.round((compressed + 1.0) * 0.5 * levels) / levels
+        quantized = quantized * 2.0 - 1.0
+        result = np.sign(quantized) * np.expm1(
+            np.abs(quantized) * np.log1p(mu)
+        ) / mu
+        result[clipped == 0.0] = 0.0
+        return result
+
+    def _apply_psychoacoustic_dither(
+        self, audio: np.ndarray, sample_rate: int
+    ) -> np.ndarray:
+        """Add triangular dither shaped toward less sensitive frequencies."""
+        n_samples = len(audio)
+        if n_samples < 2:
+            return audio.copy()
+
+        triangular = self.rng.random(n_samples) - self.rng.random(n_samples)
+        shaped = triangular.copy()
+        shaped[1:] -= 0.85 * triangular[:-1]
+
+        envelope_window = min(
+            n_samples, max(8, min(256, sample_rate // 200))
+        )
+        envelope = np.convolve(
+            np.abs(audio), np.ones(envelope_window) / envelope_window, mode="same"
+        )
+        peak = float(envelope.max())
+        if peak > 0:
+            envelope /= peak
+        masking = 0.2 + 0.8 * np.sqrt(envelope)
+        lsb_scale = (0.6 + 2.4 * self.intensity) / 32768.0
+        return audio + shaped * masking * lsb_scale
 
     def _apply_psychoacoustic_masking(
         self, audio: np.ndarray, sample_rate: int
