@@ -514,6 +514,8 @@ def face_ensemble_forward(img_tensor: torch.Tensor, models: List[str] = None) ->
                 else:
                     continue
                 embeddings.append(m(img_tensor))
+            except ModelCapabilityUnavailable:
+                raise
             except Exception as e:
                 logger.warning(f"Ensemble model '{name}' failed to load/forward: {e}")
                 continue
