@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Painel Administrativo — Hide Video &amp; Image</title>
-    <link rel="stylesheet" href="/css/admin.css?v=f6f52d28e173">
+    <link rel="stylesheet" href="/css/admin.css?v=4c8a46b4986f">
 </head>
 <body>
     <header>
@@ -93,6 +93,11 @@
             <table>
                 <thead><tr><th>Worker</th><th>Modelos prontos</th><th>Estado</th></tr></thead>
                 <tbody id="model-workers"></tbody>
+            </table>
+            <table>
+                <caption style="color:var(--muted);font-size:13px;text-align:left;padding-top:1rem;">Prontidão por capacidade</caption>
+                <thead><tr><th scope="col">Capacidade</th><th scope="col">Papel</th><th scope="col">Modelo</th><th scope="col">Estado</th></tr></thead>
+                <tbody id="model-capabilities"></tbody>
             </table>
             <button class="btn-edit" id="models-refresh-btn" style="margin-top:14px;">Atualizar estado</button>
         </section>
@@ -249,6 +254,29 @@
                     tr.innerHTML = `<td>${escapeHtml(worker.worker_id)}</td><td>${worker.ready}/${worker.total}</td>`
                         + `<td><span class="badge ${window.AdminModelControls.badgeClass(state)}">${escapeHtml(state)}</span></td>`;
                     tbody.appendChild(tr);
+                });
+                const capabilities = document.getElementById('model-capabilities');
+                capabilities.replaceChildren();
+                window.AdminModelControls.normalizeCapabilities(data.capabilities).forEach(item => {
+                    const tr = document.createElement('tr');
+                    [item.id, item.role, [item.provider, item.model_id].filter(Boolean).join(' / ')].forEach(value => {
+                        const td = document.createElement('td');
+                        td.textContent = value;
+                        tr.appendChild(td);
+                    });
+                    const td = document.createElement('td');
+                    const badge = document.createElement('span');
+                    badge.className = `badge ${window.AdminModelControls.capabilityBadge(item.state)}`;
+                    badge.textContent = item.state;
+                    td.appendChild(badge);
+                    if (item.reason) {
+                        const reason = document.createElement('div');
+                        reason.className = 'modules-cell';
+                        reason.textContent = item.reason;
+                        td.appendChild(reason);
+                    }
+                    tr.appendChild(td);
+                    capabilities.appendChild(tr);
                 });
             } catch (error) {
                 setMsg(status, 'Não foi possível consultar os modelos.', 'error');
