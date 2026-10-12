@@ -10,6 +10,9 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from backend.core.job_manager import Job, JobArtifact, JobProgress, JobStatus
 from backend.persistence.models import job_artifacts, job_events, job_results, jobs
+from backend.persistence.models import model_releases, worker_model_inventory
+from backend.models.artifact_repository import CAPABILITY_HEARTBEAT_MAX_AGE_SECONDS
+from backend.models.capability_catalog import CAPABILITIES, required_processor_capabilities
 from backend.workers.lease import (
     claim_candidate_query,
     complete_owned_statement,
@@ -281,11 +284,43 @@ class PostgresJobRepository:
             raise ValueError("worker_id and a positive lease_seconds are required")
         now = datetime.now(timezone.utc)
         with self.database.get_session() as session:
-            candidate = session.execute(
-                claim_candidate_query(allowed_modules)
-            ).mappings().first()
-            if candidate is None:
-                return None
+            query = claim_candidate_query(allowed_modules)
+            skipped = []
+            ready = None
+            while True:
+                candidate = session.execute(
+                    query.where(jobs.c.id.not_in(skipped)) if skipped else query
+                ).mappings().first()
+                if candidate is None:
+                    return None
+                config = candidate["config"] or {}
+                required = set()
+                if candidate["module_id"] in {"hide_video_2", "hide_video_7"}:
+                    required.update(required_processor_capabilities(config))
+                    required.update(config.get("_required_model_capabilities", ()))
+                if not required:
+                    break
+                if ready is None:
+                    # The same transaction checks this worker, not an arbitrary
+                    # worker that happened to qualify at submission time.
+                    statement = select(worker_model_inventory.c.model_key).join(
+                        model_releases, worker_model_inventory.c.release_id == model_releases.c.id,
+                    ).where(
+                        model_releases.c.active.is_(True),
+                        worker_model_inventory.c.worker_id == worker_id,
+                        worker_model_inventory.c.worker_class == "cpu-video",
+                        worker_model_inventory.c.state == "ready",
+                        worker_model_inventory.c.last_heartbeat > now - timedelta(
+                            seconds=CAPABILITY_HEARTBEAT_MAX_AGE_SECONDS),
+                        worker_model_inventory.c.model_key.in_(tuple(CAPABILITIES)),
+                    )
+                    ready = set(session.execute(statement).scalars()) if worker_class == "cpu-video" else set()
+                if required.issubset(ready):
+                    break
+                # Do not claim/fail incompatible jobs or starve eligible base
+                # jobs behind them. Locks are released when this short claim
+                # transaction finishes; priority/FIFO and SKIP LOCKED remain.
+                skipped.append(candidate["id"])
             row = session.execute(
                 update(jobs).where(
                     jobs.c.id == candidate["id"], jobs.c.state == "pending"
