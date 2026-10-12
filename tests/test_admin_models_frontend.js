@@ -5,6 +5,12 @@ const path = require('node:path');
 const vm = require('node:vm');
 const controls = require('../frontend/js/admin-models.js');
 
+test('admin page cache-busts the model controller asset', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../frontend/admin.html'), 'utf8');
+  const match = html.match(/<script src="(\/js\/admin-models\.js\?v=[a-f0-9]{8,})"><\/script>/);
+  assert.ok(match, 'admin-models.js must use a content-versioned URL');
+});
+
 test('release summary does not claim base processing is blocked', () => {
   assert.equal(typeof controls.releaseSummary, 'function');
   assert.deepEqual(controls.releaseSummary([]), {
