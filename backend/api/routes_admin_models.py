@@ -1,5 +1,6 @@
 """Administrator-only model release health and promotion controls."""
 
+from collections.abc import Mapping
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -8,6 +9,8 @@ from pydantic import BaseModel, Field
 from backend.auth.dependencies import require_admin
 from backend.auth.models import User
 from backend.models.artifact_repository import PostgresModelRepository
+from backend.models.capability_catalog import CAPABILITIES, CapabilityStatus
+from backend.models.capability_runtime import inspect_local_capabilities
 from backend.persistence.database import get_database
 
 router = APIRouter(prefix="/api/admin/models", tags=["admin-models"])
@@ -20,6 +23,47 @@ class ReleaseAction(BaseModel):
 
 def _repository():
     return PostgresModelRepository(get_database())
+
+
+def _capability_statuses(_admin: User = Depends(require_admin), repository=Depends(_repository)):
+    """Resolve catalog status without forwarding worker messages or private paths."""
+    from backend import config
+
+    if not config.USE_DISTRIBUTED_WORKERS:
+        return list(inspect_local_capabilities(config.MODELS_DIR, "cpu").values())
+
+    statuses = []
+    for capability_id, capability in CAPABILITIES.items():
+        if not capability.enabled:
+            state, reason = "disabled", "capability_disabled"
+        elif repository.ready_worker_for_capabilities((capability_id,)):
+            state, reason = "ready", ""
+        else:
+            state, reason = "missing", "no_ready_worker"
+        statuses.append(CapabilityStatus(
+            capability_id=capability_id, role=capability.role,
+            provider=capability.provider, model_id=capability.model_id,
+            state=state, reason=reason,
+        ))
+    return statuses
+
+
+def _safe_capability(row):
+    """Expose only bounded scalar text; internal IDs are renamed at this boundary."""
+    safe = {}
+    for field, limit in (
+        ("id", 96), ("role", 32), ("provider", 64),
+        ("model_id", 96), ("state", 32), ("reason", 96),
+    ):
+        internal_field = "capability_id" if field == "id" else field
+        if isinstance(row, CapabilityStatus):
+            value = getattr(row, internal_field)
+        elif isinstance(row, Mapping):
+            value = row.get(internal_field, row.get(field, ""))
+        else:
+            value = ""
+        safe[field] = value[:limit] if isinstance(value, str) else ""
+    return safe
 
 
 def _safe_release(row):
@@ -56,11 +100,15 @@ def require_same_origin(request: Request) -> None:
 
 
 @router.get("")
-async def get_model_status(repository=Depends(_repository), _admin: User = Depends(require_admin)):
+async def get_model_status(
+    _admin: User = Depends(require_admin), repository=Depends(_repository),
+    capability_statuses=Depends(_capability_statuses),
+):
     return {
         "releases": [_safe_release(row) for row in repository.list_releases()],
         "workers": [_safe_worker(row) for row in repository.worker_inventory()],
         "events": [_safe_event(row) for row in repository.events(50)],
+        "capabilities": [_safe_capability(row) for row in capability_statuses],
     }
 
 
