@@ -33,7 +33,7 @@ def build() -> Path:
         story,
         "Guia completo dos módulos",
         "Contrato atual dos 10 módulos, execução local/nuvem, evidências e limites operacionais",
-        "2026.09",
+        "2026.10",
     )
     story.append(para(
         "Este guia foi reescrito para o sistema atual. Ele descreve os módulos que a interface "
@@ -53,7 +53,7 @@ def build() -> Path:
         "HV2 ganhou perfis de assinatura DCT/QIM com métricas observadas no arquivo entregue.",
         "HV5 ganhou triagem defensiva, streaming com memória limitada e validação de saída.",
         "HV6 passou a ser CPU-only, com cobertura facial, integral ou híbrida.",
-        "HV7 passou a processar somente áudio em CPU e pode gerar comparação A/B explícita.",
+        "HV2/HV7 podem usar gpu-video para aceleração opcional do encode visual; DSP de áudio continua em CPU.",
         "Metadados agora usam modos fechados: preservar, remover, simular iPhone e simular celular.",
         "A nuvem usa PostgreSQL/Supabase, R2 e workers separados por capability.",
     ]:
@@ -65,12 +65,12 @@ def build() -> Path:
         ["Módulo", "Objetivo atual", "Hardware", "Worker web"],
         [
             ["HV1", "Experimento visual por gradientes", "GPU/MPS", "model-lab"],
-            ["HV2", "LSB e assinatura mensurável", "CPU + FFmpeg", "cpu-video"],
+            ["HV2", "LSB e assinatura mensurável", "CPU; NVENC opcional", "cpu-video / gpu-video"],
             ["HV3", "Áudio e OCR", "GPU/MPS", "model-lab"],
             ["HV4", "Laboratório ASR Whisper", "GPU/MPS", "model-lab"],
             ["HV5", "Proteção adaptativa em streaming", "GPU", "model-lab"],
             ["HV6", "Cobertura visual controlada", "CPU + FFmpeg", "cpu-video"],
-            ["HV7", "Proteção visual + Hide Audio 5.1", "CPU + FFmpeg", "cpu-video"],
+            ["HV7", "Visual HV2 + áudio 5.1", "CPU; NVENC opcional", "gpu-video / cpu-video"],
             ["Hide Image 1", "Perturbação de imagem", "GPU/MPS", "model-lab"],
             ["Hide Image 2", "Imagem multiobjetivo", "GPU/MPS", "model-lab"],
             ["Media Tools", "Metadados e ruído visual", "CPU + FFmpeg", "cpu-video"],
@@ -133,7 +133,7 @@ def build() -> Path:
     module(
         story, "HV2 - LSB e assinatura", "Experimento estatístico mensurável",
         "O modo clássico altera bits baixos. Os perfis lsb_dct e dct_qim_ecc incorporam payload em coeficientes DCT e medem recuperação no arquivo entregue.",
-        "NumPy, OpenCV, DCT/QIM e Hamming(7,4)", "CPU + FFmpeg, worker cpu-video",
+        "NumPy, OpenCV, DCT/QIM e Hamming(7,4)", "cpu-video; gpu-video opcional no encode",
         "classic, lsb_dct ou dct_qim_ecc; parâmetros são definidos pelo servidor",
         "Acurácia de bits, consistência temporal, payload recuperado e CRC quando aplicável. Percentuais históricos da interface não são resultados do job.", GREEN,
     )
@@ -154,11 +154,11 @@ def build() -> Path:
     )
     story.append(section_break())
     module(
-        story, "HV7 - Laboratório de áudio", "Áudio-only",
-        "Extrai PCM, aplica um perfil fechado e remuxa. Em vídeo, a imagem é copiada sem ser decodificada pelo pipeline visual.",
-        "HV2 visual + AAC 5.1 via FFmpeg/ffprobe", "CPU, worker cpu-video",
-        "gentle, balanced, complete ou custom; intensidade, seed e layout A/B",
-        "Valida streams, duração e áudio. Comparações A/B são explicitamente rotuladas como dual_track, stereo_split ou discrete_4ch.", GREEN,
+        story, "HV7 - Visual e áudio", "Base HV2 + áudio AAC 5.1",
+        "Processa a base visual HV2 antes do áudio 5.1. O mux final usa -c:v copy e não reencoda o vídeo já renderizado. DSP e áudio permanecem em CPU.",
+        "HV2 + DSP NumPy + FFmpeg/ffprobe", "gpu-video preferido; cpu-video como fallback",
+        "proteção HV2, variações/edições, MP3 secundário e ganho LFE",
+        "Valida streams, duração, vídeo copiado no mux final e áudio AAC 5.1. Registra o encoder da base visual e as variações concluídas.", GREEN,
     )
     module(
         story, "Ferramentas de Mídia", "Sem modelos de IA",
@@ -173,7 +173,7 @@ def build() -> Path:
         [
             ["Assinatura mensurável", "HV2", "Relata recuperação, consistência e CRC conforme o perfil"],
             ["Cobertura visual em vídeo", "HV6", "Streaming CPU com face tracking e fallback explícito"],
-            ["Somente camada sonora", "HV7", "Preserva vídeo e oferece perfis e layouts A/B"],
+            ["Visual HV2 + áudio 5.1", "HV7", "Copia a base visual já renderizada no mux final"],
             ["Privacidade/acabamento", "Media Tools", "Metadados e ruído sem executar modelos"],
         ], [5.0, 2.5, 8.2], GREEN,
     ))
@@ -226,9 +226,19 @@ def build() -> Path:
             ["Web/API", "Auth, upload, presigned URLs, jobs, resultados e UI", "Executar modelos pesados no processo web"],
             ["PostgreSQL/Supabase", "Usuários, uploads, jobs, leases, billing, migrations", "Armazenar mídia binária"],
             ["R2", "Uploads, resultados e releases de modelos", "Coordenar estado transacional"],
-            ["cpu-video", "HV2, HV6, HV7 e ferramentas de mídia", "Proteção visual e composição de mídia"],
+            ["cpu-video", "HV2, HV6, HV7 e Media Tools", "Reivindicar jobs model-lab"],
+            ["gpu-video", "Somente HV2 e HV7; encode NVENC opcional", "Reivindicar HV1/HV3/HV4/HV5 ou imagens"],
             ["model-lab GPU", "HV1, HV3, HV4, HV5 e imagens", "Baixar pesos não verificados em runtime"],
         ], [3.1, 7.1, 5.5], BLUE,
+    ))
+    story.append(callout(
+        "Aceleração opcional e verificável",
+        "gpu-video exige host NVIDIA separado com runtime CUDA e FFmpeg NVENC utilizável. "
+        "WORKER_CLASS=gpu-video e HIDEVIDEO_GPU_ACCELERATION=1 são exemplos de configuração; "
+        "o runner habilita a flag por classe. O encoder é h264_nvenc apenas após probe bem-sucedido; "
+        "sem suporte, usa libx264. Nem todo caminho reencoda vídeo: cópia de streams não usa NVENC. "
+        "Confira worker_class e video_encoder no resultado. Contabo mantém API/fila e cpu-video; "
+        "o host GPU compartilha PostgreSQL e R2 por credenciais privadas. Runbook: docs/gpu-video-worker-runbook.md.", CYAN,
     ))
     story.append(para("Fluxo de um job", H2))
     for text in [

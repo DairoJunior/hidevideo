@@ -45,6 +45,8 @@ def _perturb_audio_if_needed(
     original_video_path: str,
     temp_dir: Path,
     audio_perturb_config: Optional[dict],
+    *,
+    prepared_audio_path: Optional[str] = None,
 ) -> Optional[str]:
     """Extract and optionally perturb audio, returning the path to use for muxing.
 
@@ -54,7 +56,7 @@ def _perturb_audio_if_needed(
     if audio_perturb_config and audio_perturb_config.get("enabled"):
         # Extract as WAV for perturbation
         wav_path = str(temp_dir / "audio_original.wav")
-        has_audio = extract_audio_wav(original_video_path, wav_path)
+        has_audio = extract_audio_wav(prepared_audio_path or original_video_path, wav_path)
 
         if has_audio:
             from backend.audio.audio_perturb import AudioPerturber
@@ -74,7 +76,13 @@ def _perturb_audio_if_needed(
                 logger.warning("Audio perturbation failed, using original audio")
                 # Fall through to use original audio
         else:
-            return None
+            return prepared_audio_path
+
+    # Preparation only selects the mux input; it must not bypass requested
+    # transforms above. Keep the lossless prepared input when disabled or on
+    # transform failure instead of trying to copy ALAC into an AAC container.
+    if prepared_audio_path:
+        return prepared_audio_path
 
     # No perturbation — extract original audio as AAC
     audio_path = str(temp_dir / "audio.aac")
@@ -91,6 +99,7 @@ def reconstruct_from_frames(
     progress_base: float = 90.0,
     progress_range: float = 10.0,
     audio_perturb_config: Optional[dict] = None,
+    prepared_audio_path: Optional[str] = None,
 ) -> str:
     """Reconstruct video from perturbed frames and optionally add audio.
 
@@ -104,6 +113,7 @@ def reconstruct_from_frames(
         progress_range: Progress range for this stage.
         audio_perturb_config: Optional dict with audio perturbation settings
             {"enabled": bool, "intensity": float, "mode": str}.
+        prepared_audio_path: Optional private, already-prepared mux input.
 
     Returns:
         Path to the final video file.
@@ -142,6 +152,7 @@ def reconstruct_from_frames(
         if original_video_path:
             audio_path = _perturb_audio_if_needed(
                 original_video_path, temp_dir, audio_perturb_config,
+                prepared_audio_path=prepared_audio_path,
             )
 
             if audio_path:

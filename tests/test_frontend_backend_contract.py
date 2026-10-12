@@ -52,11 +52,16 @@ class FrontendBackendContractTests(unittest.TestCase):
                 self.assertEqual(request.hide_mode, expected_mode)
                 self.assertEqual(request.execution_route, "local")
                 self.assertEqual(request.video_id, f"contract-{expected_mode}")
-                if expected_mode == "hide_video_2":
+                if expected_mode in {"hide_video_2", "hide_video_7"}:
                     self.assertEqual(request.hv2_variation_mode, "automatic")
                     self.assertEqual(request.hv2_variation_count, 5)
                 else:
                     self.assertEqual(request.hv2_variation_mode, "none")
+                if expected_mode == "hide_video_7":
+                    self.assertEqual(request.hv7_audio_upload_id, "b2b462da-276e-4b07-b5dd-1e3168a48128")
+                    self.assertEqual(request.hv7_lfe_gain_mode, "attenuated")
+                    self.assertEqual(request.hv2_robustness, "dct_qim_ecc")
+                    self.assertTrue(request.audio_perturb)
 
 
 if __name__ == "__main__":

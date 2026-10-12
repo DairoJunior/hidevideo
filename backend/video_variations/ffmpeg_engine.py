@@ -7,6 +7,12 @@ import re
 import subprocess
 
 from backend.core.ffmpeg_path import get_ffmpeg, get_ffprobe
+from backend.core.ffmpeg_encoder import (
+    encoder_metadata,
+    gpu_acceleration_enabled,
+    select_video_encoder,
+    video_encoder_options,
+)
 
 
 @dataclass(frozen=True)
@@ -143,7 +149,9 @@ def build_edit_command(profile_id: str, source: Path, destination: Path, probe: 
     return [
         get_ffmpeg(), "-v", "error", "-i", str(source),
         "-filter_complex", graph, "-map", "[v]", *audio_map,
-        "-c:v", "libx264", "-preset", "slow", "-crf", "18",
+        *video_encoder_options(
+            select_video_encoder(gpu_enabled=gpu_acceleration_enabled()), cpu_preset="slow",
+        ),
         "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-y",
         str(destination),
     ]
@@ -219,9 +227,11 @@ def render_edit_intermediate(profile_id: str, source: Path, destination: Path, s
         from .static_cover import render_static_cover_intermediate
 
         cover_plan = render_static_cover_intermediate(source, destination, probe, seed, timeout_seconds)
+        video_encoder = select_video_encoder(gpu_enabled=gpu_acceleration_enabled())
         command_summary = f"profile={profile_id}; duration={cover_plan.duration_seconds}s"
     else:
         command = build_edit_command(profile_id, source, destination, probe, seed)
+        video_encoder = command[command.index("-c:v") + 1]
         timeout = min(max(30, int(probe.duration * 10 + 30)), timeout_seconds)
         try:
             result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, shell=False)
@@ -243,4 +253,5 @@ def render_edit_intermediate(profile_id: str, source: Path, destination: Path, s
         "byte_size": destination.stat().st_size,
         "probe": output_probe,
         "command_summary": command_summary,
+        **encoder_metadata(video_encoder, gpu_enabled=gpu_acceleration_enabled()),
     }

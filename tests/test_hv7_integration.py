@@ -42,6 +42,19 @@ def make_mp3(path: Path) -> None:
     )
 
 
+def make_short_audio_video(path: Path) -> None:
+    subprocess.run(
+        [
+            get_ffmpeg(), "-v", "error",
+            "-f", "lavfi", "-i", "color=c=blue:s=64x64:d=3:r=10",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=0.5",
+            "-c:v", "mpeg4", "-c:a", "aac", "-y", str(path),
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+
 def lfe_peak(path: Path) -> int:
     completed = subprocess.run(
         [
@@ -94,7 +107,9 @@ def test_hide_audio_builds_decodable_51_with_nonzero_lfe(
     make_video(source, with_audio=with_audio)
     make_mp3(layer)
 
-    report = engine().apply_hide_audio_51(source, layer, output, gain_mode)
+    report = engine().apply_hide_audio_51(
+        source, layer, output, gain_mode=gain_mode,
+    )
     facts = probe_media(output)
     audio = [item for item in facts["streams"] if item.get("codec_type") == "audio"]
     video = [item for item in facts["streams"] if item.get("codec_type") == "video"]
@@ -174,6 +189,32 @@ def test_hv7_real_media_runs_hv2_edit_hide_audio_and_bundle(tmp_path):
             "approved_campaign-hv7.mp4",
             "approved_campaign-hv7-var01.mp4",
         ]
+
+
+def test_hv7_short_source_audio_does_not_truncate_video(tmp_path):
+    source = tmp_path / "short-audio.mp4"
+    layer = tmp_path / "layer.mp3"
+    make_short_audio_video(source)
+    make_mp3(layer)
+    job = Job(
+        job_id="hv7-short-source-audio", video_id="campaign",
+        workspace_root=tmp_path / "jobs",
+        config={
+            "hide_mode": "hide_video_7", "quality": "vps_cpu",
+            "ocr_attack": False, "face_attack": False, "metadata_clean": False,
+            "hv2_robustness": "classic", "lsb_mode": "cloak",
+            "lsb_intensity": 0.8, "lsb_affect_bits": 1,
+            "hv2_variation_mode": "none", "hv2_variation_count": 0,
+            "_source_filename": source.name, "_hv7_audio_path": str(layer),
+            "hv7_lfe_gain_mode": "attenuated",
+        },
+    )
+
+    orchestrator.run_pipeline(job, str(source), manage_job_lifecycle=False)
+
+    facts = probe_media(job.output_video_path)
+    video = next(item for item in facts["streams"] if item.get("codec_type") == "video")
+    assert abs(float(video.get("duration") or facts["format"]["duration"]) - 3.0) <= 0.15
 
 
 def test_cleanup_retains_shared_mp3_until_the_last_referencing_job_expires(tmp_path):

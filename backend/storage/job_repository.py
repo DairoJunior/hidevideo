@@ -10,6 +10,9 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from backend.core.job_manager import Job, JobArtifact, JobProgress, JobStatus
 from backend.persistence.models import job_artifacts, job_events, job_results, jobs
+from backend.persistence.models import model_releases, worker_model_inventory
+from backend.models.artifact_repository import CAPABILITY_HEARTBEAT_MAX_AGE_SECONDS
+from backend.models.capability_catalog import CAPABILITIES, required_processor_capabilities
 from backend.workers.lease import (
     claim_candidate_query,
     complete_owned_statement,
@@ -205,6 +208,70 @@ class PostgresJobRepository:
             )).mappings().first()
             return self._load(row)
 
+    def claim_bridge_job(self, job_id, worker_class, *, lease_expires_at=None):
+        """Return (job, won_claim); only PENDING may acquire the bridge lease."""
+        job_uuid = uuid.UUID(job_id)
+        now = datetime.now(timezone.utc)
+        with self.database.get_session() as session:
+            row = session.execute(select(jobs).where(
+                jobs.c.id == job_uuid
+            ).with_for_update()).mappings().first()
+            if row is None:
+                return None, False
+            won_claim = row["state"] == JobStatus.PENDING.value
+            if won_claim:
+                row = session.execute(update(jobs).where(jobs.c.id == job_uuid).values(
+                    state=JobStatus.PROCESSING.value, worker_id="gpu-primary",
+                    claimed_worker_class=worker_class,
+                    lease_expires_at=lease_expires_at or now + timedelta(hours=4),
+                    started_at=func.coalesce(jobs.c.started_at, now), updated_at=now,
+                ).returning(jobs)).mappings().one()
+            return self._load(row), won_claim
+
+    def finalize_bridge_job(self, job_id, status, *, payload=None, error=None, publish=None):
+        """Commit one bridge outcome; duplicate/late callbacks are read-only.
+
+        Uploaded bytes must already be staged. ``publish`` runs only for the
+        winning completion under the row lock and performs local atomic renames,
+        returning artifact records to persist in this same transaction.
+        """
+        status = JobStatus(status)
+        if status not in {JobStatus.COMPLETED, JobStatus.BLOCKED, JobStatus.FAILED}:
+            raise ValueError("invalid_bridge_outcome")
+        job_uuid = uuid.UUID(job_id)
+        with self.database.get_session() as session:
+            row = session.execute(select(jobs).where(
+                jobs.c.id == job_uuid
+            ).with_for_update()).mappings().first()
+            if row is None:
+                return None
+            if row["state"] != JobStatus.PROCESSING.value:
+                return row["state"]
+            now = datetime.now(timezone.utc)
+            records = publish(self._load(row)) if publish is not None else ()
+            for artifact in records:
+                session.execute(self._artifact_upsert(self._artifact_values(job_id, artifact, now)))
+            if payload is not None:
+                result = dict(payload)
+                result.setdefault("schema_version", 1)
+                session.execute(pg_insert(job_results).values(
+                    job_id=job_uuid, payload=result, artifact_state="available",
+                    created_at=now, expires_at=now + self.retention,
+                ).on_conflict_do_update(
+                    index_elements=[job_results.c.job_id],
+                    set_={"payload": result, "artifact_state": "available", "expires_at": now + self.retention},
+                ))
+            session.execute(update(jobs).where(jobs.c.id == job_uuid).values(
+                state=status.value, error_summary=error, completed_at=now,
+                lease_expires_at=None, worker_id=None, updated_at=now,
+                progress_percent=100 if status == JobStatus.COMPLETED else row["progress_percent"],
+            ))
+            session.execute(insert(job_events).values(
+                job_id=job_uuid, event_type=status.value,
+                payload={"schema_version": 1, "source": "runpod_bridge"}, created_at=now,
+            ))
+            return status.value
+
     def list(self):
         with self.database.get_session() as session:
             rows = session.execute(self._select().order_by(jobs.c.created_at)).mappings().all()
@@ -281,14 +348,87 @@ class PostgresJobRepository:
             raise ValueError("worker_id and a positive lease_seconds are required")
         now = datetime.now(timezone.utc)
         with self.database.get_session() as session:
+            query = claim_candidate_query(allowed_modules)
+            skipped = []
+            ready = None
+            while True:
+                candidate = session.execute(
+                    query.where(jobs.c.id.not_in(skipped)) if skipped else query
+                ).mappings().first()
+                if candidate is None:
+                    return None
+                config = candidate["config"] or {}
+                required = set()
+                if candidate["module_id"] in {"hide_video_2", "hide_video_7"}:
+                    required.update(required_processor_capabilities(config))
+                    required.update(config.get("_required_model_capabilities", ()))
+                if not required:
+                    break
+                if ready is None:
+                    # The same transaction checks this worker, not an arbitrary
+                    # worker that happened to qualify at submission time.
+                    statement = select(worker_model_inventory.c.model_key).join(
+                        model_releases, worker_model_inventory.c.release_id == model_releases.c.id,
+                    ).where(
+                        model_releases.c.active.is_(True),
+                        worker_model_inventory.c.worker_id == worker_id,
+                        worker_model_inventory.c.worker_class == "cpu-video",
+                        worker_model_inventory.c.state == "ready",
+                        worker_model_inventory.c.last_heartbeat > now - timedelta(
+                            seconds=CAPABILITY_HEARTBEAT_MAX_AGE_SECONDS),
+                        worker_model_inventory.c.model_key.in_(tuple(CAPABILITIES)),
+                    )
+                    ready = set(session.execute(statement).scalars()) if worker_class == "cpu-video" else set()
+                if required.issubset(ready):
+                    break
+                # Do not claim/fail incompatible jobs or starve eligible base
+                # jobs behind them. Locks are released when this short claim
+                # transaction finishes; priority/FIFO and SKIP LOCKED remain.
+                skipped.append(candidate["id"])
+            row = session.execute(
+                update(jobs).where(
+                    jobs.c.id == candidate["id"], jobs.c.state == "pending"
+                ).values(
+                    state="processing", worker_id=worker_id,
+                    claimed_worker_class=worker_class,
+                    lease_expires_at=now + timedelta(seconds=lease_seconds),
+                    started_at=func.coalesce(jobs.c.started_at, now), updated_at=now,
+                ).returning(jobs)
+            ).mappings().one()
+            record = dict(row)
+            record["result_payload"] = None
+            return self._load(record)
+
+    def claim_job(
+        self, job_id: str, worker_id: str, lease_seconds: int,
+        allowed_modules=None, worker_class=None,
+    ):
+        """Atomically claim one specific pending job for a worker invocation."""
+        if not worker_id.strip() or lease_seconds <= 0:
+            raise ValueError("worker_id and a positive lease_seconds are required")
+        try:
+            job_uuid = uuid.UUID(str(job_id))
+        except (TypeError, ValueError):
+            return None
+        now = datetime.now(timezone.utc)
+        with self.database.get_session() as session:
+            query = select(jobs).where(
+                jobs.c.id == job_uuid,
+                jobs.c.state == "pending",
+                jobs.c.attempt_count < jobs.c.max_attempts,
+            )
+            if allowed_modules is not None:
+                allowed = tuple(dict.fromkeys(str(module) for module in allowed_modules))
+                query = query.where(jobs.c.module_id.in_(allowed) if allowed else False)
             candidate = session.execute(
-                claim_candidate_query(allowed_modules)
+                query.with_for_update(skip_locked=True)
             ).mappings().first()
             if candidate is None:
                 return None
             row = session.execute(
                 update(jobs).where(
-                    jobs.c.id == candidate["id"], jobs.c.state == "pending"
+                    jobs.c.id == job_uuid,
+                    jobs.c.state == "pending",
                 ).values(
                     state="processing", worker_id=worker_id,
                     claimed_worker_class=worker_class,
@@ -340,6 +480,32 @@ class PostgresJobRepository:
             for artifact in artifacts or []:
                 values = self._artifact_values(job_id, artifact, now)
                 session.execute(self._artifact_upsert(values))
+            return True
+
+    def fail_owned(self, job_id: str, worker_id: str, reason_code: str) -> bool:
+        """Fail unavailable model work only while this worker still owns its lease."""
+        if reason_code != "model_capability_unavailable":
+            raise ValueError("Unsupported failure reason")
+        now = datetime.now(timezone.utc)
+        job_uuid = uuid.UUID(job_id)
+        with self.database.get_session() as session:
+            result = session.execute(update(jobs).where(
+                jobs.c.id == job_uuid,
+                jobs.c.state == JobStatus.PROCESSING.value,
+                jobs.c.worker_id == worker_id,
+                jobs.c.lease_expires_at > now,
+            ).values(
+                state=JobStatus.FAILED.value,
+                error_summary=reason_code,
+                message="A proteção selecionada ainda não está disponível neste ambiente.",
+                completed_at=now, lease_expires_at=None, worker_id=None, updated_at=now,
+            ))
+            if result.rowcount != 1:
+                return False
+            session.execute(insert(job_events).values(
+                job_id=job_uuid, event_type=JobStatus.FAILED.value,
+                payload={"schema_version": 1, "reason": reason_code}, created_at=now,
+            ))
             return True
 
     def block_owned(self, job_id: str, worker_id: str, reason_code: str) -> bool:

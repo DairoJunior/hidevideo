@@ -43,9 +43,9 @@ function loadWorker() {
 
 test('release cache version and HV7 assets are current', () => {
   const source = fs.readFileSync('frontend/service-worker.js', 'utf8')
-  assert.match(source, /hidevideo-shell-v30/)
-  assert.match(source, /\/js\/hv7\.js\?v=8c89836ec68d/)
-  assert.match(source, /\/js\/app\.js\?v=d705ac38df9a/)
+  assert.match(source, /hidevideo-shell-v31/)
+  assert.match(source, /\/js\/hv7\.js\?v=b4fc7e38a0c2/)
+  assert.match(source, /\/js\/app\.js\?v=a0ff2416e5ca/)
 })
 
 function dispatch(listener, event) {

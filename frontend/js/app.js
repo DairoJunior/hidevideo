@@ -148,6 +148,9 @@ const APP_STATE = {
 
 let hv2VariationState = HV2Variations.defaultState();
 let hv7State = HV7.createState();
+let hv7UploadController = null;
+let hv7Processing = false;
+const LAST_COMPLETED_JOB_KEY = 'hidevideo:last-completed-job';
 
 function freezeProcessingConfig(config) {
     const copy = { ...config };
@@ -1162,64 +1165,63 @@ function initHV6Controls() {
 
 function initHV7Controls() {
     const input = document.getElementById('hv7-audio-input');
-    const replace = document.getElementById('hv7-audio-replace');
-    const remove = document.getElementById('hv7-audio-remove');
-    const gain = document.getElementById('hv7-lfe-gain-mode');
-
-    input?.addEventListener('change', async () => {
-        const file = input.files?.[0];
+    const dropzone = document.getElementById('hv7-audio-dropzone');
+    hv7UploadController = HV7.createUploadController({
+        uploadFile: file => uploadFileResumable(file),
+        onChange: state => { hv7State = state; renderHV7AudioState(); },
+    });
+    const selectFile = async file => {
         if (!file) return;
-        if (!String(file.name || '').toLowerCase().endsWith('.mp3')) {
-            renderHV7AudioState('O Hide Audio aceita somente arquivos MP3.');
-            input.value = '';
-            return;
-        }
-        hv7State = HV7.setAudioUpload(hv7State, {
-            uploadId: '', filename: file.name, status: 'uploading',
-        });
-        renderHV7AudioState();
         try {
-            const result = await uploadFileResumable(file, () => {});
-            hv7State = HV7.setAudioUpload(hv7State, {
-                uploadId: result.videoId, filename: file.name, status: 'available',
-            });
-            renderHV7AudioState();
+            await hv7UploadController.selectFile(file);
         } catch (error) {
-            hv7State = HV7.setAudioUpload(hv7State, {
-                uploadId: '', filename: file.name, status: 'failed',
-            });
             renderHV7AudioState(error.message || 'Não foi possível enviar o MP3.');
+        } finally {
+            if (input) input.value = '';
         }
+    };
+    input?.addEventListener('change', () => selectFile(input.files?.[0]));
+    ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(type => {
+        dropzone?.addEventListener(type, event => {
+            event.preventDefault();
+            event.stopPropagation();
+            dropzone.classList.toggle('dragover', type === 'dragenter' || type === 'dragover');
+            if (type !== 'drop') return undefined;
+            const files = event.dataTransfer?.files;
+            if (files?.length !== 1) {
+                renderHV7AudioState('Selecione apenas um MP3 para todo o lote.');
+                return undefined;
+            }
+            return selectFile(files[0]);
+        });
     });
-    replace?.addEventListener('click', () => input?.click());
-    remove?.addEventListener('click', async () => {
-        const uploadId = hv7State.upload?.uploadId;
-        if (uploadId) {
-            await fetch(`/api/uploads/${encodeURIComponent(uploadId)}`, { method: 'DELETE' }).catch(() => {});
-        }
-        hv7State = HV7.setAudioUpload(hv7State, null);
+    document.getElementById('hv7-audio-replace')?.addEventListener('click', () => input?.click());
+    document.getElementById('hv7-audio-remove')?.addEventListener('click', () => {
+        hv7UploadController.remove();
         if (input) input.value = '';
-        renderHV7AudioState();
     });
+    const gain = document.getElementById('hv7-lfe-gain-mode');
     gain?.addEventListener('change', () => {
-        hv7State = { ...hv7State, gainMode: gain.value };
-        renderHV7AudioState();
+        hv7UploadController.setGain(
+            window.CURRENT_USER?.role === 'admin' ? gain.value : 'attenuated',
+        );
     });
     renderHV7AudioState();
 }
 
 function renderHV7AudioState(errorMessage = '') {
     const upload = hv7State.upload;
-    const status = document.getElementById('hv7-audio-status');
+    const ready = HV7.validate(hv7State) === null;
+    const isAdmin = window.CURRENT_USER?.role === 'admin';
+    const gain = document.getElementById('hv7-lfe-gain-mode');
+    document.getElementById('hv7-gain-control')?.classList.toggle('hidden', !isAdmin);
+    if (gain) gain.value = isAdmin ? hv7State.gainMode : 'attenuated';
+    document.getElementById('hv7-audio-status')?.classList.toggle('hidden', !upload);
     const state = document.getElementById('hv7-audio-state');
     const filename = document.getElementById('hv7-audio-filename');
     const error = document.getElementById('hv7-audio-error');
-    const dropzone = document.getElementById('hv7-audio-dropzone');
-    const ready = upload?.status === 'available';
-    status?.classList.toggle('hidden', !upload);
-    dropzone?.classList.toggle('hidden', ready);
     if (state) state.textContent = ready
-        ? 'Camada Hide Audio ativa'
+        ? 'MP3 pronto para o lote'
         : upload?.status === 'uploading' ? 'Enviando MP3…' : 'Upload não concluído';
     if (filename) filename.textContent = upload?.filename || '';
     if (error) {
@@ -1228,9 +1230,25 @@ function renderHV7AudioState(errorMessage = '') {
     }
     const processButton = document.getElementById('btn-process-hv2');
     if (processButton && APP_STATE.hideMode === 'hide_video_7') {
-        processButton.disabled = !ready;
+        processButton.disabled = hv7Processing || !ready;
     }
+    Object.assign(APP_STATE.config, HV7.buildHV7Fields(hv7State, {}, isAdmin));
+    updateHV7ReviewSummary();
     updateTimeEstimate();
+}
+
+function updateHV7ReviewSummary() {
+    const summary = document.getElementById('hv7-review-summary');
+    if (!summary) return;
+    summary.classList.toggle('hidden', APP_STATE.hideMode !== 'hide_video_7');
+    const count = hv2VariationState.mode === 'manual'
+        ? hv2VariationState.templateIds.length
+        : hv2VariationState.mode === 'automatic' ? hv2VariationState.automaticCount : 0;
+    const videos = typeof BATCH_STATE !== 'undefined' && BATCH_STATE.isBatch
+        ? BATCH_STATE.files.filter(file => file.status === 'uploaded').length : 1;
+    const gain = window.CURRENT_USER?.role === 'admin' && hv7State.gainMode === 'original'
+        ? '0 dB' : '-18 dB';
+    summary.textContent = `${videos} vídeo(s), ${count} variação(ões) por vídeo. MP3: ${hv7State.upload?.filename || 'selecione um arquivo'}. Proteção HV2 e editor selecionados; AAC 5.1, MP3 no LFE (${gain}).`;
 }
 
 function syncSharedHV2Presentation(mode) {
@@ -1299,6 +1317,20 @@ function showHV2VariationError(message = '') {
     error.classList.toggle('hidden', !message);
 }
 
+function readHV2VariationStateFromDOM() {
+    const activeMode = document.querySelector('[data-hv2-variation-mode].active')
+        ?.dataset.hv2VariationMode;
+    const mode = activeMode || hv2VariationState.mode;
+    const templateIds = mode === 'manual'
+        ? Array.from(document.querySelectorAll('[data-hv2-variation-template]:checked'))
+            .map(input => input.value)
+        : [];
+    const automaticCount = mode === 'automatic'
+        ? Number.parseInt(document.getElementById('hv2-variation-count')?.value || '1', 10)
+        : 1;
+    return Object.freeze({ mode, templateIds, automaticCount });
+}
+
 function renderHV2VariationControls() {
     const mode = hv2VariationState.mode;
     document.querySelectorAll('[data-hv2-variation-mode]').forEach(button => {
@@ -1327,6 +1359,7 @@ function renderHV2VariationControls() {
         APP_STATE.config.hv2_variation_template_ids = [...hv2VariationState.templateIds];
         APP_STATE.config.hv2_variation_count = mode === 'automatic' ? hv2VariationState.automaticCount : 0;
     }
+    updateHV7ReviewSummary();
     updateTimeEstimate();
 }
 
@@ -2148,11 +2181,12 @@ function _getProcessButtonLabel(hideMode) {
 
 // Re-enable all process buttons with their correct labels (single source of truth).
 function resetProcessButtons() {
+    hv7Processing = false;
     ['hide_video_1', 'hide_video_2', 'hide_video_3', 'hide_video_4', 'hide_video_5', 'hide_video_6', 'hide_video_7',
      'hide_image_1', 'hide_image_2', 'media_tools'].forEach(mode => {
         const btn = _getProcessButton(mode);
         if (btn) {
-            btn.disabled = false;
+            btn.disabled = mode === 'hide_video_7' && HV7.validate(hv7State) !== null;
             btn.textContent = _getProcessButtonLabel(mode);
         }
     });
@@ -2204,6 +2238,7 @@ function _syncModeConfig(hideMode) {
     }
     // HV7 reuses the exact HV2 visual protection and variation snapshot.
     if (['hide_video_2', 'hide_video_7'].includes(hideMode)) {
+        hv2VariationState = readHV2VariationStateFromDOM();
         Object.assign(APP_STATE.config, HV2Variations.buildFields(hv2VariationState));
         const hv2Ocr = document.getElementById('hv2-ocr-attack-toggle');
         const hv2Face = document.getElementById('hv2-face-attack-toggle');
@@ -2344,6 +2379,7 @@ function _syncModeConfig(hideMode) {
 }
 
 async function startProcessing(hideMode) {
+    if (hideMode === 'hide_video_7' && hv7Processing) return;
     try {
         console.log('[startProcessing] called with', hideMode, 'videoId:', APP_STATE.videoId, 'isBatch:', typeof BATCH_STATE !== 'undefined' ? BATCH_STATE.isBatch : 'BATCH_STATE undefined');
 
@@ -2441,6 +2477,7 @@ async function startProcessing(hideMode) {
 
         // Disable buttons
         const btn = _getProcessButton(hideMode);
+        if (hideMode === 'hide_video_7') hv7Processing = true;
 
         if (btn) {
             btn.disabled = true;
@@ -2520,6 +2557,7 @@ const batchResults = [];
 
 async function startBatchProcessing(hideMode, configSnapshot) {
     console.log('[startBatchProcessing] called with', hideMode);
+    if (hideMode === 'hide_video_7') hv7Processing = true;
 
     const btn = _getProcessButton(hideMode);
     if (btn) {
@@ -2587,8 +2625,9 @@ async function startBatchProcessing(hideMode, configSnapshot) {
     }
 
     // Re-enable buttons
+    if (hideMode === 'hide_video_7') hv7Processing = false;
     if (btn) {
-        btn.disabled = false;
+        btn.disabled = hideMode === 'hide_video_7' && HV7.validate(hv7State) !== null;
         btn.textContent = _getProcessButtonLabel(hideMode);
     }
 
@@ -3162,16 +3201,20 @@ function onProcessingComplete(jobId) {
     const resSelect = document.getElementById('export-resolution');
     if (resSelect) resSelect.value = 'original';
 
+    try {
+        sessionStorage.setItem(LAST_COMPLETED_JOB_KEY, jobId);
+    } catch (_error) {
+        // Storage may be unavailable; the current result still works.
+    }
     fetchAndDisplayResults(jobId);
 }
 
 function setHV7ResultPresentation(enabled) {
     document.getElementById('hv7-compact-result')?.classList.toggle('hidden', !enabled);
+    ['results-mode-badge', 'media-result-report', 'processing-time-info', 'summary-container'].forEach(id => {
+        document.getElementById(id)?.classList.toggle('hidden', enabled);
+    });
     [
-        '#results-mode-badge',
-        '#media-result-report',
-        '#processing-time-info',
-        '#summary-container',
         '#results-section .comparison-container',
         '#results-section > .export-resolution-section',
         '#results-section > .export-buttons',
@@ -3196,6 +3239,12 @@ async function fetchAndDisplayResults(jobId) {
         const data = await response.json();
 
         if (data.status === 'completed' && data.results) {
+            APP_STATE.jobId = jobId;
+            try {
+                sessionStorage.setItem(LAST_COMPLETED_JOB_KEY, jobId);
+            } catch (_error) {
+                // Storage may be unavailable; keep the in-memory result.
+            }
             showSection('results-section');
             const resultMode = data.results.hide_mode || APP_STATE.hideMode;
             const resultsTitle = document.querySelector('#results-section > h2');

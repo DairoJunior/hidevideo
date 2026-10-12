@@ -21,6 +21,18 @@ class _Repository:
 
 
 class ContentSafetyTests(unittest.TestCase):
+    def test_strict_classifier_does_not_accept_trainable_task_artifact(self):
+        from backend.models import nsfw_wrapper
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "nsfw").mkdir()
+            (root / "nsfw/nsfw_mobilenetv2.pt").write_bytes(b"task weights")
+            (root / "nsfw_mobilenetv2.pt").write_bytes(b"legacy task weights")
+            with patch.object(nsfw_wrapper, "MODELS_DIR", root):
+                with self.assertRaises(ContentScreeningUnavailable):
+                    nsfw_wrapper.nsfw_classify_strict([object()])
+
     @patch("backend.models.nsfw_wrapper.MODELS_DIR")
     def test_strict_classifier_rejects_missing_verified_weights(self, models_dir):
         from backend.models.nsfw_wrapper import nsfw_classify_strict

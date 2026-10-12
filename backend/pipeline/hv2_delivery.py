@@ -19,6 +19,12 @@ import numpy as np
 
 from backend.audio.audio_perturb import AudioPerturber
 from backend.core.ffmpeg_path import get_ffmpeg
+from backend.core.ffmpeg_encoder import (
+    encoder_metadata,
+    gpu_acceleration_enabled,
+    select_video_encoder,
+    video_encoder_options,
+)
 from backend.core.video_io import (
     extract_audio_wav,
     get_video_info,
@@ -90,8 +96,10 @@ def build_hv2_delivery_from_master_command(
     ffmpeg_path: str,
     master_path: str,
     output_path: str,
+    video_encoder: Optional[str] = None,
 ) -> List[str]:
     """Build the single lossy transcode from the validated master to MP4."""
+    selected_encoder = video_encoder or select_video_encoder(gpu_enabled=gpu_acceleration_enabled())
     return [
         ffmpeg_path,
         "-hide_banner",
@@ -103,12 +111,7 @@ def build_hv2_delivery_from_master_command(
         "0:v:0",
         "-map",
         "0:a?",
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "18",
+        *video_encoder_options(selected_encoder),
         "-pix_fmt",
         "yuv420p",
         "-c:a",
@@ -132,8 +135,10 @@ def build_hv2_ffmpeg_command(
     audio_was_perturbed: bool,
     output_path: str,
     sar: Optional[str],
+    video_encoder: Optional[str] = None,
 ) -> List[str]:
     """Build the one-pass raw-BGR-to-H.264 command used by HV2."""
+    selected_encoder = video_encoder or select_video_encoder(gpu_enabled=gpu_acceleration_enabled())
     command = [
         ffmpeg_path,
         "-hide_banner",
@@ -156,12 +161,7 @@ def build_hv2_ffmpeg_command(
     command += [
         "-map",
         "0:v:0",
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "18",
+        *video_encoder_options(selected_encoder),
         "-pix_fmt",
         "yuv420p",
     ]
@@ -242,6 +242,8 @@ def reconstruct_hv2_streaming(
     audio_perturb_config: Optional[dict] = None,
     sample_limit: int = 8,
     video_profile: str = "h264",
+    prepared_audio_path: Optional[str] = None,
+    encoder_metadata_out: Optional[dict] = None,
 ) -> Tuple[str, List[np.ndarray], List[int]]:
     """Transform frames and feed them straight to one H.264 encoder."""
     cap = cv2.VideoCapture(video_path)
@@ -266,9 +268,9 @@ def reconstruct_hv2_streaming(
         audio_source = None
         audio_was_perturbed = False
         source_for_audio = original_video_path or video_path
-        if source_for_audio:
+        if source_for_audio or prepared_audio_path:
             audio_source, audio_was_perturbed = _prepare_audio_source(
-                source_for_audio,
+                prepared_audio_path or source_for_audio,
                 temp_dir,
                 audio_perturb_config,
             )
@@ -294,7 +296,9 @@ def reconstruct_hv2_streaming(
                 audio_was_perturbed=audio_was_perturbed,
             )
             if video_profile == "h264_signature_v1":
-                command[command.index("-preset") + 1] = "medium"
+                command[command.index("-preset") + 1] = (
+                    "p5" if command[command.index("-c:v") + 1] == "h264_nvenc" else "medium"
+                )
         else:
             raise ValueError(f"Unsupported HV2 video profile: {video_profile}")
         Path(output_path).parent.mkdir(parents=True, exist_ok=True)
@@ -353,6 +357,12 @@ def reconstruct_hv2_streaming(
             )
         if not Path(output_path).is_file() or Path(output_path).stat().st_size <= 0:
             raise RuntimeError("HV2 H.264 encoder produced no output file")
+
+        if encoder_metadata_out is not None:
+            encoder_metadata_out.update(encoder_metadata(
+                command[command.index("-c:v") + 1],
+                gpu_enabled=gpu_acceleration_enabled(),
+            ))
 
         if progress_callback:
             progress_callback(

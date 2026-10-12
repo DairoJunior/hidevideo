@@ -80,12 +80,55 @@
     }
 
     function validate(state) {
+        if (state?.upload?.status === 'uploading') return 'Aguarde o upload do MP3 concluir.';
         if (!state?.upload?.uploadId) return 'Envie um arquivo MP3 para usar o Hide Audio.';
         if (state.upload.status !== 'available') return 'Aguarde o upload do MP3 concluir.';
         if (!String(state.upload.filename || '').toLowerCase().endsWith('.mp3')) {
             return 'O Hide Audio aceita somente arquivos MP3.';
         }
         return null;
+    }
+
+    function createUploadController({ uploadFile, onChange = () => {} }) {
+        let state = createState();
+        let revision = 0;
+        const publish = next => { state = next; onChange(state); };
+        return {
+            getState: () => state,
+            setGain: gainMode => publish({
+                ...state,
+                gainMode: gainMode === 'original' ? 'original' : 'attenuated',
+            }),
+            remove: () => { revision += 1; publish(setAudioUpload(state, null)); },
+            async selectFile(file) {
+                if (!String(file?.name || '').toLowerCase().endsWith('.mp3')) {
+                    throw new Error('O Hide Audio aceita somente arquivos MP3.');
+                }
+                if (!(file.size > 0) || file.size > 300 * 1024 * 1024) {
+                    throw new Error('Envie um MP3 não vazio de até 300 MB.');
+                }
+                const current = ++revision;
+                publish(setAudioUpload(state, {
+                    uploadId: '', filename: file.name, status: 'uploading',
+                }));
+                try {
+                    const result = await uploadFile(file);
+                    if (current !== revision) return;
+                    if (!result?.videoId) {
+                        throw new Error('O upload do MP3 não retornou um identificador.');
+                    }
+                    publish(setAudioUpload(state, {
+                        uploadId: result.videoId, filename: file.name, status: 'available',
+                    }));
+                } catch (error) {
+                    if (current !== revision) return;
+                    publish(setAudioUpload(state, {
+                        uploadId: '', filename: file.name, status: 'failed',
+                    }));
+                    throw error;
+                }
+            },
+        };
     }
 
     function estimateHV7Time(values) {
@@ -137,6 +180,7 @@
 
     return {
         createState,
+        createUploadController,
         setAudioUpload,
         buildHV7Fields,
         buildHV7Request,

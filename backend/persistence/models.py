@@ -419,6 +419,7 @@ worker_model_inventory = Table(
     "worker_model_inventory", metadata,
     Column("id", UUID(as_uuid=True), primary_key=True),
     Column("worker_id", String(128), nullable=False),
+    Column("worker_class", String(32)),
     Column("release_id", UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.model_releases.id", ondelete="CASCADE"), nullable=False),
     Column("model_key", String(96), nullable=False),
     Column("version", String(64), nullable=False),
@@ -428,7 +429,11 @@ worker_model_inventory = Table(
     Column("verified_at", DateTime(timezone=True)),
     Column("last_heartbeat", DateTime(timezone=True), nullable=False, server_default=text("now()")),
     UniqueConstraint("worker_id", "model_key", name="uq_worker_model_inventory"),
-    CheckConstraint("state in ('starting','syncing','verifying','warming','ready','degraded','blocked')", name="ck_worker_model_inventory_state"),
+    CheckConstraint(
+        "state in ('starting','syncing','verifying','warming','ready','degraded','blocked',"
+        "'missing','incompatible','disabled','optional')",
+        name="ck_worker_model_inventory_state",
+    ),
     schema=SCHEMA,
 )
 Index("ix_worker_model_inventory_release_state", worker_model_inventory.c.release_id, worker_model_inventory.c.state)

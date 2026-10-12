@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from backend.workers.workspace import job_workspace
+from backend.models.errors import ModelCapabilityUnavailable
+from backend.models.worker_readiness import preflight_process_capabilities
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +31,9 @@ _WORKER_CLASSES = {
     "cpu-video": WorkerCapabilities(
         "cpu-video", ("hide_video_2", "hide_video_6", "hide_video_7", "media_tools"), False
     ),
+    "gpu-video": WorkerCapabilities(
+        "gpu-video", ("hide_video_2", "hide_video_7"), True
+    ),
     "cpu-audio": WorkerCapabilities("cpu-audio", (), False),
     "model-lab": WorkerCapabilities(
         "model-lab",
@@ -46,6 +51,27 @@ def resolve_worker_capabilities(worker_class: str) -> WorkerCapabilities:
         return _WORKER_CLASSES[str(worker_class)]
     except KeyError as exc:
         raise ValueError("unsupported_worker_class") from exc
+
+
+def _set_video_acceleration(worker_class):
+    if worker_class == "gpu-video":
+        os.environ["HIDEVIDEO_GPU_ACCELERATION"] = "1"
+    else:
+        os.environ.pop("HIDEVIDEO_GPU_ACCELERATION", None)
+
+
+@contextmanager
+def _video_acceleration_environment(worker_class):
+    """Scope media acceleration even for directly constructed worker runners."""
+    previous = os.environ.get("HIDEVIDEO_GPU_ACCELERATION")
+    _set_video_acceleration(worker_class)
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop("HIDEVIDEO_GPU_ACCELERATION", None)
+        else:
+            os.environ["HIDEVIDEO_GPU_ACCELERATION"] = previous
 
 
 @contextmanager
@@ -68,12 +94,38 @@ def _heartbeat(repository, job_id, worker_id, lease_seconds, interval):
         thread.join(timeout=max(1.0, interval * 2))
 
 
+@contextmanager
+def _capability_inventory_heartbeat(refresh, interval=None):
+    if refresh is None:
+        yield
+        return
+    from backend.models.artifact_repository import CAPABILITY_HEARTBEAT_MAX_AGE_SECONDS
+    interval = interval or min(60, CAPABILITY_HEARTBEAT_MAX_AGE_SECONDS / 3)
+    stopped = threading.Event()
+
+    def renew():
+        while not stopped.wait(interval):
+            try:
+                refresh()
+            except Exception:
+                logger.warning("Worker capability inventory refresh failed")
+
+    thread = threading.Thread(target=renew, name="capability-inventory", daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stopped.set()
+        thread.join(timeout=1.0)
+
+
 class WorkerRunner:
     def __init__(
         self, *, worker_id, job_repository, upload_repository, object_store,
         pipeline, workspace_root=Path("/var/lib/hidevideo/work"),
         empty_device_cache=None, lease_seconds=300, heartbeat_seconds=None,
         readiness=None, worker_class=None, allowed_modules=None,
+        model_root=None,
     ):
         if not worker_id.strip():
             raise ValueError("worker_id is required")
@@ -88,16 +140,23 @@ class WorkerRunner:
         self.heartbeat_seconds = heartbeat_seconds or max(1.0, lease_seconds / 3)
         self.readiness = readiness
         self.worker_class = worker_class
+        self.model_root = model_root
         self.allowed_modules = (
             tuple(allowed_modules) if allowed_modules is not None else None
         )
 
-    def _stage_hv7_audio(self, job, workspace: Path) -> None:
+    def _stage_hv7_audio(self, job, workspace):
         if job.config.get("hide_mode") != "hide_video_7":
             return
         upload_id = str(job.config.get("hv7_audio_upload_id") or "")
         record = self.uploads.get(upload_id)
-        if not record or not record.get("object_key"):
+        if (
+            not record or not record.get("object_key")
+            or not job.owner_id or record.get("owner_id") != job.owner_id
+            or record.get("state") != "available"
+            or record.get("kind") != "audio"
+            or Path(str(record.get("filename", ""))).suffix.lower() != ".mp3"
+        ):
             raise FileNotFoundError("hv7_secondary_audio_missing")
         destination = workspace / "hide-audio.mp3"
         self.store.download_file(record["object_key"], destination)
@@ -117,7 +176,15 @@ class WorkerRunner:
             )
         if job is None:
             return False
+        # A reclaimed attempt must resolve its own inputs, never a path from
+        # another worker or a previously removed workspace.
+        job.config.pop("_hv7_audio_path", None)
         try:
+            preflight_process_capabilities(
+                job.config, distributed=False, repository=None,
+                model_root=self.model_root,
+                device_class="cpu" if self.worker_class in {"cpu-video", "cpu-audio"} else "gpu",
+            )
             with job_workspace(self.workspace_root, job.job_id) as workspace:
                 upload = self.uploads.get(job.video_id)
                 if not upload or not upload.get("object_key"):
@@ -134,7 +201,8 @@ class WorkerRunner:
                     self.jobs, job.job_id, self.worker_id,
                     self.lease_seconds, self.heartbeat_seconds,
                 ) as lease_lost:
-                    pipeline_result = self.pipeline(job, source, workspace)
+                    with _video_acceleration_environment(self.worker_class):
+                        pipeline_result = self.pipeline(job, source, workspace)
                 if lease_lost.is_set():
                     raise LeaseLost(job.job_id)
                 if isinstance(pipeline_result, dict):
@@ -229,12 +297,18 @@ class WorkerRunner:
                             logger.warning("Unable to remove incomplete worker artifact %s", uploaded_key)
                     raise
                 return True
+        except ModelCapabilityUnavailable:
+            if not self.jobs.fail_owned(job.job_id, self.worker_id, "model_capability_unavailable"):
+                raise LeaseLost(job.job_id)
+            return True
         finally:
+            job.config.pop("_hv7_audio_path", None)
             self.empty_device_cache()
 
 
 def _configure_worker_environment(device_index, worker_class="model-lab"):
     capabilities = resolve_worker_capabilities(worker_class)
+    _set_video_acceleration(worker_class)
     if capabilities.requires_gpu and device_index is not None:
         os.environ["CUDA_VISIBLE_DEVICES"] = str(device_index)
         from backend.core.model_paths import configure_model_environment
@@ -247,7 +321,19 @@ def _run_job_pipeline(job, source, workspace, pipeline_runner=None):
     if pipeline_runner is None:
         from backend.pipeline.orchestrator import run_pipeline
         pipeline_runner = run_pipeline
-    result = pipeline_runner(job, str(source), manage_job_lifecycle=False)
+    # The distributed executor owns lifecycle transitions, but progress still
+    # belongs in the shared repository so the browser is not stuck at 0%.
+    from backend.core.job_manager import job_manager
+
+    def publish_progress(percent, message=""):
+        job_manager.update_progress(job.job_id, percent=percent, stage=message)
+
+    result = pipeline_runner(
+        job,
+        str(source),
+        progress_callback=publish_progress,
+        manage_job_lifecycle=False,
+    )
     if result.get("terminal_state") == "blocked":
         return result
     if not result.get("output_path"):
@@ -272,13 +358,33 @@ def run_worker(worker_id, device_index, stop_event, worker_class="model-lab"):
 
     database = get_database()
 
+    pipeline_identity = object()
+
     def pipeline(job, source, workspace):
+        nonlocal pipeline_identity
+        if refresh_inventory is not None and job.config.get("hide_mode") in {"hide_video_2", "hide_video_7"}:
+            from backend.models.capability_catalog import required_processor_capabilities
+            from backend.models.worker_readiness import invalidate_model_caches
+            required = tuple(dict.fromkeys((*required_processor_capabilities(job.config),
+                                           *job.config.get("_required_model_capabilities", ()))))
+            # Reverify after claiming to close release/file-change races. The
+            # heartbeat may run during an old-release job; cache invalidation
+            # belongs at this serial job boundary, never during that job.
+            identity = refresh_inventory(required=required)
+            if identity != pipeline_identity:
+                invalidate_model_caches()
+                pipeline_identity = identity
         return _run_job_pipeline(job, source, workspace)
 
     store = ObjectStore.from_environment()
     readiness = None
+    refresh_inventory = None
     if capabilities.requires_gpu:
         from backend.core.device import empty_cache
+    else:
+        empty_cache = lambda: None
+    # CUDA media workers use FFmpeg/OpenCV, not model-release artifacts.
+    if capabilities.worker_class == "model-lab":
         from backend.models.artifact_repository import PostgresModelRepository
         from backend.models.worker_readiness import prepare_worker_models
         readiness = prepare_worker_models(
@@ -290,7 +396,33 @@ def run_worker(worker_id, device_index, stop_event, worker_class="model-lab"):
             logger.error("Worker model preparation blocked: %s", readiness.errors)
             return
     else:
-        empty_cache = lambda: None
+        from backend.config import MODELS_DIR
+        from backend.models.artifact_repository import PostgresModelRepository
+        from backend.models.worker_readiness import record_worker_capabilities
+        model_repository = PostgresModelRepository(database)
+        inventory_identity = None
+
+        def refresh_inventory(required=()):
+            nonlocal inventory_identity
+            active_release = model_repository.active_release()
+            if active_release is not None:
+                inventory_identity = record_worker_capabilities(
+                    worker_id=worker_id, model_repository=model_repository,
+                    active_release=active_release,
+                    root=Path(os.environ.get("ADVERSARIAL_VIDEO_MODEL_DIR") or MODELS_DIR),
+                    device_class="gpu" if capabilities.requires_gpu else "cpu",
+                    worker_class=capabilities.worker_class,
+                    cache_identity=inventory_identity, required=required,
+                    invalidate_caches=False,
+                )
+            elif required:
+                from backend.models.errors import ModelCapabilityUnavailable
+                raise ModelCapabilityUnavailable(required)
+            else:
+                inventory_identity = None
+            return inventory_identity
+
+        refresh_inventory()
     runner = WorkerRunner(
         worker_id=worker_id,
         job_repository=PostgresJobRepository(database),
@@ -302,11 +434,12 @@ def run_worker(worker_id, device_index, stop_event, worker_class="model-lab"):
         worker_class=capabilities.worker_class,
         allowed_modules=capabilities.allowed_modules,
     )
-    while not stop_event.is_set():
-        try:
-            worked = runner.run_once()
-        except Exception:
-            logger.exception("Worker job failed")
-            worked = True
-        if not worked:
-            stop_event.wait(2)
+    with _capability_inventory_heartbeat(refresh_inventory):
+        while not stop_event.is_set():
+            try:
+                worked = runner.run_once()
+            except Exception:
+                logger.exception("Worker job failed")
+                worked = True
+            if not worked:
+                stop_event.wait(2)

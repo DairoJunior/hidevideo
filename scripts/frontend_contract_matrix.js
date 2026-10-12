@@ -67,7 +67,7 @@ function buildMatrix() {
       visualNoiseEnabled: false,
       visualNoiseType: 'gaussian',
       visualNoiseIntensity: 25,
-      audioEnabled: false,
+      audioEnabled: true,
       audioMode: 'combined',
       audioIntensity: 50,
     }),
@@ -92,16 +92,24 @@ function buildMatrix() {
   }
   let hv7State = HV7.createState()
   hv7State = HV7.setAudioUpload(hv7State, {
-    uploadId: 'contract-audio-mp3',
+    uploadId: 'b2b462da-276e-4b07-b5dd-1e3168a48128',
     filename: 'layer.mp3',
     status: 'available',
   })
   const hv7Fields = HV7.buildHV7Fields(hv7State, {
-    hv2_robustness: 'classic',
+    hv2_robustness: 'dct_qim_ecc',
     lsb_mode: 'cloak',
     lsb_intensity: 0.8,
     lsb_affect_bits: 1,
-    ...HV2Variations.buildFields(HV2Variations.defaultState()),
+    audio_perturb: true,
+    audio_mode: 'phase,quantize,dither',
+    audio_intensity: 0.35,
+    ...HV2Variations.buildFields(
+      HV2Variations.setAutomaticCount(
+        HV2Variations.selectMode(HV2Variations.defaultState(), 'automatic'),
+        5,
+      ),
+    ),
   }, false)
 
   return {

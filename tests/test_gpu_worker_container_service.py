@@ -6,6 +6,26 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class GpuWorkerContainerServiceTests(unittest.TestCase):
+    def test_gpu_video_runbook_documents_runtime_database_and_verified_tls(self):
+        runbook = (ROOT / "docs/gpu-video-worker-runbook.md").read_text()
+
+        self.assertIn("`DATABASE_URL`", runbook)
+        self.assertNotIn("AUTH_DB_URL", runbook)
+        self.assertIn("`sslmode=verify-full`", runbook)
+        self.assertIn("`PGSSLROOTCERT`", runbook)
+
+    def test_gpu_video_runbook_keeps_model_readiness_exclusive_to_model_lab(self):
+        runbook = (ROOT / "docs/gpu-video-worker-runbook.md").read_text()
+        model_heading = "## Prontidão de modelos: somente `model-lab`"
+        self.assertIn(model_heading, runbook)
+        gpu_setup, model_setup = runbook.split(model_heading, 1)
+
+        self.assertIn("HV2/HV7 não dependem de manifesto ou prontidão de modelos", gpu_setup)
+        for setting in ("ADVERSARIAL_VIDEO_MODEL_DIR", "MODEL_MANIFEST_PATH", "MODEL_OFFLINE_REQUIRED=1"):
+            self.assertNotIn(setting, gpu_setup)
+            self.assertIn(f"`{setting}`", model_setup)
+        self.assertIn("Uma falha de prontidão impede claims de `model-lab`", model_setup)
+
     def test_web_and_tunnel_are_private_separate_services(self):
         web = (ROOT / "deploy/systemd/hidevideo-web-container.service").read_text()
         tunnel = (ROOT / "deploy/systemd/hidevideo-tunnel-container.service").read_text()

@@ -40,8 +40,8 @@ def build() -> Path:
     story.append(callout(
         "Como interpretar o catálogo",
         "Artefato é o arquivo de pesos ou definição. Modelo é a arquitetura que o consome. "
-        "Alguns módulos, como HV6, HV7 e Ferramentas de Mídia, são deliberadamente CPU-only "
-        "e não dependem desses pesos.", CYAN,
+        "HV6 e Ferramentas de Mídia são CPU-only. HV2/HV7 não dependem desses pesos para "
+        "transformar mídia, mas podem acelerar opcionalmente o encode visual com gpu-video.", CYAN,
     ))
     story.append(para("Resumo executivo", H1))
     story.append(data_table(
@@ -91,12 +91,12 @@ def build() -> Path:
         ["Módulo", "Modelos / motor", "Worker", "Observação operacional"],
         [
             ["HV1", "YOLO + CLIP; ensemble opcional", "model-lab", "Ataque por gradientes; maior custo visual"],
-            ["HV2", "NumPy/OpenCV; DCT opcional", "cpu-video", "Sem pesos; mede evidência no arquivo entregue"],
+            ["HV2", "NumPy/OpenCV; DCT opcional", "cpu-video / gpu-video", "Sem pesos; GPU opcional no encode de vídeo"],
             ["HV3", "OCR/ResNet18 + áudio", "model-lab", "Contrato atual exige modelos e aceleração"],
             ["HV4", "Whisper tiny/base/small", "model-lab", "Laboratório ASR local, sem promessa externa"],
             ["HV5", "YOLO + CLIP + ResNet50 + OpenNSFW", "model-lab", "Triagem, streaming, LSB e compressão"],
             ["HV6", "OpenCV + NumPy", "cpu-video", "CPU-only; face tracking e cobertura"],
-            ["HV7", "HV2 + AAC 5.1", "cpu-video", "CPU-only; proteção visual e Hide Audio"],
+            ["HV7", "Base HV2 + DSP + FFmpeg", "gpu-video / cpu-video", "GPU opcional na base visual; mux final copia vídeo e gera AAC 5.1"],
             ["Hide Image 1/2", "Modelos visuais conforme modo", "model-lab", "Processamento de imagem única"],
             ["Media Tools", "OpenCV + FFmpeg", "cpu-video", "Sem modelos; metadados e ruído"],
         ], [2.3, 4.8, 3.1, 5.5],
@@ -121,9 +121,20 @@ def build() -> Path:
     story.append(data_table(
         ["Classe", "Módulos", "Mínimo lógico", "Recomendação"],
         [
-            ["cpu-video", "HV2, HV6, HV7, mídia", "14 GiB RAM, FFmpeg/ffprobe", "CPU para vídeo e composição de mídia"],
+            ["cpu-video", "HV2, HV6, HV7, Media Tools", "4-8 GiB RAM, FFmpeg", "Fallback CPU mantido na Contabo"],
+            ["gpu-video", "Somente HV2 e HV7", "NVIDIA/CUDA e FFmpeg NVENC", "Aceleração opcional do encode; não executa model-lab"],
             ["model-lab", "HV1, HV3, HV4, HV5, imagens", "CUDA, 8-16 GiB RAM, 4-8 GiB VRAM", "GPU NVIDIA e cache persistente"],
         ], [2.5, 4.5, 4.2, 4.5],
+    ))
+    story.append(callout(
+        "GPU de vídeo não é GPU de modelos",
+        "Para HV7, gpu-video é preferido e cpu-video é o fallback. "
+        "Um host separado usa WORKER_CLASS=gpu-video; o runner habilita HIDEVIDEO_GPU_ACCELERATION=1. "
+        "Após probe, h264_nvenc acelera apenas os caminhos que reencodam vídeo; libx264 é o fallback. "
+        "NumPy/OpenCV e DSP de áudio não passam automaticamente à GPU. No HV7, o mux final usa -c:v copy. "
+        "Confira worker_class e video_encoder no resultado. A API/fila permanece na Contabo; "
+        "o host GPU acessa o mesmo PostgreSQL e R2 com segredos privados, nunca publicados neste guia. "
+        "Runbook: docs/gpu-video-worker-runbook.md.", CYAN,
     ))
     story.append(callout(
         "Limite de interpretação",

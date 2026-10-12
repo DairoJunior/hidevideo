@@ -1,0 +1,200 @@
+"""Signed, private bridge used by RunPod workers and Contabo storage."""
+
+from __future__ import annotations
+
+import json
+import hashlib
+import os
+import re
+import shutil
+from datetime import datetime, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Optional
+
+from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+
+from backend.core.job_manager import JobStatus, job_manager
+from backend.runpod.bridge import verify_claim
+from backend.storage.file_store import file_store
+
+router = APIRouter(prefix="/api/internal/runpod", tags=["runpod-bridge"])
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _claim(job_id: str, token: Optional[str]):
+    secret = os.environ.get("RUNPOD_BRIDGE_SIGNING_SECRET", "").strip()
+    claim = verify_claim(secret, token or "", job_id) if secret else None
+    if not claim:
+        raise HTTPException(status_code=401, detail="invalid_bridge_token")
+    return claim
+
+
+@router.get("/jobs/{job_id}")
+def claim_job(job_id: str, x_hidevideo_bridge_token: Optional[str] = Header(default=None)):
+    claim = _claim(job_id, x_hidevideo_bridge_token)
+    job, won_claim = job_manager.repository.claim_bridge_job(
+        job_id, claim["worker_class"],
+        lease_expires_at=datetime.fromtimestamp(claim["exp"], timezone.utc),
+    )
+    if not job:
+        raise HTTPException(status_code=404, detail="job_not_found")
+    if not won_claim:
+        raise HTTPException(status_code=409, detail=f"job_{job.status.value}")
+    return {
+        "job_id": job.job_id,
+        "video_id": job.video_id,
+        "owner_id": job.owner_id,
+        "config": job.config,
+        "worker_class": claim["worker_class"],
+    }
+
+
+@router.get("/jobs/{job_id}/input")
+def download_input(job_id: str, x_hidevideo_bridge_token: Optional[str] = Header(default=None)):
+    _claim(job_id, x_hidevideo_bridge_token)
+    job = job_manager.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="job_not_found")
+    if job.status != JobStatus.PROCESSING:
+        raise HTTPException(status_code=409, detail=f"job_{job.status.value}")
+    path = file_store.get_path(job.video_id)
+    if not path or not Path(path).is_file():
+        raise HTTPException(status_code=404, detail="input_not_found")
+    return FileResponse(path, media_type="application/octet-stream")
+
+
+@router.get("/jobs/{job_id}/audio")
+def download_hv7_audio(job_id: str, x_hidevideo_bridge_token: Optional[str] = Header(default=None)):
+    _claim(job_id, x_hidevideo_bridge_token)
+    job = job_manager.get_job(job_id)
+    if not job or job.config.get("hide_mode") != "hide_video_7":
+        raise HTTPException(status_code=404, detail="audio_not_found")
+    if job.status != JobStatus.PROCESSING:
+        raise HTTPException(status_code=409, detail=f"job_{job.status.value}")
+    upload_id = str(job.config.get("hv7_audio_upload_id") or "")
+    record = file_store.get_file(upload_id)
+    path = Path(str(record.get("path", ""))) if record else None
+    if (
+        not record or not path or not path.is_file()
+        or record.get("owner_id") != job.owner_id
+        or record.get("kind") != "audio"
+        or Path(str(record.get("filename", ""))).suffix.lower() != ".mp3"
+        or record.get("state", "available") != "available"
+    ):
+        raise HTTPException(status_code=404, detail="audio_not_found")
+    return FileResponse(path, media_type="audio/mpeg")
+
+
+@router.post("/jobs/{job_id}/complete")
+def complete_job(
+    job_id: str,
+    output: UploadFile = File(...),
+    result_json: str = Form("{}"),
+    artifact_manifest_json: str = Form("[]"),
+    artifacts: list[UploadFile] = File(default=[]),
+    x_hidevideo_bridge_token: Optional[str] = Header(default=None),
+):
+    _claim(job_id, x_hidevideo_bridge_token)
+    job = job_manager.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="job_not_found")
+    try:
+        payload = json.loads(result_json or "{}")
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=400, detail="invalid_result") from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="invalid_result")
+    try:
+        artifact_manifest = json.loads(artifact_manifest_json or "[]")
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=400, detail="invalid_artifact_manifest") from exc
+    if not isinstance(artifact_manifest, list) or len(artifact_manifest) != len(artifacts):
+        raise HTTPException(status_code=400, detail="invalid_artifact_manifest")
+    if payload.get("terminal_state") == "blocked":
+        state = job_manager.repository.finalize_bridge_job(
+            job_id, JobStatus.BLOCKED,
+            payload={k: v for k, v in payload.items() if k not in {"output_path", "artifacts"}},
+        )
+        if state is None:
+            raise HTTPException(status_code=404, detail="job_not_found")
+        return {"status": state, "job_id": job_id}
+
+    descriptors = []
+    seen = set()
+    for descriptor, upload in zip(artifact_manifest, artifacts):
+        artifact_id = str(descriptor.get("artifact_id", "")) if isinstance(descriptor, dict) else ""
+        if artifact_id == "bundle":
+            relative_path = "variations.zip"
+            kind = "zip"
+        elif re.fullmatch(r"var0[1-5]", artifact_id):
+            relative_path = f"variations/{artifact_id}.mp4"
+            kind = "variation"
+        else:
+            raise HTTPException(status_code=400, detail="invalid_artifact_manifest")
+        if artifact_id in seen:
+            raise HTTPException(status_code=400, detail="invalid_artifact_manifest")
+        seen.add(artifact_id)
+        descriptors.append((upload, {
+            "artifact_id": artifact_id,
+            "kind": kind,
+            "filename": Path(str(descriptor.get("filename") or Path(relative_path).name)).name,
+            "relative_path": relative_path,
+            "state": "available",
+        }))
+    payload.pop("output_path", None)
+    payload.pop("artifacts", None)
+    # Copy and hash potentially large uploads before taking the database lock.
+    # Only the winning callback may rename staged files into published paths.
+    with TemporaryDirectory(prefix=".bridge-", dir=job.job_dir) as directory:
+        staging = Path(directory)
+        base = staging / "output"
+        with base.open("wb") as target:
+            shutil.copyfileobj(output.file, target)
+        records = []
+        for upload, record in descriptors:
+            path = staging / record["artifact_id"]
+            with path.open("wb") as target:
+                shutil.copyfileobj(upload.file, target)
+            records.append({**record, "byte_size": path.stat().st_size, "checksum": _sha256(path)})
+
+        def publish(locked_job):
+            destination = (locked_job.output_image_path
+                           if locked_job.config.get("hide_mode", "").startswith("hide_image")
+                           else locked_job.output_video_path)
+            base.replace(destination)
+            for record in records:
+                destination = locked_job.job_dir / record["relative_path"]
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                (staging / record["artifact_id"]).replace(destination)
+            return records
+
+        state = job_manager.repository.finalize_bridge_job(
+            job_id, JobStatus.COMPLETED, payload=payload, publish=publish,
+        )
+    if state is None:
+        raise HTTPException(status_code=404, detail="job_not_found")
+    return {"status": state, "job_id": job_id}
+
+
+@router.post("/jobs/{job_id}/fail")
+def fail_job(
+    job_id: str,
+    error: str = Form("bridge_execution_failed"),
+    x_hidevideo_bridge_token: Optional[str] = Header(default=None),
+):
+    _claim(job_id, x_hidevideo_bridge_token)
+    state = job_manager.repository.finalize_bridge_job(
+        job_id, JobStatus.FAILED, error=str(error or "bridge_execution_failed")[:500],
+    )
+    if state is None:
+        raise HTTPException(status_code=404, detail="job_not_found")
+    return {"status": state, "job_id": job_id}

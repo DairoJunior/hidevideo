@@ -1,13 +1,54 @@
 """Finalize protected HV7 videos with Hide Audio after visual variations."""
 
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+from typing import Optional
 
 from backend.audio.hide_audio_51 import apply_hide_audio_51
+from backend.core.audio_media_io import probe_media, run_ffmpeg
+from backend.core.ffmpeg_path import get_ffmpeg
 from backend.core.job_manager import job_manager
+from backend.core.video_io import get_video_info
 from backend.video_variations.pipeline import (
     package_variation_artifacts,
     run_hv2_variations,
 )
+
+
+def normalize_hv7_visual_audio(
+    source: Path, destination: Path, *, audio_only: bool = False,
+) -> Optional[Path]:
+    """Pad the source soundtrack so shortest-stream muxing cannot cut video."""
+    facts = probe_media(source)
+    if not any(stream.get("codec_type") == "audio" for stream in facts.get("streams", [])):
+        return None if audio_only else source
+    video = next(stream for stream in facts["streams"] if stream.get("codec_type") == "video")
+    duration = float(video.get("duration") or facts.get("format", {}).get("duration") or 0)
+    if duration <= 0:
+        raise ValueError("video_duration_missing")
+    fps = float(get_video_info(str(source))["fps"])
+    audio_duration = duration + max(1.0, 3.0 / fps)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(
+        prefix=".hv7-soundtrack-", suffix=destination.suffix,
+        dir=destination.parent, delete=False,
+    ) as handle:
+        temporary = Path(handle.name)
+    try:
+        run_ffmpeg([
+            get_ffmpeg(), "-v", "error", "-i", str(source),
+            *([] if audio_only else ["-map", "0:v:0", "-c:v", "copy"]),
+            "-map", "0:a:0",
+            "-af", (
+                "aresample=48000:async=1:first_pts=0,apad,"
+                f"atrim=duration={audio_duration:.6f},asetpts=N/SR/TB"
+            ),
+            "-c:a", "alac", "-y", str(temporary),
+        ], timeout_seconds=7200)
+        temporary.replace(destination)
+        return destination
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def _summary_for(variations: list, requested: int) -> dict:
@@ -29,12 +70,19 @@ def complete_hv7_job(
     manage_job_lifecycle: bool = True,
 ) -> dict:
     """Run edits/reprotection first, then apply Hide Audio to every success."""
+    def variation_progress(percent, message):
+        # Leave the final 10% for Hide Audio and packaging.  The variation
+        # pipeline normally reports through 98%, which would otherwise make
+        # HV7 progress move backwards when audio finalization starts at 91%.
+        progress(min(90, float(percent)), message)
+
     results = run_hv2_variations(
         job,
         base_results,
-        progress,
+        variation_progress,
         output_module="hv7",
         defer_packaging=True,
+        prepare_intermediate=lambda path: normalize_hv7_visual_audio(path, path),
     )
     audio_path = Path(job.config.get("_hv7_audio_path", ""))
     if not audio_path.is_file():
@@ -43,7 +91,9 @@ def complete_hv7_job(
     base_path = Path(results.get("output_video") or job.output_video_path)
 
     progress(91, "Aplicando Hide Audio ao vídeo-base")
-    base_audio = apply_hide_audio_51(base_path, audio_path, base_path, gain_mode)
+    base_audio = apply_hide_audio_51(
+        base_path, audio_path, base_path, gain_mode=gain_mode,
+    )
 
     variations = results.get("variations", [])
     requested = int(results.get("variation_summary", {}).get("requested", len(variations)))
@@ -56,7 +106,7 @@ def complete_hv7_job(
         )
         try:
             item["hide_audio"] = apply_hide_audio_51(
-                path, audio_path, path, gain_mode,
+                path, audio_path, path, gain_mode=gain_mode,
             )
         except Exception as exc:
             path.unlink(missing_ok=True)

@@ -4,6 +4,7 @@ import logging
 import shutil
 import time
 import traceback
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 import cv2
@@ -19,13 +20,15 @@ from backend.core.metadata_cleaner import (
     process_metadata,
 )
 from backend.core.job_manager import job_manager, Job
+from backend.core.ffmpeg_encoder import encoder_metadata, gpu_acceleration_enabled
+from backend.models.local_loading import artifact_only_video_pipeline
 from backend.pipeline.classifier import classify_frames, format_classification_summary
 from backend.pipeline.perturbation_engine import create_attack, perturb_frames_batch
 from backend.pipeline.video_reconstructor import reconstruct_from_frames, reconstruct_streaming
 from backend.pipeline.hv2_delivery import reconstruct_hv2_streaming, validate_hv2_delivery
 from backend.pipeline.hv5_pipeline import run_hv5_pipeline as _run_hv5_pipeline
 from backend.pipeline.hv6_pipeline import run_hv6_pipeline as _run_hv6_pipeline
-from backend.pipeline.hv7_pipeline import complete_hv7_job
+from backend.pipeline.hv7_pipeline import complete_hv7_job, normalize_hv7_visual_audio
 from backend.pipeline.media_tools_pipeline import run_media_tools_pipeline as _run_media_tools_pipeline
 from backend.video_variations.pipeline import run_hv2_variations
 
@@ -62,6 +65,7 @@ def apply_visual_noise_to_video(
         Path(temp_output).unlink(missing_ok=True)
 
 
+@artifact_only_video_pipeline
 def run_pipeline(
     job: Job,
     video_path: str,
@@ -260,17 +264,33 @@ def run_pipeline(
             ))
         ):
             hv2_attack_config = {**attack_config, "hide_mode": "hide_video_2"}
-            base_results = _run_hv2_streaming_pipeline(
-                job=job,
-                video_path=video_path,
-                config=config,
-                attack_config=hv2_attack_config,
-                text_prompts=text_prompts,
-                batch_size=batch_size,
-                progress=progress,
-                audio_perturb_config=audio_perturb_config,
-                manage_job_lifecycle=False,
-            )
+            prepared_audio = None
+            pipeline_config = config
+            try:
+                if hide_mode == "hide_video_7":
+                    job_dir = Path(getattr(job, "job_dir", Path(video_path).parent))
+                    prepared_audio = normalize_hv7_visual_audio(
+                        Path(video_path), job_dir / ".hv7-prepared-audio.m4a",
+                        audio_only=True,
+                    )
+                if prepared_audio:
+                    pipeline_config = {
+                        **config, "_prepared_audio_path": str(prepared_audio),
+                    }
+                base_results = _run_hv2_streaming_pipeline(
+                    job=job,
+                    video_path=video_path,
+                    config=pipeline_config,
+                    attack_config=hv2_attack_config,
+                    text_prompts=text_prompts,
+                    batch_size=batch_size,
+                    progress=progress,
+                    audio_perturb_config=audio_perturb_config,
+                    manage_job_lifecycle=False,
+                )
+            finally:
+                if prepared_audio:
+                    prepared_audio.unlink(missing_ok=True)
             if hide_mode == "hide_video_7":
                 return complete_hv7_job(
                     job, base_results, publish_progress, manage_job_lifecycle
@@ -525,6 +545,7 @@ def run_pipeline(
             progress_base=90,
             progress_range=8,
             audio_perturb_config=audio_perturb_config,
+            prepared_audio_path=config.get("_prepared_audio_path"),
         )
 
         # ── Stage 6: Metadata processing ──
@@ -576,6 +597,9 @@ def run_pipeline(
             results["robustness_metrics"] = robustness_metrics
 
         if hide_mode == "hide_video_2":
+            # The legacy materialized-frame reconstructor still reencodes with
+            # libx264. Never infer NVENC from the worker's capability alone.
+            results.update(encoder_metadata("libx264", gpu_enabled=gpu_acceleration_enabled()))
             return _complete_hv2_job(
                 job, results, publish_progress, manage_job_lifecycle
             )
@@ -627,44 +651,63 @@ def _run_hv2_streaming_pipeline(
     signature = None
     composed_attack = None
     lsb_attack = None
+    executed_frame_modules = []
+
+    def record(*modules):
+        for module in modules:
+            if module not in executed_frame_modules:
+                executed_frame_modules.append(module)
+
+    def apply_selected_processors(frame):
+        if composed_attack is None:
+            return frame
+        result = composed_attack.perturb_frames([frame])[0]
+        record(*(
+            module for option, module in (("ocr_attack", "anti_ocr"), ("face_attack", "anti_face"))
+            if attack_config.get(option)
+        ))
+        return result
+
     profile_name = config.get("hv2_robustness", "classic")
+    if attack_config.get("face_attack") or attack_config.get("ocr_attack"):
+        composed_config = dict(attack_config)
+        composed_config.update(hide_mode="hide_video_1", target_model="both")
+        if profile_name == "classic":
+            composed_config.update(lambda_yolo=0.0, lambda_clip=0.0)
+        composed_attack = create_attack(composed_config)
     if profile_name != "classic":
         from backend.core.hv2_signature import SignatureTransform
         signature = SignatureTransform(profile_name)
         lsb_config = dict(attack_config)
         lsb_config.update(hide_mode="hide_video_2", face_attack=False, ocr_attack=False)
         lsb_attack = create_attack(lsb_config)
-        # Robust signature profiles may be combined with the explicitly
-        # requested frame modules.  Previously these options were discarded
-        # during config normalization, which made the UI appear to work while
-        # the runtime silently skipped the requested attack.
-        if attack_config.get("face_attack") or attack_config.get("ocr_attack"):
-            composed_config = dict(attack_config)
-            composed_config["hide_mode"] = "hide_video_1"
-            composed_attack = create_attack(composed_config)
-
         def apply_hv2(frame):
-            transformed = frame
-            if composed_attack is not None:
-                transformed = composed_attack.perturb_frames([transformed])[0]
+            transformed = apply_selected_processors(frame)
             transformed = lsb_attack.perturb_frames([transformed])[0]
+            record("lsb")
             if config.get("visual_noise_enabled", False):
                 transformed = visual_noise_from_config(transformed, config)
+                record("visual_noise")
             # Write the robust signature last so the requested transforms do
             # not erase the DCT/QIM/ECC payload before delivery validation.
-            return signature(transformed)
+            result = signature(transformed)
+            record("robust_signature")
+            return result
     else:
         attack = create_attack(attack_config)
 
         def apply_hv2(frame):
-            perturbed = attack.perturb_frames([frame])[0]
+            perturbed = attack.perturb_frames([apply_selected_processors(frame)])[0]
+            record("lsb")
             if config.get("visual_noise_enabled", False):
                 perturbed = visual_noise_from_config(perturbed, config)
+                record("visual_noise")
             return perturbed
 
     progress(25, "Applying LSB steganography (streaming)...")
     output_path = str(job.output_video_path)
     stage_started_at = time.perf_counter()
+    video_encoder_metadata = {}
     _, intended_samples, sample_indices = reconstruct_hv2_streaming(
         video_path=video_path,
         output_path=output_path,
@@ -676,6 +719,8 @@ def _run_hv2_streaming_pipeline(
         progress_range=70,
         audio_perturb_config=audio_perturb_config,
         video_profile="h264_signature_v1" if signature else "h264",
+        prepared_audio_path=config.get("_prepared_audio_path"),
+        encoder_metadata_out=video_encoder_metadata,
     )
     processing_times_ms["frame_modules_and_encode"] = round(
         (time.perf_counter() - stage_started_at) * 1000, 3
@@ -741,20 +786,16 @@ def _run_hv2_streaming_pipeline(
         applied_modules.append("metadata")
 
     requested_modules = ["lsb"]
-    executed_modules = ["lsb"]
+    executed_modules = list(executed_frame_modules)
     if attack_config.get("ocr_attack"):
         requested_modules.insert(0, "anti_ocr")
-        executed_modules.insert(0, "anti_ocr")
     if attack_config.get("face_attack"):
         insertion = 1 if attack_config.get("ocr_attack") else 0
         requested_modules.insert(insertion, "anti_face")
-        executed_modules.insert(insertion, "anti_face")
     if config.get("visual_noise_enabled", False):
         requested_modules.append("visual_noise")
-        executed_modules.append("visual_noise")
     if signature is not None:
         requested_modules.append("robust_signature")
-        executed_modules.append("robust_signature")
     if audio_perturb_config and audio_perturb_config.get("enabled"):
         requested_modules.append("audio_perturbation")
         executed_modules.append("audio_perturbation")
@@ -770,6 +811,7 @@ def _run_hv2_streaming_pipeline(
         "video_info": video_info,
         "hide_mode": "hide_video_2",
         "streaming": True,
+        **video_encoder_metadata,
         "video_encode_passes": 1,
         "original": {
             "summary": original_summary,

@@ -39,10 +39,18 @@ def _require_local_url(name: str, value: str, allowed_hosts: set[str]) -> None:
         _reject(name)
 
 
+def _validate_runpod_configuration(values: Mapping[str, str]) -> None:
+    endpoint_id = values.get("RUNPOD_ENDPOINT_ID", "").strip()
+    api_key = values.get("RUNPOD_API_KEY", "").strip()
+    if bool(endpoint_id) != bool(api_key):
+        _reject("RUNPOD_ENDPOINT_ID/RUNPOD_API_KEY")
+
+
 def validate_environment(environ: Mapping[str, str] | None = None) -> None:
     """Reject production dependencies when the process is explicitly local."""
 
     values = os.environ if environ is None else environ
+    _validate_runpod_configuration(values)
     if values.get("HIDEVIDEO_ENVIRONMENT", "").strip().lower() != "local":
         return
 

@@ -26,6 +26,15 @@ def _checksum(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _encoder_diagnostics(result) -> dict:
+    """Copy encoder evidence only when this stage actually reported it."""
+    if not isinstance(result, dict) or result.get("video_encoder") not in {"libx264", "h264_nvenc"}:
+        return {}
+    return {key: result[key] for key in (
+        "video_encoder", "gpu_acceleration_requested", "gpu_acceleration_used", "video_encoder_fallback",
+    ) if key in result}
+
+
 def _source_stem(job) -> str:
     value = job.config.get("_source_filename") or job.config.get("source_filename") or job.video_id if hasattr(job, "video_id") else "video"
     stem = Path(str(value)).stem
@@ -92,13 +101,7 @@ def _artifact_record(job, artifact_id: str, kind: str, path: Path, filename: str
     }
 
 
-def _build_bundle(
-    job,
-    completed: list,
-    base_path: Path,
-    artifacts: list,
-    output_module: str = "hv2",
-) -> Path:
+def _build_bundle(job, completed: list, base_path: Path, artifacts: list, output_module: str = "hv2") -> Path:
     final_path = job.job_dir / "variations.zip"
     temp_path = job.job_dir / ".variations.zip.tmp"
     base_name = f"approved_{_source_stem(job)}-{output_module}.mp4"
@@ -117,21 +120,14 @@ def _build_bundle(
     return final_path
 
 
-def package_variation_artifacts(
-    job,
-    results: dict,
-    output_module: str = "hv2",
-) -> dict:
-    """Register only successful, finalized variations and build their bundle."""
+def package_variation_artifacts(job, results: dict, output_module: str = "hv2") -> dict:
+    """Measure and bundle only successful outputs after finalization."""
     settled = results.get("variations", [])
     completed = [item for item in settled if item.get("state") == "completed"]
-    artifacts = []
-    for item in completed:
-        path = Path(item["_path"])
-        artifacts.append(_artifact_record(
-            job, item["artifact_id"], "variation", path, item["filename"],
-        ))
-
+    artifacts = [
+        _artifact_record(job, item["artifact_id"], "variation", Path(item["_path"]), item["filename"])
+        for item in completed
+    ]
     summary = dict(results.get("variation_summary", {}))
     if completed:
         try:
@@ -140,27 +136,17 @@ def package_variation_artifacts(
             summary["bundle_state"] = "completed"
         except Exception as exc:
             summary.update(
-                bundle_state="failed",
-                variation_zip_failed=True,
+                bundle_state="failed", variation_zip_failed=True,
                 admin_diagnostics={"zip_error": str(exc)},
             )
     for item in settled:
         item.pop("_path", None)
-    return {
-        **results,
-        "variations": settled,
-        "variation_summary": summary,
-        "_artifact_records": artifacts,
-    }
+    return {**results, "variation_summary": summary, "_artifact_records": artifacts}
 
 
 def run_hv2_variations(
-    job,
-    base_results: dict,
-    progress,
-    *,
-    output_module: str = "hv2",
-    defer_packaging: bool = False,
+    job, base_results: dict, progress, *, output_module: str = "hv2", defer_packaging: bool = False,
+    prepare_intermediate=None,
 ) -> dict:
     mode = job.config.get("hv2_variation_mode", "none")
     if mode == "none":
@@ -195,8 +181,8 @@ def run_hv2_variations(
     work_dir.mkdir(parents=True, exist_ok=True)
     settled = []
     completed = []
-    variation_end = 90.0 if defer_packaging else 98.0
-    step = (variation_end - 60.0) / max(len(manifest), 1)
+    variation_progress_end = 90.0 if defer_packaging else 98.0
+    step = (variation_progress_end - 60.0) / max(len(manifest), 1)
 
     for offset, entry in enumerate(manifest):
         item = dict(entry)
@@ -205,23 +191,31 @@ def run_hv2_variations(
         start = 60.0 + offset * step
         progress(start, f"Editing variation {item['index']}/{len(manifest)}")
         try:
-            render_edit_intermediate(
+            rendering = render_edit_intermediate(
                 item["template_id"], base_path, edited, item["seed"],
                 timeout_seconds=int(job.config.get("hv2_variation_timeout_seconds", 7200)),
             )
+            if prepare_intermediate is not None:
+                prepare_intermediate(edited)
             reprotection = reapply_hv2(
                 edited, destination, job.config,
                 progress_callback=lambda _pct, _message: None,
             )
             validation = validate_variation(edited, destination, reprotection, job.config)
             filename = _variation_filename(job, item["index"], output_module)
+            render_encoder = _encoder_diagnostics(rendering)
+            final_encoder = _encoder_diagnostics(reprotection)
             item.update(
+                **final_encoder,
                 state="completed",
                 filename=filename,
+                module_execution=reprotection.get("module_execution", {}),
                 validation={"status": validation["status"]},
                 admin_diagnostics={
                     "seed": item["seed"],
                     "validation": validation.get("admin_diagnostics", {}),
+                    **({"render": render_encoder} if render_encoder else {}),
+                    **({"reprotection": final_encoder} if final_encoder else {}),
                 },
                 _path=str(destination),
             )
@@ -263,6 +257,4 @@ def run_hv2_variations(
         "variations": settled,
         "variation_summary": summary,
     }
-    if defer_packaging:
-        return results
-    return package_variation_artifacts(job, results, output_module)
+    return results if defer_packaging else package_variation_artifacts(job, results, output_module)
