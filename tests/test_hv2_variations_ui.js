@@ -31,8 +31,15 @@ test('HV2 sync writes current variation fields and validates before processing',
 test('batch processing snapshots one immutable variation configuration', () => {
   assert.match(source, /const batchConfig = freezeProcessingConfig\(APP_STATE\.config\)/);
   assert.match(source, /startBatchProcessing\(hideMode, batchConfig\)/);
-  assert.match(source, /processSingleVideo\(entry\.videoId, hideMode, configSnapshot\)/);
-  assert.match(source, /async function processSingleVideo\(videoId, hideMode, configSnapshot = APP_STATE\.config\)/);
+  assert.match(source, /BatchManifest\.create\(\s*sessionStorage, hideMode, configSnapshot, uploaded/);
+  assert.match(source, /processSingleVideo\(\s*entry\.videoId, hideMode, configSnapshot, entry\.requestKey/);
+  assert.match(source, /async function processSingleVideo\(videoId, hideMode, configSnapshot = APP_STATE\.config, requestKey = null\)/);
+  assert.match(source, /'X-Idempotency-Key': requestKey/);
+  assert.match(source, /function resumePendingBatch\(\)/);
+});
+
+test('HV2 time estimate uses the conservative robust estimator', () => {
+  assert.match(source, /ProcessingEstimates\.estimateHV2\(/);
 });
 
 test('controller is initialized once and keeps the existing process handler', () => {

@@ -171,6 +171,15 @@ class PostgresJobRepository:
         now = datetime.now(timezone.utc)
         with self.database.get_session() as session:
             session.execute(select(func.pg_advisory_xact_lock(884211)))
+            idempotency_key = job.config.get("_client_request_id")
+            if idempotency_key:
+                existing = session.execute(select(jobs).where(
+                    jobs.c.owner_id == uuid.UUID(job.owner_id),
+                    jobs.c.video_id == uuid.UUID(job.video_id),
+                    jobs.c.config["_client_request_id"].as_string() == idempotency_key,
+                ).limit(1)).mappings().first()
+                if existing:
+                    return self._load(existing)
             active_states = ("pending", "processing")
             owner_active = session.execute(select(func.count()).select_from(jobs).where(
                 jobs.c.owner_id == uuid.UUID(job.owner_id), jobs.c.state.in_(active_states)

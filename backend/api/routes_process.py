@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import math
+import re
 import secrets
 import shutil
 import tempfile
@@ -12,7 +13,7 @@ from pathlib import Path
 from typing import List, Literal, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from backend.auth.dependencies import get_current_user
@@ -32,6 +33,17 @@ from backend.models.worker_readiness import preflight_process_capabilities
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+_PROCESS_IDEMPOTENCY_RE = re.compile(r"^[A-Za-z0-9._:-]{8,128}$")
+
+
+def normalize_process_idempotency_key(value: Optional[str]) -> Optional[str]:
+    if value is None or value == "":
+        return None
+    key = str(value)
+    if not _PROCESS_IDEMPOTENCY_RE.fullmatch(key):
+        raise ValueError("invalid_process_idempotency_key")
+    return key
 
 # Dedicated single-worker executor so that adversarial pipelines run ONE AT A
 # TIME. Each pipeline (PGD/FGSM, YOLO/CLIP, ASR) is very CPU/RAM intensive;
@@ -654,7 +666,9 @@ def validate_primary_media_kind(hide_mode: str, media_kind: str) -> None:
 
 @router.post("/api/process")
 async def start_processing(
-    request: ProcessRequest, user: User = Depends(get_current_user)
+    request: ProcessRequest,
+    user: User = Depends(get_current_user),
+    http_request: Request = None,
 ):
     """Start an adversarial perturbation job.
 
@@ -716,6 +730,14 @@ async def start_processing(
 
     # Create job config
     config = build_job_config(request, is_admin=user.is_admin)
+    try:
+        idempotency_key = normalize_process_idempotency_key(
+            http_request.headers.get("X-Idempotency-Key") if http_request is not None else None
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if idempotency_key:
+        config["_client_request_id"] = idempotency_key
     config["_source_filename"] = video_meta.get("filename") or "video.mp4"
     if request.hide_mode == "media_tools":
         config["media_kind"] = media_kind
@@ -745,6 +767,16 @@ async def start_processing(
         job = job_manager.create_job(request.video_id, config, owner_id=user.id)
     except JobQueueFull as exc:
         raise HTTPException(status_code=429, detail=str(exc))
+
+    if getattr(job, "idempotency_reused", False):
+        return {
+            "job_id": job.job_id,
+            "status": job.status.value,
+            "message": "Processing already registered",
+            "execution_route": job.config.get("execution_route", decision["selected_route"]),
+            "execution_reasons": job.config.get("execution_reasons", decision["reasons"]),
+            "idempotent_replay": True,
+        }
 
     if decision["selected_route"] == "cloud":
         try:

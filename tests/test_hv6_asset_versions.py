@@ -13,6 +13,7 @@ class HV6AssetVersionTests(unittest.TestCase):
         for relative in (
             "css/styles.css",
             "js/app.js",
+            "js/batch-manifest.js",
             "js/audio-profiles.js",
             "js/execution-routing.js",
             "js/hv6.js",
@@ -22,6 +23,7 @@ class HV6AssetVersionTests(unittest.TestCase):
             "js/media-tools.js",
             "js/metadata-controls.js",
             "js/process-request.js",
+            "js/processing-estimates.js",
             "js/upload-validation.js",
             "js/upload.js",
         ):

@@ -199,6 +199,18 @@ function estimateProcessingTime() {
         batchCount = BATCH_STATE.files.filter(f => f.status === 'uploaded').length || 1;
     }
 
+    if (isHV2) {
+        const durationSec = (info.duration_sec && isFinite(info.duration_sec))
+            ? info.duration_sec
+            : totalFrames / 30;
+        return ProcessingEstimates.estimateHV2({
+            totalFrames,
+            durationSec,
+            batchCount,
+            config: cfg,
+        });
+    }
+
     if (isHV5) {
         const durationSec = (info.duration_sec && isFinite(info.duration_sec))
             ? info.duration_sec
@@ -1421,6 +1433,7 @@ document.addEventListener('DOMContentLoaded', () => {
     mountVisualNoisePanel(APP_STATE.hideMode);
     initProcessButtons();
     initExportButtons();
+    setTimeout(resumePendingBatch, 0);
 });
 
 // === Mode Selector ===
@@ -2570,7 +2583,7 @@ let batchCompletedCount = 0;
 let batchTotalCount = 0;
 const batchResults = [];
 
-async function startBatchProcessing(hideMode, configSnapshot) {
+async function startBatchProcessing(hideMode, configSnapshot, resumeManifest = null) {
     console.log('[startBatchProcessing] called with', hideMode);
     if (hideMode === 'hide_video_7') hv7Processing = true;
 
@@ -2580,7 +2593,13 @@ async function startBatchProcessing(hideMode, configSnapshot) {
         btn.textContent = 'Processando lote...';
     }
 
-    const uploaded = BATCH_STATE.files.filter(f => f.status === 'uploaded');
+    const uploaded = resumeManifest
+        ? resumeManifest.items.map(item => ({ ...item }))
+        : BATCH_STATE.files.filter(f => f.status === 'uploaded');
+    let manifest = resumeManifest || BatchManifest.create(
+        sessionStorage, hideMode, configSnapshot, uploaded,
+    );
+    uploaded.forEach((entry, index) => Object.assign(entry, manifest.items[index]));
     batchTotalCount = uploaded.length;
     batchCompletedCount = 0;
     batchResults.length = 0;
@@ -2604,18 +2623,37 @@ async function startBatchProcessing(hideMode, configSnapshot) {
             const idx = nextIndex++;
             const entry = uploaded[idx];
 
+            if (entry.status === 'failed') {
+                batchResults.push({
+                    name: entry.name, jobId: entry.jobId, status: 'failed', error: entry.error,
+                });
+                batchCompletedCount++;
+                updateBatchOverall();
+                continue;
+            }
+
             updateBatchCard(idx, { status: 'processing', percent: 0, stage: 'Iniciando...' });
 
             try {
-                const jobId = await processSingleVideo(entry.videoId, hideMode, configSnapshot);
+                let jobId = entry.jobId;
+                const action = BatchManifest.actionFor(entry);
+                if (action === 'submit') {
+                    jobId = await processSingleVideo(
+                        entry.videoId, hideMode, configSnapshot, entry.requestKey,
+                    );
+                    manifest = BatchManifest.markSubmitted(sessionStorage, manifest, idx, jobId);
+                    Object.assign(entry, manifest.items[idx]);
+                }
                 entry.jobId = jobId;
-                await watchJobProgress(jobId, idx);
+                if (action !== 'fetch_result') await watchJobProgress(jobId, idx);
                 const result = await fetchBatchResult(jobId);
                 entry.status = 'done';
+                manifest = BatchManifest.markCompleted(sessionStorage, manifest, idx);
                 updateBatchCard(idx, { status: 'completed', percent: 100, jobId, result });
                 batchResults.push({ name: entry.name, jobId, status: 'completed', result });
             } catch (err) {
                 entry.status = 'failed';
+                manifest = BatchManifest.markFailed(sessionStorage, manifest, idx, err.message);
                 updateBatchCard(idx, { status: 'failed', error: err.message });
                 batchResults.push({ name: entry.name, jobId: entry.jobId, status: 'failed', error: err.message });
             }
@@ -2650,7 +2688,20 @@ async function startBatchProcessing(hideMode, configSnapshot) {
     displayBatchResults(batchResults);
 }
 
-async function processSingleVideo(videoId, hideMode, configSnapshot = APP_STATE.config) {
+function resumePendingBatch() {
+    const manifest = BatchManifest.load(sessionStorage);
+    if (!manifest || !manifest.items.length) return;
+    if (!manifest.items.some(item => ['pending', 'processing', 'completed'].includes(item.status))) return;
+    BATCH_STATE.isBatch = true;
+    BATCH_STATE.files = manifest.items.map(item => ({ ...item }));
+    startBatchProcessing(
+        manifest.hideMode,
+        freezeProcessingConfig(manifest.config),
+        manifest,
+    ).catch(error => showProcessError(error.message));
+}
+
+async function processSingleVideo(videoId, hideMode, configSnapshot = APP_STATE.config, requestKey = null) {
     let body = ProcessRequest.buildLegacyRequest(
         videoId,
         hideMode,
@@ -2683,7 +2734,10 @@ async function processSingleVideo(videoId, hideMode, configSnapshot = APP_STATE.
 
     const response = await fetch('/api/process', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+            'Content-Type': 'application/json',
+            ...(requestKey ? { 'X-Idempotency-Key': requestKey } : {}),
+        },
         body: JSON.stringify(body),
     });
 

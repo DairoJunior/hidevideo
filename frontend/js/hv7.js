@@ -140,10 +140,13 @@
     function estimateHV7Time(values) {
         const duration = Math.max(1, Number(values?.durationSec) || 1);
         const variations = Math.max(0, Math.min(5, Number(values?.variationCount) || 0));
-        const total = Math.max(4, duration * 0.08 * (1 + variations));
+        const visualBase = Math.max(35, duration * 2.1);
+        const hideAudio = Math.max(8, duration * 0.2);
+        const perVariation = Math.max(30, duration * 2.6) + hideAudio;
+        const total = visualBase + hideAudio + variations * perVariation;
         return {
-            minSec: Math.max(3, Math.floor(total * 0.75)),
-            maxSec: Math.max(6, Math.ceil(total * 1.5)),
+            minSec: Math.max(10, Math.ceil(total * 0.9)),
+            maxSec: Math.max(20, Math.ceil(total * 1.8)),
             perMediaSec: Math.ceil(total),
         };
     }

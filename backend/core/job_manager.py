@@ -121,9 +121,15 @@ class JobManager:
         job = Job(
             job_id=job_id, video_id=video_id, config=config, owner_id=owner_id
         )
-        self.repository.create(job)
-        logger.info(f"Created job {job_id} for video {video_id}")
-        return job
+        stored = self.repository.create(job) or job
+        stored.idempotency_reused = stored.job_id != job_id
+        logger.info(
+            "%s job %s for video %s",
+            "Reused" if stored.idempotency_reused else "Created",
+            stored.job_id,
+            video_id,
+        )
+        return stored
 
     def get_job(self, job_id: str) -> Optional[Job]:
         return self.repository.get(job_id)
