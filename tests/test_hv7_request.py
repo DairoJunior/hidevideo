@@ -149,7 +149,7 @@ def test_build_config_persists_normalized_processor_requirements(module):
               "face_attack": True, "face_ensemble": True}
     if module == "hide_video_7":
         values["hv7_audio_upload_id"] = AUDIO_ID
-    config = build_job_config(ProcessRequest(**values))
+    config = build_job_config(ProcessRequest(**values), is_admin=True)
     assert config["_required_model_capabilities"] == [
         "ocr_processor", "face_processor", "face_ensemble_processor",
     ]

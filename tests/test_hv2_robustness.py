@@ -2,6 +2,7 @@
 import asyncio
 import subprocess
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -22,15 +23,20 @@ class ProfileContractTests(unittest.TestCase):
         admin_html = render_index_html(html, SimpleNamespace(is_admin=True))
         self.assertNotIn('id="hv2-test-evidence"', user_html)
         self.assertNotIn('DCT/QIM + ECC', user_html)
+        self.assertNotIn('id="lsb-intensity-slider"', user_html)
+        self.assertNotIn('id="hv2-advanced-config"', user_html)
+        self.assertNotIn('id="hv2-ocr-attack-toggle"', user_html)
         self.assertIn('id="hv2-test-evidence"', admin_html)
         self.assertIn('name="hv2-robustness"', admin_html)
+        self.assertIn('id="lsb-intensity-slider"', admin_html)
+        self.assertIn('id="hv2-advanced-config"', admin_html)
 
     def test_profile_is_persisted_without_silently_disabling_requested_modules(self):
         config = build_job_config(ProcessRequest(
             video_id="test", hide_mode="hide_video_2", hv2_robustness="lsb_dct",
             lsb_affect_bits=3, lsb_intensity=0.1, face_attack=True,
             ocr_attack=True, visual_noise_enabled=True,
-        ))
+        ), is_admin=True)
         self.assertEqual(config.get("hv2_robustness"), "lsb_dct")
         self.assertEqual(config["lsb_affect_bits"], 3)
         self.assertEqual(config["lsb_intensity"], 0.1)
@@ -46,14 +52,48 @@ class ProfileContractTests(unittest.TestCase):
             with self.subTest(mode=mode), self.assertRaises(ValidationError):
                 ProcessRequest(video_id="test", hide_mode=mode, hv2_robustness=profile)
 
-    def test_non_admin_cannot_submit_experimental_profile(self):
+    def test_non_admin_technical_profile_is_server_owned_and_not_rejected(self):
         user = SimpleNamespace(is_admin=False, effective_modules=lambda: ["hide_video_2"])
-        for profile in ("lsb_dct", "dct_qim_ecc"):
-            with self.subTest(profile=profile), self.assertRaises(HTTPException) as raised:
-                asyncio.run(start_processing(ProcessRequest(
-                    video_id="test", hide_mode="hide_video_2", hv2_robustness=profile,
-                ), user))
-            self.assertEqual(raised.exception.status_code, 403)
+        with patch(
+            "backend.api.routes_process.file_store.get_file",
+            return_value=None,
+        ):
+            for profile in ("lsb_dct", "dct_qim_ecc"):
+                with self.subTest(profile=profile), self.assertRaises(HTTPException) as raised:
+                    asyncio.run(start_processing(ProcessRequest(
+                        video_id="test", hide_mode="hide_video_2", hv2_robustness=profile,
+                    ), user))
+                self.assertEqual(raised.exception.status_code, 404)
+
+    def test_non_admin_hv2_uses_robust_profile_and_ignores_technical_overrides(self):
+        config = build_job_config(ProcessRequest(
+            video_id="test",
+            hide_mode="hide_video_2",
+            hv2_robustness="classic",
+            lsb_mode="embed",
+            lsb_intensity=0.1,
+            lsb_affect_bits=3,
+            ocr_attack=True,
+            face_attack=True,
+            face_validation=True,
+            compression_robust=True,
+            hash_attack=True,
+            embedding_diversity=True,
+            visual_noise_enabled=True,
+            audio_perturb=True,
+            metadata_clean=True,
+        ), is_admin=False)
+
+        self.assertEqual(config["hv2_robustness"], "dct_qim_ecc")
+        self.assertFalse(config["ocr_attack"])
+        self.assertFalse(config["face_attack"])
+        self.assertFalse(config["face_validation"])
+        self.assertFalse(config["compression_robust"])
+        self.assertFalse(config["hash_attack"])
+        self.assertFalse(config["embedding_diversity"])
+        self.assertTrue(config["visual_noise_enabled"])
+        self.assertTrue(config["audio_perturb"])
+        self.assertTrue(config["metadata_clean"])
 
     def test_independent_face_validation_is_admin_only(self):
         user = SimpleNamespace(is_admin=False, effective_modules=lambda: ["hide_video_2"])

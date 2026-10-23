@@ -171,6 +171,28 @@ _MEDIA_TOOLS_ALLOWED_FIELDS = frozenset({
     "metadata_include_location",
 })
 
+_NON_ADMIN_HV2_TECHNICAL_DEFAULTS = {
+    # The public workflow owns a strong, measured profile. Hidden laboratory
+    # fields cannot be used to weaken it with a handcrafted request.
+    "hv2_robustness": "dct_qim_ecc",
+    "lsb_mode": "cloak",
+    "lsb_intensity": 0.8,
+    "lsb_affect_bits": 1,
+    "compression_robust": False,
+    "hash_attack": False,
+    "embedding_diversity": False,
+    "nsfw_attack": False,
+    "ocr_attack": False,
+    "face_attack": False,
+    "face_validation": False,
+    "face_reference_id": None,
+    "face_ensemble": False,
+    "face_freq_attack": False,
+    "face_makeup_attack": False,
+    "uap_mode": False,
+    "ensemble_enabled": False,
+}
+
 
 class ProcessRequest(BaseModel):
     video_id: str
@@ -535,6 +557,8 @@ def dispatch_cloud_job(job_id: str, module_id: str, *, file_size_bytes: Optional
 def build_job_config(request: ProcessRequest, *, is_admin: bool = False) -> dict:
     """Persist narrow public contracts for modern modules."""
     config = request.model_dump()
+    if request.hide_mode in {"hide_video_2", "hide_video_7"} and not is_admin:
+        config.update(_NON_ADMIN_HV2_TECHNICAL_DEFAULTS)
     if request.hide_mode == "hide_video_7" and not is_admin:
         config["hv7_lfe_gain_mode"] = "attenuated"
     if request.hide_mode == "hide_video_5":
@@ -636,12 +660,6 @@ async def start_processing(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have access to this module.",
-        )
-
-    if request.hv2_robustness != "classic" and not user.is_admin:
-        raise HTTPException(
-            status_code=403,
-            detail="Perfis experimentais HV2 são exclusivos do administrador.",
         )
 
     if request.face_validation and not user.is_admin:
