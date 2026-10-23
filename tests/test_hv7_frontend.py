@@ -42,7 +42,7 @@ def test_old_hv7_audio_lab_controls_are_removed():
         assert f'id="{old_id}"' not in html
 
 
-def test_gain_selector_is_server_filtered_for_regular_users():
+def test_gain_slider_is_available_to_both_roles_without_technical_modes():
     html = _html()
     regular = render_index_html(
         html, User(id="u", username="user", password_hash="", role="user")
@@ -50,9 +50,12 @@ def test_gain_selector_is_server_filtered_for_regular_users():
     admin = render_index_html(
         html, User(id="a", username="admin", password_hash="", role="admin")
     )
-    assert 'id="hv7-lfe-gain-mode"' not in regular
-    assert 'id="hv7-lfe-gain-mode"' in admin
-    assert 'value="original"' in admin
+    for rendered in (regular, admin):
+        assert 'id="hv7-lfe-gain-db"' in rendered
+        assert 'min="-48"' in rendered
+        assert 'max="0"' in rendered
+        assert 'id="hv7-lfe-gain-value"' in rendered
+        assert 'id="hv7-lfe-gain-mode"' not in rendered
 
 
 def test_hv7_has_one_shared_process_action_not_a_second_button():

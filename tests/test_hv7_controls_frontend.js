@@ -22,14 +22,14 @@ function makeNode() {
 
 function loadApp(role = 'user') {
   const nodes = new Map([
-    'hv7-audio-input', 'hv7-audio-replace', 'hv7-audio-remove', 'hv7-lfe-gain-mode',
-    'hv7-gain-control', 'hv7-audio-dropzone', 'hv7-audio-status', 'hv7-audio-state',
+    'hv7-audio-input', 'hv7-audio-replace', 'hv7-audio-remove', 'hv7-lfe-gain-db',
+    'hv7-lfe-gain-value', 'hv7-gain-control', 'hv7-audio-dropzone', 'hv7-audio-status', 'hv7-audio-state',
     'hv7-audio-filename', 'hv7-audio-error', 'hv7-review-summary', 'btn-process-hv2',
     'hv7-compact-result', 'results-section', 'results-mode-badge', 'media-result-report',
     'processing-time-info', 'summary-container', 'visual-noise-toggle',
     'hide-editor-enabled', 'hv2-variation-count', 'hv2-face-validation-toggle',
   ].map(id => [id, makeNode()]));
-  nodes.get('hv7-lfe-gain-mode').value = 'original';
+  nodes.get('hv7-lfe-gain-db').value = '-18';
   const alerts = [];
   const storage = new Map();
   const context = vm.createContext({
@@ -75,16 +75,27 @@ test('MP3 dropzone uploads separately, blocks pending work, replaces and removes
   assert.equal(app.run('APP_STATE.videoId'), 'primary-video');
 });
 
-test('missing secondary MP3 prevents request submission and gain presentation follows role', async () => {
+test('missing secondary MP3 prevents request submission and gain slider stays visible', async () => {
   const app = loadApp();
   app.run('initHV7Controls()');
-  assert.equal(app.nodes.get('hv7-gain-control').classList.contains('hidden'), true);
-  assert.equal(app.nodes.get('hv7-lfe-gain-mode').value, 'attenuated');
+  assert.equal(app.nodes.get('hv7-gain-control').classList.contains('hidden'), false);
+  assert.equal(app.nodes.get('hv7-lfe-gain-db').value, '-18');
+  assert.equal(app.nodes.get('hv7-lfe-gain-value').textContent, '-18 dB');
   await app.run("startProcessing('hide_video_7')");
   assert.match(app.alerts[0], /MP3/);
-  app.context.window.CURRENT_USER.role = 'admin';
-  app.run('renderHV7AudioState()');
-  assert.equal(app.nodes.get('hv7-gain-control').classList.contains('hidden'), false);
+});
+
+test('HV7 slider sends a clamped numeric dB value for every role', () => {
+  const HV7 = require('../frontend/js/hv7.js');
+  const controller = HV7.createUploadController({ uploadFile: async () => ({ videoId: 'audio' }) });
+  controller.setGain(-7);
+  const fields = HV7.buildHV7Fields(controller.getState(), {}, false);
+  assert.equal(fields.hv7_lfe_gain_db, -7);
+  assert.equal(HV7.buildHV7Request('video', 'auto', fields).hv7_lfe_gain_db, -7);
+  controller.setGain(-100);
+  assert.equal(HV7.buildHV7Fields(controller.getState(), {}, false).hv7_lfe_gain_db, -48);
+  controller.setGain(3);
+  assert.equal(HV7.buildHV7Fields(controller.getState(), {}, true).hv7_lfe_gain_db, 0);
 });
 
 test('HV7 reads current HV2 editor selections and snapshots the same secondary id for batch requests', async () => {
@@ -131,8 +142,8 @@ test('HV7 gain changes and completed replacement cannot unlock an in-flight sing
   };
   const started = app.run("startProcessing('hide_video_7')");
   assert.equal(requests.length, 1);
-  app.nodes.get('hv7-lfe-gain-mode').value = 'original';
-  app.nodes.get('hv7-lfe-gain-mode').emit('change');
+  app.nodes.get('hv7-lfe-gain-db').value = '-7';
+  app.nodes.get('hv7-lfe-gain-db').emit('input');
   assert.equal(app.nodes.get('btn-process-hv2').disabled, true, 'pending request stays locked after gain change');
   await app.run("startProcessing('hide_video_7')");
   assert.equal(requests.length, 1, 'programmatic reentry is rejected as well as button clicks');
@@ -190,8 +201,8 @@ test('HV7 batch stays locked across MP3 changes and releases on batch completion
   app.context.watchJobProgress = () => new Promise(resolve => { finishJob = resolve; });
   const started = app.run("startProcessing('hide_video_7')");
   assert.equal(requests, 1);
-  app.nodes.get('hv7-lfe-gain-mode').value = 'original';
-  app.nodes.get('hv7-lfe-gain-mode').emit('change');
+  app.nodes.get('hv7-lfe-gain-db').value = '-7';
+  app.nodes.get('hv7-lfe-gain-db').emit('input');
   assert.equal(app.nodes.get('btn-process-hv2').disabled, true);
   await app.run("startProcessing('hide_video_7')");
   assert.equal(requests, 1);

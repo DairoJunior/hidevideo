@@ -38,7 +38,13 @@
     ]);
 
     function createState() {
-        return { upload: null, gainMode: 'attenuated' };
+        return { upload: null, gainDb: -18 };
+    }
+
+    function normalizeGainDb(value) {
+        const parsed = Number(value);
+        if (!Number.isFinite(parsed)) return -18;
+        return Math.max(-48, Math.min(0, Math.round(parsed)));
     }
 
     function setAudioUpload(state, upload) {
@@ -56,11 +62,10 @@
         const shared = Object.fromEntries(
             Object.entries(hv2Fields || {}).filter(([key]) => SHARED_HV2_KEYS.has(key)),
         );
-        const requestedGain = state && state.gainMode === 'original' ? 'original' : 'attenuated';
         return {
             ...shared,
             hv7_audio_upload_id: String(state?.upload?.uploadId || ''),
-            hv7_lfe_gain_mode: isAdmin ? requestedGain : 'attenuated',
+            hv7_lfe_gain_db: normalizeGainDb(state?.gainDb),
         };
     }
 
@@ -68,7 +73,7 @@
         const allowed = Object.fromEntries(
             Object.entries(fields || {}).filter(([key]) => (
                 key === 'hv7_audio_upload_id'
-                || key === 'hv7_lfe_gain_mode'
+                || key === 'hv7_lfe_gain_db'
                 || SHARED_HV2_KEYS.has(key)
             )),
         );
@@ -96,9 +101,9 @@
         const publish = next => { state = next; onChange(state); };
         return {
             getState: () => state,
-            setGain: gainMode => publish({
+            setGain: gainDb => publish({
                 ...state,
-                gainMode: gainMode === 'original' ? 'original' : 'attenuated',
+                gainDb: normalizeGainDb(gainDb),
             }),
             remove: () => { revision += 1; publish(setAudioUpload(state, null)); },
             async selectFile(file) {
@@ -181,6 +186,7 @@
 
     return {
         createState,
+        normalizeGainDb,
         createUploadController,
         setAudioUpload,
         buildHV7Fields,

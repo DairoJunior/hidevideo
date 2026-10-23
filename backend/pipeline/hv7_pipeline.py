@@ -64,6 +64,13 @@ def _summary_for(variations: list, requested: int) -> dict:
     }
 
 
+def _apply_hide_audio(path: Path, audio_path: Path, *, gain_db, gain_mode: str) -> dict:
+    """Use the numeric contract for new jobs and retain legacy-job support."""
+    if gain_db is not None:
+        return apply_hide_audio_51(path, audio_path, path, gain_db=gain_db)
+    return apply_hide_audio_51(path, audio_path, path, gain_mode=gain_mode)
+
+
 def complete_hv7_job(
     job,
     base_results: dict,
@@ -90,11 +97,12 @@ def complete_hv7_job(
     if not audio_path.is_file():
         raise ValueError("hv7_audio_file_missing")
     gain_mode = job.config.get("hv7_lfe_gain_mode", "attenuated")
+    gain_db = job.config.get("hv7_lfe_gain_db")
     base_path = Path(results.get("output_video") or job.output_video_path)
 
     progress(91, "Aplicando Hide Audio ao vídeo-base")
-    base_audio = apply_hide_audio_51(
-        base_path, audio_path, base_path, gain_mode=gain_mode,
+    base_audio = _apply_hide_audio(
+        base_path, audio_path, gain_mode=gain_mode, gain_db=gain_db,
     )
 
     variations = results.get("variations", [])
@@ -107,8 +115,8 @@ def complete_hv7_job(
             f"Aplicando Hide Audio à variação {item['index']}",
         )
         try:
-            item["hide_audio"] = apply_hide_audio_51(
-                path, audio_path, path, gain_mode=gain_mode,
+            item["hide_audio"] = _apply_hide_audio(
+                path, audio_path, gain_mode=gain_mode, gain_db=gain_db,
             )
         except Exception as exc:
             path.unlink(missing_ok=True)
@@ -129,7 +137,7 @@ def complete_hv7_job(
         hv7={
             "execution": {"cpu_only": True, "device": "cpu"},
             "visual_processing": True,
-            "audio": {"gain_mode": gain_mode, **base_audio},
+            "audio": base_audio,
         },
     )
     if variations:

@@ -127,6 +127,7 @@ _HV7_ALLOWED_FIELDS = frozenset({
     "execution_route",
     "hv7_audio_upload_id",
     "hv7_lfe_gain_mode",
+    "hv7_lfe_gain_db",
     "hv2_robustness",
     "hv2_variation_mode",
     "hv2_variation_template_ids",
@@ -346,6 +347,7 @@ class ProcessRequest(BaseModel):
     # Hide Audio composes HV2 protection with one owned secondary MP3.
     hv7_audio_upload_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
     hv7_lfe_gain_mode: Literal["original", "attenuated"] = "attenuated"
+    hv7_lfe_gain_db: Optional[float] = Field(default=None, ge=-48, le=0)
 
     @field_validator("hv7_audio_upload_id")
     @classmethod
@@ -559,8 +561,13 @@ def build_job_config(request: ProcessRequest, *, is_admin: bool = False) -> dict
     config = request.model_dump()
     if request.hide_mode in {"hide_video_2", "hide_video_7"} and not is_admin:
         config.update(_NON_ADMIN_HV2_TECHNICAL_DEFAULTS)
-    if request.hide_mode == "hide_video_7" and not is_admin:
-        config["hv7_lfe_gain_mode"] = "attenuated"
+    if request.hide_mode == "hide_video_7":
+        config["hv7_lfe_gain_db"] = (
+            request.hv7_lfe_gain_db
+            if request.hv7_lfe_gain_db is not None
+            else 0 if request.hv7_lfe_gain_mode == "original" else -18
+        )
+        config.pop("hv7_lfe_gain_mode", None)
     if request.hide_mode == "hide_video_5":
         config = {
             key: config[key]
@@ -577,7 +584,7 @@ def build_job_config(request: ProcessRequest, *, is_admin: bool = False) -> dict
         config = {
             key: config[key]
             for key in _HV7_ALLOWED_FIELDS
-            if key != "video_id"
+            if key != "video_id" and key in config
         }
     elif request.hide_mode == "media_tools":
         config = {

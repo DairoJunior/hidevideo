@@ -97,6 +97,19 @@ def test_attenuated_lfe_is_minus_18_db_and_long_mp3_is_trimmed(tmp_path):
     assert 20 * np.log10(energies[1] / energies[0]) == pytest.approx(-18, abs=1)
 
 
+def test_numeric_lfe_gain_is_applied_to_the_encoded_channel(tmp_path):
+    finalizer = _finalizer()
+    source, mp3 = _fixtures(tmp_path, False, mp3_duration=2)
+    energies = []
+    for gain_db in (0, -7):
+        output = tmp_path / f"gain-{gain_db}.mp4"
+        report = finalizer.apply_hide_audio_51(source, mp3, output, gain_db=gain_db)
+        assert report["gain_db"] == gain_db
+        samples = _pcm(output)[4800:-4800, 3]
+        energies.append(np.sqrt(np.mean(samples ** 2)))
+    assert 20 * np.log10(energies[1] / energies[0]) == pytest.approx(-7, abs=1)
+
+
 def test_validator_rejects_stereo_aac_instead_of_claiming_51(tmp_path):
     finalizer = _finalizer()
     source, _ = _fixtures(tmp_path, True)

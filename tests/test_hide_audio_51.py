@@ -43,6 +43,25 @@ def test_command_preserves_front_channels_and_places_filtered_mp3_in_lfe(gain_mo
     assert "-shortest" not in command
 
 
+@pytest.mark.parametrize("gain_db", [-48, -18, -7, 0])
+def test_command_accepts_continuous_bounded_lfe_gain(gain_db):
+    command = _finalizer().build_hide_audio_command(
+        Path("video.mp4"), Path("audio.mp3"), Path("out.mp4"),
+        gain_db=gain_db, duration=3.0, has_source_audio=True,
+    )
+    graph = command[command.index("-filter_complex") + 1]
+    assert f"volume={gain_db}dB" in graph
+
+
+@pytest.mark.parametrize("gain_db", [-49, 1, float("nan"), float("inf")])
+def test_command_rejects_out_of_range_or_non_finite_lfe_gain(gain_db):
+    with pytest.raises(ValueError, match="unsupported_hv7_gain_db"):
+        _finalizer().build_hide_audio_command(
+            Path("video.mp4"), Path("audio.mp3"), Path("out.mp4"),
+            gain_db=gain_db, duration=3.0, has_source_audio=True,
+        )
+
+
 def test_command_supplies_stereo_silence_for_video_without_audio():
     command = _finalizer().build_hide_audio_command(
         Path("silent.mp4"), Path("audio.mp3"), Path("out.mp4"),

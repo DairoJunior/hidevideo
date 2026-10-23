@@ -47,11 +47,31 @@ def test_hv7_requires_secondary_audio_identifier():
         ProcessRequest(video_id="video-1", hide_mode="hide_video_7")
 
 
-def test_non_admin_gain_is_forced_to_attenuated():
-    request = hv7_request(hv7_lfe_gain_mode="original")
+@pytest.mark.parametrize("gain_db", [-48, -18, -7, 0])
+def test_lfe_gain_db_is_preserved_for_regular_and_admin_users(gain_db):
+    request = hv7_request(hv7_lfe_gain_db=gain_db)
 
-    assert build_job_config(request, is_admin=False)["hv7_lfe_gain_mode"] == "attenuated"
-    assert build_job_config(request, is_admin=True)["hv7_lfe_gain_mode"] == "original"
+    assert build_job_config(request, is_admin=False)["hv7_lfe_gain_db"] == gain_db
+    assert build_job_config(request, is_admin=True)["hv7_lfe_gain_db"] == gain_db
+
+
+def test_numeric_lfe_gain_takes_priority_and_legacy_jobs_are_converted():
+    numeric = build_job_config(
+        hv7_request(hv7_lfe_gain_db=-7, hv7_lfe_gain_mode="original"),
+        is_admin=False,
+    )
+    attenuated = build_job_config(hv7_request(hv7_lfe_gain_mode="attenuated"))
+    original = build_job_config(hv7_request(hv7_lfe_gain_mode="original"))
+
+    assert numeric["hv7_lfe_gain_db"] == -7
+    assert attenuated["hv7_lfe_gain_db"] == -18
+    assert original["hv7_lfe_gain_db"] == 0
+
+
+@pytest.mark.parametrize("gain_db", [-49, 1])
+def test_lfe_gain_db_rejects_values_outside_safe_range(gain_db):
+    with pytest.raises(ValidationError):
+        hv7_request(hv7_lfe_gain_db=gain_db)
 
 def test_hv7_accepts_the_same_robust_signature_profiles_as_hv2():
     config = build_job_config(

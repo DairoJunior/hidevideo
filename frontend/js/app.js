@@ -144,7 +144,7 @@ const APP_STATE = {
         hv5_audio_mode: 'combined',
         hv5_audio_intensity: 0.5,
         hv7_audio_upload_id: '',
-        hv7_lfe_gain_mode: 'attenuated',
+        hv7_lfe_gain_db: -18,
     },
 };
 
@@ -1206,11 +1206,9 @@ function initHV7Controls() {
         hv7UploadController.remove();
         if (input) input.value = '';
     });
-    const gain = document.getElementById('hv7-lfe-gain-mode');
-    gain?.addEventListener('change', () => {
-        hv7UploadController.setGain(
-            window.CURRENT_USER?.role === 'admin' ? gain.value : 'attenuated',
-        );
+    const gain = document.getElementById('hv7-lfe-gain-db');
+    gain?.addEventListener('input', () => {
+        hv7UploadController.setGain(gain.value);
     });
     renderHV7AudioState();
 }
@@ -1219,9 +1217,11 @@ function renderHV7AudioState(errorMessage = '') {
     const upload = hv7State.upload;
     const ready = HV7.validate(hv7State) === null;
     const isAdmin = window.CURRENT_USER?.role === 'admin';
-    const gain = document.getElementById('hv7-lfe-gain-mode');
-    document.getElementById('hv7-gain-control')?.classList.toggle('hidden', !isAdmin);
-    if (gain) gain.value = isAdmin ? hv7State.gainMode : 'attenuated';
+    const gain = document.getElementById('hv7-lfe-gain-db');
+    const gainValue = document.getElementById('hv7-lfe-gain-value');
+    document.getElementById('hv7-gain-control')?.classList.remove('hidden');
+    if (gain) gain.value = String(hv7State.gainDb);
+    if (gainValue) gainValue.textContent = String(hv7State.gainDb) + ' dB';
     document.getElementById('hv7-audio-status')?.classList.toggle('hidden', !upload);
     const state = document.getElementById('hv7-audio-state');
     const filename = document.getElementById('hv7-audio-filename');
@@ -1252,9 +1252,7 @@ function updateHV7ReviewSummary() {
         : hv2VariationState.mode === 'automatic' ? hv2VariationState.automaticCount : 0;
     const videos = typeof BATCH_STATE !== 'undefined' && BATCH_STATE.isBatch
         ? BATCH_STATE.files.filter(file => file.status === 'uploaded').length : 1;
-    const gain = window.CURRENT_USER?.role === 'admin' && hv7State.gainMode === 'original'
-        ? '0 dB' : '-18 dB';
-    summary.textContent = `${videos} vídeo(s), ${count} variação(ões) por vídeo. MP3: ${hv7State.upload?.filename || 'selecione um arquivo'}. Proteção HV2 e editor selecionados; AAC 5.1, MP3 no LFE (${gain}).`;
+    summary.textContent = `${videos} vídeo(s), ${count} variação(ões) por vídeo. MP3: ${hv7State.upload?.filename || 'selecione um arquivo'}. Proteção HV2 e editor selecionados; AAC 5.1, MP3 no LFE (${hv7State.gainDb} dB).`;
 }
 
 function syncSharedHV2Presentation(mode) {
@@ -2354,7 +2352,9 @@ function _syncModeConfig(hideMode) {
     if (hideMode === 'hide_video_7') {
         hv7State = {
             ...hv7State,
-            gainMode: document.getElementById('hv7-lfe-gain-mode')?.value || 'attenuated',
+            gainDb: HV7.normalizeGainDb(
+                document.getElementById('hv7-lfe-gain-db')?.value ?? -18,
+            ),
         };
         Object.assign(APP_STATE.config, HV7.buildHV7Fields(
             hv7State,

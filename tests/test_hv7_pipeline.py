@@ -114,6 +114,9 @@ def test_classic_hv7_runs_selected_processors_before_lsb_on_base_and_variation(m
 def test_hv7_orders_visual_variations_before_audio(monkeypatch, tmp_path):
     events = []
     job = hv7_job(tmp_path)
+    job.config.pop("hv7_lfe_gain_mode")
+    job.config["hv7_lfe_gain_db"] = -7
+    applied_gains = []
 
     def protect(**_kwargs):
         events.append("protect-base")
@@ -138,9 +141,10 @@ def test_hv7_orders_visual_variations_before_audio(monkeypatch, tmp_path):
             "variation_summary": {"state": "completed", "requested": 1, "completed": 1, "failed": 0},
         }
 
-    def add_audio(source, _audio, target, *, gain_mode):
+    def add_audio(source, _audio, target, *, gain_db):
         label = "audio-base" if Path(source) == job.output_video_path else "audio-var01"
         events.append(label)
+        applied_gains.append(gain_db)
         if Path(source) != Path(target):
             Path(target).write_bytes(Path(source).read_bytes())
         return {"decodable": True, "channel_layout": "5.1"}
@@ -154,6 +158,7 @@ def test_hv7_orders_visual_variations_before_audio(monkeypatch, tmp_path):
     )
 
     assert events == ["protect-base", "edit", "reprotect", "audio-base", "audio-var01"]
+    assert applied_gains == [-7, -7]
     assert result["hide_mode"] == "hide_video_7"
     assert result["variations"][0]["filename"] == "approved_sale-hv7-var01.mp4"
 
@@ -170,7 +175,10 @@ def test_hv7_without_variations_still_finalizes_base(monkeypatch, tmp_path):
     monkeypatch.setattr(
         hv7_pipeline,
         "apply_hide_audio_51",
-        lambda source, _audio, _target, *, gain_mode: calls.append((Path(source), gain_mode)) or {"decodable": True},
+        lambda source, _audio, _target, *, gain_mode: calls.append((Path(source), gain_mode)) or {
+            "decodable": True,
+            "gain_mode": gain_mode,
+        },
     )
 
     result = hv7_pipeline.complete_hv7_job(

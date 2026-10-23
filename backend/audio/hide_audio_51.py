@@ -15,6 +15,20 @@ from backend.core.ffmpeg_path import get_ffmpeg
 GAIN_DB = {"original": 0, "attenuated": -18}
 
 
+def normalize_lfe_gain_db(gain_db=None, gain_mode: str = "attenuated") -> float:
+    if gain_db is None:
+        if gain_mode not in GAIN_DB:
+            raise ValueError("unsupported_hv7_gain_mode")
+        gain_db = GAIN_DB[gain_mode]
+    try:
+        value = float(gain_db)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("unsupported_hv7_gain_db") from exc
+    if not math.isfinite(value) or value < -48 or value > 0:
+        raise ValueError("unsupported_hv7_gain_db")
+    return value
+
+
 def _positive_duration(value) -> float:
     duration = float(value or 0)
     if not math.isfinite(duration) or duration <= 0:
@@ -50,10 +64,10 @@ def build_hide_audio_command(
     duration: float,
     has_source_audio: bool,
     gain_mode: str = "attenuated",
+    gain_db=None,
 ) -> list[str]:
     """Build a bounded-memory 5.1 mux; gain must already be role-normalized."""
-    if gain_mode not in GAIN_DB:
-        raise ValueError("unsupported_hv7_gain_mode")
+    resolved_gain_db = normalize_lfe_gain_db(gain_db, gain_mode)
     exact = f"{_positive_duration(duration):.6f}"
     front = (
         # Materialize timestamp gaps (including a delayed audio start) before
@@ -65,7 +79,7 @@ def build_hide_audio_command(
         front,
         "[src]channelsplit=channel_layout=stereo[fl][fr]",
         "[1:a:0]aresample=48000,aformat=channel_layouts=mono,"
-        f"lowpass=f=120,volume={GAIN_DB[gain_mode]}dB,"
+        f"lowpass=f=120,volume={resolved_gain_db:g}dB,"
         # MP3 loop timestamps include repeated encoder-delay gaps. Reset from
         # decoded samples before trimming, or longer loops lose LFE duration.
         f"asetpts=N/SR/TB,atrim=duration={exact},"
@@ -134,10 +148,10 @@ def apply_hide_audio_51(
     output_path: Path,
     *,
     gain_mode: str = "attenuated",
+    gain_db=None,
 ) -> dict:
     """Encode and validate a sibling temporary, then atomically replace output."""
-    if gain_mode not in GAIN_DB:
-        raise ValueError("unsupported_hv7_gain_mode")
+    resolved_gain_db = normalize_lfe_gain_db(gain_db, gain_mode)
     source = Path(source)
     output = Path(output_path)
     facts = probe_media(source)
@@ -148,10 +162,16 @@ def apply_hide_audio_51(
     try:
         run_ffmpeg(build_hide_audio_command(
             source, Path(mp3_path), temporary,
-            duration=duration, has_source_audio=has_audio, gain_mode=gain_mode,
+            duration=duration, has_source_audio=has_audio,
+            gain_mode=gain_mode, gain_db=resolved_gain_db,
         ), timeout_seconds=7200)
         report = validate_hide_audio_51(source, temporary)
         temporary.replace(output)
-        return {"gain_mode": gain_mode, "gain_db": GAIN_DB[gain_mode], **report}
+        resolved_mode = (
+            "original" if resolved_gain_db == 0
+            else "attenuated" if resolved_gain_db == -18
+            else "custom"
+        )
+        return {"gain_mode": resolved_mode, "gain_db": resolved_gain_db, **report}
     finally:
         temporary.unlink(missing_ok=True)
