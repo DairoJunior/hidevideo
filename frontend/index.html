@@ -152,10 +152,10 @@
                 </div>
                 <div class="mode-card" data-mode="hide_video_7" id="mode-hv7">
                     <div class="mode-icon" aria-hidden="true">HV7</div>
-                    <h3><!--A-->Hide Video 7<!--/A--><!--U-->Proteção visual e áudio 5.1<!--/U--> <span class="info-icon" data-tooltip="Proteção HV2 -> Edições e variações -> Hide Audio 5.1. A faixa MP3 é aplicada ao vídeo-base e às variações.">i</span></h3>
-                    <p class="mode-subtitle">Proteção HV2 · Edições e variações · Hide Audio 5.1</p>
-                    <p class="mode-desc">Protege o vídeo com HV2, aplica as edições e variações escolhidas e insere o MP3 no canal de graves da faixa 5.1.</p>
-                    <div class="mode-tags"><span class="tag tag-pass">HV2</span><span class="tag">Variações</span><span class="tag">Áudio 5.1</span></div>
+                    <h3><!--A-->Hide Video 7<!--/A--><!--U-->Hide Audio<!--/U--> <!--A--><span class="info-icon" data-tooltip="Proteção HV2 -> Edições e variações -> Hide Audio 5.1. A faixa MP3 é aplicada ao vídeo-base e às variações.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Use um vídeo e um MP3. A camada adicional de áudio acompanha o vídeo e as variações concluídas.">i</span><!--/U--></h3>
+                    <!--A--><p class="mode-subtitle">Proteção HV2 · Edições e variações · Hide Audio 5.1</p><!--/A--><!--U--><p class="mode-subtitle">Vídeo com camada adicional de áudio</p><!--/U-->
+                    <!--A--><p class="mode-desc">Protege o vídeo com HV2, aplica as edições e variações escolhidas e insere o MP3 no canal de graves da faixa 5.1.</p><!--/A--><!--U--><p class="mode-desc">Envie um MP3, escolha o nível da camada e processe. A reprodução pode variar conforme o aparelho.</p><!--/U-->
+                    <!--A--><div class="mode-tags"><span class="tag tag-pass">HV2</span><span class="tag">Variações</span><span class="tag">Áudio 5.1</span></div><!--/A--><!--U--><div class="mode-tags"><span class="tag">Vídeo + MP3</span><span class="tag">Variações</span></div><!--/U-->
                 </div>
                 <div class="mode-card" data-mode="hide_image_1" id="mode-himg1">
                     <div class="mode-icon">
@@ -749,7 +749,7 @@
 
             <div class="visual-noise-slot" data-visual-noise-mode="hv2"></div>
 
-            <button id="btn-process-hv2" class="btn-primary">Processar com Hide Video 2 <!--A--><span class="info-icon" data-tooltip="Inicia a esteganografia LSB. Muito rápido, não requer GPU.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Inicia o processamento. Muito rápido e não exige placa de vídeo.">i</span><!--/U--></button>
+            <button id="btn-process-hv2" class="btn-primary">Processar com Hide Video 2 <!--A--><span class="info-icon" data-tooltip="Inicia o processamento com o perfil e os módulos selecionados.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Inicia o processamento. A estimativa acima considera o vídeo e as variações escolhidas.">i</span><!--/U--></button>
         </section>
 
         <!-- Config Section - Hide Video 3 (Audio + OCR) -->
@@ -1508,7 +1508,7 @@
                 <div class="guide-mode-box" data-mode="hide_video_2">
                     <!--A--><strong>Hide Video 2 — LSB</strong>
                     <p>Altera características estatísticas do arquivo para comparação local. Rápido e sem GPU.</p><!--/A--><!--U--><strong>Hide Video 2 — Rápido e Leve</strong>
-                    <p>Faz um ajuste sutil e rápido no vídeo, sem perda visível de qualidade e sem exigir placa de vídeo.</p><!--/U-->
+                    <p>Aplica a proteção principal e, se você escolher, gera variações do mesmo vídeo. O tempo depende do tamanho e da quantidade.</p><!--/U-->
                 </div>
                 <div class="guide-mode-box" data-mode="hide_video_3">
                     <!--A--><strong>Hide Video 3 — Áudio + OCR</strong>
@@ -1521,8 +1521,9 @@
                     <p>Modo experimental para testar, nesta máquina, como a proteção de áudio se comporta. Sem garantia sobre plataformas externas.</p><!--/U-->
                 </div>
                 <div class="guide-mode-box" data-mode="hide_video_7">
-                    <strong>Hide Video 7 — Proteção visual e áudio 5.1</strong>
-                    <p>Proteção HV2 -> Edições e variações -> Hide Audio 5.1. Envie um MP3 para aplicar a mesma camada no canal de graves do vídeo-base e de todas as variações.</p>
+                    <!--A--><strong>Hide Video 7 — Proteção visual e áudio 5.1</strong>
+                    <p>Proteção HV2 -> Edições e variações -> Hide Audio 5.1. Envie um MP3 para aplicar a mesma camada no canal de graves do vídeo-base e de todas as variações.</p><!--/A--><!--U--><strong>Hide Audio</strong>
+                    <p>Envie um vídeo e um MP3, ajuste o nível da camada adicional e processe. O resultado inclui o vídeo-base e as variações concluídas.</p><!--/U-->
                 </div>
             </div>
             <!--ADMIN-ONLY:START--><div class="guide-test-results">
@@ -1540,7 +1541,7 @@
     </main>
 
     <footer>
-        <p>Ferramenta educacional para pesquisa em adversarial examples e steganografia | Uso local</p>
+        <!--A--><p>Ferramenta educacional para pesquisa em adversarial examples e steganografia | Uso local</p><!--/A--><!--U--><p>Ferramenta educacional para processamento de vídeo e imagem</p><!--/U-->
     </footer>
 
     <script>
