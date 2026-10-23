@@ -43,6 +43,17 @@ def test_hv2_and_hv7_require_only_processors_explicitly_selected():
     }) == ("ocr_processor", "face_processor", "face_ensemble_processor")
 
 
+def test_image_processor_catalog_covers_the_models_used_by_the_pipeline():
+    assert CAPABILITIES["yolo_classifier"].artifacts == ("yolo/yolov8n.pt",)
+    assert CAPABILITIES["clip_classifier"].artifacts == ("clip/ViT-B-32.pt",)
+    assert "hide_image_1" in CAPABILITIES["yolo_classifier"].modules
+    assert "hide_image_1" in CAPABILITIES["clip_classifier"].modules
+    for capability in (
+        "face_processor", "ocr_processor", "content_classifier_processor",
+    ):
+        assert "hide_image_2" in CAPABILITIES[capability].modules
+
+
 @pytest.mark.parametrize(("config", "required"), [
     ({}, ()),
     ({"hide_mode": "hide_video_7"}, ()),
@@ -50,7 +61,7 @@ def test_hv2_and_hv7_require_only_processors_explicitly_selected():
     ({"face_attack": True}, ("face_processor",)),
     ({"face_ensemble": True}, ("face_ensemble_processor",)),
     ({"ocr_attack": False, "face_attack": False, "face_ensemble": False}, ()),
-    ({"speech_validator": True, "nsfw_attack": True}, ()),
+    ({"speech_validator": True, "nsfw_attack": True}, ("content_classifier_processor",)),
 ])
 def test_requirement_mapping_uses_only_explicit_processor_flags(config, required):
     assert required_processor_capabilities(config) == required

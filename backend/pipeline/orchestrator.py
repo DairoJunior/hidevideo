@@ -36,6 +36,92 @@ from backend.video_variations.pipeline import attach_delivery_status, run_hv2_va
 logger = logging.getLogger(__name__)
 
 
+_PUBLIC_IMAGE_PROFILES = {
+    "fast": {"method": "fgsm", "quality": "fast", "steps": 1},
+    "strong": {"method": "pgd", "quality": "high", "steps": 20},
+}
+
+
+def apply_public_image_profile(config: dict) -> dict:
+    """Resolve a public outcome into server-owned image attack parameters."""
+    hide_mode = config.get("hide_mode")
+    if hide_mode not in {"hide_image_1", "hide_image_2"}:
+        raise ValueError("invalid image mode")
+    profile = str(config.get("image_profile", "strong"))
+    if profile not in _PUBLIC_IMAGE_PROFILES:
+        raise ValueError("invalid image profile")
+
+    resolved = {**config, **_PUBLIC_IMAGE_PROFILES[profile]}
+    resolved["image_profile"] = profile
+    resolved["target_model"] = "both"
+    if hide_mode == "hide_image_1":
+        resolved.update({
+            "lambda_yolo": 0.5,
+            "lambda_clip": 0.5,
+            "face_attack": False,
+            "ocr_attack": False,
+            "nsfw_attack": False,
+            "hash_attack": False,
+        })
+    else:
+        resolved.update({
+            "lambda_yolo": 0.0,
+            "lambda_clip": 0.0,
+            "face_attack": True,
+            "ocr_attack": True,
+            "nsfw_attack": True,
+            "hash_attack": True,
+        })
+    return resolved
+
+
+def build_image_attack_config(config: dict) -> dict:
+    """Build the exact attack configuration consumed by the image pipeline."""
+    hide_mode = config.get("hide_mode", "hide_image_1")
+    quality = config.get("quality", "standard")
+    preset = QUALITY_PRESETS.get(quality, QUALITY_PRESETS["standard"])
+    method = config.get("method", preset["method"])
+    steps = config.get("steps", preset["pgd_steps"])
+    attack_config = {
+        "hide_mode": "hide_video_1",
+        "target_model": "both",
+        "method": method,
+        "eps": config.get("eps", 4 / 255),
+        "alpha": config.get("alpha", 1 / 255),
+        "steps": steps,
+        "yolo_mode": config.get("yolo_mode", "suppress"),
+        "yolo_target_class": config.get("yolo_target_class"),
+        "clip_target_text": config.get("clip_target_text", "an empty room"),
+        "clip_original_text": config.get("clip_original_text"),
+        "lambda_yolo": config.get("lambda_yolo", 0.5),
+        "lambda_clip": config.get("lambda_clip", 0.5),
+        "_original_hide_mode": hide_mode,
+    }
+    if hide_mode == "hide_image_2":
+        attack_config.update({
+            "lambda_yolo": 0.0,
+            "lambda_clip": 0.0,
+            "face_attack": config.get("face_attack", True),
+            "lambda_face": config.get("lambda_face", 0.5),
+            "face_feature_weight": config.get("face_feature_weight", 0.5),
+            "face_mode": config.get("face_mode", "disrupt"),
+            "face_reference_id": config.get("face_reference_id"),
+            "face_ensemble": config.get("face_ensemble", False),
+            "face_freq_attack": config.get("face_freq_attack", False),
+            "face_makeup_attack": config.get("face_makeup_attack", False),
+            "ocr_attack": config.get("ocr_attack", True),
+            "lambda_ocr": config.get("lambda_ocr", 0.5),
+            "ocr_feature_weight": config.get("ocr_feature_weight", 0.5),
+            "nsfw_attack": config.get("nsfw_attack", True),
+            "lambda_nsfw": config.get("lambda_nsfw", 0.4),
+            "nsfw_feature_weight": config.get("nsfw_feature_weight", 0.5),
+            "hash_attack": config.get("hash_attack", True),
+            "lambda_hash": config.get("lambda_hash", 0.3),
+            "steps": config.get("steps", max(steps, 20)),
+        })
+    return attack_config
+
+
 def apply_visual_noise_to_video(
     video_path: str,
     config: dict,
@@ -910,49 +996,7 @@ def _run_image_pipeline(
 
     # ── Build attack config (reuse the video config keys) ──
     quality = config.get("quality", "standard")
-    preset = QUALITY_PRESETS.get(quality, QUALITY_PRESETS["standard"])
-    method = config.get("method", preset["method"])
-    steps = config.get("steps", preset["pgd_steps"])
-
-    attack_config = {
-        # Both image modes drive the same adversarial engine as HV1.
-        "hide_mode": "hide_video_1",
-        "target_model": "both",
-        "method": method,
-        "eps": config.get("eps", 4 / 255),
-        "alpha": config.get("alpha", 1 / 255),
-        "steps": steps,
-        "yolo_mode": config.get("yolo_mode", "suppress"),
-        "yolo_target_class": config.get("yolo_target_class"),
-        "clip_target_text": config.get("clip_target_text", "an empty room"),
-        "clip_original_text": config.get("clip_original_text"),
-        "lambda_yolo": config.get("lambda_yolo", 0.5),
-        "lambda_clip": config.get("lambda_clip", 0.5),
-        "_original_hide_mode": hide_mode,
-    }
-
-    if hide_mode == "hide_image_2":
-        # Option 2: all combined attacks, no YOLO/CLIP objective.
-        attack_config["lambda_yolo"] = 0.0
-        attack_config["lambda_clip"] = 0.0
-        attack_config["face_attack"] = config.get("face_attack", True)
-        attack_config["lambda_face"] = config.get("lambda_face", 0.5)
-        attack_config["face_feature_weight"] = config.get("face_feature_weight", 0.5)
-        attack_config["face_mode"] = config.get("face_mode", "disrupt")
-        attack_config["face_reference_id"] = config.get("face_reference_id")
-        attack_config["face_ensemble"] = config.get("face_ensemble", False)
-        attack_config["face_freq_attack"] = config.get("face_freq_attack", False)
-        attack_config["face_makeup_attack"] = config.get("face_makeup_attack", False)
-        attack_config["ocr_attack"] = config.get("ocr_attack", True)
-        attack_config["lambda_ocr"] = config.get("lambda_ocr", 0.5)
-        attack_config["ocr_feature_weight"] = config.get("ocr_feature_weight", 0.5)
-        attack_config["nsfw_attack"] = config.get("nsfw_attack", True)
-        attack_config["lambda_nsfw"] = config.get("lambda_nsfw", 0.4)
-        attack_config["nsfw_feature_weight"] = config.get("nsfw_feature_weight", 0.5)
-        attack_config["hash_attack"] = config.get("hash_attack", True)
-        attack_config["lambda_hash"] = config.get("lambda_hash", 0.3)
-        # Give the combined attack more steps by default (single image is cheap).
-        attack_config["steps"] = config.get("steps", max(steps, 20))
+    attack_config = build_image_attack_config(config)
 
     text_prompts = config.get("text_prompts", DEFAULT_CLIP_PROMPTS)
     target_text = attack_config["clip_target_text"]

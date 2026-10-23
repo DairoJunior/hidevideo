@@ -23,7 +23,9 @@ from backend.models.errors import ModelCapabilityUnavailable
 def preflight_process_capabilities(
     config, *, distributed, repository, model_root, device_class="cpu",
 ) -> None:
-    if config.get("hide_mode") not in {"hide_video_2", "hide_video_7"}:
+    if config.get("hide_mode") not in {
+        "hide_video_2", "hide_video_7", "hide_image_1", "hide_image_2",
+    }:
         return
     required = tuple(dict.fromkeys((
         *required_processor_capabilities(config),
@@ -32,7 +34,14 @@ def preflight_process_capabilities(
     if not required:
         return
     if distributed:
-        if repository is None or not repository.ready_worker_for_capabilities(required):
+        worker_classes = (
+            ("model-lab",)
+            if config.get("hide_mode") in {"hide_image_1", "hide_image_2"}
+            else ("cpu-video", "gpu-video")
+        )
+        if repository is None or not repository.ready_worker_for_capabilities(
+            required, worker_classes=worker_classes,
+        ):
             raise ModelCapabilityUnavailable(required)
     else:
         from backend.config import MODELS_DIR

@@ -72,6 +72,25 @@ def test_local_hv2_accepts_installed_processor_without_validators(tmp_path):
               distributed=False, repository=None, model_root=tmp_path)
 
 
+@pytest.mark.parametrize(("mode", "required"), [
+    ("hide_image_1", ("yolo_classifier", "clip_classifier")),
+    (
+        "hide_image_2",
+        ("face_processor", "ocr_processor", "content_classifier_processor"),
+    ),
+])
+def test_local_image_modes_fail_before_processing_when_processors_are_missing(
+    tmp_path, mode, required,
+):
+    with pytest.raises(ModelCapabilityUnavailable) as raised:
+        preflight(
+            {"hide_mode": mode}, distributed=False,
+            repository=None, model_root=tmp_path,
+        )
+
+    assert raised.value.capabilities == required
+
+
 @pytest.mark.parametrize("complete", [False, True])
 def test_distributed_preflight_requires_one_worker_with_complete_set(complete):
     rows = [("worker-a", "ocr_processor", "current", "ready"),
@@ -86,6 +105,32 @@ def test_distributed_preflight_requires_one_worker_with_complete_set(complete):
         with pytest.raises(ModelCapabilityUnavailable) as raised:
             preflight(config, distributed=True, repository=repository, model_root=None)
         assert raised.value.capabilities == ("ocr_processor", "face_processor")
+
+
+@pytest.mark.parametrize(
+    ("mode", "required"),
+    [
+        ("hide_image_1", ("yolo_classifier", "clip_classifier")),
+        (
+            "hide_image_2",
+            ("face_processor", "ocr_processor", "content_classifier_processor"),
+        ),
+    ],
+)
+def test_distributed_image_preflight_targets_only_model_lab_workers(mode, required):
+    calls = []
+
+    class Repository:
+        def ready_worker_for_capabilities(self, model_keys, *, worker_classes):
+            calls.append((model_keys, worker_classes))
+            return True
+
+    preflight(
+        {"hide_mode": mode}, distributed=True,
+        repository=Repository(), model_root=None,
+    )
+
+    assert calls == [(required, ("model-lab",))]
 
 
 @pytest.mark.parametrize("active,state,release,expected", [
@@ -127,6 +172,26 @@ def test_repository_requires_eligible_live_ready_worker(worker_class, age, state
         ("worker", "ocr_processor", "current", state, worker_class, heartbeat),
     ]))
     assert repository.ready_worker_for_capabilities(("ocr_processor",)) is expected
+
+
+@pytest.mark.parametrize("complete", [False, True])
+def test_repository_accepts_complete_model_lab_only_when_explicitly_requested(complete):
+    rows = [
+        ("image-worker", "yolo_classifier", "current", "ready", "model-lab",
+         datetime.now(timezone.utc)),
+    ]
+    if complete:
+        rows.append(
+            ("image-worker", "clip_classifier", "current", "ready", "model-lab",
+             datetime.now(timezone.utc)),
+        )
+    repository = PostgresModelRepository(InventoryDatabase(rows))
+    required = ("yolo_classifier", "clip_classifier")
+
+    assert repository.ready_worker_for_capabilities(required) is False
+    assert repository.ready_worker_for_capabilities(
+        required, worker_classes=("model-lab",),
+    ) is complete
 
 
 @pytest.mark.parametrize("state", ["missing", "incompatible", "disabled", "optional"])

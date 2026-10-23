@@ -34,29 +34,41 @@ class CapabilityStatus:
 
 
 CAPABILITIES: dict[str, ModelCapability] = {
+    "yolo_classifier": ModelCapability(
+        id="yolo_classifier", role="processor", provider="ultralytics",
+        model_id="yolov8n", artifacts=("yolo/yolov8n.pt",),
+        modules=("hide_video_1", "hide_image_1"),
+        runtime_dependencies=("ultralytics",),
+    ),
+    "clip_classifier": ModelCapability(
+        id="clip_classifier", role="processor", provider="openai-clip",
+        model_id="ViT-B/32", artifacts=("clip/ViT-B-32.pt",),
+        modules=("hide_video_1", "hide_image_1"),
+        runtime_dependencies=("clip",),
+    ),
     "ocr_processor": ModelCapability(
         id="ocr_processor", role="processor", provider="pytorch",
         model_id="dbnet-resnet18", artifacts=("ocr/dbnet_resnet18.pt",),
-        modules=("hide_video_2", "hide_video_7"),
+        modules=("hide_video_2", "hide_video_7", "hide_image_2"),
     ),
     "face_processor": ModelCapability(
         id="face_processor", role="processor", provider="pytorch",
         model_id="arcface-r50",
         artifacts=("face/arcface_r50.pt", "face/face_detector.pt"),
-        modules=("hide_video_2", "hide_video_7"),
+        modules=("hide_video_2", "hide_video_7", "hide_image_2"),
         license_note="Review licenses for pretrained face artifacts before deployment.",
     ),
     "face_ensemble_processor": ModelCapability(
         id="face_ensemble_processor", role="processor", provider="pytorch",
         model_id="cosface-r34+adaface-mbv3",
         artifacts=("face/cosface_r34.pt", "face/adaface_mbv3.pt"),
-        modules=("hide_video_2", "hide_video_7"),
+        modules=("hide_video_2", "hide_video_7", "hide_image_2"),
         license_note="Review licenses for pretrained face artifacts before deployment.",
     ),
     "content_classifier_processor": ModelCapability(
         id="content_classifier_processor", role="processor", provider="pytorch",
         model_id="nsfw-mobilenetv2", artifacts=("nsfw/nsfw_mobilenetv2.pt",),
-        modules=("hide_video_2", "hide_video_7"),
+        modules=("hide_video_2", "hide_video_7", "hide_image_2"),
     ),
     "vision_semantic_validator": ModelCapability(
         id="vision_semantic_validator", role="validator", provider="transformers",
@@ -113,12 +125,18 @@ CAPABILITIES: dict[str, ModelCapability] = {
 
 def required_processor_capabilities(config: Mapping[str, object]) -> tuple[str, ...]:
     """Require only processor options explicitly selected by the caller."""
+    hide_mode = config.get("hide_mode")
+    if hide_mode == "hide_image_1":
+        return "yolo_classifier", "clip_classifier"
+    if hide_mode == "hide_image_2":
+        return "face_processor", "ocr_processor", "content_classifier_processor"
     return tuple(
         capability_id
         for option, capability_id in (
             ("ocr_attack", "ocr_processor"),
             ("face_attack", "face_processor"),
             ("face_ensemble", "face_ensemble_processor"),
+            ("nsfw_attack", "content_classifier_processor"),
         )
         if config.get(option, False)
     )

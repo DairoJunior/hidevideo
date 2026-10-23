@@ -23,6 +23,7 @@ WORKER_STATES = frozenset({
     "missing", "incompatible", "disabled", "optional",
 })
 CAPABILITY_HEARTBEAT_MAX_AGE_SECONDS = 300
+MODEL_CAPABLE_WORKER_CLASSES = frozenset({"cpu-video", "gpu-video", "model-lab"})
 
 
 def validate_worker_state(state: str) -> str:
@@ -44,9 +45,17 @@ class PostgresModelRepository:
             row = session.execute(select(model_releases).where(model_releases.c.active.is_(True))).mappings().first()
             return dict(row) if row else None
 
-    def ready_worker_for_capabilities(self, model_keys) -> bool:
+    def ready_worker_for_capabilities(
+        self, model_keys, *, worker_classes=("cpu-video", "gpu-video"),
+    ) -> bool:
         required = frozenset(model_keys)
-        if not required or not required.issubset(CAPABILITIES):
+        eligible_worker_classes = frozenset(worker_classes)
+        if (
+            not required
+            or not required.issubset(CAPABILITIES)
+            or not eligible_worker_classes
+            or not eligible_worker_classes.issubset(MODEL_CAPABLE_WORKER_CLASSES)
+        ):
             return False
         statement = select(
             worker_model_inventory.c.worker_id, worker_model_inventory.c.model_key,
@@ -55,7 +64,7 @@ class PostgresModelRepository:
         ).where(
             model_releases.c.active.is_(True),
             worker_model_inventory.c.state == "ready",
-            worker_model_inventory.c.worker_class.in_(("cpu-video", "gpu-video")),
+            worker_model_inventory.c.worker_class.in_(sorted(eligible_worker_classes)),
             worker_model_inventory.c.last_heartbeat > (
                 datetime.now(timezone.utc) - timedelta(seconds=CAPABILITY_HEARTBEAT_MAX_AGE_SECONDS)
             ),
