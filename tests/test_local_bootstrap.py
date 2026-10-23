@@ -11,8 +11,10 @@ class LocalBootstrapTests(unittest.TestCase):
         environment = build_local_environment(None)
         self.assertGreaterEqual(len(environment["AUTH_SECRET_KEY"]), 43)
         self.assertNotEqual(environment["POSTGRES_PASSWORD"], environment["ADMIN_PASSWORD"])
-        self.assertNotEqual(environment["LOCAL_S3_ACCESS_KEY"], environment["LOCAL_S3_SECRET_KEY"])
         self.assertEqual(environment["HIDEVIDEO_ENVIRONMENT"], "local")
+        self.assertEqual(environment["HIDEVIDEO_SELF_HOSTED_PROCESSING"], "1")
+        self.assertEqual(environment["OBJECT_STORAGE_BACKEND"], "disk")
+        self.assertFalse(any(name.startswith("LOCAL_S3_") for name in environment))
 
     def test_preserves_existing_secrets_on_second_run(self):
         from scripts.bootstrap_local import build_local_environment

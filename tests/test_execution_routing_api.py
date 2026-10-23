@@ -87,6 +87,44 @@ class ExecutionRoutingApiTests(unittest.TestCase):
         self.assertFalse(decision["local_supported"])
         self.assertTrue(decision["degraded_local"])
 
+    def test_self_hosted_runtime_never_forces_an_unsupported_local_route(self):
+        from backend.api.routes_runtime import resolve_execution_route
+
+        with self.assertRaises(HTTPException) as raised:
+            resolve_execution_route(
+                "hide_video_1", "auto", desktop_runtime=True,
+                cloud_available=False,
+                self_hosted=True,
+                report={
+                    "schema_version": 1, "client_type": "desktop", "cpu_class": 4,
+                    "memory_class_gib": 4, "disk_class_gib": 32,
+                    "accelerator": "cpu", "vram_class_gib": 0,
+                    "ffmpeg": True, "encoders": [], "models": [],
+                },
+            )
+
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertEqual(raised.exception.detail["code"], "self_hosted_runtime_unavailable")
+
+    def test_self_hosted_runtime_rejects_cloud_instead_of_silently_falling_back(self):
+        from backend.api.routes_runtime import resolve_execution_route
+
+        with self.assertRaises(HTTPException) as raised:
+            resolve_execution_route(
+                "hide_video_2", "cloud", desktop_runtime=True,
+                cloud_available=False,
+                self_hosted=True,
+                report={
+                    "schema_version": 1, "client_type": "desktop", "cpu_class": 8,
+                    "memory_class_gib": 8, "disk_class_gib": 32,
+                    "accelerator": "cpu", "vram_class_gib": 0,
+                    "ffmpeg": True, "encoders": [], "models": [],
+                },
+            )
+
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertEqual(raised.exception.detail["code"], "self_hosted_cloud_disabled")
+
     def test_process_contract_persists_requested_selected_route_and_reasons(self):
         from backend.api.routes_process import ProcessRequest, apply_execution_decision
 

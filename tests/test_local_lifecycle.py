@@ -2,7 +2,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import io
+import json
 from pathlib import Path
+from unittest.mock import patch
 
 
 class RecordingRunner:
@@ -69,6 +72,9 @@ class LocalLifecycleTests(unittest.TestCase):
         self.assertLess(build, migration)
         self.assertLess(migration, web_start)
         self.assertTrue(all(kwargs.get("check") is True for _, kwargs in runner.commands))
+        flattened = [part for command in commands for part in command]
+        self.assertNotIn("local-object-store", flattened)
+        self.assertNotIn("local-object-init", flattened)
 
     def test_health_verification_accepts_only_loopback(self):
         from scripts.hidevideo_local import validate_local_health_url
@@ -79,6 +85,30 @@ class LocalLifecycleTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "loopback"):
             validate_local_health_url("https://hidevideo.pro/health/ready")
+
+    def test_verify_requires_embedded_processing_and_disk_storage(self):
+        from scripts.hidevideo_local import verify_local
+
+        class Response(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                self.close()
+
+        complete = Response(json.dumps({
+            "ready": True,
+            "processing_backend": "embedded",
+            "storage_backend": "disk",
+        }).encode("utf-8"))
+        with patch("scripts.hidevideo_local.urllib.request.urlopen", return_value=complete):
+            payload = verify_local()
+        self.assertTrue(payload["ready"])
+
+        incomplete = Response(json.dumps({"ready": True}).encode("utf-8"))
+        with patch("scripts.hidevideo_local.urllib.request.urlopen", return_value=incomplete):
+            with self.assertRaisesRegex(RuntimeError, "embedded disk runtime"):
+                verify_local()
 
 
 if __name__ == "__main__":

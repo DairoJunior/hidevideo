@@ -20,6 +20,25 @@ def local_environment(**overrides):
     return values
 
 
+def self_hosted_environment(**overrides):
+    values = {
+        "HIDEVIDEO_ENVIRONMENT": "local",
+        "HIDEVIDEO_SELF_HOSTED_PROCESSING": "1",
+        "DATABASE_URL": "postgresql+psycopg://local:password@local-db:5432/hidevideo",
+        "MIGRATION_DATABASE_URL": "postgresql+psycopg://local:password@local-db:5432/hidevideo",
+        "PUBLIC_BASE_URL": "http://127.0.0.1:8000",
+        "ADVERSARIAL_VIDEO_ALLOWED_ORIGINS": "http://127.0.0.1:8000,http://localhost:8000",
+        "ADVERSARIAL_VIDEO_ALLOWED_HOSTS": "127.0.0.1,localhost",
+        "AUTH_COOKIE_SECURE": "0",
+        "HIDEVIDEO_DISTRIBUTED_WORKERS": "0",
+        "HIDEVIDEO_DIRECT_R2_UPLOAD": "0",
+        "HIDEVIDEO_DESKTOP_PAIRING": "0",
+        "OBJECT_STORAGE_BACKEND": "disk",
+    }
+    values.update(overrides)
+    return values
+
+
 class LocalEnvironmentPolicyTests(unittest.TestCase):
     def test_local_environment_accepts_only_local_resources(self):
         from backend.environment_policy import validate_environment
@@ -36,6 +55,25 @@ class LocalEnvironmentPolicyTests(unittest.TestCase):
                 )
             )
         )
+
+    def test_self_hosted_environment_accepts_embedded_executor_and_disk_storage(self):
+        from backend.environment_policy import validate_environment
+
+        validate_environment(self_hosted_environment())
+
+    def test_self_hosted_environment_rejects_incompatible_processing_topology(self):
+        from backend.environment_policy import EnvironmentIsolationError, validate_environment
+
+        cases = [
+            ("HIDEVIDEO_DISTRIBUTED_WORKERS", "1"),
+            ("HIDEVIDEO_DIRECT_R2_UPLOAD", "1"),
+            ("OBJECT_STORAGE_BACKEND", "s3-local"),
+            ("R2_ENDPOINT_URL", "http://local-object-store:9000"),
+        ]
+        for name, value in cases:
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(EnvironmentIsolationError, name):
+                    validate_environment(self_hosted_environment(**{name: value}))
 
     def test_non_local_environment_is_not_subject_to_local_policy(self):
         from backend.environment_policy import validate_environment

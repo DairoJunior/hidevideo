@@ -15,17 +15,15 @@ _GENERATED_KEYS = (
     "POSTGRES_PASSWORD",
     "AUTH_SECRET_KEY",
     "ADMIN_PASSWORD",
-    "LOCAL_S3_ACCESS_KEY",
-    "LOCAL_S3_SECRET_KEY",
 )
 _SERIALIZATION_ORDER = (
     "HIDEVIDEO_ENVIRONMENT",
+    "HIDEVIDEO_SELF_HOSTED_PROCESSING",
+    "OBJECT_STORAGE_BACKEND",
     "POSTGRES_PASSWORD",
     "AUTH_SECRET_KEY",
     "ADMIN_USERNAME",
     "ADMIN_PASSWORD",
-    "LOCAL_S3_ACCESS_KEY",
-    "LOCAL_S3_SECRET_KEY",
 )
 
 
@@ -35,6 +33,8 @@ def build_local_environment(existing: Mapping[str, str] | None) -> dict[str, str
     current = existing or {}
     environment = {
         "HIDEVIDEO_ENVIRONMENT": "local",
+        "HIDEVIDEO_SELF_HOSTED_PROCESSING": "1",
+        "OBJECT_STORAGE_BACKEND": "disk",
         "ADMIN_USERNAME": current.get("ADMIN_USERNAME", "admin-local@hidevideo.pro"),
     }
     for name in _GENERATED_KEYS:

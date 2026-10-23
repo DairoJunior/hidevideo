@@ -38,6 +38,9 @@ SUPPORTED_AUDIO_FORMATS = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg"}
 # machine, while normal 1080p videos pass through untouched. 1920 = Full HD.
 PROCESSING_MAX_LONG_SIDE = int(os.environ.get("ADVERSARIAL_VIDEO_MAX_LONG_SIDE", "1920"))
 USE_DISTRIBUTED_WORKERS = os.environ.get("HIDEVIDEO_DISTRIBUTED_WORKERS", "0") == "1"
+SELF_HOSTED_PROCESSING_ENABLED = (
+    os.environ.get("HIDEVIDEO_SELF_HOSTED_PROCESSING", "0") == "1"
+)
 MAX_ACTIVE_JOBS_PER_USER = int(os.environ.get("HIDEVIDEO_MAX_ACTIVE_JOBS_PER_USER", "2"))
 MAX_PENDING_JOBS_GLOBAL = int(os.environ.get("HIDEVIDEO_MAX_PENDING_JOBS_GLOBAL", "100"))
 MAX_INCOMPLETE_UPLOADS_PER_USER = int(
@@ -107,7 +110,8 @@ def get_r2_settings() -> R2Settings:
 def get_object_storage_backend() -> str:
     """Return the catalog label without leaking invalid environment values."""
 
-    backend = os.environ.get("OBJECT_STORAGE_BACKEND", "r2").strip().lower() or "r2"
+    default = "disk" if SELF_HOSTED_PROCESSING_ENABLED else "r2"
+    backend = os.environ.get("OBJECT_STORAGE_BACKEND", default).strip().lower() or default
     if backend not in {"disk", "s3-local", "r2"}:
         raise ValueError("OBJECT_STORAGE_BACKEND is invalid")
     return backend

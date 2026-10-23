@@ -22,6 +22,8 @@ class FileStore:
 
     @property
     def object_store(self):
+        if get_object_storage_backend() == "disk":
+            return None
         if self._object_store is None and os.environ.get("R2_ENDPOINT_URL"):
             from backend.storage.object_store import ObjectStore
             self._object_store = ObjectStore.from_environment()
@@ -77,12 +79,11 @@ class FileStore:
                 ),
             )
         object_key = None
-        storage_backend = None
+        storage_backend = get_object_storage_backend()
         if self.object_store is not None:
             suffix = Path(filename).suffix.lower() or ".bin"
             object_key = f"uploads/{owner_id}/{video_id}/source{suffix}"
             self.object_store.put_file(object_key, path)
-            storage_backend = get_object_storage_backend()
         record = self.repository.mark_available(
             video_id, size=path.stat().st_size, checksum=self._checksum(path), media_facts={},
             object_key=object_key, storage_backend=storage_backend,

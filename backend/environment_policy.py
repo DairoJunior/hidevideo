@@ -46,20 +46,39 @@ def _validate_runpod_configuration(values: Mapping[str, str]) -> None:
         _reject("RUNPOD_ENDPOINT_ID/RUNPOD_API_KEY")
 
 
+def _validate_self_hosted_configuration(values: Mapping[str, str]) -> bool:
+    enabled = values.get("HIDEVIDEO_SELF_HOSTED_PROCESSING", "").strip() == "1"
+    if not enabled:
+        return False
+    for name in ("HIDEVIDEO_DISTRIBUTED_WORKERS", "HIDEVIDEO_DIRECT_R2_UPLOAD"):
+        if values.get(name, "0").strip() != "0":
+            _reject(name)
+    if values.get("OBJECT_STORAGE_BACKEND", "disk").strip().lower() != "disk":
+        _reject("OBJECT_STORAGE_BACKEND")
+    for name in (
+        "R2_ENDPOINT_URL", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY",
+    ):
+        if values.get(name, "").strip():
+            _reject(name)
+    return True
+
+
 def validate_environment(environ: Mapping[str, str] | None = None) -> None:
     """Reject production dependencies when the process is explicitly local."""
 
     values = os.environ if environ is None else environ
     _validate_runpod_configuration(values)
+    self_hosted = _validate_self_hosted_configuration(values)
     if values.get("HIDEVIDEO_ENVIRONMENT", "").strip().lower() != "local":
         return
 
     _require_local_url("DATABASE_URL", values.get("DATABASE_URL", ""), _LOCAL_HOSTS)
     migration_url = values.get("MIGRATION_DATABASE_URL", "") or values.get("DATABASE_URL", "")
     _require_local_url("MIGRATION_DATABASE_URL", migration_url, _LOCAL_HOSTS)
-    _require_local_url(
-        "R2_ENDPOINT_URL", values.get("R2_ENDPOINT_URL", ""), _LOCAL_OBJECT_HOSTS
-    )
+    if not self_hosted:
+        _require_local_url(
+            "R2_ENDPOINT_URL", values.get("R2_ENDPOINT_URL", ""), _LOCAL_OBJECT_HOSTS
+        )
     _require_local_url(
         "PUBLIC_BASE_URL", values.get("PUBLIC_BASE_URL", ""), _LOCAL_HOSTS
     )
@@ -80,7 +99,7 @@ def validate_environment(environ: Mapping[str, str] | None = None) -> None:
     if not allowed_hosts or not allowed_hosts.issubset(_LOCAL_PROXY_HOSTS):
         _reject("ADVERSARIAL_VIDEO_ALLOWED_HOSTS")
 
-    if values.get("R2_BUCKET", "").strip() != "hidevideo-local":
+    if not self_hosted and values.get("R2_BUCKET", "").strip() != "hidevideo-local":
         _reject("R2_BUCKET")
     if values.get("AUTH_COOKIE_SECURE", "").strip() != "0":
         _reject("AUTH_COOKIE_SECURE")

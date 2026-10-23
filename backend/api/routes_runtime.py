@@ -5,7 +5,7 @@ import os
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from backend.config import USE_DISTRIBUTED_WORKERS
+from backend.config import SELF_HOSTED_PROCESSING_ENABLED, USE_DISTRIBUTED_WORKERS
 from backend.core.capabilities import build_capability_report, collect_capability_report
 from backend.core.execution_policy import recommend_route
 
@@ -19,7 +19,11 @@ class RecommendationRequest(BaseModel):
 
 
 def is_desktop_runtime():
-    return bool(os.environ.get("HIDEVIDEO_DESKTOP_USER_JSON")) or not USE_DISTRIBUTED_WORKERS
+    return (
+        bool(os.environ.get("HIDEVIDEO_DESKTOP_USER_JSON"))
+        or SELF_HOSTED_PROCESSING_ENABLED
+        or not USE_DISTRIBUTED_WORKERS
+    )
 
 
 def _web_report():
@@ -39,15 +43,28 @@ def resolve_execution_route(
     desktop_runtime,
     report=None,
     cloud_available=USE_DISTRIBUTED_WORKERS,
+    self_hosted=SELF_HOSTED_PROCESSING_ENABLED,
 ):
     capability_report = report or (
         collect_capability_report("desktop") if desktop_runtime else _web_report()
     )
     decision = recommend_route(module_id, capability_report, requested=requested_route)
+    if self_hosted and requested_route == "cloud":
+        raise HTTPException(status_code=409, detail={
+            "message": "A instalação auto-hospedada processa somente neste servidor.",
+            "code": "self_hosted_cloud_disabled",
+        })
+    if self_hosted and decision["selected_route"] in {"cloud", "unavailable"}:
+        raise HTTPException(status_code=409, detail={
+            "message": "Este servidor ainda não atende aos requisitos deste módulo.",
+            "code": "self_hosted_runtime_unavailable",
+            "decision": decision,
+        })
     if (
         requested_route == "auto"
         and desktop_runtime
         and not cloud_available
+        and not self_hosted
         and decision["selected_route"] == "cloud"
     ):
         decision["selected_route"] = "local"

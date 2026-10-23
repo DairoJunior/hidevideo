@@ -65,8 +65,7 @@ def start_local(
 ) -> None:
     _require_local_files(env_file, compose_file)
     common = {"env_file": env_file, "compose_file": compose_file}
-    runner(compose_command("up", "-d", "local-db", "local-object-store", **common), check=True)
-    runner(compose_command("run", "--rm", "local-object-init", **common), check=True)
+    runner(compose_command("up", "-d", "local-db", **common), check=True)
     runner(compose_command("build", "local-web", **common), check=True)
     runner(
         compose_command(
@@ -116,6 +115,11 @@ def verify_local(url: str = DEFAULT_HEALTH_URL) -> dict:
         payload = json.load(response)
     if payload.get("ready") is not True:
         raise RuntimeError("Local HideVideo is not ready")
+    if (
+        payload.get("processing_backend") != "embedded"
+        or payload.get("storage_backend") != "disk"
+    ):
+        raise RuntimeError("Local HideVideo is not using the embedded disk runtime")
     return payload
 
 

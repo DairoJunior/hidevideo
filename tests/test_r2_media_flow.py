@@ -78,6 +78,24 @@ class R2MediaFlowTests(unittest.TestCase):
 
         self.assertEqual(record["storage_backend"], "s3-local")
 
+    def test_disk_backend_never_constructs_an_object_store_from_stale_r2_values(self):
+        repository = MemoryRepository()
+        with tempfile.TemporaryDirectory() as root, patch.dict(
+            os.environ,
+            {
+                "OBJECT_STORAGE_BACKEND": "disk",
+                "R2_ENDPOINT_URL": "https://stale.example.invalid",
+            },
+            clear=False,
+        ):
+            store = FileStore(repository, Path(root))
+            upload_id, path = store.allocate_upload("clip.mp4", "owner-1")
+            path.write_bytes(b"local-video")
+            record = store.register_disk_upload(upload_id, path, "clip.mp4", "owner-1")
+
+        self.assertEqual(record["storage_backend"], "disk")
+        self.assertIsNone(record["object_key"])
+
     def test_missing_local_file_is_restored_from_private_object_store(self):
         repository = MemoryRepository()
         object_store = FakeObjectStore()
