@@ -10,11 +10,12 @@ from backend.runpod.bridge_guard import RunPodBridgeGuardMiddleware
 
 JOB_ID = "00000000-0000-0000-0000-000000000031"
 SECRET = "bridge-guard-secret"
+ATTEMPT_ID = "00000000-0000-0000-0000-000000000032"
 PATH = f"/api/internal/runpod/jobs/{JOB_ID}/complete"
 
 
 def _token():
-    return make_claim(SECRET, JOB_ID, "gpu-video")
+    return make_claim(SECRET, JOB_ID, "gpu-video", ATTEMPT_ID)
 
 
 def _run_request(*, method="POST", path=PATH, headers=(), body=b"payload", limit=32):

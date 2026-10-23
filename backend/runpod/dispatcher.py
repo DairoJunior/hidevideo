@@ -63,7 +63,8 @@ class RunPodDispatcher:
         )
 
     def submit(
-        self, job_id: str, worker_class: str, *, file_size_bytes: int | None = None
+        self, job_id: str, worker_class: str, *, attempt_id: str,
+        file_size_bytes: int | None = None,
     ) -> DispatchResult:
         endpoint_id = self._endpoint_for(file_size_bytes)
         if not endpoint_id and not self.api_key:
@@ -72,10 +73,15 @@ class RunPodDispatcher:
             logger.error("RunPod dispatch is misconfigured for endpoint %s", endpoint_id or "<missing>")
             return DispatchResult(False, error_code="misconfigured")
 
-        payload_data = {"job_id": str(job_id), "worker_class": str(worker_class)}
+        payload_data = {
+            "job_id": str(job_id), "attempt_id": str(attempt_id),
+            "worker_class": str(worker_class),
+        }
         payload_data.update({
             "bridge_url": self.bridge_url,
-            "bridge_token": make_claim(self.bridge_secret, job_id, worker_class),
+            "bridge_token": make_claim(
+                self.bridge_secret, job_id, worker_class, attempt_id,
+            ),
         })
         headers = {
             "Authorization": f"Bearer {self.api_key}",

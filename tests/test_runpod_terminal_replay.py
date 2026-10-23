@@ -76,9 +76,12 @@ def bridge_job(bridge_database, tmp_path, monkeypatch):
     manager = JobManager(repository)
     monkeypatch.setattr(bridge, "job_manager", manager)
     job = Job(job_id=str(uuid4()), video_id=str(uuid4()), owner_id=str(uuid4()),
-              status=JobStatus.PROCESSING, config={"hide_mode": "hide_video_7"})
+              status=JobStatus.PROCESSING, config={"hide_mode": "hide_video_7"},
+              runpod_attempt_id=str(uuid4()))
     repository.create(job)
-    token = make_claim("server-only-secret", job.job_id, "gpu-video")
+    token = make_claim(
+        "server-only-secret", job.job_id, "gpu-video", job.runpod_attempt_id,
+    )
     return bridge, repository, job, token
 
 
@@ -135,14 +138,22 @@ def test_finalization_serializes_other_callbacks_and_claims_in_postgres(bridge_j
     def competing_request():
         started.set()
         if contender == "claim":
-            claimed_job, won_claim = repository.claim_bridge_job(job.job_id, "gpu-video")
+            claimed_job, won_claim = repository.claim_bridge_job(
+                job.job_id, "gpu-video", attempt_id=job.runpod_attempt_id,
+            )
             assert not won_claim
             return claimed_job.status.value
-        return repository.finalize_bridge_job(job.job_id, JobStatus.FAILED, error="late")
+        return repository.finalize_bridge_job(
+            job.job_id, JobStatus.FAILED,
+            attempt_id=job.runpod_attempt_id, error="late",
+        )
 
     with ThreadPoolExecutor(max_workers=2) as executor:
-        first = executor.submit(repository.finalize_bridge_job, job.job_id,
-                                JobStatus.COMPLETED, payload={"winner": "complete"}, publish=publish)
+        first = executor.submit(
+            repository.finalize_bridge_job, job.job_id, JobStatus.COMPLETED,
+            attempt_id=job.runpod_attempt_id,
+            payload={"winner": "complete"}, publish=publish,
+        )
         try:
             assert entered.wait(5)
             second = executor.submit(competing_request)
@@ -179,7 +190,9 @@ def test_concurrent_pending_claims_have_exactly_one_winner(bridge_job):
 
     def claim():
         ready.wait(timeout=5)
-        return repository.claim_bridge_job(job.job_id, "gpu-video")
+        return repository.claim_bridge_job(
+            job.job_id, "gpu-video", attempt_id=job.runpod_attempt_id,
+        )
 
     with ThreadPoolExecutor(max_workers=2) as executor:
         futures = [executor.submit(claim) for _ in range(2)]

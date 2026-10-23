@@ -65,6 +65,10 @@ class PostgresJobRepository:
             result_object_key=row.get("result_object_key"),
             result_storage_backend=row.get("result_storage_backend"),
             attempt_count=int(row.get("attempt_count") or 0),
+            runpod_attempt_id=(
+                str(row["runpod_attempt_id"]) if row.get("runpod_attempt_id") else None
+            ),
+            runpod_request_id=row.get("runpod_request_id"),
         )
 
     def _select(self):
@@ -202,6 +206,10 @@ class PostgresJobRepository:
                 id=uuid.UUID(job.job_id), owner_id=uuid.UUID(job.owner_id),
                 upload_id=uuid.UUID(job.video_id), module_id=job.config.get("hide_mode", "unknown"),
                 state=job.status.value, priority=0, queue_sequence=time.time_ns(),
+                runpod_attempt_id=(
+                    uuid.UUID(job.runpod_attempt_id) if job.runpod_attempt_id else None
+                ),
+                runpod_request_id=job.runpod_request_id,
                 progress_percent=0, config=job.config, queued_at=now, created_at=now, updated_at=now,
             ))
             session.execute(insert(job_events).values(
@@ -217,7 +225,78 @@ class PostgresJobRepository:
             )).mappings().first()
             return self._load(row)
 
-    def claim_bridge_job(self, job_id, worker_class, *, lease_expires_at=None):
+    def prepare_runpod_attempt(self, job_id, attempt_id):
+        """Persist a fresh attempt before any external dispatch occurs."""
+        job_uuid = uuid.UUID(job_id)
+        attempt_uuid = uuid.UUID(attempt_id)
+        now = datetime.now(timezone.utc)
+        with self.database.get_session() as session:
+            row = session.execute(select(jobs).where(
+                jobs.c.id == job_uuid
+            ).with_for_update()).mappings().first()
+            if (
+                row is None
+                or row["state"] != JobStatus.PENDING.value
+                or row.get("runpod_attempt_id") is not None
+            ):
+                return False
+            session.execute(update(jobs).where(jobs.c.id == job_uuid).values(
+                runpod_attempt_id=attempt_uuid,
+                runpod_request_id=None,
+                updated_at=now,
+            ))
+            return True
+
+    def record_runpod_request(self, job_id, attempt_id, request_id):
+        """Bind the provider id to the attempt that produced it."""
+        job_uuid = uuid.UUID(job_id)
+        attempt_uuid = uuid.UUID(attempt_id)
+        now = datetime.now(timezone.utc)
+        with self.database.get_session() as session:
+            row = session.execute(select(jobs).where(
+                jobs.c.id == job_uuid
+            ).with_for_update()).mappings().first()
+            if row is None or row.get("runpod_attempt_id") != attempt_uuid:
+                return False
+            session.execute(update(jobs).where(jobs.c.id == job_uuid).values(
+                runpod_request_id=str(request_id), updated_at=now,
+            ))
+            return True
+
+    def update_bridge_progress(
+        self, job_id, attempt_id, *, percent, stage, frame_current,
+        frame_total, message,
+    ):
+        """Persist progress only for the current live RunPod attempt."""
+        job_uuid = uuid.UUID(job_id)
+        attempt_uuid = uuid.UUID(attempt_id)
+        now = datetime.now(timezone.utc)
+        with self.database.get_session() as session:
+            row = session.execute(select(jobs).where(
+                jobs.c.id == job_uuid
+            ).with_for_update()).mappings().first()
+            if row is None:
+                return None
+            if row.get("runpod_attempt_id") != attempt_uuid:
+                return "stale_attempt"
+            if row["state"] != JobStatus.PROCESSING.value:
+                return row["state"]
+            current = int(row.get("progress_percent") or 0)
+            if int(percent) < current:
+                return "progress_regression"
+            session.execute(update(jobs).where(jobs.c.id == job_uuid).values(
+                progress_percent=int(percent),
+                stage=str(stage),
+                processed_frames=int(frame_current),
+                total_frames=int(frame_total),
+                message=str(message),
+                updated_at=now,
+            ))
+            return "updated"
+
+    def claim_bridge_job(
+        self, job_id, worker_class, *, attempt_id, lease_expires_at=None,
+    ):
         """Return (job, won_claim); only PENDING may acquire the bridge lease."""
         job_uuid = uuid.UUID(job_id)
         now = datetime.now(timezone.utc)
@@ -227,7 +306,10 @@ class PostgresJobRepository:
             ).with_for_update()).mappings().first()
             if row is None:
                 return None, False
-            won_claim = row["state"] == JobStatus.PENDING.value
+            won_claim = (
+                row["state"] == JobStatus.PENDING.value
+                and row.get("runpod_attempt_id") == uuid.UUID(attempt_id)
+            )
             if won_claim:
                 row = session.execute(update(jobs).where(jobs.c.id == job_uuid).values(
                     state=JobStatus.PROCESSING.value, worker_id="gpu-primary",
@@ -237,7 +319,9 @@ class PostgresJobRepository:
                 ).returning(jobs)).mappings().one()
             return self._load(row), won_claim
 
-    def finalize_bridge_job(self, job_id, status, *, payload=None, error=None, publish=None):
+    def finalize_bridge_job(
+        self, job_id, status, *, attempt_id, payload=None, error=None, publish=None,
+    ):
         """Commit one bridge outcome; duplicate/late callbacks are read-only.
 
         Uploaded bytes must already be staged. ``publish`` runs only for the
@@ -254,6 +338,8 @@ class PostgresJobRepository:
             ).with_for_update()).mappings().first()
             if row is None:
                 return None
+            if row.get("runpod_attempt_id") != uuid.UUID(attempt_id):
+                return "stale_attempt"
             if row["state"] != JobStatus.PROCESSING.value:
                 return row["state"]
             now = datetime.now(timezone.utc)

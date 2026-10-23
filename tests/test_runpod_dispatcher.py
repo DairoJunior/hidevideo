@@ -9,12 +9,16 @@ from backend.environment_policy import EnvironmentIsolationError, validate_envir
 from backend.runpod.dispatcher import RunPodDispatcher
 
 
+ATTEMPT_ID = "00000000-0000-0000-0000-000000000099"
+
+
 def test_dispatcher_is_disabled_when_credentials_are_absent() -> None:
     dispatcher = RunPodDispatcher({"RUNPOD_ENDPOINT_ID": "", "RUNPOD_API_KEY": ""})
 
     with patch("backend.runpod.dispatcher.requests.post") as post:
         result = dispatcher.submit(
-            "00000000-0000-0000-0000-000000000001", "gpu-video"
+            "00000000-0000-0000-0000-000000000001", "gpu-video",
+            attempt_id=ATTEMPT_ID,
         )
 
     assert result.submitted is False
@@ -39,7 +43,8 @@ def test_serverless_bridge_readiness_requires_endpoint_credentials_and_bridge() 
 
     with patch("backend.runpod.dispatcher.requests.post") as post:
         result = missing_bridge.submit(
-            "00000000-0000-0000-0000-000000000001", "gpu-video"
+            "00000000-0000-0000-0000-000000000001", "gpu-video",
+            attempt_id=ATTEMPT_ID,
         )
 
     assert result.submitted is False
@@ -66,7 +71,8 @@ def test_dispatcher_submits_job_to_runpod() -> None:
         patch("backend.runpod.dispatcher.requests.post", return_value=response) as post,
     ):
         result = dispatcher.submit(
-            "00000000-0000-0000-0000-000000000001", worker_class="model-lab"
+            "00000000-0000-0000-0000-000000000001", worker_class="model-lab",
+            attempt_id=ATTEMPT_ID,
         )
 
     assert result.submitted is True
@@ -77,6 +83,7 @@ def test_dispatcher_submits_job_to_runpod() -> None:
         json={
             "input": {
                 "job_id": "00000000-0000-0000-0000-000000000001",
+                "attempt_id": "00000000-0000-0000-0000-000000000099",
                 "worker_class": "model-lab",
                 "bridge_url": "https://app.example.com",
                 "bridge_token": "signed-claim",
@@ -105,7 +112,8 @@ def test_dispatcher_retries_timeout() -> None:
         side_effect=[requests.Timeout("secret-token timeout"), response],
     ) as post:
         result = dispatcher.submit(
-            "00000000-0000-0000-0000-000000000001", "gpu-video"
+            "00000000-0000-0000-0000-000000000001", "gpu-video",
+            attempt_id=ATTEMPT_ID,
         )
 
     assert result.submitted is True
@@ -128,7 +136,8 @@ def test_dispatcher_does_not_return_or_log_api_key(caplog: pytest.LogCaptureFixt
         side_effect=requests.RequestException(f"failed with {secret}"),
     ):
         result = dispatcher.submit(
-            "00000000-0000-0000-0000-000000000001", "gpu-video"
+            "00000000-0000-0000-0000-000000000001", "gpu-video",
+            attempt_id=ATTEMPT_ID,
         )
 
     assert result.submitted is False
@@ -174,6 +183,7 @@ def test_dispatcher_selects_large_endpoint_above_threshold() -> None:
         result = dispatcher.submit(
             "00000000-0000-0000-0000-000000000001",
             "gpu-video",
+            attempt_id=ATTEMPT_ID,
             file_size_bytes=101,
         )
 

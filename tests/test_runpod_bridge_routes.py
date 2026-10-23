@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 import pytest
 from fastapi import UploadFile
 from fastapi.params import Form
+from pydantic import ValidationError
 
 from backend.core.job_manager import Job, JobStatus
 from backend.runpod.bridge import make_claim
@@ -13,10 +14,11 @@ from backend.runpod.bridge import make_claim
 
 JOB_ID = "00000000-0000-0000-0000-000000000021"
 SECRET = "bridge-secret"
+ATTEMPT_ID = "00000000-0000-0000-0000-000000000022"
 
 
 def token():
-    return make_claim(SECRET, JOB_ID, "gpu-video")
+    return make_claim(SECRET, JOB_ID, "gpu-video", ATTEMPT_ID)
 
 
 def upload(name, content):
@@ -28,6 +30,106 @@ def test_result_json_is_declared_as_multipart_form_field():
 
     parameter = inspect.signature(complete_job).parameters["result_json"]
     assert isinstance(parameter.default, Form)
+
+
+@pytest.mark.parametrize("progress", [-1, 100, float("nan"), float("inf")])
+def test_progress_payload_rejects_non_finite_or_out_of_range_values(progress):
+    from backend.api.routes_runpod_bridge import RunPodProgressPayload
+
+    with pytest.raises(ValidationError):
+        RunPodProgressPayload(attempt_id=ATTEMPT_ID, progress=progress)
+
+
+@pytest.mark.parametrize("values", [
+    {"message": "x" * 257},
+    {"frame_current": -1},
+    {"frame_total": -1},
+])
+def test_progress_payload_rejects_oversized_message_and_negative_frames(values):
+    from backend.api.routes_runpod_bridge import RunPodProgressPayload
+
+    with pytest.raises(ValidationError):
+        RunPodProgressPayload(attempt_id=ATTEMPT_ID, progress=25, **values)
+
+
+def test_progress_endpoint_persists_current_attempt_monotonically():
+    from backend.api import routes_runpod_bridge
+
+    manager = Mock()
+    manager.repository.update_bridge_progress.return_value = "updated"
+    payload = routes_runpod_bridge.RunPodProgressPayload(
+        attempt_id=ATTEMPT_ID,
+        progress=37.8,
+        stage="protecting",
+        message="frame batch",
+        frame_current=12,
+        frame_total=40,
+    )
+    with (
+        patch.dict("os.environ", {"RUNPOD_BRIDGE_SIGNING_SECRET": SECRET}, clear=False),
+        patch.object(routes_runpod_bridge, "job_manager", manager),
+    ):
+        result = routes_runpod_bridge.update_job_progress(JOB_ID, payload, token())
+
+    assert result == {"status": "processing", "progress": 37}
+    manager.repository.update_bridge_progress.assert_called_once_with(
+        JOB_ID,
+        ATTEMPT_ID,
+        percent=37,
+        stage="protecting",
+        frame_current=12,
+        frame_total=40,
+        message="frame batch",
+    )
+
+
+@pytest.mark.parametrize("outcome,detail", [
+    ("stale_attempt", "stale_attempt"),
+    ("progress_regression", "progress_regression"),
+    ("completed", "job_completed"),
+])
+def test_progress_endpoint_rejects_stale_regressive_and_late_callbacks(outcome, detail):
+    from backend.api import routes_runpod_bridge
+
+    manager = Mock()
+    manager.repository.update_bridge_progress.return_value = outcome
+    payload = routes_runpod_bridge.RunPodProgressPayload(
+        attempt_id=ATTEMPT_ID, progress=25,
+    )
+    with (
+        patch.dict("os.environ", {"RUNPOD_BRIDGE_SIGNING_SECRET": SECRET}, clear=False),
+        patch.object(routes_runpod_bridge, "job_manager", manager),
+        pytest.raises(Exception) as raised,
+    ):
+        routes_runpod_bridge.update_job_progress(JOB_ID, payload, token())
+
+    assert raised.value.status_code == 409
+    assert raised.value.detail == detail
+
+
+def test_stale_completion_callback_is_rejected_as_conflict(tmp_path):
+    from backend.api import routes_runpod_bridge
+
+    job = Job(
+        job_id=JOB_ID, video_id="video", owner_id="owner",
+        status=JobStatus.PROCESSING, workspace_root=tmp_path,
+        config={"hide_mode": "hide_video_2"},
+        runpod_attempt_id=ATTEMPT_ID,
+    )
+    manager = Mock()
+    manager.get_job.return_value = job
+    manager.repository.finalize_bridge_job.return_value = "stale_attempt"
+    with (
+        patch.dict("os.environ", {"RUNPOD_BRIDGE_SIGNING_SECRET": SECRET}, clear=False),
+        patch.object(routes_runpod_bridge, "job_manager", manager),
+        pytest.raises(Exception) as raised,
+    ):
+        routes_runpod_bridge.complete_job(
+            JOB_ID, upload("output.mp4", b"base"), "{}", "[]", [], token(),
+        )
+
+    assert raised.value.status_code == 409
+    assert raised.value.detail == "stale_attempt"
 
 
 def test_blocked_result_is_not_marked_completed(tmp_path):
@@ -55,6 +157,7 @@ def test_blocked_result_is_not_marked_completed(tmp_path):
     assert result["status"] == "blocked"
     manager.repository.finalize_bridge_job.assert_called_once_with(
         JOB_ID, JobStatus.BLOCKED,
+        attempt_id=ATTEMPT_ID,
         payload={"terminal_state": "blocked", "reason": "models"},
     )
     manager.mark_completed.assert_not_called()
@@ -72,7 +175,8 @@ def test_complete_receives_and_registers_variation_artifacts(tmp_path):
     manager.get_job.return_value = job
     records = []
 
-    def finalize(_job_id, _status, *, payload, publish):
+    def finalize(_job_id, _status, *, attempt_id, payload, publish):
+        assert attempt_id == ATTEMPT_ID
         records.extend(publish(job))
         return "completed"
 
@@ -94,6 +198,7 @@ def test_complete_receives_and_registers_variation_artifacts(tmp_path):
     assert records[0]["artifact_id"] == "var01"
     assert records[0]["relative_path"] == "variations/var01.mp4"
     assert manager.repository.finalize_bridge_job.call_args.args == (JOB_ID, JobStatus.COMPLETED)
+    assert manager.repository.finalize_bridge_job.call_args.kwargs["attempt_id"] == ATTEMPT_ID
     assert manager.repository.finalize_bridge_job.call_args.kwargs["payload"] == {"hide_mode": "hide_video_7"}
 
 
@@ -260,6 +365,7 @@ def test_hv7_audio_endpoint_returns_only_owned_mp3(tmp_path):
         job_id=JOB_ID, video_id="video", owner_id="owner",
         status=JobStatus.PROCESSING, workspace_root=tmp_path,
         config={"hide_mode": "hide_video_7", "hv7_audio_upload_id": "audio-1"},
+        runpod_attempt_id=ATTEMPT_ID,
     )
     manager = Mock()
     manager.get_job.return_value = job

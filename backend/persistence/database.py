@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from backend.persistence.settings import DatabaseSettings
 
 logger = logging.getLogger(__name__)
-EXPECTED_SCHEMA_REVISION = "0012"
+EXPECTED_SCHEMA_REVISION = "0013"
 
 
 @dataclass(frozen=True)

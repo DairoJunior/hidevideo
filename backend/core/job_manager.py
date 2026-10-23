@@ -67,6 +67,8 @@ class Job:
     result_object_key: Optional[str] = field(default=None, repr=False, compare=False)
     result_storage_backend: Optional[str] = field(default=None, repr=False, compare=False)
     attempt_count: int = field(default=0, repr=False, compare=False)
+    runpod_attempt_id: Optional[str] = field(default=None, repr=False, compare=False)
+    runpod_request_id: Optional[str] = field(default=None, repr=False, compare=False)
 
     @property
     def job_dir(self) -> Path:

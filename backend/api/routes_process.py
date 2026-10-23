@@ -11,7 +11,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import List, Literal, Optional
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -559,10 +559,16 @@ def apply_execution_decision(config, decision):
     return config
 
 
-def dispatch_cloud_job(job_id: str, module_id: str, *, file_size_bytes: Optional[int] = None):
+def dispatch_cloud_job(
+    job_id: str, module_id: str, *, attempt_id: str,
+    file_size_bytes: Optional[int] = None,
+):
     """Submit one cloud job and fail closed if RunPod cannot accept it."""
     worker_class = worker_class_for_module(module_id)
-    result = RunPodDispatcher().submit(job_id, worker_class, file_size_bytes=file_size_bytes)
+    result = RunPodDispatcher().submit(
+        job_id, worker_class, attempt_id=attempt_id,
+        file_size_bytes=file_size_bytes,
+    )
     if not result.submitted:
         raise RuntimeError(f"runpod_dispatch_{result.error_code or 'request_failed'}")
     return result
@@ -780,6 +786,11 @@ async def start_processing(
 
     if decision["selected_route"] == "cloud":
         try:
+            attempt_id = str(uuid4())
+            if not job_manager.repository.prepare_runpod_attempt(
+                job.job_id, attempt_id,
+            ):
+                raise RuntimeError("runpod_attempt_persistence_failed")
             try:
                 file_size_bytes = Path(str(video_path)).stat().st_size
             except (OSError, TypeError, ValueError):
@@ -787,8 +798,13 @@ async def start_processing(
             dispatch = dispatch_cloud_job(
                 job.job_id,
                 request.hide_mode,
+                attempt_id=attempt_id,
                 file_size_bytes=file_size_bytes,
             )
+            if not job_manager.repository.record_runpod_request(
+                job.job_id, attempt_id, dispatch.request_id,
+            ):
+                raise RuntimeError("runpod_request_persistence_failed")
         except RuntimeError as exc:
             job_manager.mark_failed(job.job_id, str(exc))
             raise HTTPException(

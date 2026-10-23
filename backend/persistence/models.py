@@ -176,6 +176,8 @@ jobs = Table(
     Column("queue_sequence", BigInteger, nullable=False, autoincrement=True),
     Column("worker_id", Text),
     Column("claimed_worker_class", String(32)),
+    Column("runpod_attempt_id", UUID(as_uuid=True)),
+    Column("runpod_request_id", Text),
     Column("lease_expires_at", DateTime(timezone=True)),
     Column("attempt_count", Integer, nullable=False, server_default="0"),
     Column("max_attempts", Integer, nullable=False, server_default="3"),
@@ -197,6 +199,7 @@ Index("ix_jobs_upload_id", jobs.c.upload_id)
 Index("ix_jobs_claimable", jobs.c.priority.desc(), jobs.c.queue_sequence, postgresql_where=text("state = 'pending'"))
 Index("ix_jobs_expired_lease", jobs.c.lease_expires_at, postgresql_where=text("state = 'processing' and lease_expires_at is not null"))
 Index("ix_jobs_claimed_worker_class", jobs.c.claimed_worker_class)
+Index("ix_jobs_runpod_request_id", jobs.c.runpod_request_id)
 
 job_events = Table(
     "job_events", metadata,

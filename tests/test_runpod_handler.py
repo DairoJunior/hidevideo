@@ -11,14 +11,18 @@ from backend.runpod.bridge import make_claim
 
 JOB_ID = "00000000-0000-0000-0000-000000000020"
 SECRET = "bridge-secret"
+ATTEMPT_ID = "00000000-0000-0000-0000-000000000023"
 
 
 def _event(worker_class="gpu-video", token=None):
     return {"input": {
         "job_id": JOB_ID,
+        "attempt_id": ATTEMPT_ID,
         "worker_class": worker_class,
         "bridge_url": "https://app.hidevideo.win",
-        "bridge_token": token or make_claim(SECRET, JOB_ID, worker_class),
+        "bridge_token": token or make_claim(
+            SECRET, JOB_ID, worker_class, ATTEMPT_ID,
+        ),
     }}
 
 
@@ -30,6 +34,7 @@ def test_valid_signed_input_runs_pipeline_and_completes_bridge(tmp_path):
     metadata.json.return_value = {
         "video_id": "video-1",
         "owner_id": "owner-1",
+        "attempt_id": ATTEMPT_ID,
         "worker_class": "gpu-video",
         "config": {"hide_mode": "hide_video_2"},
     }
@@ -43,7 +48,9 @@ def test_valid_signed_input_runs_pipeline_and_completes_bridge(tmp_path):
     completed.json.return_value = {"status": "completed"}
 
     def run_pipeline(job, _source, **kwargs):
-        assert kwargs == {"manage_job_lifecycle": False}
+        assert kwargs["manage_job_lifecycle"] is False
+        assert callable(kwargs["progress_callback"])
+        kwargs["progress_callback"](25, "protecting")
         job.output_video_path.parent.mkdir(parents=True, exist_ok=True)
         job.output_video_path.write_bytes(b"processed")
         return {"output_path": str(job.output_video_path)}
@@ -62,6 +69,115 @@ def test_valid_signed_input_runs_pipeline_and_completes_bridge(tmp_path):
 
     assert result == {"status": "completed", "job_id": JOB_ID}
     assert post.call_args.args[0].endswith(f"/jobs/{JOB_ID}/complete")
+    assert any(call.args[0].endswith(f"/jobs/{JOB_ID}/progress") for call in post.call_args_list)
+
+
+def test_progress_reporter_throttles_but_sends_stage_point_and_time_changes():
+    from backend.runpod.handler import BridgeProgressReporter
+
+    now = [0.0]
+    sent = []
+
+    class Response:
+        status_code = 200
+
+        @staticmethod
+        def raise_for_status():
+            return None
+
+    def post(url, **kwargs):
+        sent.append((url, kwargs["json"]))
+        return Response()
+
+    reporter = BridgeProgressReporter(
+        f"https://app.hidevideo.win/api/internal/runpod/jobs/{JOB_ID}",
+        {"X-HideVideo-Bridge-Token": "opaque"},
+        ATTEMPT_ID,
+        clock=lambda: now[0],
+        post=post,
+    )
+
+    reporter(10, "preparing")
+    now[0] = 0.1
+    reporter(10.5, "preparing")
+    now[0] = 0.2
+    reporter(11, "preparing")
+    reporter(11, "encoding")
+    now[0] = 2.3
+    reporter(11, "encoding")
+    reporter(100, "complete")
+
+    assert [payload["progress"] for _url, payload in sent] == [10, 11, 11, 11, 99]
+    assert [payload["stage"] for _url, payload in sent] == [
+        "preparing", "preparing", "encoding", "encoding", "complete",
+    ]
+    assert all(payload["attempt_id"] == ATTEMPT_ID for _url, payload in sent)
+
+
+def test_progress_reporter_compares_against_effective_integer_progress():
+    from backend.runpod.handler import BridgeProgressReporter
+
+    now = [0.0]
+    sent = []
+
+    def post(_url, **kwargs):
+        sent.append(kwargs["json"]["progress"])
+        return _response(200, {})
+
+    reporter = BridgeProgressReporter(
+        f"https://app.hidevideo.win/api/internal/runpod/jobs/{JOB_ID}",
+        {"X-HideVideo-Bridge-Token": "opaque"},
+        ATTEMPT_ID,
+        clock=lambda: now[0],
+        post=post,
+    )
+
+    reporter(10, "encoding")
+    now[0] = 2.1
+    reporter(10.5, "encoding")
+    now[0] = 2.2
+    reporter(11, "encoding")
+
+    assert sent == [10, 10, 11]
+
+
+def test_progress_reporter_ignores_transient_network_failure_and_retries():
+    from backend.runpod.handler import BridgeProgressReporter
+
+    calls = []
+
+    def post(_url, **kwargs):
+        calls.append(kwargs["json"])
+        if len(calls) == 1:
+            raise requests.ConnectionError("temporary outage")
+        return _response(200, {})
+
+    reporter = BridgeProgressReporter(
+        f"https://app.hidevideo.win/api/internal/runpod/jobs/{JOB_ID}",
+        {"X-HideVideo-Bridge-Token": "opaque"},
+        ATTEMPT_ID,
+        clock=lambda: 0.0,
+        post=post,
+    )
+
+    reporter(25, "encoding")
+    reporter(25, "encoding")
+
+    assert [payload["progress"] for payload in calls] == [25, 25]
+
+
+def test_progress_reporter_raises_dedicated_error_for_stale_attempt():
+    from backend.runpod.handler import BridgeProgressReporter, StaleRunPodAttempt
+
+    reporter = BridgeProgressReporter(
+        f"https://app.hidevideo.win/api/internal/runpod/jobs/{JOB_ID}",
+        {"X-HideVideo-Bridge-Token": "opaque"},
+        ATTEMPT_ID,
+        post=lambda *_args, **_kwargs: _response(409, {"detail": "stale_attempt"}),
+    )
+
+    with pytest.raises(StaleRunPodAttempt):
+        reporter(25, "encoding")
 
 
 def test_hv7_downloads_secondary_audio_before_pipeline(tmp_path):
@@ -71,6 +187,7 @@ def test_hv7_downloads_secondary_audio_before_pipeline(tmp_path):
     metadata.raise_for_status.return_value = None
     metadata.json.return_value = {
         "video_id": "video-1", "owner_id": "owner-1",
+        "attempt_id": ATTEMPT_ID,
         "worker_class": "gpu-video",
         "config": {
             "hide_mode": "hide_video_7", "hv7_audio_upload_id": "audio-1",
@@ -185,6 +302,7 @@ def opaque_worker(tmp_path, monkeypatch):
     monkeypatch.setenv("HIDEVIDEO_WORKER_WORKSPACE", str(tmp_path))
     monkeypatch.setattr(handler, "_configure_worker_environment", lambda *_: None)
     metadata = _response(200, {"video_id": "source", "owner_id": "owner",
+                               "attempt_id": ATTEMPT_ID,
                                "worker_class": "gpu-video", "config": {"hide_mode": "hide_video_2"}})
     source = _response(200, "source-bytes")
     monkeypatch.setattr(handler.requests, "get", Mock(side_effect=[metadata, source]))
@@ -269,3 +387,24 @@ def test_definite_pipeline_failure_reports_failure_after_claim(opaque_worker, mo
                         sent.append(url) or _response(200, {"status": "failed"}))
     assert opaque_worker.handle(_event())["status"] == "error"
     assert sent == [f"https://app.hidevideo.win/api/internal/runpod/jobs/{JOB_ID}/fail"]
+
+
+def test_stale_progress_aborts_worker_without_complete_or_fail(opaque_worker, monkeypatch):
+    sent = []
+
+    def pipeline(_job, _source, **kwargs):
+        kwargs["progress_callback"](25, "encoding")
+        pytest.fail("stale progress callback must abort the pipeline")
+
+    def post(url, **_kwargs):
+        sent.append(url)
+        assert url.endswith("/progress")
+        return _response(409, {"detail": "stale_attempt"})
+
+    monkeypatch.setattr(opaque_worker, "run_pipeline", pipeline)
+    monkeypatch.setattr(opaque_worker.requests, "post", post)
+
+    assert opaque_worker.handle(_event()) == {
+        "status": "stale_attempt", "job_id": JOB_ID,
+    }
+    assert sent == [f"https://app.hidevideo.win/api/internal/runpod/jobs/{JOB_ID}/progress"]
