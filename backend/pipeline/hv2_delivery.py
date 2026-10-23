@@ -328,7 +328,17 @@ def reconstruct_hv2_streaming(
             try:
                 process.stdin.write(np.ascontiguousarray(transformed).tobytes())
             except BrokenPipeError as exc:
-                raise RuntimeError("HV2 H.264 encoder stopped while receiving frames") from exc
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=10)
+                error_file.seek(0)
+                stderr = error_file.read().decode("utf-8", errors="replace").strip()
+                detail = stderr[-2000:] or "FFmpeg returned no diagnostic output"
+                raise RuntimeError(
+                    f"HV2 H.264 encoder stopped while receiving frames: {detail}"
+                ) from exc
 
             frame_index += 1
             now = time.monotonic()

@@ -142,7 +142,8 @@ def build_edit_command(profile_id: str, source: Path, destination: Path, probe: 
         graph += ";[0:a]atempo=1.1[a]"
         audio_map = ["-map", "[a]", "-c:a", "aac", "-b:a", "192k"]
     elif probe.has_audio and profile_id in _VIDEO_ONLY_SLOW_PROFILES:
-        audio_map = ["-map", "0:a:0", "-c:a", "copy"]
+        graph += ";[0:a]atempo=0.9[a]"
+        audio_map = ["-map", "[a]", "-c:a", "aac", "-b:a", "192k"]
     elif probe.has_audio:
         audio_map = ["-map", "0:a:0", "-c:a", "aac", "-b:a", "192k"]
 

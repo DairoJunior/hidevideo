@@ -113,6 +113,71 @@ def test_hv2_command_encodes_perturbed_audio_once_as_aac():
     assert "setsar=1/1" in command
 
 
+def test_streaming_encoder_broken_pipe_includes_ffmpeg_diagnostics(monkeypatch, tmp_path):
+    from backend.pipeline import hv2_delivery
+
+    class FakeCapture:
+        def __init__(self):
+            self.reads = 0
+
+        def isOpened(self):
+            return True
+
+        def get(self, prop):
+            return {
+                hv2_delivery.cv2.CAP_PROP_FRAME_COUNT: 1,
+                hv2_delivery.cv2.CAP_PROP_FRAME_WIDTH: 16,
+                hv2_delivery.cv2.CAP_PROP_FRAME_HEIGHT: 8,
+            }.get(prop, 0)
+
+        def read(self):
+            self.reads += 1
+            if self.reads == 1:
+                return True, np.zeros((8, 16, 3), dtype=np.uint8)
+            return False, None
+
+        def release(self):
+            pass
+
+    class BrokenInput:
+        def write(self, _data):
+            raise BrokenPipeError("closed")
+
+    class FailedProcess:
+        def __init__(self, *, stderr):
+            self.stdin = BrokenInput()
+            self._stderr = stderr
+            stderr.write(b"audio stream ended before video frames")
+            stderr.flush()
+
+        def poll(self):
+            return 1
+
+        def wait(self, timeout):
+            return 1
+
+    monkeypatch.setenv("HIDEVIDEO_GPU_ACCELERATION", "0")
+    monkeypatch.setattr(hv2_delivery.cv2, "VideoCapture", lambda _path: FakeCapture())
+    monkeypatch.setattr(hv2_delivery, "has_audio_stream", lambda _path: False)
+    monkeypatch.setattr(hv2_delivery, "get_video_sar", lambda _path: None)
+    monkeypatch.setattr(
+        hv2_delivery.subprocess,
+        "Popen",
+        lambda _command, **kwargs: FailedProcess(stderr=kwargs["stderr"]),
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="audio stream ended before video frames",
+    ):
+        hv2_delivery.reconstruct_hv2_streaming(
+            video_path="edited.mp4",
+            output_path=str(tmp_path / "output.mp4"),
+            fps=25.0,
+            apply_fn=lambda frame: frame,
+        )
+
+
 def test_sample_comparison_reports_retained_lsb_and_visible_delta():
     from backend.pipeline.hv2_delivery import compare_hv2_samples
 

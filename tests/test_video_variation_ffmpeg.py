@@ -32,7 +32,7 @@ def test_gpu_variation_command_and_report_use_actual_selected_encoder(monkeypatc
     )
     command = commands[0]
     assert command[command.index("-c:v") + 1] == encoder
-    assert command[command.index("-c:a") + 1] == "copy"
+    assert command[command.index("-c:a") + 1] == "aac"
     assert result["video_encoder"] == encoder
     assert result["gpu_acceleration_used"] is (encoder == "h264_nvenc")
     assert result["video_encoder_fallback"] is (encoder == "libx264")
@@ -78,12 +78,12 @@ def test_silent_input_omits_audio_map_and_audio_filter():
     assert "atempo" not in joined
 
 
-def test_slow_video_profiles_keep_the_original_audio_timeline():
+def test_slow_video_profiles_slow_audio_to_match_the_video_timeline():
     command = build_edit_command("warm_crop", Path("in.mp4"), Path("out.mp4"), PROBE_WITH_AUDIO, 9)
     joined = " ".join(command)
     assert "setpts=PTS/0.9" in joined
-    assert "atempo" not in joined
-    assert "-c:a copy" in joined
+    assert "[0:a]atempo=0.9[a]" in joined
+    assert "-c:a aac" in joined
     assert "-shortest" not in joined
 
 
