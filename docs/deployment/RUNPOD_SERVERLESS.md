@@ -88,8 +88,8 @@ configuration being accepted or on an executor having global credentials.
 Run Alembic on the control plane with the **web image**, not `Dockerfile.runpod`
 (the executor image does not include `alembic.ini`). Back up the database and
 drain active jobs first. With protected runtime/migration connection settings
-and the CA already configured, run `alembic current`, `alembic upgrade 0012`,
-then `alembic current`. The expected revision is `0012`; apply it before the new
+and the CA already configured, run `alembic current`, `alembic upgrade 0013`,
+then `alembic current`. The expected revision is `0013`; apply it before the new
 web and persistent workers publish or consume capability inventory. Restart
 matching code afterward. `alembic heads` checks repository history only, not
 the deployed database.
@@ -108,7 +108,7 @@ image, is requested separately by administrators, and records an explicit
 ## 4. Canary
 
 1. Confirm the Contabo health endpoints and Cloudflare connector are healthy.
-2. Verify `/health/ready` reports revision `0012`. Upload a short disposable
+2. Verify `/health/ready` reports revision `0013`. Upload a short disposable
    video plus an owned completed MP3 and submit base HV7 with the cloud route;
    advanced OCR/face options stay off until the executor gate above is satisfied.
 3. Confirm the API returns a `job_id` immediately, the RunPod request has one
@@ -132,7 +132,7 @@ must remain online while investigating, set the endpoint to zero workers and
 disable new cloud submissions at the application policy layer. Re-enable the
 endpoint only after a fresh canary succeeds. Preserve prior image digests and
 coordinate any schema rollback with the expected application revision; do not
-automatically downgrade `0012` while new workers are running.
+automatically downgrade `0013` while new workers are running.
 
 ## 6. Cost and operations
 

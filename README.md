@@ -60,7 +60,7 @@ fim, Hide Audio AAC 5.1/LFE no vídeo-base e nas variações concluídas. Ele re
 um upload MP3 concluído pertencente ao usuário e o modo de ganho aceito pelo
 backend.
 
-Para atualizar um ambiente distribuído, aplique a migração Alembic `0012` e
+Para atualizar um ambiente distribuído, aplique a migração Alembic `0013` e
 reinicie os workers com a mesma versão da aplicação. As capacidades necessárias
 devem estar juntas em um único worker elegível `cpu-video`/`gpu-video` da release
 ativa, com inventário mais recente que 300 segundos; os workers persistentes de

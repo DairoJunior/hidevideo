@@ -27,7 +27,8 @@ vulnerable Torch 2.8 environment.
 - Deploy the web image and the corresponding executor image from the same
   approved commit. RunPod cloud HV2/HV7 uses `gpu-video`; the persistent
   `cpu-video` runner remains a separate CPU path.
-- Apply Alembic migration `0012` before upgraded workers publish inventory, then
+- Apply Alembic migration `0013` before upgraded workers publish inventory and
+  authenticated RunPod attempt state, then
   restart workers so `worker_class` and fresh capability states are recorded.
 - Selected HV2/HV7 processors require the complete ready set on one eligible
   `cpu-video` or `gpu-video` worker from the active release. Inventory expires
