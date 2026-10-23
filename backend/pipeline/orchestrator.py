@@ -741,6 +741,10 @@ def _run_hv2_streaming_pipeline(
     output_path = str(job.output_video_path)
     stage_started_at = time.perf_counter()
     video_encoder_metadata = {}
+    audio_evidence = {
+        "status": "pending" if audio_perturb_config and audio_perturb_config.get("enabled")
+        else "not_requested",
+    }
     _, intended_samples, sample_indices = reconstruct_hv2_streaming(
         video_path=video_path,
         output_path=output_path,
@@ -754,6 +758,7 @@ def _run_hv2_streaming_pipeline(
         video_profile="h264_signature_v1" if signature else "h264",
         prepared_audio_path=config.get("_prepared_audio_path"),
         encoder_metadata_out=video_encoder_metadata,
+        audio_metadata_out=audio_evidence,
     )
     processing_times_ms["frame_modules_and_encode"] = round(
         (time.perf_counter() - stage_started_at) * 1000, 3
@@ -813,7 +818,7 @@ def _run_hv2_streaming_pipeline(
             applied_modules[-1] = "face_attack+ocr_attack"
     if config.get("visual_noise_enabled", False):
         applied_modules.append("visual_noise")
-    if audio_perturb_config and audio_perturb_config.get("enabled"):
+    if audio_evidence.get("status") == "applied":
         applied_modules.append("audio_perturbation")
     if metadata_result.get("enabled"):
         applied_modules.append("metadata")
@@ -831,7 +836,8 @@ def _run_hv2_streaming_pipeline(
         requested_modules.append("robust_signature")
     if audio_perturb_config and audio_perturb_config.get("enabled"):
         requested_modules.append("audio_perturbation")
-        executed_modules.append("audio_perturbation")
+        if audio_evidence.get("status") == "applied":
+            executed_modules.append("audio_perturbation")
     if config.get("metadata_clean", True):
         requested_modules.append("metadata")
         if metadata_result.get("enabled"):
@@ -859,6 +865,7 @@ def _run_hv2_streaming_pipeline(
         },
         "attack_config": attack_config,
         "metadata": metadata_result,
+        "audio_perturbation": audio_evidence,
         "delivery_validation": delivery_validation,
         "hv2_robustness": signature_report,
         "applied_modules": applied_modules,

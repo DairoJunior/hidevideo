@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+import wave
 
 
 @pytest.mark.parametrize("builder", ["raw", "master"])
@@ -111,6 +112,60 @@ def test_hv2_command_encodes_perturbed_audio_once_as_aac():
     assert command[command.index("-c:a") + 1] == "aac"
     assert command.count("libx264") == 1
     assert "setsar=1/1" in command
+
+
+def test_requested_audio_on_silence_is_reported_without_false_success(monkeypatch, tmp_path):
+    from backend.pipeline import hv2_delivery
+
+    def extract(_source, destination):
+        with wave.open(str(destination), "wb") as target:
+            target.setnchannels(1)
+            target.setsampwidth(2)
+            target.setframerate(16000)
+            target.writeframes(np.zeros(1600, dtype="<i2").tobytes())
+        return True
+
+    monkeypatch.setattr(hv2_delivery, "has_audio_stream", lambda _path: True)
+    monkeypatch.setattr(hv2_delivery, "extract_audio_wav", extract)
+    evidence = {}
+
+    source, applied = hv2_delivery._prepare_audio_source(
+        "source.mp4", tmp_path,
+        {"enabled": True, "mode": "phase", "intensity": 0.5},
+        evidence,
+    )
+
+    assert source == "source.mp4"
+    assert applied is False
+    assert evidence["status"] == "not_applied"
+    assert evidence["reason"] == "silent_input"
+
+
+def test_audio_transform_failure_is_terminal_and_keeps_evidence(monkeypatch, tmp_path):
+    from backend.pipeline import hv2_delivery
+
+    class FailedPerturber:
+        last_report = {"status": "failed", "reason": "transform_failed", "error": "boom"}
+
+        def __init__(self, **_kwargs):
+            pass
+
+        def perturb_audio_file(self, _source, _target):
+            return False
+
+    monkeypatch.setattr(hv2_delivery, "has_audio_stream", lambda _path: True)
+    monkeypatch.setattr(hv2_delivery, "extract_audio_wav", lambda _source, _target: True)
+    monkeypatch.setattr(hv2_delivery, "AudioPerturber", FailedPerturber)
+    evidence = {}
+
+    with pytest.raises(RuntimeError, match="did not complete"):
+        hv2_delivery._prepare_audio_source(
+            "source.mp4", tmp_path,
+            {"enabled": True, "mode": "phase", "intensity": 0.5},
+            evidence,
+        )
+
+    assert evidence == FailedPerturber.last_report
 
 
 def test_streaming_encoder_broken_pipe_includes_ffmpeg_diagnostics(monkeypatch, tmp_path):

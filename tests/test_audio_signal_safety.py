@@ -53,6 +53,10 @@ def test_seed_makes_audio_output_reproducible_and_safe(tmp_path):
     assert np.isfinite(first_info["samples"]).all()
     assert first_report["cpu_only"] is True
     assert first_report["seed"] == second_report["seed"] == 17
+    assert first_report["status"] == "applied"
+    assert first_report["changed_sample_ratio"] > 0
+    assert 0.95 <= first_report["rms_ratio"] <= 1.05
+    assert first_report["output_peak"] <= 0.98
 
 
 def test_probe_media_uses_ffmpeg_when_ffprobe_is_unavailable(tmp_path, monkeypatch):

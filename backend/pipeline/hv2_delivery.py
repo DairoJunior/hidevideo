@@ -208,8 +208,11 @@ def _prepare_audio_source(
     original_video_path: str,
     temp_dir: Path,
     audio_perturb_config: Optional[dict],
+    evidence_out: Optional[dict] = None,
 ) -> Tuple[Optional[str], bool]:
     if not has_audio_stream(original_video_path):
+        if evidence_out is not None and audio_perturb_config and audio_perturb_config.get("enabled"):
+            evidence_out.update(status="not_applied", reason="no_audio_stream")
         return None, False
     if not (audio_perturb_config and audio_perturb_config.get("enabled")):
         return original_video_path, False
@@ -224,7 +227,12 @@ def _prepare_audio_source(
         mode=audio_perturb_config.get("mode", "combined"),
         seed=audio_perturb_config.get("seed"),
     )
-    if not perturber.perturb_audio_file(original_wav, perturbed_wav):
+    applied = perturber.perturb_audio_file(original_wav, perturbed_wav)
+    if evidence_out is not None:
+        evidence_out.update(perturber.last_report)
+    if not applied and perturber.last_report.get("status") == "not_applied":
+        return original_video_path, False
+    if not applied:
         raise RuntimeError("HV2 audio perturbation was requested but did not complete")
     return perturbed_wav, True
 
@@ -244,6 +252,7 @@ def reconstruct_hv2_streaming(
     video_profile: str = "h264",
     prepared_audio_path: Optional[str] = None,
     encoder_metadata_out: Optional[dict] = None,
+    audio_metadata_out: Optional[dict] = None,
 ) -> Tuple[str, List[np.ndarray], List[int]]:
     """Transform frames and feed them straight to one H.264 encoder."""
     cap = cv2.VideoCapture(video_path)
@@ -273,6 +282,7 @@ def reconstruct_hv2_streaming(
                 prepared_audio_path or source_for_audio,
                 temp_dir,
                 audio_perturb_config,
+                audio_metadata_out,
             )
 
         command_args = {

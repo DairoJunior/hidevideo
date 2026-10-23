@@ -149,6 +149,70 @@ class HV2StreamingPipelineTests(unittest.TestCase):
         self.assertEqual(result["video_encode_passes"], 1)
         self.assertEqual(result["original"]["summary"]["status"], "not_applicable")
 
+    def test_audio_execution_comes_from_measured_transform_evidence(self):
+        frame = np.zeros((8, 8, 3), dtype=np.uint8)
+
+        def fake_stream(**kwargs):
+            kwargs["apply_fn"](frame)
+            kwargs["audio_metadata_out"].update({
+                "status": "applied",
+                "modes": ["phase"],
+                "changed_sample_ratio": 0.42,
+                "rms_ratio": 1.0,
+                "output_peak": 0.4,
+            })
+            return kwargs["output_path"], [frame], [0]
+
+        with TemporaryDirectory() as root:
+            job = FakeJob(root)
+            job.config.update(audio_perturb=True, audio_mode="phase")
+            with patch(
+                "backend.pipeline.orchestrator.get_video_info",
+                return_value={"fps": 30.0, "width": 8, "height": 8, "total_frames": 1},
+            ), patch(
+                "backend.pipeline.orchestrator.create_attack", return_value=FakeAttack(),
+            ), patch(
+                "backend.pipeline.orchestrator.reconstruct_hv2_streaming", side_effect=fake_stream,
+            ), patch(
+                "backend.pipeline.orchestrator.validate_hv2_delivery",
+                return_value={"technical_status": "passed", "effect_status": "retained"},
+            ), patch("backend.pipeline.orchestrator.job_manager"):
+                result = run_pipeline(job, str(Path(root) / "input.mp4"))
+
+        self.assertEqual(result["audio_perturbation"]["status"], "applied")
+        self.assertEqual(result["audio_perturbation"]["changed_sample_ratio"], 0.42)
+        self.assertIn("audio_perturbation", result["module_execution"]["executed"])
+
+    def test_requested_audio_without_an_applicable_track_is_not_marked_executed(self):
+        frame = np.zeros((8, 8, 3), dtype=np.uint8)
+
+        def fake_stream(**kwargs):
+            kwargs["apply_fn"](frame)
+            kwargs["audio_metadata_out"].update({
+                "status": "not_applied", "reason": "no_audio_stream",
+            })
+            return kwargs["output_path"], [frame], [0]
+
+        with TemporaryDirectory() as root:
+            job = FakeJob(root)
+            job.config.update(audio_perturb=True, audio_mode="phase")
+            with patch(
+                "backend.pipeline.orchestrator.get_video_info",
+                return_value={"fps": 30.0, "width": 8, "height": 8, "total_frames": 1},
+            ), patch(
+                "backend.pipeline.orchestrator.create_attack", return_value=FakeAttack(),
+            ), patch(
+                "backend.pipeline.orchestrator.reconstruct_hv2_streaming", side_effect=fake_stream,
+            ), patch(
+                "backend.pipeline.orchestrator.validate_hv2_delivery",
+                return_value={"technical_status": "passed", "effect_status": "retained"},
+            ), patch("backend.pipeline.orchestrator.job_manager"):
+                result = run_pipeline(job, str(Path(root) / "input.mp4"))
+
+        self.assertEqual(result["audio_perturbation"]["reason"], "no_audio_stream")
+        self.assertIn("audio_perturbation", result["module_execution"]["requested"])
+        self.assertNotIn("audio_perturbation", result["module_execution"]["executed"])
+
     def test_robust_hv2_composes_every_selected_frame_module_before_signature(self):
         frame = np.zeros((240, 320, 3), dtype=np.uint8)
         events = []

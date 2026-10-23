@@ -190,6 +190,46 @@ class SignatureTests(unittest.TestCase):
                 self.assertGreater(job.output_video_path.stat().st_size, 0)
                 subprocess.run([get_ffmpeg(), "-v", "error", "-i", str(job.output_video_path), "-f", "null", "-"], check=True)
 
+    def test_real_pipeline_applies_and_reports_audio_perturbation(self):
+        from backend.pipeline.orchestrator import run_pipeline
+
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "source-audio.mp4"
+            subprocess.run([
+                get_ffmpeg(), "-v", "error", "-f", "lavfi", "-i",
+                "color=c=gray:s=320x240:r=8:d=1",
+                "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                "-shortest", str(source),
+            ], check=True)
+            config = build_job_config(ProcessRequest(
+                video_id="test",
+                hide_mode="hide_video_2",
+                hv2_robustness="dct_qim_ecc",
+                audio_perturb=True,
+                audio_mode="phase",
+                audio_intensity=0.65,
+            ))
+            job = SimpleNamespace(
+                job_id="test-audio-evidence",
+                config=config,
+                output_video_path=Path(directory) / "perturbed-audio.mp4",
+            )
+
+            result = run_pipeline(job, str(source), manage_job_lifecycle=False)
+
+            evidence = result["audio_perturbation"]
+            self.assertEqual(evidence["status"], "applied")
+            self.assertGreater(evidence["changed_sample_ratio"], 0)
+            self.assertGreaterEqual(evidence["rms_ratio"], 0.95)
+            self.assertLessEqual(evidence["rms_ratio"], 1.05)
+            self.assertLessEqual(evidence["output_peak"], 0.98)
+            self.assertIn("audio_perturbation", result["module_execution"]["executed"])
+            subprocess.run([
+                get_ffmpeg(), "-v", "error", "-xerror", "-i",
+                str(job.output_video_path), "-f", "null", "-",
+            ], check=True)
+
     def test_robust_profile_survives_two_severe_h264_reencodes(self):
         from backend.core.hv2_signature import SignatureTransform
         from backend.core.video_io import get_video_info

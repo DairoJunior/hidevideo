@@ -72,9 +72,13 @@ def _perturb_audio_if_needed(
             if success:
                 logger.info("Audio perturbed successfully")
                 return perturbed_wav
-            else:
-                logger.warning("Audio perturbation failed, using original audio")
-                # Fall through to use original audio
+            if perturber.last_report.get("status") == "not_applied":
+                logger.info(
+                    "Audio perturbation not applicable: %s",
+                    perturber.last_report.get("reason"),
+                )
+                return wav_path
+            raise RuntimeError("Audio perturbation was requested but did not complete")
         else:
             return prepared_audio_path
 

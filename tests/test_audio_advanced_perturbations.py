@@ -53,7 +53,79 @@ def test_advanced_audio_mode_is_real_deterministic_and_signal_safe(tmp_path, mod
     ).digest()
     assert not np.array_equal(samples, source_samples)
     assert np.isfinite(samples).all()
-    assert np.max(np.abs(samples)) <= 1.0
+    assert np.max(np.abs(samples)) <= 0.98
+    source_rms = np.sqrt(np.mean(source_samples ** 2))
+    result_rms = np.sqrt(np.mean(samples ** 2))
+    assert result_rms / source_rms == pytest.approx(1.0, abs=0.05)
+    assert first_perturber.last_report["status"] == "applied"
+    assert first_perturber.last_report["changed_sample_ratio"] > 0
+    assert first_perturber.last_report["modes"] == [mode]
+
+
+def test_complete_audio_chain_preserves_level_and_reports_each_transform(tmp_path):
+    source = tmp_path / "source.wav"
+    output = tmp_path / "complete.wav"
+    _write_fixture(source, frames=8192, sample_rate=16000)
+
+    perturber = AudioPerturber(mode="all", intensity=0.7, seed=19)
+    assert perturber.perturb_audio_file(str(source), str(output)) is True
+
+    _, _, original = _read_fixture(source)
+    _, _, transformed = _read_fixture(output)
+    assert np.sqrt(np.mean(transformed ** 2)) / np.sqrt(np.mean(original ** 2)) == pytest.approx(1.0, abs=0.05)
+    assert np.max(np.abs(transformed)) <= 0.98
+    assert perturber.last_report["modes"] == perturber.modes
+    assert all(item["status"] == "applied" for item in perturber.last_report["transforms"])
+
+
+def test_silent_input_is_explicitly_not_applied(tmp_path):
+    source = tmp_path / "silence.wav"
+    output = tmp_path / "output.wav"
+    with wave.open(str(source), "wb") as target:
+        target.setnchannels(1)
+        target.setsampwidth(2)
+        target.setframerate(16000)
+        target.writeframes(np.zeros(1600, dtype="<i2").tobytes())
+
+    perturber = AudioPerturber(mode="all", intensity=0.7, seed=5)
+
+    assert perturber.perturb_audio_file(str(source), str(output)) is False
+    assert perturber.last_report["status"] == "not_applied"
+    assert perturber.last_report["reason"] == "silent_input"
+    assert not output.exists()
+
+
+def test_transform_failure_is_not_silently_skipped(monkeypatch, tmp_path):
+    source = tmp_path / "source.wav"
+    output = tmp_path / "output.wav"
+    _write_fixture(source)
+    perturber = AudioPerturber(mode="phase", intensity=0.7, seed=5)
+    monkeypatch.setattr(
+        perturber,
+        "_apply_phase_randomization",
+        lambda *_args: (_ for _ in ()).throw(RuntimeError("phase exploded")),
+    )
+
+    assert perturber.perturb_audio_file(str(source), str(output)) is False
+    assert perturber.last_report["status"] == "failed"
+    assert perturber.last_report["reason"] == "transform_failed"
+    assert "phase exploded" in perturber.last_report["error"]
+    assert not output.exists()
+
+
+def test_no_effect_is_not_reported_as_success(monkeypatch, tmp_path):
+    source = tmp_path / "source.wav"
+    output = tmp_path / "output.wav"
+    _write_fixture(source)
+    perturber = AudioPerturber(mode="phase", intensity=0.7, seed=5)
+    monkeypatch.setattr(
+        perturber, "_apply_phase_randomization", lambda audio, _rate: audio.copy(),
+    )
+
+    assert perturber.perturb_audio_file(str(source), str(output)) is False
+    assert perturber.last_report["status"] == "failed"
+    assert perturber.last_report["reason"] == "no_measurable_effect"
+    assert not output.exists()
 
 
 def test_all_audio_mode_executes_each_advanced_transform(monkeypatch):

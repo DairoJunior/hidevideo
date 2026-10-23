@@ -19,6 +19,8 @@ Uses only numpy (no scipy, librosa, or torchaudio).
 
 import logging
 import struct
+import tempfile
+from pathlib import Path
 from typing import List, Tuple
 
 import numpy as np
@@ -106,6 +108,11 @@ class AudioPerturber:
         # Backward compat: self.mode = single string
         self.mode = self.modes[0] if len(self.modes) == 1 else "multi"
         self.rng = np.random.RandomState(seed)
+        self.last_report = {
+            "status": "pending",
+            "modes": list(self.modes),
+            "intensity": self.intensity,
+        }
 
     def perturb_audio_file(self, input_wav: str, output_wav: str) -> bool:
         """Perturb a WAV audio file.
@@ -117,11 +124,35 @@ class AudioPerturber:
         Returns:
             True if perturbation was applied successfully.
         """
+        target = Path(output_wav)
+        temporary = None
+        current_mode = None
+        report = {
+            "status": "pending",
+            "modes": list(self.modes),
+            "intensity": self.intensity,
+            "transforms": [],
+        }
+        self.last_report = report
         try:
             audio, sample_rate, n_channels = _read_wav_pcm(input_wav)
 
             if audio is None or len(audio) == 0:
                 logger.warning("Audio file is empty or unreadable")
+                report.update(status="not_applied", reason="empty_input")
+                return False
+
+            input_rms = float(np.sqrt(np.mean(np.square(audio, dtype=np.float64))))
+            input_peak = float(np.max(np.abs(audio)))
+            report.update(
+                sample_rate=int(sample_rate),
+                channels=int(n_channels),
+                sample_count=int(np.size(audio)),
+                input_rms=input_rms,
+                input_peak=input_peak,
+            )
+            if input_rms <= 1.0 / 32768.0:
+                report.update(status="not_applied", reason="silent_input")
                 return False
 
             modes_str = ",".join(self.modes)
@@ -133,20 +164,92 @@ class AudioPerturber:
             perturbed = audio.copy()
 
             for mode in self.modes:
+                current_mode = mode
+                before = perturbed.copy()
                 perturbed = self._apply_single_mode(
                     perturbed, sample_rate, mode
                 )
+                if perturbed.shape != audio.shape or not np.isfinite(perturbed).all():
+                    raise ValueError("audio_transform_invalid_output")
+                report["transforms"].append({
+                    "mode": mode,
+                    "status": "applied",
+                    "max_abs_delta": float(np.max(np.abs(perturbed - before))),
+                })
 
-            # Ensure no clipping
-            perturbed = np.clip(perturbed, -1.0, 1.0)
+            if np.array_equal(perturbed, audio):
+                report.update(status="failed", reason="no_measurable_effect")
+                return False
 
-            _write_wav_pcm(output_wav, perturbed, sample_rate, n_channels)
+            output_rms = float(np.sqrt(np.mean(np.square(perturbed, dtype=np.float64))))
+            if not np.isfinite(output_rms) or output_rms <= 0:
+                raise ValueError("audio_transform_invalid_output")
+            perturbed *= input_rms / output_rms
+            output_peak = float(np.max(np.abs(perturbed)))
+            if output_peak > 0.98:
+                perturbed *= 0.98 / output_peak
+
+            normalized_rms = float(np.sqrt(np.mean(np.square(perturbed, dtype=np.float64))))
+            normalized_peak = float(np.max(np.abs(perturbed)))
+            rms_ratio = normalized_rms / input_rms
+            if not 0.95 <= rms_ratio <= 1.05:
+                raise ValueError("audio_level_out_of_range")
+
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                prefix=f".{target.stem}.", suffix=".wav",
+                dir=target.parent, delete=False,
+            ) as handle:
+                temporary = Path(handle.name)
+            _write_wav_pcm(str(temporary), perturbed, sample_rate, n_channels)
+            delivered, delivered_rate, delivered_channels = _read_wav_pcm(str(temporary))
+            if (
+                delivered is None
+                or delivered.shape != audio.shape
+                or delivered_rate != sample_rate
+                or delivered_channels != n_channels
+            ):
+                raise ValueError("audio_output_validation_failed")
+            delta = delivered - audio
+            changed = np.abs(delta) >= (1.0 / 32768.0)
+            changed_ratio = float(np.count_nonzero(changed) / changed.size)
+            if changed_ratio == 0:
+                report.update(status="failed", reason="no_measurable_effect")
+                return False
+            delivered_rms = float(np.sqrt(np.mean(np.square(delivered, dtype=np.float64))))
+            delivered_peak = float(np.max(np.abs(delivered)))
+            delivered_ratio = delivered_rms / input_rms
+            if delivered_peak > 0.9801 or not 0.95 <= delivered_ratio <= 1.05:
+                raise ValueError("audio_output_level_out_of_range")
+            temporary.replace(target)
+            temporary = None
+            report.update(
+                status="applied",
+                changed_sample_ratio=changed_ratio,
+                delta_rms=float(np.sqrt(np.mean(np.square(delta, dtype=np.float64)))),
+                output_rms=delivered_rms,
+                output_peak=delivered_peak,
+                rms_ratio=delivered_ratio,
+                normalization={
+                    "target_peak": 0.98,
+                    "pre_encode_rms": normalized_rms,
+                    "pre_encode_peak": normalized_peak,
+                },
+            )
             logger.info(f"Audio perturbed and saved to {output_wav}")
             return True
 
         except Exception as e:
             logger.error(f"Audio perturbation failed: {e}")
+            report.update(
+                status="failed",
+                reason="transform_failed" if current_mode else "processing_failed",
+                error=str(e),
+            )
             return False
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
 
     def _apply_single_mode(
         self, audio: np.ndarray, sample_rate: int, mode: str
@@ -159,29 +262,22 @@ class AudioPerturber:
             return audio
 
         if mode == "all":
-            # Apply full chain with fault tolerance
+            # Direct legacy use of the aggregate name still executes the full
+            # chain, but a failed transform must fail the requested operation.
             for method_name in _ALL_MODE_CHAIN:
-                try:
-                    method = getattr(self, method_name)
-                    audio = method(audio, sample_rate)
-                    logger.debug(f"Audio '{method_name}' applied")
-                except Exception as e:
-                    logger.warning(
-                        f"Audio '{method_name}' failed, skipping: {e}"
-                    )
+                method = getattr(self, method_name)
+                audio = method(audio, sample_rate)
+                logger.debug(f"Audio '{method_name}' applied")
             return audio
 
         # Individual mode via dispatch table
         method_name = _MODE_DISPATCH.get(mode)
         if method_name:
-            try:
-                method = getattr(self, method_name)
-                audio = method(audio, sample_rate)
-                logger.debug(f"Audio mode '{mode}' applied")
-            except Exception as e:
-                logger.warning(f"Audio mode '{mode}' failed: {e}")
+            method = getattr(self, method_name)
+            audio = method(audio, sample_rate)
+            logger.debug(f"Audio mode '{mode}' applied")
         else:
-            logger.warning(f"No dispatch for mode '{mode}', skipping")
+            raise ValueError(f"No dispatch for audio mode '{mode}'")
 
         return audio
 

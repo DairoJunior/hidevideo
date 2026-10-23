@@ -120,6 +120,7 @@ def apply_audio_profile(
     if not perturber.perturb_audio_file(str(input_wav), str(output_wav)):
         raise ValueError("audio_transform_failed")
     return {
+        **perturber.last_report,
         "profile": profile.id,
         "modes": list(profile.modes),
         "intensity": profile.intensity,
