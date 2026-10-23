@@ -26,6 +26,9 @@ def test_secondary_mp3_picker_and_result_actions_are_available_to_both_roles():
         assert picker["type"] == "file"
         assert set(picker["accept"].split(",")) == {".mp3", "audio/mpeg"}
         assert "multiple" not in picker
-        for element_id in ("hv7-audio-dropzone", "hv7-audio-replace", "hv7-audio-remove", "hv7-review-summary", "hv7-compact-result"):
+        for element_id in ("hv7-audio-dropzone", "hv7-audio-replace", "hv7-audio-remove", "hv7-review-summary"):
             assert element_id in elements.by_id
-        assert ("hv7-lfe-gain-mode" in elements.by_id) == (role == "admin")
+        assert ("hv7-compact-result" in elements.by_id) == (role == "admin")
+        assert ("user-compact-result" in elements.by_id) == (role == "user")
+        assert "hv7-lfe-gain-db" in elements.by_id
+        assert "hv7-lfe-gain-mode" not in elements.by_id

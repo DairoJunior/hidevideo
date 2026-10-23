@@ -36,19 +36,49 @@ def _encoder_diagnostics(result) -> dict:
 
 
 def attach_delivery_status(results: dict) -> dict:
-    """Describe the delivered artifacts without turning a valid base into failure."""
+    """Describe delivery truth without deleting otherwise usable artifacts."""
     summary = results.get("variation_summary")
-    partial = False
+    issues = []
     if isinstance(summary, dict):
-        partial = (
+        if (
             int(summary.get("failed") or 0) > 0
-            or summary.get("state") in {"failed", "partial_success"}
+            or summary.get("state") == "failed"
             or summary.get("bundle_state") == "failed"
             or summary.get("variation_zip_failed") is True
-        )
+        ):
+            issues.append("variation_processing_failed")
+        if int(summary.get("validation_failed") or 0) > 0:
+            issues.append("variation_effect_not_confirmed")
+        if int(summary.get("metadata_failed") or 0) > 0:
+            issues.append("variation_metadata_not_applied")
+
+    delivery = results.get("delivery_validation")
+    if isinstance(delivery, dict) and (
+        delivery.get("effect_survived") is False
+        or delivery.get("effect_status") in {"not_retained", "not_detected", "not_measured", "not_available"}
+    ):
+        issues.append("base_effect_not_confirmed")
+
+    signature = results.get("hv2_robustness")
+    if isinstance(signature, dict) and (
+        signature.get("payload_exact_match") is False
+        or signature.get("crc_valid") is False
+    ):
+        issues.append("robust_signature_not_confirmed")
+
+    metadata = results.get("metadata")
+    if isinstance(metadata, dict) and metadata.get("enabled") is True and metadata.get("success") is False:
+        issues.append("metadata_not_applied")
+
+    audio = results.get("audio_perturbation")
+    if isinstance(audio, dict) and audio.get("status") in {"not_applied", "failed"}:
+        issues.append("audio_perturbation_not_applied")
+
+    issues = list(dict.fromkeys(issues))
     return {
         **results,
-        "delivery_status": "partial_success" if partial else "completed",
+        "delivery_status": "partial_success" if issues else "completed",
+        "delivery_issues": issues,
     }
 
 
@@ -227,6 +257,7 @@ def run_hv2_variations(
                 state="completed",
                 filename=filename,
                 module_execution=reprotection.get("module_execution", {}),
+                metadata=reprotection.get("metadata", {"enabled": False}),
                 validation={"status": validation["status"]},
                 admin_diagnostics={
                     "seed": item["seed"],
@@ -261,12 +292,31 @@ def run_hv2_variations(
     shutil.rmtree(work_dir, ignore_errors=True)
     completed_count = len(completed)
     failed_count = len(settled) - completed_count
-    state = "completed" if failed_count == 0 else "failed" if completed_count == 0 else "partial_success"
+    verification_ok = {"verified", "degraded"}
+    validation_failed = sum(
+        item.get("state") == "completed"
+        and item.get("validation", {}).get("status") not in verification_ok
+        for item in settled
+    )
+    metadata_failed = sum(
+        item.get("state") == "completed"
+        and item.get("metadata", {}).get("enabled") is True
+        and item.get("metadata", {}).get("success") is False
+        for item in settled
+    )
+    if completed_count == 0:
+        state = "failed"
+    elif failed_count or validation_failed or metadata_failed:
+        state = "partial_success"
+    else:
+        state = "completed"
     summary = {
         "state": state,
         "requested": len(settled),
         "completed": completed_count,
         "failed": failed_count,
+        "validation_failed": validation_failed,
+        "metadata_failed": metadata_failed,
     }
     progress(90 if defer_packaging else 100, f"{output_module.upper()} variations complete")
     results = {

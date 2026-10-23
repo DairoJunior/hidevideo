@@ -41,11 +41,12 @@ function loadWorker() {
   return { listeners, opened, deleted, network, cacheHits }
 }
 
-test('release cache version and HV7 assets are current', () => {
+test('release cache version and current application assets are current', () => {
   const source = fs.readFileSync('frontend/service-worker.js', 'utf8')
-  assert.match(source, /hidevideo-shell-v35/)
+  assert.match(source, /hidevideo-shell-v38/)
   assert.match(source, /\/js\/batch-manifest\.js\?v=[a-f0-9]{12}/)
   assert.match(source, /\/js\/processing-estimates\.js\?v=[a-f0-9]{12}/)
+  assert.match(source, /\/js\/public-mode-availability\.js\?v=[a-f0-9]{12}/)
 })
 
 function dispatch(listener, event) {

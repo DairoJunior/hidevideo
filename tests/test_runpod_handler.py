@@ -72,6 +72,50 @@ def test_valid_signed_input_runs_pipeline_and_completes_bridge(tmp_path):
     assert any(call.args[0].endswith(f"/jobs/{JOB_ID}/progress") for call in post.call_args_list)
 
 
+def test_image_worker_uploads_the_returned_image_instead_of_video_fallback(tmp_path):
+    from backend.runpod import handler
+
+    metadata = _response(200, {
+        "video_id": "image-1", "owner_id": "owner-1",
+        "attempt_id": ATTEMPT_ID, "worker_class": "model-lab",
+        "config": {"hide_mode": "hide_image_1"},
+    })
+    source = _response(200, "image-bytes")
+    sent = {}
+
+    def run_pipeline(job, _source, **_kwargs):
+        job.output_image_path.write_bytes(b"processed-image")
+        return {"output_image": str(job.output_image_path), "is_image": True}
+
+    def post(url, **kwargs):
+        if url.endswith("/complete"):
+            output = dict(kwargs["files"])["output"][1]
+            sent["name"] = dict(kwargs["files"])["output"][0]
+            sent["bytes"] = output.read()
+            sent["result"] = json.loads(kwargs["data"]["result_json"])
+        return _response(200, {"status": "completed"})
+
+    with (
+        patch.dict(os.environ, {
+            "RUNPOD_BRIDGE_SIGNING_SECRET": SECRET,
+            "HIDEVIDEO_WORKER_WORKSPACE": str(tmp_path),
+        }, clear=False),
+        patch.object(handler.requests, "get", side_effect=[metadata, source]),
+        patch.object(handler.requests, "post", side_effect=post),
+        patch.object(handler, "run_pipeline", side_effect=run_pipeline),
+        patch.object(handler, "preflight_process_capabilities"),
+        patch.object(handler, "_configure_worker_environment"),
+    ):
+        result = handler.handle(_event(worker_class="model-lab"))
+
+    assert result == {"status": "completed", "job_id": JOB_ID}
+    assert sent["name"] == "output.png"
+    assert sent["bytes"] == b"processed-image"
+    assert "output_image" not in sent["result"]
+    assert "output_video" not in sent["result"]
+    assert "output_path" not in sent["result"]
+
+
 def test_progress_reporter_throttles_but_sends_stage_point_and_time_changes():
     from backend.runpod.handler import BridgeProgressReporter
 
@@ -375,6 +419,27 @@ def test_terminal_conflict_on_completion_never_sends_failure(opaque_worker, monk
     assert result["status"] not in {"error", "failed"}
     assert post.call_count == 1
     assert post.call_args.args[0].endswith("/complete")
+
+
+def test_definite_completion_rejection_reports_failure_instead_of_stalling(
+    opaque_worker, monkeypatch,
+):
+    sent = []
+
+    def post(url, **_kwargs):
+        sent.append(url)
+        if url.endswith("/complete"):
+            return _response(400, {"detail": "invalid_artifact_manifest"})
+        return _response(200, {"status": "failed"})
+
+    monkeypatch.setattr(opaque_worker.requests, "post", post)
+    result = opaque_worker.handle(_event())
+
+    assert result == {"status": "error", "error": "bridge_execution_failed", "job_id": JOB_ID}
+    assert sent == [
+        f"https://app.hidevideo.win/api/internal/runpod/jobs/{JOB_ID}/complete",
+        f"https://app.hidevideo.win/api/internal/runpod/jobs/{JOB_ID}/fail",
+    ]
 
 
 def test_definite_pipeline_failure_reports_failure_after_claim(opaque_worker, monkeypatch):

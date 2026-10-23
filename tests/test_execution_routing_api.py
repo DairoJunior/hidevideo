@@ -1,5 +1,6 @@
 import asyncio
 import unittest
+from types import SimpleNamespace
 
 from fastapi import HTTPException
 
@@ -35,6 +36,75 @@ class ExecutionRoutingApiTests(unittest.TestCase):
         paths = {(route.path, method) for route in routes_runtime.router.routes for method in route.methods}
         self.assertIn(("/api/runtime/capabilities", "GET"), paths)
         self.assertIn(("/api/runtime/recommend", "POST"), paths)
+        self.assertIn(("/api/runtime/module-availability", "GET"), paths)
+
+    def test_public_module_availability_only_marks_entitled_ready_images_runnable(self):
+        from backend.api.routes_runtime import build_public_module_availability
+
+        class Repository:
+            def ready_worker_for_capabilities(self, capabilities, *, worker_classes):
+                return capabilities == ("yolo_classifier", "clip_classifier")
+
+        user = SimpleNamespace(
+            effective_modules=lambda: ["hide_image_1"],
+        )
+        response = build_public_module_availability(
+            user, distributed=True, repository=Repository(), model_root=None,
+            dispatch_ready=True,
+        )
+
+        self.assertEqual(response["schema_version"], 1)
+        self.assertEqual(
+            response["modules"],
+            {
+                "hide_image_1": {"runnable": True, "reason": "ready"},
+                "hide_image_2": {"runnable": False, "reason": "not_enabled"},
+            },
+        )
+
+    def test_public_module_availability_fails_closed_without_ready_worker(self):
+        from backend.api.routes_runtime import build_public_module_availability
+
+        class Repository:
+            def ready_worker_for_capabilities(self, capabilities, *, worker_classes):
+                return False
+
+        user = SimpleNamespace(
+            effective_modules=lambda: ["hide_image_1", "hide_image_2"],
+        )
+        response = build_public_module_availability(
+            user, distributed=True, repository=Repository(), model_root=None,
+            dispatch_ready=True,
+        )
+
+        self.assertEqual(
+            response["modules"],
+            {
+                "hide_image_1": {"runnable": False, "reason": "temporarily_unavailable"},
+                "hide_image_2": {"runnable": False, "reason": "temporarily_unavailable"},
+            },
+        )
+        self.assertNotIn("capabilities", repr(response))
+        self.assertNotIn("worker", repr(response))
+
+    def test_public_module_availability_requires_configured_cloud_dispatch(self):
+        from backend.api.routes_runtime import build_public_module_availability
+
+        class Repository:
+            def ready_worker_for_capabilities(self, _capabilities, *, worker_classes):
+                return True
+
+        user = SimpleNamespace(effective_modules=lambda: ["hide_image_1"])
+        response = build_public_module_availability(
+            user, distributed=True, repository=Repository(), model_root=None,
+            dispatch_ready=False,
+        )
+
+        self.assertFalse(response["modules"]["hide_image_1"]["runnable"])
+        self.assertEqual(
+            response["modules"]["hide_image_1"]["reason"],
+            "temporarily_unavailable",
+        )
 
     def test_web_report_never_exposes_server_hardware_as_client_capability(self):
         from backend.api.routes_runtime import runtime_capabilities

@@ -237,7 +237,10 @@ def complete_job(
         state = job_manager.repository.finalize_bridge_job(
             job_id, JobStatus.BLOCKED,
             attempt_id=claim["attempt_id"],
-            payload={k: v for k, v in payload.items() if k not in {"output_path", "artifacts"}},
+            payload={
+                k: v for k, v in payload.items()
+                if k not in {"output_path", "output_image", "output_video", "artifacts"}
+            },
         )
         if state is None:
             raise HTTPException(status_code=404, detail="job_not_found")
@@ -290,6 +293,8 @@ def complete_job(
             "state": "available",
         }))
     payload.pop("output_path", None)
+    payload.pop("output_image", None)
+    payload.pop("output_video", None)
     payload.pop("artifacts", None)
     # Copy and hash potentially large uploads before taking the database lock.
     # Only the winning callback may rename staged files into published paths.

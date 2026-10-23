@@ -1440,7 +1440,7 @@ document.addEventListener('DOMContentLoaded', () => {
 function initModeSelector() {
     document.querySelectorAll('.mode-card').forEach(card => {
         card.addEventListener('click', () => {
-            if (card.classList.contains('media-unavailable')) {
+            if (PublicModeAvailability.isUnavailable(card)) {
                 alert(card.getAttribute('title') || 'Envie uma mídia compatível para usar este módulo.');
                 return;
             }
@@ -1468,13 +1468,16 @@ function initModeSelector() {
             document.getElementById('config-media-tools')?.classList.toggle('hidden', mode !== 'media_tools');
             syncSharedHV2Presentation(mode);
 
-            // Image modes have no audio. Metadata is shared by every visual mode.
-            // HV4 owns its own audio path; the shared perturbation panel is HV1-3.
-            const isImage = mode === 'hide_image_1' || mode === 'hide_image_2';
+            // Common users keep the same optional audio layer in HV2 and HV7.
+            // Image modes do not expose audio or metadata in the simplified UI.
             if (APP_STATE.videoId) {
-                if (mode === 'hide_video_4' || mode === 'hide_video_5' || mode === 'hide_video_6' || mode === 'hide_video_7' || mode === 'media_tools' || isImage) hideSection('audio-section');
-                else showSection('audio-section');
-                if (MetadataControls.isMetadataAvailableForMode(mode)) {
+                if (PublicModeAvailability.showsSharedAudio(mode, window.CURRENT_USER)) showSection('audio-section');
+                else hideSection('audio-section');
+                if (PublicModeAvailability.showsMetadata(
+                    mode,
+                    window.CURRENT_USER,
+                    MetadataControls.isMetadataAvailableForMode(mode),
+                )) {
                     showSection('metadata-section');
                     syncMetadataPresentation();
                 } else hideSection('metadata-section');
@@ -2219,7 +2222,9 @@ function resetProcessButtons() {
      'hide_image_1', 'hide_image_2', 'media_tools'].forEach(mode => {
         const btn = _getProcessButton(mode);
         if (btn) {
-            btn.disabled = mode === 'hide_video_7' && HV7.validate(hv7State) !== null;
+            btn.disabled = (
+                mode === 'hide_video_7' && HV7.validate(hv7State) !== null
+            ) || PublicModeAvailability.isModeBlocked(mode, window.CURRENT_USER);
             btn.textContent = _getProcessButtonLabel(mode);
         }
     });
@@ -3250,9 +3255,14 @@ function onUploadComplete(videoId, videoInfo) {
         const availability = HideVideoUploadValidation.moduleAvailabilityForMedia(mediaKind, cardMode);
         HideVideoUploadValidation.applyModuleAvailability(card, availability);
     });
+    PublicModeAvailability.apply(document, window.CURRENT_USER);
     const activeCard = document.querySelector('.mode-card.active');
-    if (!activeCard || activeCard.classList.contains('media-unavailable')) {
-        document.querySelector('.mode-card:not(.media-unavailable)')?.click();
+    if (!activeCard || PublicModeAvailability.isUnavailable(activeCard)) {
+        const fallback = document.querySelector(
+            '.mode-card:not(.media-unavailable):not(.runtime-unavailable)',
+        );
+        if (fallback) fallback.click();
+        else APP_STATE.hideMode = null;
     }
 
     // Show the config for current mode
@@ -3275,14 +3285,18 @@ function onUploadComplete(videoId, videoInfo) {
     mountVisualNoisePanel(mode);
     mountMetadataPanel(mode);
 
-    // HV4 has a dedicated audio path; other modes keep the existing shared panel.
-    const isImage = mode === 'hide_image_1' || mode === 'hide_image_2';
-    if (mode === 'hide_video_4' || mode === 'hide_video_5' || mode === 'hide_video_6' || mode === 'hide_video_7' || mode === 'media_tools' || isImage) hideSection('audio-section');
-    else showSection('audio-section');
-    if (MetadataControls.isMetadataAvailableForMode(mode)) {
+    // Common users keep the same optional audio layer in HV2 and HV7.
+    // Image modes do not expose audio or metadata in the simplified UI.
+    if (PublicModeAvailability.showsSharedAudio(mode, window.CURRENT_USER)) showSection('audio-section');
+    else hideSection('audio-section');
+    if (PublicModeAvailability.showsMetadata(
+        mode,
+        window.CURRENT_USER,
+        MetadataControls.isMetadataAvailableForMode(mode),
+    )) {
         showSection('metadata-section');
         syncMetadataPresentation();
-    }
+    } else hideSection('metadata-section');
 
     // Update time estimate
     updateTimeEstimate();
@@ -3361,7 +3375,7 @@ function renderCommonResult(jobId, results) {
         <div class="hv7-result-success${partial ? ' hv7-result-success--partial' : ''}">
             <span aria-hidden="true">${partial ? '!' : '✓'}</span>
             <div><strong>${partial ? 'Entrega concluída parcialmente' : `${isImage ? 'Imagem' : 'Vídeo'} processado`}</strong>
-            <small>${partial ? 'O arquivo-base está pronto, mas uma ou mais variações ou o pacote não foram concluídos.' : 'O arquivo está pronto para baixar.'}</small></div>
+            <small>${partial ? 'O arquivo-base está pronto, mas nem todos os ajustes puderam ser confirmados.' : 'O arquivo está pronto para baixar.'}</small></div>
         </div>
         <div class="hv7-result-actions"><a class="hv7-result-download hv7-result-download--base" href="/api/export/${encodedJob}" target="_blank" rel="noopener">Baixar ${isImage ? 'imagem' : 'vídeo'}</a></div>
         ${variationLinks.length ? `<div class="hv7-result-actions">${variationLinks.join('')}</div>` : ''}

@@ -81,6 +81,42 @@ def test_robust_reapplication_orders_lsb_before_signature(monkeypatch, tmp_path)
     assert events == ["lsb", "signature"]
 
 
+def test_variation_metadata_forwards_seed_location_and_only_records_success(monkeypatch, tmp_path):
+    monkeypatch.setattr(hv2_reprotect, "get_video_info", lambda _path: {"fps": 24.0})
+    monkeypatch.setattr(
+        hv2_reprotect,
+        "reconstruct_hv2_streaming",
+        lambda **kwargs: (
+            Path(kwargs["output_path"]).write_bytes(b"mp4") or kwargs["output_path"],
+            [],
+            [],
+        ),
+    )
+    observed = {}
+
+    def metadata(source, destination, **kwargs):
+        observed.update(source=source, destination=destination, **kwargs)
+        return {"success": False, "mode": kwargs["mode"]}
+
+    monkeypatch.setattr(hv2_reprotect, "process_metadata", metadata)
+    result = hv2_reprotect.reapply_hv2(
+        tmp_path / "edited.mp4", tmp_path / "final.mp4",
+        {
+            "metadata_clean": True,
+            "metadata_mode": "simulate_mobile",
+            "metadata_seed": 41,
+            "metadata_include_location": True,
+            "hv2_robustness": "classic",
+        },
+    )
+
+    assert observed["seed"] == 41
+    assert observed["include_location"] is True
+    assert result["metadata"]["success"] is False
+    assert "metadata" in result["module_execution"]["requested"]
+    assert "metadata" not in result["module_execution"]["executed"]
+
+
 @pytest.mark.parametrize(("effect", "status"), [
     ("verified", "verified"),
     ("retained", "verified"),

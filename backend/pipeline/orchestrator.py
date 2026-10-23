@@ -37,8 +37,14 @@ logger = logging.getLogger(__name__)
 
 
 _PUBLIC_IMAGE_PROFILES = {
-    "fast": {"method": "fgsm", "quality": "fast", "steps": 1},
-    "strong": {"method": "pgd", "quality": "high", "steps": 20},
+    "fast": {
+        "method": "fgsm", "quality": "fast", "steps": 1,
+        "eps": 4 / 255, "alpha": 1 / 255,
+    },
+    "strong": {
+        "method": "pgd", "quality": "high", "steps": 20,
+        "eps": 8 / 255, "alpha": 1 / 255,
+    },
 }
 
 
@@ -54,6 +60,18 @@ def apply_public_image_profile(config: dict) -> dict:
     resolved = {**config, **_PUBLIC_IMAGE_PROFILES[profile]}
     resolved["image_profile"] = profile
     resolved["target_model"] = "both"
+    resolved["metadata_clean"] = False
+    resolved.update({
+        "yolo_mode": "suppress",
+        "yolo_target_class": None,
+        "clip_target_text": "an empty room",
+        "clip_original_text": None,
+        "face_mode": "disrupt",
+        "face_reference_id": None,
+        "face_ensemble": False,
+        "face_freq_attack": False,
+        "face_makeup_attack": False,
+    })
     if hide_mode == "hide_image_1":
         resolved.update({
             "lambda_yolo": 0.5,
@@ -71,6 +89,13 @@ def apply_public_image_profile(config: dict) -> dict:
             "ocr_attack": True,
             "nsfw_attack": True,
             "hash_attack": True,
+            "lambda_face": 0.5,
+            "face_feature_weight": 0.5,
+            "lambda_ocr": 0.5,
+            "ocr_feature_weight": 0.5,
+            "lambda_nsfw": 0.4,
+            "nsfw_feature_weight": 0.5,
+            "lambda_hash": 0.3,
         })
     return resolved
 
@@ -413,6 +438,8 @@ def run_pipeline(
             metadata_config = {
                 "metadata_clean": config.get("metadata_clean", True),
                 "metadata_mode": config.get("metadata_mode", "strip"),
+                "metadata_seed": config.get("metadata_seed"),
+                "metadata_include_location": config.get("metadata_include_location", False),
             }
             return _run_uap_pipeline(
                 job, video_path, attack_config, text_prompts,
@@ -656,7 +683,11 @@ def run_pipeline(
             progress(98, f"Processing metadata ({metadata_mode})...")
             import tempfile
             temp_meta = output_path + ".meta_tmp.mp4"
-            evidence = process_metadata(output_path, temp_meta, mode=metadata_mode)
+            evidence = process_metadata(
+                output_path, temp_meta, mode=metadata_mode,
+                seed=config.get("metadata_seed"),
+                include_location=bool(config.get("metadata_include_location", False)),
+            )
             if metadata_processing_succeeded(evidence):
                 import shutil
                 shutil.move(temp_meta, output_path)
@@ -857,7 +888,11 @@ def _run_hv2_streaming_pipeline(
         metadata_mode = config.get("metadata_mode", "strip")
         progress(96, f"Processing metadata ({metadata_mode})...")
         temp_meta = output_path + ".meta_tmp.mp4"
-        evidence = process_metadata(output_path, temp_meta, mode=metadata_mode)
+        evidence = process_metadata(
+            output_path, temp_meta, mode=metadata_mode,
+            seed=config.get("metadata_seed"),
+            include_location=bool(config.get("metadata_include_location", False)),
+        )
         if metadata_processing_succeeded(evidence):
             shutil.move(temp_meta, output_path)
         else:
@@ -907,7 +942,7 @@ def _run_hv2_streaming_pipeline(
         applied_modules.append("visual_noise")
     if audio_evidence.get("status") == "applied":
         applied_modules.append("audio_perturbation")
-    if metadata_result.get("enabled"):
+    if metadata_processing_succeeded(metadata_result):
         applied_modules.append("metadata")
 
     requested_modules = ["lsb"]
@@ -927,7 +962,7 @@ def _run_hv2_streaming_pipeline(
             executed_modules.append("audio_perturbation")
     if config.get("metadata_clean", True):
         requested_modules.append("metadata")
-        if metadata_result.get("enabled"):
+        if metadata_processing_succeeded(metadata_result):
             executed_modules.append("metadata")
     processing_times_ms["total"] = round(
         (time.perf_counter() - pipeline_started_at) * 1000, 3
@@ -1024,6 +1059,21 @@ def _run_image_pipeline(
         perturbed = visual_noise_from_config(perturbed, config)
     progress(80, "Perturbacao gerada")
 
+    # Even when the fast profile skips model reclassification, confirm that
+    # the delivered pixels changed. A no-op must not be reported as verified.
+    pixel_delta = np.abs(
+        np.asarray(perturbed, dtype=np.int16) - np.asarray(img, dtype=np.int16)
+    )
+    changed_channels = int(np.count_nonzero(pixel_delta))
+    delivery_validation = {
+        "effect_survived": changed_channels > 0,
+        "effect_status": "retained" if changed_channels > 0 else "not_retained",
+        "changed_channel_values": changed_channels,
+        "changed_channel_ratio": float(changed_channels / pixel_delta.size),
+        "mean_absolute_delta": float(pixel_delta.mean()),
+        "max_absolute_delta": int(pixel_delta.max()),
+    }
+
     # ── Stage 4: Verification classification ──
     perturbed_summary = {"note": "Verification skipped for speed"}
     perturbed_results = {"yolo": [], "clip": []}
@@ -1056,6 +1106,8 @@ def _run_image_pipeline(
                 output_path,
                 temp_metadata_path,
                 mode=metadata_mode,
+                seed=config.get("metadata_seed"),
+                include_location=bool(config.get("metadata_include_location", False)),
             )
             if success:
                 shutil.move(temp_metadata_path, output_path)
@@ -1084,10 +1136,13 @@ def _run_image_pipeline(
         },
         "attack_config": attack_config,
         "metadata": metadata_result,
+        "delivery_validation": delivery_validation,
         "output_image": output_path,
     }
     if robustness_metrics:
         results["robustness_metrics"] = robustness_metrics
+
+    results = attach_delivery_status(results)
 
     if manage_job_lifecycle:
         job_manager.mark_completed(job.job_id, results)
@@ -1143,7 +1198,11 @@ def _run_hv4_pipeline(
         metadata_mode = config.get("metadata_mode", "strip")
         import os
         temp_meta = output_path + ".meta_tmp.mp4"
-        evidence = process_metadata(output_path, temp_meta, mode=metadata_mode)
+        evidence = process_metadata(
+            output_path, temp_meta, mode=metadata_mode,
+            seed=config.get("metadata_seed"),
+            include_location=bool(config.get("metadata_include_location", False)),
+        )
         if metadata_processing_succeeded(evidence):
             import shutil
             shutil.move(temp_meta, output_path)
@@ -1316,7 +1375,11 @@ def _run_uap_pipeline(
         progress(99, f"Processing metadata ({metadata_mode})...")
         import tempfile, shutil, os
         temp_meta = output_path + ".meta_tmp.mp4"
-        evidence = process_metadata(output_path, temp_meta, mode=metadata_mode)
+        evidence = process_metadata(
+            output_path, temp_meta, mode=metadata_mode,
+            seed=metadata_config.get("metadata_seed"),
+            include_location=bool(metadata_config.get("metadata_include_location", False)),
+        )
         if metadata_processing_succeeded(evidence):
             shutil.move(temp_meta, output_path)
             logger.info(f"Metadata {metadata_mode} applied to {output_path}")

@@ -177,7 +177,7 @@
         const partial = results?.delivery_status === 'partial_success';
         const title = partial ? 'Entrega concluída parcialmente' : 'Vídeo processado com sucesso';
         const detail = partial
-            ? 'O vídeo-base está pronto, mas uma ou mais variações ou o pacote não foram concluídos.'
+            ? 'O vídeo-base está pronto, mas nem todos os ajustes puderam ser confirmados.'
             : 'O arquivo-base e as variações concluídas estão prontos.';
         return `
             <div class="hv7-result-success${partial ? ' hv7-result-success--partial' : ''}" role="status">

@@ -129,7 +129,12 @@ def required_processor_capabilities(config: Mapping[str, object]) -> tuple[str, 
     if hide_mode == "hide_image_1":
         return "yolo_classifier", "clip_classifier"
     if hide_mode == "hide_image_2":
-        return "face_processor", "ocr_processor", "content_classifier_processor"
+        required = [
+            "face_processor", "ocr_processor", "content_classifier_processor",
+        ]
+        if config.get("face_ensemble", False):
+            required.append("face_ensemble_processor")
+        return tuple(required)
     return tuple(
         capability_id
         for option, capability_id in (

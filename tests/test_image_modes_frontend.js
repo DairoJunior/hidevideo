@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 
 const ImageModes = require('../frontend/js/image-modes.js')
 
-test('regular image request contains only the profile and shared simple controls', () => {
+test('regular image request contains only the profile and visual noise controls', () => {
   const request = ImageModes.buildRequest('upload-1', 'hide_image_1', 'auto', {
     image_profile: 'strong',
     visual_noise_enabled: true,
@@ -20,7 +20,6 @@ test('regular image request contains only the profile and shared simple controls
     video_id: 'upload-1', hide_mode: 'hide_image_1', execution_route: 'auto',
     image_profile: 'strong',
     visual_noise_enabled: true, visual_noise_type: 'uniform', visual_noise_intensity: 0.4,
-    metadata_clean: true, metadata_mode: 'strip',
   })
 })
 

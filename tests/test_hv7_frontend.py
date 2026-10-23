@@ -73,12 +73,19 @@ def test_hv7_card_tooltip_and_guide_describe_the_complete_route_for_both_roles()
         card = rendered.split('id="mode-hv7"', 1)[1].split('id="mode-himg1"', 1)[0]
         guide = rendered.split('class="guide-modes-summary"', 1)[1].split('guide-test-results', 1)[0]
         route = rendered.split('class="hv7-route"', 1)[1].split('id="hv7-audio-dropzone"', 1)[0]
-        for part in (card, guide, route):
-            assert "Proteção HV2" in part
-            assert "Edições e variações" in part
-            assert "Hide Audio 5.1" in part
-            assert part.index("Proteção HV2") < part.index("Edições e variações") < part.index("Hide Audio 5.1")
-        assert "Proteção HV2 -> Edições e variações -> Hide Audio 5.1" in card
+        if role == "admin":
+            for part in (card, guide, route):
+                assert "Proteção HV2" in part
+                assert "Edições e variações" in part
+                assert "Hide Audio 5.1" in part
+                assert part.index("Proteção HV2") < part.index("Edições e variações") < part.index("Hide Audio 5.1")
+            assert "Proteção HV2 -> Edições e variações -> Hide Audio 5.1" in card
+        else:
+            assert "Proteção HV2" not in card + guide + route
+            assert "Hide Audio 5.1" not in card + guide + route
+            assert "Proteção do vídeo" in route
+            assert "Ajustes escolhidos" in route
+            assert "Camada de áudio" in route
         lower = rendered.lower()
         assert "processa somente o áudio" not in lower
         assert "imagem é copiada sem ser decodificada" not in lower

@@ -179,7 +179,14 @@ def handle(event: dict[str, Any]) -> dict[str, Any]:
         )
         payload = dict(result)
         artifact_records = payload.pop("artifacts", [])
-        output_path = Path(payload.get("output_path", job.output_video_path))
+        output_path = Path(
+            payload.get("output_path")
+            or payload.get("output_image")
+            or payload.get("output_video")
+            or job.output_video_path
+        )
+        for private_output_key in ("output_path", "output_image", "output_video"):
+            payload.pop(private_output_key, None)
         if payload.get("terminal_state") == "blocked":
             completion_started = True
             response = requests.post(
@@ -227,9 +234,33 @@ def handle(event: dict[str, Any]) -> dict[str, Any]:
     except Exception as exc:
         logger.exception("RunPod bridge execution failed for job %s", job_id)
         if completion_started:
-            # A timeout, lost response or parse error may follow a committed
-            # completion. Do not turn that ambiguous success into a failure.
-            return {"status": "unknown", "error": "bridge_completion_unconfirmed", "job_id": job_id}
+            response = exc.response if isinstance(exc, requests.HTTPError) else None
+            detail = ""
+            if response is not None:
+                try:
+                    detail = str(response.json().get("detail", ""))
+                except (AttributeError, TypeError, ValueError):
+                    detail = ""
+            if response is not None and response.status_code == 409:
+                if detail == "stale_attempt":
+                    return {"status": "stale_attempt", "job_id": job_id}
+                if detail.startswith("job_"):
+                    state = detail.removeprefix("job_")
+                    return {"status": state, "job_id": job_id}
+            if response is not None and 400 <= response.status_code < 500:
+                # A bounded client error is a definite rejection: the bridge
+                # did not accept the artifact, so finalize this attempt as a
+                # failure instead of leaving it processing until lease expiry.
+                completion_started = False
+            else:
+                # A timeout, lost response, parse error or server failure may
+                # follow a committed completion. Do not turn that ambiguous
+                # success into a failure.
+                return {
+                    "status": "unknown",
+                    "error": "bridge_completion_unconfirmed",
+                    "job_id": job_id,
+                }
         if claimed:
             try:
                 requests.post(

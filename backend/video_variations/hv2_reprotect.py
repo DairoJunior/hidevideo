@@ -79,7 +79,11 @@ def reapply_hv2(source: Path, destination: Path, config: dict, progress_callback
         mode = config.get("metadata_mode", "strip")
         temp = destination.with_name(destination.name + ".metadata.mp4")
         try:
-            evidence = process_metadata(str(destination), str(temp), mode=mode)
+            evidence = process_metadata(
+                str(destination), str(temp), mode=mode,
+                seed=config.get("metadata_seed"),
+                include_location=bool(config.get("metadata_include_location", False)),
+            )
             if metadata_processing_succeeded(evidence):
                 shutil.move(str(temp), str(destination))
             metadata_result = {
@@ -98,7 +102,13 @@ def reapply_hv2(source: Path, destination: Path, config: dict, progress_callback
         "metadata": metadata_result,
         "signature_profile": profile_name if signature else None,
         "module_execution": {
-            "requested": [*selected, "lsb", *(["robust_signature"] if signature else [])],
-            "executed": executed,
+            "requested": [
+                *selected, "lsb", *(["robust_signature"] if signature else []),
+                *(["metadata"] if config.get("metadata_clean", True) else []),
+            ],
+            "executed": [
+                *executed,
+                *(["metadata"] if metadata_processing_succeeded(metadata_result) else []),
+            ],
         },
     }

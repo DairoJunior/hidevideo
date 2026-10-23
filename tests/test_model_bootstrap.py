@@ -9,16 +9,15 @@ from unittest.mock import patch
 
 
 class ModelBootstrapTests(unittest.TestCase):
-    def test_missing_yolo_weight_resolves_inside_configured_writable_cache(self):
+    def test_missing_yolo_weight_fails_closed_inside_configured_cache(self):
         from backend.core.model_paths import configure_model_environment, resolve_yolo_weight
 
         with tempfile.TemporaryDirectory() as temp_dir, patch.dict(
             os.environ, {"ADVERSARIAL_VIDEO_MODEL_DIR": temp_dir}, clear=False
         ):
             configure_model_environment()
-            expected = Path(temp_dir).resolve() / "yolo" / "yolov8n.pt"
-            self.assertEqual(resolve_yolo_weight("yolov8n.pt"), expected)
-            self.assertTrue(expected.parent.is_dir())
+            with self.assertRaisesRegex(FileNotFoundError, "model_artifact_missing"):
+                resolve_yolo_weight("yolov8n.pt")
 
     def test_downloads_missing_model_and_verifies_checksum(self):
         from desktop.bootstrap import prepare_models

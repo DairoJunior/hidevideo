@@ -213,6 +213,53 @@ class HV2StreamingPipelineTests(unittest.TestCase):
         self.assertIn("audio_perturbation", result["module_execution"]["requested"])
         self.assertNotIn("audio_perturbation", result["module_execution"]["executed"])
 
+    def test_failed_requested_metadata_is_not_executed_and_marks_partial_delivery(self):
+        frame = np.zeros((8, 8, 3), dtype=np.uint8)
+        observed = {}
+
+        def fake_stream(**kwargs):
+            kwargs["apply_fn"](frame)
+            Path(kwargs["output_path"]).write_bytes(b"mp4")
+            return kwargs["output_path"], [frame], [0]
+
+        def metadata(_source, _destination, **kwargs):
+            observed.update(kwargs)
+            return {"success": False, "mode": kwargs["mode"]}
+
+        with TemporaryDirectory() as root:
+            job = FakeJob(root)
+            job.config.update(
+                metadata_clean=True,
+                metadata_mode="simulate_mobile",
+                metadata_seed=73,
+                metadata_include_location=True,
+                visual_noise_enabled=False,
+            )
+            with patch(
+                "backend.pipeline.orchestrator.get_video_info",
+                return_value={"fps": 30.0, "width": 8, "height": 8, "total_frames": 1},
+            ), patch(
+                "backend.pipeline.orchestrator.create_attack", return_value=FakeAttack(),
+            ), patch(
+                "backend.pipeline.orchestrator.reconstruct_hv2_streaming", side_effect=fake_stream,
+            ), patch(
+                "backend.pipeline.orchestrator.process_metadata", side_effect=metadata,
+            ), patch(
+                "backend.pipeline.orchestrator.validate_hv2_delivery",
+                return_value={
+                    "technical_status": "passed", "effect_status": "retained",
+                    "effect_survived": True,
+                },
+            ), patch("backend.pipeline.orchestrator.job_manager"):
+                result = run_pipeline(job, str(Path(root) / "input.mp4"), manage_job_lifecycle=False)
+
+        self.assertEqual(observed["seed"], 73)
+        self.assertTrue(observed["include_location"])
+        self.assertIn("metadata", result["module_execution"]["requested"])
+        self.assertNotIn("metadata", result["module_execution"]["executed"])
+        self.assertEqual(result["delivery_status"], "partial_success")
+        self.assertIn("metadata_not_applied", result["delivery_issues"])
+
     def test_robust_hv2_composes_every_selected_frame_module_before_signature(self):
         frame = np.zeros((240, 320, 3), dtype=np.uint8)
         events = []

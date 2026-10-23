@@ -184,3 +184,49 @@ def test_deferred_variation_progress_stops_before_hide_audio(monkeypatch, tmp_pa
 
     assert updates == sorted(updates)
     assert updates[-1] == 90
+
+
+def test_unconfirmed_variation_is_retained_but_delivery_is_partial(monkeypatch, tmp_path):
+    job = SimpleNamespace(
+        job_id="job", job_dir=tmp_path, output_video_path=tmp_path / "output.mp4",
+        config={
+            "hv2_variation_mode": "manual",
+            "hv2_variation_template_ids": ["gelo"],
+        },
+    )
+    job.output_video_path.write_bytes(b"protected")
+    monkeypatch.setattr(variation_pipeline, "resolve_manifest", lambda **_values: [{
+        "index": 1, "artifact_id": "var01", "template_id": "gelo",
+        "label": "Gelo", "seed": 1, "state": "pending",
+    }])
+    monkeypatch.setattr(
+        variation_pipeline,
+        "render_edit_intermediate",
+        lambda _profile, _source, destination, _seed, timeout_seconds:
+            (destination.write_bytes(b"edited"), {})[1],
+    )
+    monkeypatch.setattr(
+        variation_pipeline,
+        "reapply_hv2",
+        lambda source, destination, _config, progress_callback=None:
+            (destination.write_bytes(source.read_bytes()), {
+                "intended_samples": [], "sample_indices": [],
+                "module_execution": {"requested": ["lsb"], "executed": ["lsb"]},
+            })[1],
+    )
+    monkeypatch.setattr(
+        variation_pipeline,
+        "validate_variation",
+        lambda *_args, **_kwargs: {"status": "not_detected"},
+    )
+
+    result = variation_pipeline.run_hv2_variations(
+        job, {"output_video": str(job.output_video_path)}, lambda *_args: None,
+    )
+    delivered = variation_pipeline.attach_delivery_status(result)
+
+    assert result["variations"][0]["state"] == "completed"
+    assert (tmp_path / "variations" / "var01.mp4").read_bytes() == b"edited"
+    assert result["variation_summary"]["validation_failed"] == 1
+    assert result["variation_summary"]["state"] == "partial_success"
+    assert delivered["delivery_status"] == "partial_success"

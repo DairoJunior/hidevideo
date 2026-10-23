@@ -2412,16 +2412,19 @@ header {
 @media (max-width: 760px) { .hv7-route { grid-template-columns: 1fr; } .hv7-route i { width: 2px; height: 24px; justify-self: center; } .hv7-audio-status { align-items: flex-start; flex-direction: column; } .hv7-result-actions { grid-template-columns: 1fr; } .hv7-result-variation { align-items: flex-start; flex-direction: column; } .result-evidence__grid { grid-template-columns: 1fr 1fr; } }
 @media (prefers-reduced-motion: reduce) { .hv7-result-success { animation: none; } }
 @media (max-width: 480px) { .result-evidence__grid { grid-template-columns: 1fr; } }
-.mode-card.media-unavailable {
+.mode-card.media-unavailable,
+.mode-card.runtime-unavailable {
     opacity: .58;
     cursor: not-allowed;
     border-style: dashed;
 }
-.mode-card.media-unavailable:hover {
+.mode-card.media-unavailable:hover,
+.mode-card.runtime-unavailable:hover {
     transform: none;
     border-color: var(--border);
 }
-.mode-media-note {
+.mode-media-note,
+.mode-runtime-note {
     display: block;
     margin-top: .85rem;
     padding-top: .7rem;
@@ -2431,7 +2434,8 @@ header {
     font-weight: 700;
     line-height: 1.35;
 }
-.mode-media-note[hidden] { display: none; }
+.mode-media-note[hidden],
+.mode-runtime-note[hidden] { display: none; }
 
 /* === Laboratory editorial theme — presentation only, DOM order unchanged === */
 :root {

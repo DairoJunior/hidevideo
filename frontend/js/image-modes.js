@@ -7,7 +7,6 @@
 
     const SIMPLE_KEYS = new Set([
         'visual_noise_enabled', 'visual_noise_type', 'visual_noise_intensity',
-        'metadata_clean', 'metadata_mode', 'metadata_seed', 'metadata_include_location',
     ]);
 
     function normalizeProfile(value) {

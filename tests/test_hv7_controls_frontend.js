@@ -50,6 +50,7 @@ function loadApp(role = 'user') {
     BatchManifest: require('../frontend/js/batch-manifest.js'),
     ProcessingEstimates: require('../frontend/js/processing-estimates.js'),
     ProcessRequest: require('../frontend/js/process-request.js'),
+    PublicModeAvailability: require('../frontend/js/public-mode-availability.js'),
     ExecutionRouting: { routing: { requestedRoute: 'local' }, apiErrorMessage: data => data.detail },
     connectProgress() {},
     VisualNoise: require('../frontend/js/visual-noise.js'),

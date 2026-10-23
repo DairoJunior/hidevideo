@@ -1,22 +1,23 @@
 'use strict'
 
-const CACHE_NAME = 'hidevideo-shell-v35'
+const CACHE_NAME = 'hidevideo-shell-v38'
 const PUBLIC_ASSETS = Object.freeze([
-  '/css/styles.css?v=edddb719b292',
-  '/js/app.js?v=0bb2351bcabe',
+  '/css/styles.css?v=368b80818823',
+  '/js/app.js?v=1c569bf2fc76',
   '/js/batch-manifest.js?v=dc5e82527dc0',
   '/js/hv2-robustness.js?v=44ac68abc641',
   '/js/hv2-variations.js?v=e7af98372065',
   '/js/audio-profiles.js?v=1a5812784540',
   '/js/comparison.js?v=72f800521e77',
   '/js/execution-routing.js?v=d15ba07e1d77',
+  '/js/public-mode-availability.js?v=d0a440ce0a0f',
   '/js/process-request.js?v=9a1ca1415eaa',
-  '/js/image-modes.js?v=a0c716da657c',
+  '/js/image-modes.js?v=393f216912fe',
   '/js/processing-estimates.js?v=227170c3d858',
   '/js/hv4.js?v=3716371942c0',
   '/js/hv5.js?v=cd71ecf70e4c',
   '/js/hv6.js?v=1d8e052d07dd',
-  '/js/hv7.js?v=0356fd2bee2a',
+  '/js/hv7.js?v=117783701d86',
   '/js/media-result-report.js?v=c8030231fed6',
   '/js/media-tools.js?v=ff6e4ac6885a',
   '/js/metadata-controls.js?v=dcfad3875a01',

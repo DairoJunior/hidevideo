@@ -214,6 +214,7 @@ class ProcessRequest(BaseModel):
         pattern="^(hide_video_[1-7]|hide_image_[12]|media_tools)$",
     )
     execution_route: str = Field(default="auto", pattern="^(auto|local|cloud)$")
+    image_profile: Literal["fast", "strong"] = "strong"
     # Hide Video 1 (adversarial perturbation) settings
     target_model: str = Field(default="both", pattern="^(yolo|clip|both)$")
     method: str = Field(default="pgd", pattern="^(fgsm|pgd)$")
@@ -579,6 +580,9 @@ def build_job_config(request: ProcessRequest, *, is_admin: bool = False) -> dict
     config = request.model_dump()
     if request.hide_mode in {"hide_video_2", "hide_video_7"} and not is_admin:
         config.update(_NON_ADMIN_HV2_TECHNICAL_DEFAULTS)
+    if request.hide_mode in {"hide_image_1", "hide_image_2"} and not is_admin:
+        from backend.pipeline.orchestrator import apply_public_image_profile
+        config = apply_public_image_profile(config)
     if request.hide_mode == "hide_video_7":
         config["hv7_lfe_gain_db"] = (
             request.hv7_lfe_gain_db
@@ -614,7 +618,9 @@ def build_job_config(request: ProcessRequest, *, is_admin: bool = False) -> dict
         config["_hv2_variation_seed"] = secrets.randbits(63)
     from backend.core.hv2_signature import normalize_profile_config
     config = normalize_profile_config(config)
-    if request.hide_mode in {"hide_video_2", "hide_video_7"}:
+    if request.hide_mode in {
+        "hide_video_2", "hide_video_7", "hide_image_1", "hide_image_2",
+    }:
         config["_required_model_capabilities"] = list(required_processor_capabilities(config))
     return config
 
@@ -749,7 +755,9 @@ async def start_processing(
         config["media_kind"] = media_kind
     apply_execution_decision(config, decision)
 
-    if request.hide_mode in {"hide_video_2", "hide_video_7"}:
+    if request.hide_mode in {
+        "hide_video_2", "hide_video_7", "hide_image_1", "hide_image_2",
+    }:
         repository = None
         if USE_DISTRIBUTED_WORKERS and config["_required_model_capabilities"]:
             from backend.models.artifact_repository import PostgresModelRepository
@@ -761,10 +769,12 @@ async def start_processing(
                 repository=repository, model_root=None,
             )
         except ModelCapabilityUnavailable as error:
-            raise HTTPException(status_code=409, detail={
+            detail = {
                 "message": "A proteção selecionada ainda não está disponível neste ambiente.",
-                "capabilities": list(error.capabilities),
-            }) from error
+            }
+            if user.is_admin:
+                detail["capabilities"] = list(error.capabilities)
+            raise HTTPException(status_code=409, detail=detail) from error
 
     # Create job (owned by the requesting user for per-user result access).
     # It starts as PENDING (queued); the single worker flips it to PROCESSING

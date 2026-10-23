@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Hide Video &amp; Image</title>
-    <link rel="stylesheet" href="/css/styles.css?v=edddb719b292">
+    <link rel="stylesheet" href="/css/styles.css?v=368b80818823">
 </head>
 <body>
     <header>
@@ -95,9 +95,9 @@
                             <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
                         </svg>
                     </div>
-                    <h3>Hide Video 2 <!--A--><span class="info-icon" data-tooltip="Altera os bits menos significativos dos pixels (LSB). Muda a assinatura estatística do vídeo de forma muito rápida e sem uso de GPU.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Faz um ajuste leve e rápido no vídeo para mudar sua assinatura, sem afetar o que você vê. Não exige placa de vídeo.">i</span><!--/U--></h3>
+                    <h3>Hide Video 2 <!--A--><span class="info-icon" data-tooltip="Altera os bits menos significativos dos pixels (LSB). Muda a assinatura estatística do vídeo de forma muito rápida e sem uso de GPU.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Faz um ajuste leve e rápido no vídeo. O resultado e a alteração percebida variam conforme o arquivo.">i</span><!--/U--></h3>
                     <!--A--><p class="mode-subtitle">LSB Laboratorial</p><!--/A--><!--U--><p class="mode-subtitle">Rápido e Leve</p><!--/U-->
-                    <!--A--><p class="mode-desc">Altera os bits menos significativos dos pixels para um experimento estatístico local. Rápido e sem GPU.</p><!--/A--><!--U--><p class="mode-desc">Opção mais rápida e leve. Faz um ajuste sutil no vídeo, sem perda visível de qualidade e sem exigir placa de vídeo. Boa escolha quando você quer velocidade.</p><!--/U-->
+                    <!--A--><p class="mode-desc">Altera os bits menos significativos dos pixels para um experimento estatístico local. Rápido e sem GPU.</p><!--/A--><!--U--><p class="mode-desc">Opção mais rápida e leve. Prioriza a velocidade; a alteração percebida e o resultado variam conforme o arquivo.</p><!--/U-->
                     <div class="mode-tags">
                         <span class="tag">Ultra Rápido</span>
                         <!--A--><span class="tag tag-warn">Efeito medido no resultado</span><!--/A-->
@@ -152,7 +152,7 @@
                 </div>
                 <div class="mode-card" data-mode="hide_video_7" id="mode-hv7">
                     <div class="mode-icon" aria-hidden="true">HV7</div>
-                    <h3><!--A-->Hide Video 7<!--/A--><!--U-->Hide Audio<!--/U--> <!--A--><span class="info-icon" data-tooltip="Proteção HV2 -> Edições e variações -> Hide Audio 5.1. A faixa MP3 é aplicada ao vídeo-base e às variações.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Use um vídeo e um MP3. A camada adicional de áudio acompanha o vídeo e as variações concluídas.">i</span><!--/U--></h3>
+                    <h3><!--A-->Hide Video 7<!--/A--><!--U-->Hide Audio<!--/U--> <!--A--><span class="info-icon" data-tooltip="Proteção HV2 -> Edições e variações -> Hide Audio 5.1. A faixa MP3 é aplicada ao vídeo-base e às variações.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Use um vídeo e um MP3. A camada adicional acompanha o vídeo-base e as variações concluídas.">i</span><!--/U--></h3>
                     <!--A--><p class="mode-subtitle">Proteção HV2 · Edições e variações · Hide Audio 5.1</p><!--/A--><!--U--><p class="mode-subtitle">Vídeo com camada adicional de áudio</p><!--/U-->
                     <!--A--><p class="mode-desc">Protege o vídeo com HV2, aplica as edições e variações escolhidas e insere o MP3 no canal de graves da faixa 5.1.</p><!--/A--><!--U--><p class="mode-desc">Envie um MP3, escolha o nível da camada e processe. A reprodução pode variar conforme o aparelho.</p><!--/U-->
                     <!--A--><div class="mode-tags"><span class="tag tag-pass">HV2</span><span class="tag">Variações</span><span class="tag">Áudio 5.1</span></div><!--/A--><!--U--><div class="mode-tags"><span class="tag">Vídeo + MP3</span><span class="tag">Variações</span></div><!--/U-->
@@ -174,6 +174,7 @@
                         <!--A--><span class="tag">YOLO</span>
                         <span class="tag">CLIP</span><!--/A--><!--U--><span class="tag">Mais forte</span><!--/U-->
                     </div>
+                    <!--U--><span class="mode-runtime-note" data-public-runtime-status hidden></span><!--/U-->
                 </div>
                 <div class="mode-card" data-mode="hide_image_2" id="mode-himg2">
                     <div class="mode-icon">
@@ -193,6 +194,7 @@
                         <span class="tag">NSFW</span>
                         <span class="tag">Hash</span><!--/A--><!--U--><span class="tag">Máximo</span><!--/U-->
                     </div>
+                    <!--U--><span class="mode-runtime-note" data-public-runtime-status hidden></span><!--/U-->
                 </div>
                 <div class="mode-card mode-card-tool" data-mode="media_tools" id="mode-media-tools">
                     <div class="mode-icon" aria-hidden="true">META</div>
@@ -1036,11 +1038,11 @@
 
         <section id="config-hv7" class="card hidden hv7-panel">
             <h2>3. Hide Audio</h2>
-            <p class="hint">Envie o MP3 que será inserido no canal de graves da faixa 5.1. O mesmo áudio será aplicado ao vídeo-base e a todas as variações deste envio.</p>
-            <div class="hv7-route" aria-label="Ordem de processamento do Hide Video 7">
-                <span class="hv7-route__source">Proteção HV2</span><i aria-hidden="true"></i>
-                <span class="hv7-route__branch">Edições e variações</span><i aria-hidden="true"></i>
-                <span class="hv7-route__branch hv7-route__branch--accent">Hide Audio 5.1</span>
+            <!--A--><p class="hint">Envie o MP3 que será inserido no canal de graves da faixa 5.1. O mesmo áudio será aplicado ao vídeo-base e a todas as variações deste envio.</p><!--/A--><!--U--><p class="hint">Envie um MP3 para adicionar uma camada de áudio ao vídeo-base e às variações deste envio.</p><!--/U-->
+            <div class="hv7-route" aria-label="Ordem de processamento do Hide Audio">
+                <!--A--><span class="hv7-route__source">Proteção HV2</span><!--/A--><!--U--><span class="hv7-route__source">Proteção do vídeo</span><!--/U--><i aria-hidden="true"></i>
+                <!--A--><span class="hv7-route__branch">Edições e variações</span><!--/A--><!--U--><span class="hv7-route__branch">Ajustes escolhidos</span><!--/U--><i aria-hidden="true"></i>
+                <!--A--><span class="hv7-route__branch hv7-route__branch--accent">Hide Audio 5.1</span><!--/A--><!--U--><span class="hv7-route__branch hv7-route__branch--accent">Camada de áudio</span><!--/U-->
             </div>
             <div id="hv7-audio-dropzone" class="hv7-audio-dropzone">
                 <input id="hv7-audio-input" class="sr-only" type="file" accept="audio/mpeg,.mp3">
@@ -1242,7 +1244,7 @@
                             <button class="btn-toggle" data-field="audio_mode" data-value="quantize">Quantização Não-Uniforme</button>
                             <button class="btn-toggle" data-field="audio_mode" data-value="dither">Dithering Psicoacústico</button>
                             <button class="btn-toggle" data-field="audio_mode" data-value="all">Todos</button>
-                        </div><!--/A--><!--U--><label>Tipo de Ajuste <span class="info-icon" data-tooltip="Diferentes formas de ajustar o áudio de modo imperceptível. 'Combinado' usa uma mistura equilibrada e é a opção recomendada.">i</span></label>
+                        </div><!--/A--><!--U--><label>Tipo de Ajuste <span class="info-icon" data-tooltip="Diferentes formas de ajustar o áudio. 'Combinado' usa uma mistura equilibrada e é a opção recomendada. O resultado percebido varia conforme o arquivo e a reprodução.">i</span></label>
                         <div class="button-group">
                             <button class="btn-toggle" data-field="audio_mode" data-value="noise">Suave</button>
                             <button class="btn-toggle active" data-field="audio_mode" data-value="combined">Combinado</button>
@@ -1523,7 +1525,7 @@
                 <div class="guide-mode-box" data-mode="hide_video_7">
                     <!--A--><strong>Hide Video 7 — Proteção visual e áudio 5.1</strong>
                     <p>Proteção HV2 -> Edições e variações -> Hide Audio 5.1. Envie um MP3 para aplicar a mesma camada no canal de graves do vídeo-base e de todas as variações.</p><!--/A--><!--U--><strong>Hide Audio</strong>
-                    <p>Envie um vídeo e um MP3, ajuste o nível da camada adicional e processe. O resultado inclui o vídeo-base e as variações concluídas.</p><!--/U-->
+                    <p>Envie um vídeo e um MP3, ajuste o nível da camada adicional e processe. O vídeo-base e as variações concluídas ficam disponíveis para baixar.</p><!--/U-->
                 </div>
             </div>
             <!--ADMIN-ONLY:START--><div class="guide-test-results">
@@ -1571,8 +1573,13 @@
                 // app.js may not have finished loading yet; apply now if the
                 // hook exists, otherwise retry once the DOM is ready.
                 const applyModules = () => {
-                    if (typeof window.applyModuleAccess === 'function') {
+                    if (typeof window.applyModuleAccess === 'function'
+                        && window.PublicModeAvailability) {
                         window.applyModuleAccess(user.allowed_modules || []);
+                        window.PublicModeAvailability.apply(document, user);
+                        window.PublicModeAvailability.refresh(user).then(() => {
+                            window.PublicModeAvailability.apply(document, user);
+                        });
                     } else {
                         setTimeout(applyModules, 50);
                     }
@@ -1613,20 +1620,21 @@
     <script src="/js/hv4.js?v=3716371942c0"></script>
     <script src="/js/hv5.js?v=cd71ecf70e4c"></script>
     <script src="/js/hv6.js?v=1d8e052d07dd"></script>
-    <script src="/js/hv7.js?v=0356fd2bee2a"></script>
+    <script src="/js/hv7.js?v=117783701d86"></script>
     <script src="/js/media-result-report.js?v=c8030231fed6"></script>
     <script src="/js/media-tools.js?v=ff6e4ac6885a"></script>
     <script src="/js/metadata-controls.js?v=dcfad3875a01"></script>
     <script src="/js/visual-noise.js?v=d0a1005eae83"></script>
     <script src="/js/execution-routing.js?v=d15ba07e1d77"></script>
+    <script src="/js/public-mode-availability.js?v=d0a440ce0a0f"></script>
     <script src="/js/hv2-robustness.js?v=44ac68abc641"></script>
     <script src="/js/hv2-variations.js?v=e7af98372065"></script>
     <script src="/js/process-request.js?v=9a1ca1415eaa"></script>
-    <script src="/js/image-modes.js?v=a0c716da657c"></script>
+    <script src="/js/image-modes.js?v=393f216912fe"></script>
     <script src="/js/mode-card-details.js?v=3ddf3cadd6af"></script>
     <script src="/js/batch-manifest.js?v=dc5e82527dc0"></script>
     <script src="/js/processing-estimates.js?v=227170c3d858"></script>
-    <script src="/js/app.js?v=0bb2351bcabe"></script>
+    <script src="/js/app.js?v=1c569bf2fc76"></script>
     <script src="/js/multipart-upload.js?v=c53cf4171cab"></script>
     <script src="/js/upload-validation.js?v=d7310cab03e8"></script>
     <script src="/js/upload.js?v=2fcb3acdab4f"></script>

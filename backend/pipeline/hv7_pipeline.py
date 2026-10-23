@@ -56,12 +56,31 @@ def normalize_hv7_visual_audio(
 def _summary_for(variations: list, requested: int) -> dict:
     completed = sum(item.get("state") == "completed" for item in variations)
     failed = requested - completed
-    state = "completed" if failed == 0 else "failed" if completed == 0 else "partial_success"
+    verification_ok = {"verified", "degraded"}
+    validation_failed = sum(
+        item.get("state") == "completed"
+        and item.get("validation", {}).get("status") not in verification_ok
+        for item in variations
+    )
+    metadata_failed = sum(
+        item.get("state") == "completed"
+        and item.get("metadata", {}).get("enabled") is True
+        and item.get("metadata", {}).get("success") is False
+        for item in variations
+    )
+    if completed == 0:
+        state = "failed"
+    elif failed or validation_failed or metadata_failed:
+        state = "partial_success"
+    else:
+        state = "completed"
     return {
         "state": state,
         "requested": requested,
         "completed": completed,
         "failed": failed,
+        "validation_failed": validation_failed,
+        "metadata_failed": metadata_failed,
     }
 
 
