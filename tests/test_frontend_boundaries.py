@@ -87,3 +87,52 @@ def test_batch_cards_have_no_implicit_minimum_width():
     assert "min-width: 0;" in css
     assert ".batch-card-stage" in css
     assert "overflow-wrap: anywhere;" in css
+
+
+def test_regular_image_controls_are_simple_and_admin_keeps_technical_controls():
+    html = (ROOT / "frontend/index.html").read_text(encoding="utf-8")
+    from backend.auth.models import User
+    from backend.auth.page_filter import render_index_html
+
+    regular = render_index_html(
+        html, User(id="u", username="user", password_hash="", role="user")
+    )
+    admin = render_index_html(
+        html, User(id="a", username="admin", password_hash="", role="admin")
+    )
+
+    for technical_id in (
+        "himg1-clip-target", "himg2-face-toggle", "himg2-ocr-toggle",
+        "himg2-nsfw-toggle", "himg2-hash-toggle",
+    ):
+        assert f'id="{technical_id}"' not in regular
+        assert f'id="{technical_id}"' in admin
+    assert regular.count('data-image-profile="fast"') == 2
+    assert regular.count('data-image-profile="strong"') == 2
+    assert "Rápido" in regular
+    assert "Forte" in regular
+    for forbidden in ("PGD", "FGSM", "CLIP", "YOLO", "NSFW", "OCR"):
+        image_controls = regular.split('id="config-himg1"', 1)[1].split(
+            'id="config-media-tools"', 1
+        )[0]
+        assert forbidden not in image_controls
+
+
+def test_regular_result_is_compact_and_admin_keeps_diagnostics():
+    html = (ROOT / "frontend/index.html").read_text(encoding="utf-8")
+    from backend.auth.models import User
+    from backend.auth.page_filter import render_index_html
+
+    regular = render_index_html(
+        html, User(id="u", username="user", password_hash="", role="user")
+    )
+    admin = render_index_html(
+        html, User(id="a", username="admin", password_hash="", role="admin")
+    )
+
+    assert 'id="user-compact-result"' in regular
+    assert 'class="comparison-container"' not in regular
+    assert 'id="results-mode-badge"' not in regular
+    assert 'id="user-compact-result"' not in admin
+    assert 'class="comparison-container"' in admin
+    assert 'id="results-mode-badge"' in admin

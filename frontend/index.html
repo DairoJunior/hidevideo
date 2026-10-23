@@ -79,9 +79,9 @@
                             <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
                         </svg>
                     </div>
-                    <h3>Hide Video 1 <!--A--><span class="info-icon" data-tooltip="Aplica uma perturbação calculada a partir dos gradientes dos modelos YOLO e CLIP. Muda o que a IA entende do vídeo sem alterar o que você vê.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Altera o vídeo de forma imperceptível para confundir a leitura automática que os sistemas fazem do conteúdo.">i</span><!--/U--></h3>
+                    <h3>Hide Video 1 <!--A--><span class="info-icon" data-tooltip="Aplica uma perturbação calculada a partir dos gradientes dos modelos YOLO e CLIP. Muda o que a IA entende do vídeo sem alterar o que você vê.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Aplica ajustes visuais ao vídeo. O resultado depende do conteúdo e do sistema usado para analisá-lo.">i</span><!--/U--></h3>
                     <!--A--><p class="mode-subtitle">Adversarial Perturbation</p><!--/A--><!--U--><p class="mode-subtitle">Proteção Completa</p><!--/U-->
-                    <!--A--><p class="mode-desc">Perturbação baseada nos gradientes dos modelos YOLO e CLIP. Muda diretamente como a IA classifica o conteúdo, permanecendo imperceptível ao olho humano.</p><!--/A--><!--U--><p class="mode-desc">Modo mais completo. Ajusta o vídeo de forma invisível para dificultar a análise automática, mantendo a qualidade original. Use quando quiser a proteção mais forte.</p><!--/U-->
+                    <!--A--><p class="mode-desc">Perturbação baseada nos gradientes dos modelos YOLO e CLIP. Muda diretamente como a IA classifica o conteúdo, permanecendo imperceptível ao olho humano.</p><!--/A--><!--U--><p class="mode-desc">Aplica mais etapas de ajuste visual. Pode demorar mais e o resultado varia conforme o vídeo.</p><!--/U-->
                     <div class="mode-tags">
                         <span class="tag tag-warn">Em Teste</span>
                         <!--A--><span class="tag">Multimodelo</span>
@@ -165,9 +165,9 @@
                             <polyline points="21 15 16 10 5 21"/>
                         </svg>
                     </div>
-                    <h3>Hide Image 1 <!--A--><span class="info-icon" data-tooltip="Aplica a uma imagem única a mesma perturbação adversarial do Hide Video 1 (gradientes de YOLO e CLIP). Muda o que a IA entende da imagem sem alterar o que você vê.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Altera uma imagem de forma imperceptível para confundir a leitura automática que os sistemas fazem dela.">i</span><!--/U--></h3>
+                    <h3>Hide Image 1 <!--A--><span class="info-icon" data-tooltip="Aplica a uma imagem única a mesma perturbação adversarial do Hide Video 1 (gradientes de YOLO e CLIP). Muda o que a IA entende da imagem sem alterar o que você vê.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Aplica ajustes visuais à imagem. O resultado depende da própria imagem e do sistema usado para analisá-la.">i</span><!--/U--></h3>
                     <!--A--><p class="mode-subtitle">Imagem — Adversarial Perturbation</p><!--/A--><!--U--><p class="mode-subtitle">Imagem — Proteção Completa</p><!--/U-->
-                    <!--A--><p class="mode-desc">Perturbação em uma imagem baseada nos gradientes dos modelos YOLO e CLIP. Muda diretamente como a IA classifica a imagem, permanecendo imperceptível ao olho humano.</p><!--/A--><!--U--><p class="mode-desc">Protege uma imagem única. Ajusta a imagem de forma invisível para dificultar a análise automática, mantendo a qualidade original.</p><!--/U-->
+                    <!--A--><p class="mode-desc">Perturbação em uma imagem baseada nos gradientes dos modelos YOLO e CLIP. Muda diretamente como a IA classifica a imagem, permanecendo imperceptível ao olho humano.</p><!--/A--><!--U--><p class="mode-desc">Processa uma imagem por vez. Rápido usa uma etapa; Forte usa mais etapas e pode demorar mais.</p><!--/U-->
                     <div class="mode-tags">
                         <span class="tag">Imagem</span>
                         <span class="tag tag-warn">Em Teste</span>
@@ -183,9 +183,9 @@
                             <circle cx="8" cy="8" r="1.5"/>
                         </svg>
                     </div>
-                    <h3>Hide Image 2 <!--A--><span class="info-icon" data-tooltip="Aplica a uma imagem única todos os ataques combinados: rosto (Face), texto (OCR), NSFW e hash perceptual. Ideal para proteger fotos com rosto e texto.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Proteção máxima para uma imagem: protege rosto, texto e a assinatura da imagem ao mesmo tempo.">i</span><!--/U--></h3>
-                    <!--A--><p class="mode-subtitle">Imagem — Todos os Ataques</p><!--/A--><!--U--><p class="mode-subtitle">Imagem — Proteção Máxima</p><!--/U-->
-                    <!--A--><p class="mode-desc">Ataque combinado sobre uma imagem: Face (identidade), OCR (texto), NSFW e Hash perceptual. Sem objetivo YOLO/CLIP; foco em rosto, texto e fingerprint.</p><!--/A--><!--U--><p class="mode-desc">Protege uma imagem contra vários tipos de análise ao mesmo tempo: rosto, texto e a assinatura da imagem. Use quando quiser a proteção mais completa.</p><!--/U-->
+                    <h3>Hide Image 2 <!--A--><span class="info-icon" data-tooltip="Aplica a uma imagem única todos os ataques combinados: rosto (Face), texto (OCR), NSFW e hash perceptual. Ideal para proteger fotos com rosto e texto.">i</span><!--/A--><!--U--><span class="info-icon" data-tooltip="Combina diferentes ajustes na mesma imagem quando todos os processadores necessários estão disponíveis.">i</span><!--/U--></h3>
+                    <!--A--><p class="mode-subtitle">Imagem — Todos os Ataques</p><!--/A--><!--U--><p class="mode-subtitle">Imagem — Ajustes combinados</p><!--/U-->
+                    <!--A--><p class="mode-desc">Ataque combinado sobre uma imagem: Face (identidade), OCR (texto), NSFW e Hash perceptual. Sem objetivo YOLO/CLIP; foco em rosto, texto e fingerprint.</p><!--/A--><!--U--><p class="mode-desc">Combina vários ajustes em uma imagem. O modo só fica disponível quando todos os processadores necessários estão prontos.</p><!--/U-->
                     <div class="mode-tags">
                         <span class="tag">Imagem</span>
                         <!--A--><span class="tag">Face</span>
@@ -1072,18 +1072,20 @@
         <!-- Config Section - Hide Image 1 (single-image adversarial perturbation) -->
         <section id="config-himg1" class="card hidden">
             <!--A--><h2>3. Hide Image 1 — Perturbação Adversarial</h2><!--/A--><!--U--><h2>3. Proteger Imagem</h2><!--/U-->
-            <p class="hint" style="margin-bottom: 1rem;">Envie uma imagem (JPG ou PNG) e proteja-a com uma perturbação imperceptível.</p>
+            <!--A--><p class="hint" style="margin-bottom: 1rem;">Envie uma imagem (JPG ou PNG) e aplique o perfil escolhido.</p><!--/A--><!--U--><p class="hint" style="margin-bottom: 1rem;">Rápido reduz o tempo de espera. Forte aplica mais etapas e pode demorar mais. O resultado varia conforme a imagem.</p><!--/U-->
 
             <div class="config-grid">
+                <!--ADMIN-ONLY:START-->
                 <div class="config-group">
-                    <!--A--><label>O que a IA deve "ver" na imagem <span class="info-icon" data-tooltip="Descreva em inglês o que a IA deve classificar a imagem como sendo. Ex: 'a person walking on the beach'.">i</span></label><!--/A--><!--U--><label>Descrição alvo (em inglês) <span class="info-icon" data-tooltip="Descreva em inglês o que os sistemas devem entender da imagem. Ex: 'a person walking on the beach'.">i</span></label><!--/U-->
+                    <label>O que a IA deve "ver" na imagem <span class="info-icon" data-tooltip="Descreva em inglês o que a IA deve classificar a imagem como sendo.">i</span></label>
                     <input type="text" id="himg1-clip-target" placeholder="Ex: a dolphin swimming in the ocean" value="a person walking on the beach">
                 </div>
+                <!--ADMIN-ONLY:END-->
                 <div class="config-group">
-                    <!--A--><label>Método <span class="info-icon" data-tooltip="PGD é iterativo (mais forte). FGSM é um passo único (mais rápido).">i</span></label><!--/A--><!--U--><label>Intensidade da proteção</label><!--/U-->
+                    <!--A--><label>Método <span class="info-icon" data-tooltip="PGD usa 20 etapas. FGSM usa uma etapa.">i</span></label><!--/A--><!--U--><label>Modo</label><!--/U-->
                     <div class="button-group">
-                        <button class="btn-toggle active" data-field="himg1_method" data-value="pgd"><!--A-->PGD (forte)<!--/A--><!--U-->Forte<!--/U--></button>
-                        <button class="btn-toggle" data-field="himg1_method" data-value="fgsm"><!--A-->FGSM (rápido)<!--/A--><!--U-->Rápida<!--/U--></button>
+                        <button class="btn-toggle active" data-image-profile="strong" data-image-mode="hide_image_1"><!--A-->PGD (forte)<!--/A--><!--U-->Forte<!--/U--></button>
+                        <button class="btn-toggle" data-image-profile="fast" data-image-mode="hide_image_1"><!--A-->FGSM (rápido)<!--/A--><!--U-->Rápido<!--/U--></button>
                     </div>
                 </div>
             </div>
@@ -1097,10 +1099,18 @@
 
         <!-- Config Section - Hide Image 2 (single-image combined attacks) -->
         <section id="config-himg2" class="card hidden">
-            <!--A--><h2>3. Hide Image 2 — Todos os Ataques</h2><!--/A--><!--U--><h2>3. Proteção Máxima da Imagem</h2><!--/U-->
-            <p class="hint" style="margin-bottom: 1rem;">Envie uma imagem (JPG ou PNG). Escolha o que proteger nela.</p>
+            <!--A--><h2>3. Hide Image 2 — Todos os Ataques</h2><!--/A--><!--U--><h2>3. Proteger Imagem</h2><!--/U-->
+            <!--A--><p class="hint" style="margin-bottom: 1rem;">Envie uma imagem (JPG ou PNG). Escolha o perfil e os processadores.</p><!--/A--><!--U--><p class="hint" style="margin-bottom: 1rem;">Rápido reduz o tempo de espera. Forte aplica mais etapas e pode demorar mais. O resultado varia conforme a imagem.</p><!--/U-->
 
             <div class="config-grid">
+                <div class="config-group">
+                    <!--A--><label>Método</label><!--/A--><!--U--><label>Modo</label><!--/U-->
+                    <div class="button-group">
+                        <button class="btn-toggle active" data-image-profile="strong" data-image-mode="hide_image_2"><!--A-->PGD (forte)<!--/A--><!--U-->Forte<!--/U--></button>
+                        <button class="btn-toggle" data-image-profile="fast" data-image-mode="hide_image_2"><!--A-->FGSM (rápido)<!--/A--><!--U-->Rápido<!--/U--></button>
+                    </div>
+                </div>
+                <!--ADMIN-ONLY:START-->
                 <div class="config-group">
                     <label>
                         <input type="checkbox" id="himg2-face-toggle" checked>
@@ -1125,6 +1135,7 @@
                         <!--A-->Alterar hash perceptual<!--/A--><!--U-->Alterar assinatura da imagem<!--/U-->
                     </label>
                 </div>
+                <!--ADMIN-ONLY:END-->
             </div>
 
             <div class="visual-noise-slot" data-visual-noise-mode="himg2"></div>
@@ -1358,14 +1369,18 @@
 
         <!-- Results Section -->
         <section id="results-section" class="card hidden">
-            <h2>5. Comparação: Humano vs. IA</h2>
+            <!--A--><h2>5. Comparação: Humano vs. IA</h2><!--/A--><!--U--><h2>5. Arquivo pronto</h2><!--/U-->
+            <!--USER-ONLY:START--><div id="user-compact-result" class="hv7-compact-result" role="status"></div><!--USER-ONLY:END-->
+            <!--ADMIN-ONLY:START-->
             <div id="hv7-compact-result" class="hv7-compact-result hidden"></div>
             <div id="results-mode-badge" class="mode-badge"></div>
             <div id="media-result-report"></div>
+            <!--ADMIN-ONLY:END-->
 
             <!-- Processing time info -->
             <div id="processing-time-info" class="processing-time-info hidden"></div>
 
+            <!--ADMIN-ONLY:START-->
             <!-- Summary first (overview) -->
             <div class="summary-container" id="summary-container">
                 <div class="summary-grid" id="summary-grid"></div>
@@ -1441,6 +1456,7 @@
                     </select>
                 </div>
             </div>
+            <!--ADMIN-ONLY:END-->
 
             <div class="export-buttons">
                 <button id="btn-export" class="btn-primary">Baixar Video Processado <span class="info-icon" data-tooltip="Baixa o video processado com os ajustes aplicados.">i</span></button>
@@ -1605,10 +1621,11 @@
     <script src="/js/hv2-robustness.js?v=44ac68abc641"></script>
     <script src="/js/hv2-variations.js?v=e7af98372065"></script>
     <script src="/js/process-request.js?v=9a1ca1415eaa"></script>
+    <script src="/js/image-modes.js?v=a0c716da657c"></script>
     <script src="/js/mode-card-details.js?v=3ddf3cadd6af"></script>
     <script src="/js/batch-manifest.js?v=dc5e82527dc0"></script>
     <script src="/js/processing-estimates.js?v=227170c3d858"></script>
-    <script src="/js/app.js?v=9eeb62aba33c"></script>
+    <script src="/js/app.js?v=0bb2351bcabe"></script>
     <script src="/js/multipart-upload.js?v=c53cf4171cab"></script>
     <script src="/js/upload-validation.js?v=d7310cab03e8"></script>
     <script src="/js/upload.js?v=2fcb3acdab4f"></script>

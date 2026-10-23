@@ -1588,6 +1588,15 @@ function initToggleButtons() {
         btn.addEventListener('click', () => {
             const field = btn.dataset.field;
             const value = btn.dataset.value;
+            const imageProfile = btn.dataset.imageProfile;
+
+            if (imageProfile) {
+                btn.parentElement.querySelectorAll('.btn-toggle').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                APP_STATE.config.image_profile = ImageModes.normalizeProfile(imageProfile);
+                updateTimeEstimate();
+                return;
+            }
 
             // Audio mode: multi-select behavior
             if (field === 'audio_mode') {
@@ -2379,10 +2388,14 @@ function _syncModeConfig(hideMode) {
     // Hide Image 1: adversarial perturbation on a single image (YOLO + CLIP).
     if (hideMode === 'hide_image_1') {
         APP_STATE.config.target_model = 'both';
+        const profileBtn = document.querySelector(`[data-image-mode="${hideMode}"][data-image-profile].active`);
+        const profile = ImageModes.normalizeProfile(profileBtn?.dataset.imageProfile);
+        APP_STATE.config.image_profile = profile;
+        APP_STATE.config.method = profile === 'fast' ? 'fgsm' : 'pgd';
+        APP_STATE.config.quality = profile === 'fast' ? 'fast' : 'high';
+        APP_STATE.config.steps = profile === 'fast' ? 1 : 20;
         const clipTarget = document.getElementById('himg1-clip-target');
         if (clipTarget) APP_STATE.config.clip_target_text = clipTarget.value;
-        const methodBtn = document.querySelector('[data-field="himg1_method"].active');
-        if (methodBtn) APP_STATE.config.method = methodBtn.dataset.value;
         // Image modes never carry an audio pipeline; metadata remains available.
         APP_STATE.config.audio_perturb = false;
         APP_STATE.config.face_attack = false;
@@ -2395,6 +2408,12 @@ function _syncModeConfig(hideMode) {
     if (hideMode === 'hide_image_2') {
         APP_STATE.config.target_model = 'both';
         APP_STATE.config.audio_perturb = false;
+        const profileBtn = document.querySelector(`[data-image-mode="${hideMode}"][data-image-profile].active`);
+        const profile = ImageModes.normalizeProfile(profileBtn?.dataset.imageProfile);
+        APP_STATE.config.image_profile = profile;
+        APP_STATE.config.method = profile === 'fast' ? 'fgsm' : 'pgd';
+        APP_STATE.config.quality = profile === 'fast' ? 'fast' : 'high';
+        APP_STATE.config.steps = profile === 'fast' ? 1 : 20;
         const faceToggle = document.getElementById('himg2-face-toggle');
         const ocrToggle = document.getElementById('himg2-ocr-toggle');
         const nsfwToggle = document.getElementById('himg2-nsfw-toggle');
@@ -2540,6 +2559,15 @@ async function startProcessing(hideMode) {
         }
         if (hideMode === 'media_tools') {
             body = MediaTools.buildRequest(APP_STATE.videoId, ExecutionRouting.routing.requestedRoute, APP_STATE.config);
+        }
+        if (hideMode === 'hide_image_1' || hideMode === 'hide_image_2') {
+            body = ImageModes.buildRequest(
+                APP_STATE.videoId,
+                hideMode,
+                ExecutionRouting.routing.requestedRoute,
+                APP_STATE.config,
+                window.CURRENT_USER?.role === 'admin',
+            );
         }
 
         console.log('[startProcessing] sending request:', JSON.stringify(body).substring(0, 500));
@@ -2730,6 +2758,15 @@ async function processSingleVideo(videoId, hideMode, configSnapshot = APP_STATE.
     }
     if (hideMode === 'media_tools') {
         body = MediaTools.buildRequest(videoId, ExecutionRouting.routing.requestedRoute, configSnapshot);
+    }
+    if (hideMode === 'hide_image_1' || hideMode === 'hide_image_2') {
+        body = ImageModes.buildRequest(
+            videoId,
+            hideMode,
+            ExecutionRouting.routing.requestedRoute,
+            configSnapshot,
+            window.CURRENT_USER?.role === 'admin',
+        );
     }
 
     const response = await fetch('/api/process', {
@@ -3305,6 +3342,32 @@ function renderHV7Result(jobId, results) {
     }
 }
 
+function renderCommonResult(jobId, results) {
+    const container = document.getElementById('user-compact-result');
+    if (!container) return;
+    const partial = results?.delivery_status === 'partial_success';
+    const isImage = !!results?.is_image;
+    const encodedJob = encodeURIComponent(String(jobId));
+    const variations = Array.isArray(results?.variations)
+        ? results.variations.filter(item => item.state === 'completed' && item.artifact_id)
+        : [];
+    const variationLinks = variations.map(item => (
+        `<a href="/api/export/${encodedJob}/variations/${encodeURIComponent(item.artifact_id)}" target="_blank" rel="noopener">${escapeBatchHTML(item.filename || item.label || 'Baixar variação')}</a>`
+    ));
+    if (results?.variation_summary?.bundle_state === 'completed') {
+        variationLinks.unshift(`<a href="/api/export/${encodedJob}/variations.zip" target="_blank" rel="noopener">Baixar vídeo-base e variações</a>`);
+    }
+    container.innerHTML = `
+        <div class="hv7-result-success${partial ? ' hv7-result-success--partial' : ''}">
+            <span aria-hidden="true">${partial ? '!' : '✓'}</span>
+            <div><strong>${partial ? 'Entrega concluída parcialmente' : `${isImage ? 'Imagem' : 'Vídeo'} processado`}</strong>
+            <small>${partial ? 'O arquivo-base está pronto, mas uma ou mais variações ou o pacote não foram concluídos.' : 'O arquivo está pronto para baixar.'}</small></div>
+        </div>
+        <div class="hv7-result-actions"><a class="hv7-result-download hv7-result-download--base" href="/api/export/${encodedJob}" target="_blank" rel="noopener">Baixar ${isImage ? 'imagem' : 'vídeo'}</a></div>
+        ${variationLinks.length ? `<div class="hv7-result-actions">${variationLinks.join('')}</div>` : ''}
+    `;
+}
+
 async function fetchAndDisplayResults(jobId) {
     try {
         const response = await fetch(`/api/results/${jobId}`);
@@ -3320,6 +3383,20 @@ async function fetchAndDisplayResults(jobId) {
             showSection('results-section');
             const resultMode = data.results.hide_mode || APP_STATE.hideMode;
             const resultsTitle = document.querySelector('#results-section > h2');
+
+            if (window.CURRENT_USER?.role !== 'admin') {
+                APP_STATE.isImageResult = !!data.results.is_image;
+                if (resultsTitle) resultsTitle.textContent = APP_STATE.isImageResult ? '5. Imagem pronta' : '5. Vídeo pronto';
+                renderCommonResult(jobId, data.results);
+                const btnExport = document.getElementById('btn-export');
+                if (btnExport && !btnExport.classList.contains('downloaded')) {
+                    btnExport.innerHTML = APP_STATE.isImageResult
+                        ? 'Baixar Imagem Processada'
+                        : 'Baixar Vídeo Processado';
+                }
+                displayProcessingTimeInfo();
+                return;
+            }
 
             if (resultMode === 'hide_video_7') {
                 APP_STATE.isImageResult = false;

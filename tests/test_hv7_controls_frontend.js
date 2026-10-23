@@ -25,7 +25,7 @@ function loadApp(role = 'user') {
     'hv7-audio-input', 'hv7-audio-replace', 'hv7-audio-remove', 'hv7-lfe-gain-db',
     'hv7-lfe-gain-value', 'hv7-gain-control', 'hv7-audio-dropzone', 'hv7-audio-status', 'hv7-audio-state',
     'hv7-audio-filename', 'hv7-audio-error', 'hv7-review-summary', 'btn-process-hv2',
-    'hv7-compact-result', 'results-section', 'results-mode-badge', 'media-result-report',
+    'hv7-compact-result', 'user-compact-result', 'results-section', 'results-mode-badge', 'media-result-report',
     'processing-time-info', 'summary-container', 'visual-noise-toggle',
     'hide-editor-enabled', 'hv2-variation-count', 'hv2-face-validation-toggle',
   ].map(id => [id, makeNode()]));
@@ -130,8 +130,8 @@ test('HV7 result recovery retains session job and compact download view', async 
   app.context.fetch = async () => ({ ok: true, json: async () => ({ status: 'completed', results: { hide_mode: 'hide_video_7' } }) });
   await app.run("fetchAndDisplayResults('saved-job')");
   assert.equal(app.storage.get('hidevideo:last-completed-job'), 'saved-job');
-  assert.match(app.nodes.get('hv7-compact-result').innerHTML, /\/api\/export\/saved-job/);
-  assert.equal(app.nodes.get('summary-container').classList.contains('hidden'), true);
+  assert.match(app.nodes.get('user-compact-result').innerHTML, /\/api\/export\/saved-job/);
+  assert.match(app.nodes.get('user-compact-result').innerHTML, /Vídeo processado/);
 });
 
 test('HV7 gain changes and completed replacement cannot unlock an in-flight single job or submit twice', async () => {
