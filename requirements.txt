@@ -42,7 +42,7 @@ lazy-loader==0.6
 ml_dtypes==0.6.0
 flatbuffers==25.12.19
 protobuf==7.36.2
-pillow==12.3.0
+pillow==13.0.0
 scipy==1.13.1
 matplotlib==3.9.4
 networkx==3.2.1
@@ -68,7 +68,7 @@ imageio-ffmpeg==0.6.0
 # --- Utilidades ---
 requests==2.33.0
 urllib3==2.8.0
-certifi==2026.1.4
+certifi==2026.10.19
 charset-normalizer==3.4.4
 idna==3.15
 tqdm==4.67.3

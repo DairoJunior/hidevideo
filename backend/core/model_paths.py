@@ -49,7 +49,13 @@ def resolve_yolo_weight(filename: str) -> Path:
     configured = os.environ.get("ADVERSARIAL_VIDEO_MODEL_DIR")
     if configured:
         packaged = model_cache_root() / "yolo" / filename
-        return assert_offline_artifact(packaged, filename)
+        # A configured model directory is an explicit local-runtime contract.
+        # Returning a missing path here lets Ultralytics attempt a network
+        # download later, which is both surprising and impossible to report
+        # honestly as a ready local capability.
+        if not packaged.is_file():
+            raise FileNotFoundError(f"model_artifact_missing:{filename}")
+        return packaged
     local = Path(filename)
     if local.is_file():
         return local.resolve()
