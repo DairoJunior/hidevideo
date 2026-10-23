@@ -120,7 +120,10 @@
             const faceValidation = faceValidationDetail(result, role);
             if (faceValidation) details.push(faceValidation);
         }
-        return `<section class="result-evidence" aria-label="Evidências do processamento"><h3>Resultado observado</h3><div class="result-evidence__grid">${details.join('')}</div></section>${renderHV2Variations(result, options)}`;
+        const partial = result.delivery_status === 'partial_success'
+            ? '<p class="result-delivery-partial" role="status"><strong>Vídeo-base pronto.</strong> Uma ou mais variações ou o pacote não foram concluídos.</p>'
+            : '';
+        return `${partial}<section class="result-evidence" aria-label="Evidências do processamento"><h3>Resultado observado</h3><div class="result-evidence__grid">${details.join('')}</div></section>${renderHV2Variations(result, options)}`;
     }
 
     function render(result, role, options = {}) {

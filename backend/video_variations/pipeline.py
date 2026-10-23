@@ -35,6 +35,23 @@ def _encoder_diagnostics(result) -> dict:
     ) if key in result}
 
 
+def attach_delivery_status(results: dict) -> dict:
+    """Describe the delivered artifacts without turning a valid base into failure."""
+    summary = results.get("variation_summary")
+    partial = False
+    if isinstance(summary, dict):
+        partial = (
+            int(summary.get("failed") or 0) > 0
+            or summary.get("state") in {"failed", "partial_success"}
+            or summary.get("bundle_state") == "failed"
+            or summary.get("variation_zip_failed") is True
+        )
+    return {
+        **results,
+        "delivery_status": "partial_success" if partial else "completed",
+    }
+
+
 def _source_stem(job) -> str:
     value = job.config.get("_source_filename") or job.config.get("source_filename") or job.video_id if hasattr(job, "video_id") else "video"
     stem = Path(str(value)).stem

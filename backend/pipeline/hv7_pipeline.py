@@ -11,6 +11,7 @@ from backend.core.job_manager import job_manager
 from backend.core.video_io import get_video_info
 from backend.models.optional_validation import attach_optional_model_validation
 from backend.video_variations.pipeline import (
+    attach_delivery_status,
     package_variation_artifacts,
     run_hv2_variations,
 )
@@ -149,6 +150,7 @@ def complete_hv7_job(
         config=job.config,
         source_path=source_path,
     )
+    results = attach_delivery_status(results)
 
     progress(100, "HV7 concluído")
     if manage_job_lifecycle:

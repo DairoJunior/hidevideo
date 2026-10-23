@@ -174,10 +174,15 @@
         const bundle = results?.variation_summary?.bundle_state === 'completed'
             ? `<a class="hv7-result-download hv7-result-download--bundle" href="/api/export/${encodedJob}/variations.zip" target="_blank" rel="noopener">Baixar todos</a>`
             : '';
+        const partial = results?.delivery_status === 'partial_success';
+        const title = partial ? 'Entrega concluída parcialmente' : 'Vídeo processado com sucesso';
+        const detail = partial
+            ? 'O vídeo-base está pronto, mas uma ou mais variações ou o pacote não foram concluídos.'
+            : 'O arquivo-base e as variações concluídas estão prontos.';
         return `
-            <div class="hv7-result-success" role="status">
-                <span aria-hidden="true">✓</span>
-                <div><strong>Vídeo processado com sucesso</strong><small>O arquivo-base e as variações concluídas estão prontos.</small></div>
+            <div class="hv7-result-success${partial ? ' hv7-result-success--partial' : ''}" role="status">
+                <span aria-hidden="true">${partial ? '!' : '✓'}</span>
+                <div><strong>${title}</strong><small>${detail}</small></div>
             </div>
             <div class="hv7-result-actions">
                 <a class="hv7-result-download hv7-result-download--base" href="/api/export/${encodedJob}" target="_blank" rel="noopener">Baixar vídeo</a>

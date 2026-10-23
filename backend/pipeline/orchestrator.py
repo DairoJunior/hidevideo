@@ -31,7 +31,7 @@ from backend.pipeline.hv5_pipeline import run_hv5_pipeline as _run_hv5_pipeline
 from backend.pipeline.hv6_pipeline import run_hv6_pipeline as _run_hv6_pipeline
 from backend.pipeline.hv7_pipeline import complete_hv7_job, normalize_hv7_visual_audio
 from backend.pipeline.media_tools_pipeline import run_media_tools_pipeline as _run_media_tools_pipeline
-from backend.video_variations.pipeline import run_hv2_variations
+from backend.video_variations.pipeline import attach_delivery_status, run_hv2_variations
 
 logger = logging.getLogger(__name__)
 
@@ -649,6 +649,7 @@ def _complete_hv2_job(
         config=job.config,
         source_path=source_path,
     )
+    results = attach_delivery_status(results)
     if manage_job_lifecycle:
         records = results.pop("_artifact_records", [])
         job_manager.register_artifacts(job.job_id, records)

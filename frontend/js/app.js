@@ -2905,7 +2905,8 @@ function updateBatchCard(index, { status, percent, stage, jobId, error, result }
         if (percentEl) percentEl.textContent = `${percent}%`;
         if (stageEl) stageEl.textContent = stage || '';
     } else if (status === 'completed') {
-        if (statusEl) statusEl.textContent = 'Concluído';
+        const partial = result?.delivery_status === 'partial_success';
+        if (statusEl) statusEl.textContent = partial ? 'Concluído parcialmente' : 'Concluído';
         if (fillEl) fillEl.style.width = '100%';
         if (percentEl) percentEl.textContent = '100%';
         if (stageEl) stageEl.textContent = '';
@@ -2945,7 +2946,8 @@ function displayBatchResults(results) {
 
     showSection('batch-results-section');
 
-    const completed = results.filter(r => r.status === 'completed');
+    const completed = results.filter(r => r.status === 'completed' && r.result?.delivery_status !== 'partial_success');
+    const partial = results.filter(r => r.status === 'completed' && r.result?.delivery_status === 'partial_success');
     const failed = results.filter(r => r.status === 'failed');
 
     // Build time info for batch
@@ -2966,12 +2968,13 @@ function displayBatchResults(results) {
         ${timeHTML}
         <div class="batch-results-summary">
             <span class="batch-results-pass">${completed.length} concluído(s)</span>
+            ${partial.length > 0 ? `<span class="batch-results-partial">${partial.length} concluído(s) parcialmente</span>` : ''}
             ${failed.length > 0 ? `<span class="batch-results-fail">${failed.length} falhou(aram)</span>` : ''}
         </div>
         ${results.map(r => `
             <div class="batch-result-item ${r.status === 'completed' ? 'batch-result-ok' : 'batch-result-err'}">
                 <span class="batch-result-name">${r.name}</span>
-                <span class="batch-result-status">${r.status === 'completed' ? '\u2713 Concluído' : '\u2717 ' + safeDisplayError(r.error, 'Falhou')}</span>
+                <span class="batch-result-status">${r.status === 'completed' ? (r.result?.delivery_status === 'partial_success' ? '! Concluído parcialmente' : '\u2713 Concluído') : '\u2717 ' + safeDisplayError(r.error, 'Falhou')}</span>
                 ${r.status === 'completed' ? `<a class="batch-result-download" href="/api/export/${encodeURIComponent(r.jobId)}" target="_blank" onclick="markDownloaded(this)">${r.result?.hide_mode === 'hide_video_7' ? 'Baixar vídeo' : 'Baixar base'}</a>${renderBatchVariationActions(r.jobId, r.result)}` : ''}
             </div>
         `).join('')}
