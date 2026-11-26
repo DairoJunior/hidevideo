@@ -1,0 +1,110 @@
+{
+  "date": "2026-11-26",
+  "base": "HIDE-Z 2.2.1",
+  "profile": "fast",
+  "image": {
+    "width": 96,
+    "height": 96
+  },
+  "offline": true,
+  "platforms": [
+    {
+      "target": "darwin-arm64",
+      "run_id": 45763076232,
+      "job_id": 139717413016,
+      "commit": "516559f503fc02b14deae39002f38d07f7ad1412",
+      "conclusion": "success",
+      "results": [
+        {
+          "mode": "hide_image_1",
+          "completed": true,
+          "bytes": 20638,
+          "sha256": "f6cd02e7f8061c7b328a17241e4a751559948f5c0383a16b46682561a8e7bf66",
+          "delivery": {
+            "changedChannels": 24110,
+            "maxDelta": 5,
+            "meanDelta": 2.054542824074074
+          }
+        },
+        {
+          "mode": "hide_image_2",
+          "completed": true,
+          "bytes": 20583,
+          "sha256": "457b0f6bc2cbe237c2bcaa0794c988aae82c5d2ea755802e0cbd2abbcc137073",
+          "delivery": {
+            "changedChannels": 21965,
+            "maxDelta": 4,
+            "meanDelta": 2.4225622106481484
+          }
+        }
+      ]
+    },
+    {
+      "target": "darwin-x64",
+      "run_id": 45763076232,
+      "job_id": 139717413267,
+      "commit": "516559f503fc02b14deae39002f38d07f7ad1412",
+      "conclusion": "success",
+      "results": [
+        {
+          "mode": "hide_image_1",
+          "completed": true,
+          "bytes": 20445,
+          "sha256": "2661e0718a7150e6c21e3ca7bf865e54fa1ee6cdc82b70b67b819195bc2f033d",
+          "delivery": {
+            "changedChannels": 24217,
+            "maxDelta": 5,
+            "meanDelta": 2.0730613425925926
+          }
+        },
+        {
+          "mode": "hide_image_2",
+          "completed": true,
+          "bytes": 20371,
+          "sha256": "31dee5a859d292cc32c1f75c9466b6abb3dbd0d4a43e531cf9136d68bb937cfc",
+          "delivery": {
+            "changedChannels": 22749,
+            "maxDelta": 4,
+            "meanDelta": 2.5964265046296298
+          }
+        }
+      ]
+    },
+    {
+      "target": "win32-x64",
+      "run_id": 45766298055,
+      "job_id": 139727910851,
+      "commit": "c0de10f10f99a4759ef10adc9efdefee6ab273dd",
+      "conclusion": "success",
+      "results": [
+        {
+          "mode": "hide_image_1",
+          "completed": true,
+          "bytes": 20646,
+          "sha256": "16b043c3b122d20b9b18de902808fb62cece5833175404de49c855ec1648db83",
+          "delivery": {
+            "changedChannels": 24163,
+            "maxDelta": 5,
+            "meanDelta": 2.0609447337962963
+          }
+        },
+        {
+          "mode": "hide_image_2",
+          "completed": true,
+          "bytes": 20562,
+          "sha256": "f2c4b27be116a8e2c86dd5a66c03d1e375c846ce87ea65f1c35fc3ef4fac9bb9",
+          "delivery": {
+            "changedChannels": 22772,
+            "maxDelta": 4,
+            "meanDelta": 2.581561053240741
+          }
+        }
+      ]
+    }
+  ],
+  "limits": [
+    "No interactive installation or real Electron GUI test",
+    "Both image modes checked with fast profile on a synthetic image",
+    "Windows Node suite: 19 passed, 0 failed, 1 MP4 test skipped"
+  ]
+}

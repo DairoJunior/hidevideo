@@ -1,0 +1,47 @@
+{
+  "date": "2026-11-26",
+  "version": "2.2.1",
+  "channel": "preview",
+  "directory": "instaladores-completos",
+  "installers": [
+    {
+      "target": "darwin-arm64",
+      "file": "HIDE-Z-2.2.1-completo-macos-arm64.dmg",
+      "bytes": 1496399336,
+      "sha256": "07a1b9aa30c76f271f35ebdd9b44cff809b2997124b2f2fabc36cecfcb14f7c4",
+      "models": 8,
+      "run_id": 45763076232,
+      "job_id": 139717413016,
+      "downloaded_and_sha256_verified": true,
+      "archive_crc_verified": true,
+      "signature": "ad-hoc",
+      "notarized": false
+    },
+    {
+      "target": "darwin-x64",
+      "file": "HIDE-Z-2.2.1-completo-macos-x64.dmg",
+      "bytes": 1652605386,
+      "sha256": "8310bbb2cdb5492f5dcef85fb0677b6e8e2d25dec72c7bd59c666c82f9279d84",
+      "models": 8,
+      "run_id": 45763076232,
+      "job_id": 139717413267,
+      "downloaded_and_sha256_verified": true,
+      "archive_crc_verified": true,
+      "signature": "ad-hoc",
+      "notarized": false
+    },
+    {
+      "target": "win32-x64",
+      "file": "HIDE-Z-Preview-2.2.1-windows-x64.exe",
+      "bytes": 1408446883,
+      "sha256": "584c2f6941d49ba6136f017bcdccbefbd1398efffda6966355ffae96c20fffaf",
+      "models": 8,
+      "run_id": 45766298055,
+      "job_id": 139727910851,
+      "downloaded_and_sha256_verified": true,
+      "archive_crc_verified": true,
+      "signature": "unsigned-preview",
+      "notarized": false
+    }
+  ]
+}

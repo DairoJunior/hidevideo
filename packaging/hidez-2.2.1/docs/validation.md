@@ -1,29 +1,42 @@
 # Verificação dos instaladores completos
 
-Data: 26/11/2026. Base do editor: HIDE-Z 2.2.1. Este documento distingue os resultados locais das compilações ainda pendentes.
+Data: 26/11/2026. Base do editor: HIDE-Z 2.2.1. Os três instaladores foram gerados em máquinas nativas.
 
-## Confirmado no Mac Apple Silicon
+## Compilações de origem
 
-- O motor congelado recuperado da instalação existente contém o Python e os oito modelos esperados. Os tamanhos e SHA-256 correspondem ao inventário.
-- Hide Image 1 e Hide Image 2 processaram uma imagem sintética no perfil rápido, preservando a resolução e alterando os pixels. A verificação não se limitou ao status dos modelos.
-- Os 20 testes focados passaram: validação de entrada, preservação do JPEG, entrega de arquivo, reserva de uso, cancelamento durante autorização/fila/leitura do arquivo e conteúdo do ASAR.
-- O aplicativo montado em diretório temporário passou por `codesign --verify --deep --strict`. Uma cópia extraída do ZIP também passou. O ZIP final exclui metadados do Finder/iCloud que podem invalidar essa verificação quando anexados às pastas dos aplicativos auxiliares.
-- O ZIP foi conferido por CRC e SHA-256 e contém mais de 1.000.000.000 bytes. O SHA-256 atual e o tamanho exato ficam no arquivo `.zip.json` que acompanha a entrega.
-- A assinatura é local (ad-hoc). Não há notarização Apple nem certificado comercial Windows incluído nesta preparação.
+| Destino | Execução | Job | Resultado |
+| --- | --- | --- | --- |
+| Mac Apple Silicon | [45763076232](https://github.com/DairoJunior/hidevideo/actions/runs/45763076232) | 139717413016 | Sucesso |
+| Mac Intel | [45763076232](https://github.com/DairoJunior/hidevideo/actions/runs/45763076232) | 139717413267 | Sucesso |
+| Windows x64 | [45766298055](https://github.com/DairoJunior/hidevideo/actions/runs/45766298055) | 139727910851 | Sucesso |
 
-## Limitações da verificação local
+Os dois jobs Mac usam o commit `516559f503fc02b14deae39002f38d07f7ad1412`. A execução compartilhada aparece com falha por uma tentativa Windows anterior, sem invalidar os dois jobs Mac concluídos. O Windows final usa `c0de10f10f99a4759ef10adc9efdefee6ab273dd`, com correções de caminhos Unicode e leitura do ASAR no Windows. As correções específicas de Windows não exigiram outra compilação Mac.
 
-- A interface real do Electron não foi operada. O teste da integração executa o código IPC real com a janela Electron e o serviço de conta substituídos por limites de teste; usa o motor congelado real e a entrega real de arquivo.
-- A suíte comercial ampliada teve 27 aprovações e 21 falhas de ambiente: os casos que precisam abrir servidor local foram bloqueados com `EPERM` em `127.0.0.1`. Não representam uma aprovação completa dessa suíte.
-- A criação de DMG foi bloqueada pela indisponibilidade dos serviços de gerenciamento de disco no ambiente. O ZIP contém o aplicativo completo; não equivale a um DMG já gerado.
-- O pacote `.app` retido na pasta de trabalho pode receber novamente metadados do provedor de arquivos. A entrega indicada é o ZIP sem esses metadados.
+## Confirmado em cada destino
 
-## Windows x64 e Mac Intel
+- Python congelado nativo, executável da arquitetura correta e oito modelos com tamanhos e SHA-256 canônicos.
+- Hide Image 1 e Hide Image 2 executados no perfil rápido, sem rede, sobre imagem sintética: saída PNG com a mesma resolução e pixels efetivamente alterados. Evidências numéricas em `docs/native-build-evidence.json`.
+- Integração entre IPC real, autorização, reserva de uso, motor congelado e entrega de arquivo. Os testes também cobrem JPEG original, limites, erros, cancelamento e conteúdo do ASAR.
+- FFmpeg/FFprobe incluídos e sua procedência registrada pela receita nativa; verificação de dependências do runtime Mac.
+- O instalador excede 1.000.000.000 bytes, com SHA-256 próprio.
 
-Os binários e instaladores completos desses dois destinos ainda não foram gerados. As receitas exigem host, Python, Node, FFmpeg e executável congelado nativos. O perfil Intel usa PyTorch 2.2.2; o resultado precisa passar pelo processamento real dos dois motores antes de ser oferecido como pronto.
+No Windows final, a suíte Node registrou 20 casos: 19 aprovados, zero falhas e um caso MP4 ignorado por exigir ferramentas de teste em seu caminho específico. O processamento real das fotos e sua integração passaram. O executável e os modelos também foram copiados para um diretório realmente Unicode e executados de lá, além dos testes unitários de leitura/gravação de imagens Unicode.
 
-## Compilação nativa no GitHub
+## Mac e conferência de transporte
 
-`ci/hidez-complete-installers.yml` prepara três máquinas padrão: Windows x64, Mac Intel e Mac Apple Silicon. O código será mantido em `packaging/hidez-2.2.1` numa branch separada do sistema existente. Os jobs não são executados pelo envio das fontes: um segundo commit em `ci/run.json` é necessário para disparar a compilação, após a conferência da franquia/custos da conta.
+Os aplicativos Mac passaram por `codesign --verify --deep --strict` durante a montagem. Os DMGs foram criados e verificados com `hdiutil` nos runners, e os dois DMGs baixados também passaram por `hdiutil verify` neste Mac. O ZIP externo de transporte e o DMG interno foram conferidos por SHA-256 e CRC.
 
-Cada job verifica os pesos por SHA-256, monta o Python nativo, processa uma foto com os dois motores sem rede, testa a integração e só depois gera o instalador. Os jobs têm limite de 45 minutos e os artefatos ficam disponíveis por um dia. Não há publicação de release, implantação nem acesso a segredos de produção.
+O ZIP Apple Silicon anterior foi preservado. Sua extração usa `--norsrc` para evitar metadados do Finder/provedor de arquivos que podem invalidar a assinatura de uma pasta `.app` retida. A entrega final recomendada é o DMG.
+
+## Limites da validação
+
+- São pacotes de prévia. A assinatura Mac é ad-hoc, sem notarização Apple; não há certificado comercial Windows.
+- A instalação interativa e a interface real do Electron não foram operadas. A integração usa o código IPC real com a janela Electron e o serviço de conta substituídos por limites de teste; o motor e a entrega de arquivos são reais.
+- Foram testados os dois modos no perfil rápido. Não foi feita uma avaliação completa de qualidade ou desempenho de todos os perfis e formatos de vídeo.
+- A suíte comercial ampliada local teve 27 aprovações e 21 falhas de ambiente, por bloqueio `EPERM` ao abrir servidor em `127.0.0.1`. Não representa aprovação completa dessa suíte. Uma repetição local posterior da integração foi interrompida por demora de ambiente; os resultados nativos acima são os usados para a entrega.
+
+## Escopo e custos
+
+As fontes foram mantidas numa branch privada e em uma pasta própria. Não houve release pública, implantação, alteração da instalação em uso nem mudança na branch principal. A franquia de computação disponível permitiu concluir as compilações sem cadastrar cartão. Não foi alterado o orçamento da conta.
+
+Os jobs têm limite de 45 minutos. Os artefatos temporários do GitHub expiram após um dia; as cópias baixadas ficam em `instaladores-completos/`. Alterações de documentação ou fontes não executam outra matriz: o filtro exige alteração explícita em `ci/run.json`.

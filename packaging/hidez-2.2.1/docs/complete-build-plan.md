@@ -10,6 +10,9 @@ Requisitos: preservar o editor 2.2.1, integrar Hide Image 1 e 2 ao motor Python 
 - [x] Adaptar o empacotamento para exigir motor e modelos verificados por plataforma, incluindo FFmpeg também no Mac Intel.
 - [x] Gerar o pacote completo Apple Silicon em ZIP e verificar o motor real, conteúdo e assinatura local.
 - [x] Preparar a matriz de compilação nativa para GitHub Actions, com início condicionado a um segundo commit explícito.
-- [ ] Montar e verificar cada artefato com os componentes nativos disponíveis. Registrar explicitamente qualquer alvo bloqueado por falta de dependências ou ambiente nativo.
+- [x] Gerar os DMGs Apple Silicon e Intel em hosts Mac nativos, verificar assinatura e imagens e baixar as cópias com SHA-256 conferido.
+- [x] Gerar o instalador NSIS Windows x64 em host Windows, após processar fotos com os dois motores e passar pela integração do editor.
+- [x] Corrigir os caminhos Unicode do motor Windows e a inspeção de arquivos aninhados no ASAR. Executar novamente as verificações nativas antes de empacotar.
+- [x] Documentar as execuções, os limites da validação e os arquivos finais. Preservar o aplicativo em uso e a branch principal.
 
 Verificação: testes de integração de IPC e arquivos, teste do motor real com diretório temporário isolado, inventário e hashes dos modelos, assinatura local do pacote Mac e tamanho do instalador. A simples presença dos modelos ou o tamanho do arquivo não demonstram que os motores funcionam.

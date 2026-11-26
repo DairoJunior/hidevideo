@@ -27,6 +27,14 @@ jobs:
             runner: windows-2022
             python-arch: x64
             requirements: requirements-engine.txt
+          - target: darwin-x64
+            runner: macos-15-intel
+            python-arch: x64
+            requirements: requirements-engine-mac-intel.txt
+          - target: darwin-arm64
+            runner: macos-15
+            python-arch: arm64
+            requirements: requirements-engine.txt
     defaults:
       run:
         shell: bash
