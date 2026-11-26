@@ -1,0 +1,52 @@
+{
+  "models": [
+    {
+      "file": "yolo/yolov8n.pt",
+      "bytes": 6549796,
+      "sha256": "f59b3d833e2ff32e194b5bb8e08d211dc7c5bdf144b90d2c8412c47ccfc83b36"
+    },
+    {
+      "file": "clip/ViT-B-32.pt",
+      "bytes": 353976522,
+      "sha256": "40d365715913c9da98579312b702a82c18be219cc2a73407c4526f58eba950af"
+    },
+    {
+      "file": "face/glintr100.onnx",
+      "bytes": 260665334,
+      "sha256": "4ab1d6435d639628a6f3e5008dd4f929edf4c4124b1a7169e1048f9fef534cdf"
+    },
+    {
+      "file": "face/scrfd_10g_bnkps.onnx",
+      "bytes": 16923827,
+      "sha256": "5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91"
+    },
+    {
+      "file": "ocr/craft_mlt_25k.pth",
+      "bytes": 83152330,
+      "sha256": "4a5efbfb48b4081100544e75e1e2b57f8de3d84f213004b14b85fd4b3748db17"
+    },
+    {
+      "file": "nsfw/config.json",
+      "bytes": 724,
+      "sha256": "cd8c0a19566f199b5c64da402f1d6a9daf80d094fe6536befb060a2cc59449c2"
+    },
+    {
+      "file": "nsfw/preprocessor_config.json",
+      "bytes": 325,
+      "sha256": "a34861a24e781942424ad790b82bc99348404a2e64ea882de88c40905851698d"
+    },
+    {
+      "file": "nsfw/model.safetensors",
+      "bytes": 343223968,
+      "sha256": "97b2ce64ec146884b37f98ee7944ca4891aa72f6827dc0cb10684a1cbecd5830"
+    }
+  ],
+  "features": {
+    "hide_image_1": {
+      "enabled": true
+    },
+    "hide_image_2": {
+      "enabled": true
+    }
+  }
+}

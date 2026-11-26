@@ -1,0 +1,28 @@
+{
+  "name": "hide-z-distribution",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Ferramentas de distribuição do editor HIDE-Z",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "preview:mac": "node build.cjs preview direct",
+    "preview:win": "node build.cjs preview windows",
+    "release:mac": "node build.cjs release direct",
+    "release:mas": "node build.cjs release mas",
+    "release:win": "node build.cjs release windows",
+    "test": "node --test ../../tests/hidez-release*.test.cjs",
+    "installer:mac:arm64": "node build.cjs preview direct arm64",
+    "installer:mac:x64": "node build.cjs preview direct x64",
+    "installer:win:x64": "node build.cjs preview windows x64"
+  },
+  "devDependencies": {
+    "@electron/asar": "4.3.2",
+    "electron": "45.4.1",
+    "electron-builder": "26.18.0"
+  },
+  "overrides": {
+    "minimatch@>=7 <11": "11.0.9"
+  }
+}

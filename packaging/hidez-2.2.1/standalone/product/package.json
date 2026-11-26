@@ -1,0 +1,9 @@
+{
+  "name": "hide-z-desktop",
+  "productName": "HIDE-Z",
+  "version": "2.2.1",
+  "description": "HIDE-Z — editor de vídeo",
+  "author": "HIDE-Z",
+  "private": true,
+  "main": "main.cjs"
+}

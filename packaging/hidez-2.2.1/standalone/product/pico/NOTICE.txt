@@ -1,0 +1,4 @@
+The local frontal face detector uses pico.js by Nenad Markus (MIT), revision afffa50ec4134a47005f2cbf8112eaa69f65f37e, and the MIT-licensed facefinder cascade, revision 7d550c78b2c31a4e1dfc5bcdfe9da013297b5cc8. See LICENSE.txt for the MIT license. The JavaScript and the model are unmodified.
+
+https://github.com/nenadmarkus/picojs/tree/afffa50ec4134a47005f2cbf8112eaa69f65f37e
+https://github.com/nenadmarkus/pico/tree/7d550c78b2c31a4e1dfc5bcdfe9da013297b5cc8

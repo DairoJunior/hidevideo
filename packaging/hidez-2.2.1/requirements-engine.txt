@@ -1,0 +1,17 @@
+pyinstaller==6.15.0
+torch==2.8.0
+torchvision==0.23.0
+numpy==2.0.2
+pillow==11.3.0
+opencv-python==4.13.0.92
+opencv-python-headless==4.13.0.92
+onnx==1.19.1
+onnx2torch==1.5.15
+transformers==4.57.3
+safetensors==0.6.2
+easyocr==1.7.2
+ultralytics==8.4.14
+scipy==1.13.1
+scikit-image==0.24.0
+ftfy==6.3.1
+regex==2026.1.15
