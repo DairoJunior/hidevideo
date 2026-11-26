@@ -65,10 +65,10 @@ function stageProduct(product, stage, config, publisher = 'HIDE-Z', productName 
 async function verifyPayload(archive, stage) {
   const asar = await import('@electron/asar');
   const files = asar.listPackage(archive).map(file => file.replaceAll('\\', '/').replace(/^\//, ''))
-    .filter(file => !asar.statFile(archive, file).files).sort();
+    .filter(file => !asar.statFile(archive, path.normalize(file)).files).sort();
   assert.deepEqual(files, packedFiles, 'Inventário do ASAR difere das entradas aprovadas.');
   for (const file of files) {
-    const data = asar.extractFile(archive, file);
+    const data = asar.extractFile(archive, path.normalize(file));
     checkDistributedText(file, data);
     const expected = fs.readFileSync(path.join(stage, file));
     if (file === 'package.json') assert.deepEqual(JSON.parse(data), JSON.parse(expected));

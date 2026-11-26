@@ -71,7 +71,7 @@ jobs:
       - name: Test editor integration and package contents
         run: |
           mkdir -p .verification
-          node --test --test-reporter=junit --test-reporter-destination=.verification/desktop-tests.xml tests/hidez-complete-engine.test.cjs tests/hidez-complete-desktop.test.cjs tests/hidez-photo-cancel.test.cjs tests/hidez-product.test.cjs tests/hidez-release.test.cjs
+          node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=.verification/desktop-tests.xml tests/hidez-complete-engine.test.cjs tests/hidez-complete-desktop.test.cjs tests/hidez-photo-cancel.test.cjs tests/hidez-product.test.cjs tests/hidez-release.test.cjs
       - name: Build Windows installer
         if: runner.os == 'Windows'
         run: npm run installer:win:x64 --prefix standalone/release

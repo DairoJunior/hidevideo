@@ -17,7 +17,7 @@ test('native photo processing follows editor IPC, entitlement, reservation and u
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const stage=path.join(dir,'product');fs.mkdirSync(stage);
   stageProduct(path.resolve(__dirname,'../standalone/product'),stage,
-    {channel:'direct',serviceOrigin:'https://service.example.test',preview:true,nativeImage:true,nativeMedia:false},'HIDE-Z','HIDE-Z Preview');
+    {channel:process.platform==='win32'?'windows':'direct',serviceOrigin:'https://service.example.test',preview:true,nativeImage:true,nativeMedia:false},'HIDE-Z','HIDE-Z Preview');
   const handlers=new Map(),calls=[];let window,errorBox,holdAccess=false,releaseAccess,accessStarted;
   const service=async(url,options={})=>{
     if(url.endsWith('/api/locale'))return Response.json({locale:'pt-BR'});
@@ -51,7 +51,9 @@ test('native photo processing follows editor IPC, entitlement, reservation and u
   assert.ok(handlers.has('hidez:profile'),errorBox||'Editor IPC did not initialize.');
   const event=()=>({sender:window.webContents,senderFrame:window.webContents.mainFrame});
   const invoke=(name,...args)=>handlers.get('hidez:'+name)(event(),...args);
-  assert.equal((await invoke('profile')).imageEngines,true);
+  const loadedProfile=await invoke('profile');
+  assert.equal(loadedProfile.imageEngines,true);
+  assert.equal(loadedProfile.channel,process.platform==='win32'?'windows':'direct');
   await invoke('login','cliente@example.test','local-test-password');
   await assert.rejects(invoke('image-process',new Uint8Array(),{mode:'hide_image_2'}),/Inicie a exportação/);
   const input=fs.readFileSync(path.join(__dirname,'fixtures/complete-input.jpg'));

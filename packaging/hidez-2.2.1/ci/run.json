@@ -1,8 +1,8 @@
 {
-  "request": "native-installers-2026-11-26-windows-unicode",
+  "request": "native-installers-2026-11-26-windows-asar-paths",
   "authorizedPaidLimitUSD": 7,
   "targets": [
     "win32-x64"
   ],
-  "reason": "Native Mac jobs already passed; repair Windows Unicode image and model paths."
+  "reason": "Keep native ASAR paths and use Windows channel in integration fixture."
 }
