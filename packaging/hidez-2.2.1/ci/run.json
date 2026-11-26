@@ -1,0 +1,10 @@
+{
+  "request": "native-installers-2026-11-26",
+  "authorizedPaidLimitUSD": 7,
+  "observedIncludedComputeRemainingUSD": 11.9,
+  "targets": [
+    "win32-x64",
+    "darwin-x64",
+    "darwin-arm64"
+  ]
+}
