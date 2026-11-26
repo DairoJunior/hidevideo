@@ -42,6 +42,13 @@ def download(url, destination, expected=None):
 def main():
     models = json.loads((INVENTORY / 'manifesto.json').read_text())['models']
     checks = {item['file']: item for item in models}
+    # Validate committed JSON before downloading large weights. Git checkout must
+    # retain LF bytes on Windows, since these files have canonical hashes too.
+    for item in models:
+        if item['file'].endswith('.json'):
+            file = INVENTORY / item['file']
+            if file.stat().st_size != item['bytes'] or digest(file) != item['sha256']:
+                raise ValueError('Committed model configuration differs: ' + item['file'])
     direct = {
         'yolo/yolov8n.pt': 'https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8n.pt',
         'clip/ViT-B-32.pt': 'https://openaipublic.azureedge.net/clip/models/40d365715913c9da98579312b702a82c18be219cc2a73407c4526f58eba950af/ViT-B-32.pt',

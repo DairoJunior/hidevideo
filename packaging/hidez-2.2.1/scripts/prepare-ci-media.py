@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,14 +32,14 @@ def main():
         provenance = []
         for name in ('ffmpeg', 'ffprobe'):
             url = base + name + '.zip'
-            with urlopen(url + '.sha256', timeout=60) as response:
+            with urlopen(Request(url + '.sha256', headers={'User-Agent': 'HIDE-Z-build/2.2.1'}), timeout=60) as response:
                 sidecar = response.read(4096).decode('ascii')
             match = re.search(r'\b[0-9a-fA-F]{64}\b', sidecar)
             if not match:
                 raise ValueError('Publisher checksum is missing: ' + name)
             expected = match.group().lower()
             with tempfile.TemporaryFile() as archive:
-                with urlopen(url, timeout=180) as response:
+                with urlopen(Request(url, headers={'User-Agent': 'HIDE-Z-build/2.2.1'}), timeout=180) as response:
                     import shutil
                     shutil.copyfileobj(response, archive)
                 archive.seek(0)

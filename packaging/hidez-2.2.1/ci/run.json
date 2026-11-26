@@ -1,10 +1,5 @@
 {
-  "request": "native-installers-2026-11-26",
+  "request": "native-installers-2026-11-26-retry-media-headers",
   "authorizedPaidLimitUSD": 7,
-  "observedIncludedComputeRemainingUSD": 11.9,
-  "targets": [
-    "win32-x64",
-    "darwin-x64",
-    "darwin-arm64"
-  ]
+  "observedIncludedComputeRemainingUSD": 11.9
 }

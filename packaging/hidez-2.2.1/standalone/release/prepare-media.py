@@ -5,7 +5,7 @@ from pathlib import Path, PurePosixPath
 import shutil
 import sys
 import tempfile
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
@@ -58,7 +58,7 @@ def stage(target, dest):
                 shutil.copyfile(local / name, resources / name)
         else:
             with tempfile.TemporaryFile() as archive:
-                with urlopen(url, timeout=120) as response:
+                with urlopen(Request(url, headers={'User-Agent': 'HIDE-Z-build/2.2.1'}), timeout=120) as response:
                     shutil.copyfileobj(response, archive)
                 archive.seek(0)
                 if digest(archive) != archive_hash:
