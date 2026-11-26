@@ -7,6 +7,7 @@ import numpy as np
 from backend.config import QUALITY_PRESETS, DEFAULT_CLIP_PROMPTS
 from backend.core.visual_noise import visual_noise_from_config
 from backend.core.image_metadata import process_image_metadata
+from backend.core.image_io import read_image, write_image
 from backend.pipeline.classifier import classify_frames, format_classification_summary
 from backend.pipeline.perturbation_engine import create_attack
 from backend.video_variations.pipeline import attach_delivery_status
@@ -217,7 +218,7 @@ def _run_image_pipeline(
 
     # ── Stage 1: Load image ──
     progress(0, "Carregando imagem...")
-    img = cv2.imread(image_path)
+    img = read_image(image_path)
     if img is None:
         raise ValueError(f"Nao foi possivel ler a imagem: {image_path}")
 
@@ -284,7 +285,7 @@ def _run_image_pipeline(
     # ── Stage 5: Save PNG (lossless) ──
     progress(95, "Salvando imagem...")
     output_path = str(job.output_image_path)
-    if not cv2.imwrite(output_path, perturbed):
+    if not write_image(output_path, perturbed):
         raise OSError(f"Nao foi possivel salvar a imagem: {output_path}")
 
     # ── Stage 6: Optional metadata processing ──

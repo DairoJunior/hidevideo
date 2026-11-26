@@ -1,5 +1,8 @@
 {
-  "request": "native-installers-2026-11-26-retry-media-headers",
+  "request": "native-installers-2026-11-26-windows-unicode",
   "authorizedPaidLimitUSD": 7,
-  "observedIncludedComputeRemainingUSD": 11.9
+  "targets": [
+    "win32-x64"
+  ],
+  "reason": "Native Mac jobs already passed; repair Windows Unicode image and model paths."
 }

@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import shutil
 import sys
 import tempfile
 from PIL import Image, ImageChops
@@ -14,9 +15,17 @@ engine = ROOT / 'standalone/release/native-engines' / target / 'image-engine'
 binary = engine / ('HideZImageEngine.exe' if target.startswith('win32') else 'HideZImageEngine')
 fixture = ROOT / 'tests/fixtures/complete-input.jpg'
 results = []
-with tempfile.TemporaryDirectory(prefix='hidez-a\u00e7\u00e3o-\u6d4b\u8bd5-') as directory:
+unicode_base = ROOT / '.build'
+unicode_base.mkdir(exist_ok=True)
+with tempfile.TemporaryDirectory(prefix='hidez-a\u00e7\u00e3o-\u6d4b\u8bd5-', dir=unicode_base) as directory:
     work = Path(directory).resolve()
-    environment = {**os.environ, 'HIDEZ_IMAGE_MODELS': str((engine / '_internal/models').resolve()),
+    # A real Unicode bundle root exercises model loaders and Windows DLL loading.
+    # Hard links keep this verification copy on the same volume without doubling
+    # the multi-gigabyte payload. Symlinks alone could resolve back to ASCII.
+    unicode_engine = work / 'motor-Jo\u00e3o-\u6d4b\u8bd5'
+    shutil.copytree(engine, unicode_engine, copy_function=os.link, symlinks=True)
+    binary = unicode_engine / binary.name
+    environment = {**os.environ, 'HIDEZ_IMAGE_MODELS': str((unicode_engine / '_internal/models').resolve()),
                    'HIDEZ_IMAGE_WORKROOT': str(work), 'HF_HUB_OFFLINE': '1', 'TRANSFORMERS_OFFLINE': '1'}
     # The worker must not accidentally import sources through the build environment.
     environment.pop('PYTHONPATH', None)

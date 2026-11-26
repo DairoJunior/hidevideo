@@ -125,9 +125,9 @@ class ImageModels:
             self._require("face/scrfd_10g_bnkps.onnx")
             import onnx
 
-            file = str(self.root / "face/scrfd_10g_bnkps.onnx")
-            self._detector = cv2.dnn.readNetFromONNX(file)
-            self._detector_names = [item.name for item in onnx.load(file).graph.output]
+            encoded = (self.root / "face/scrfd_10g_bnkps.onnx").read_bytes()
+            self._detector = cv2.dnn.readNetFromONNX(np.frombuffer(encoded, dtype=np.uint8))
+            self._detector_names = [item.name for item in onnx.load_model_from_string(encoded).graph.output]
             if len(self._detector_names) != 9:
                 raise ModelUnavailable("O detector facial fornecido tem uma estrutura incompatível.")
         height, width = bgr.shape[:2]

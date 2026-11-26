@@ -10,6 +10,7 @@ import torch.nn.functional as F
 from backend.attacks.frame_utils import frames_to_tensor, tensor_to_frames
 from backend.config import YOLO_INPUT_SIZE, CLIP_INPUT_SIZE
 from backend.core.device import get_device, empty_cache, supports_amp
+from backend.core.image_io import read_image
 from backend.models.yolo_wrapper import (
     yolo_forward_with_grad,
     compute_yolo_suppression_loss,
@@ -174,7 +175,7 @@ class CombinedAttack:
                 return None
             ref_path = ref_info["path"]
             import cv2
-            ref_img = cv2.imread(ref_path)
+            ref_img = read_image(ref_path)
             if ref_img is None:
                 return None
             from backend.models.face_wrapper import detect_faces_cv
