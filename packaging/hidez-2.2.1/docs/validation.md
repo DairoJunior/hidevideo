@@ -40,3 +40,7 @@ O ZIP Apple Silicon anterior foi preservado. Sua extração usa `--norsrc` para 
 As fontes foram mantidas numa branch privada e em uma pasta própria. Não houve release pública, implantação, alteração da instalação em uso nem mudança na branch principal. A franquia de computação disponível permitiu concluir as compilações sem cadastrar cartão. Não foi alterado o orçamento da conta.
 
 Os jobs têm limite de 45 minutos. Os artefatos temporários do GitHub expiram após um dia; as cópias baixadas ficam em `instaladores-completos/`. Alterações de documentação ou fontes não executam outra matriz: o filtro exige alteração explícita em `ci/run.json`.
+
+## Nova geração de 27/11/2026
+
+A execução `46093147536`, commit `c2286ea64a1d4ff9752ec97b468af3f50dc25bf8`, concluiu com sucesso nos três destinos. O primeiro envio Intel falhou por timeout; sua repetição (job `140823002442`) também repetiu e aprovou o processamento e a integração antes de gerar/enviar o DMG. Cada destino registrou 19 testes Node aprovados, zero falhas e um caso MP4 ignorado. A interface e a instalação interativa continuam sem teste. Consulte [evidência e hashes dos arquivos de transporte](refresh-2026-11-27.json) e [downloads](refresh-2026-11-27.md). Não foi possível conferir uma cópia local dos novos binários porque os downloads no navegador não concluíram; as verificações de empacotamento citadas nesta nova geração ocorreram nos runners.

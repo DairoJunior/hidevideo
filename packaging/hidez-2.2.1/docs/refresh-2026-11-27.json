@@ -1,0 +1,151 @@
+{
+  "source_commit": "c2286ea64a1d4ff9752ec97b468af3f50dc25bf8",
+  "run_id": 46093147536,
+  "version": "2.2.1",
+  "generation": 5,
+  "profile": "fast",
+  "platforms": {
+    "darwin-arm64": {
+      "job_id": 140818444858,
+      "results": [
+        {
+          "mode": "hide_image_1",
+          "completed": true,
+          "bytes": 20635,
+          "sha256": "4a714474b87e2a126b7cfbd0728073a4d6f0d79d6f46300cdd1f09f445b8a824",
+          "delivery": {
+            "changedChannels": 24089,
+            "maxDelta": 5,
+            "meanDelta": 2.061993634259259
+          }
+        },
+        {
+          "mode": "hide_image_2",
+          "completed": true,
+          "bytes": 20590,
+          "sha256": "271b0636ba7df09afcecb39ab65c86637b09634ba7995d27493cabb955ca2094",
+          "delivery": {
+            "changedChannels": 22018,
+            "maxDelta": 4,
+            "meanDelta": 2.4380787037037037
+          }
+        }
+      ],
+      "node_tests": {
+        "passed": 19,
+        "failed": 0,
+        "skipped": 1,
+        "total": 20
+      }
+    },
+    "win32-x64": {
+      "job_id": 140818444436,
+      "results": [
+        {
+          "mode": "hide_image_1",
+          "completed": true,
+          "bytes": 20644,
+          "sha256": "45262380b89ae89204e144ef7513b72cbcf3a8f9420fbe12399bc4a28ea5cd3a",
+          "delivery": {
+            "changedChannels": 24070,
+            "maxDelta": 5,
+            "meanDelta": 2.0559534143518516
+          }
+        },
+        {
+          "mode": "hide_image_2",
+          "completed": true,
+          "bytes": 20597,
+          "sha256": "16edaa02de5c6d84661d9a6e0501018e7bc2ae58d6dca3ab916f461e01c0ce55",
+          "delivery": {
+            "changedChannels": 22912,
+            "maxDelta": 4,
+            "meanDelta": 2.633282696759259
+          }
+        }
+      ],
+      "node_tests": {
+        "passed": 19,
+        "failed": 0,
+        "skipped": 1,
+        "total": 20
+      }
+    },
+    "darwin-x64": {
+      "job_id": 140823002442,
+      "results": [
+        {
+          "mode": "hide_image_1",
+          "completed": true,
+          "bytes": 20452,
+          "sha256": "aeadf49fd137c81b78108f806e10ed70a382295876f3fa5366f42b9719d758e7",
+          "delivery": {
+            "changedChannels": 24199,
+            "maxDelta": 5,
+            "meanDelta": 2.0609447337962963
+          }
+        },
+        {
+          "mode": "hide_image_2",
+          "completed": true,
+          "bytes": 20342,
+          "sha256": "689ff1b984b62a26754b7f892d415ed0c668b1929caa5eccff9f61c2178e825c",
+          "delivery": {
+            "changedChannels": 22747,
+            "maxDelta": 4,
+            "meanDelta": 2.5874927662037037
+          }
+        }
+      ],
+      "node_tests": {
+        "passed": 19,
+        "failed": 0,
+        "skipped": 1,
+        "total": 20
+      }
+    }
+  },
+  "conclusion": "success",
+  "run_attempt": 2,
+  "interactive_installation_tested": false,
+  "signed_commercially": false,
+  "apple_notarized": false,
+  "installers": [
+    {
+      "target": "darwin-arm64",
+      "label": "Mac Apple Silicon",
+      "installer": "HIDE-Z-2.2.1-completo-macos-arm64.dmg",
+      "archive": "HIDE-Z-2.2.1-complete-darwin-arm64-r5.zip",
+      "archive_bytes": 1496413918,
+      "archive_sha256": "d071060e96e3d5e49739fed155ef77a07bc892f7898021ac5b4688806d305f9b",
+      "artifact_id": 15242277222,
+      "url": "https://github.com/DairoJunior/hidevideo/actions/runs/46093147536/artifacts/15242277222",
+      "expires_at": "2026-11-29T01:32:05Z",
+      "local_download_completed": false
+    },
+    {
+      "target": "darwin-x64",
+      "label": "Mac Intel",
+      "installer": "HIDE-Z-2.2.1-completo-macos-x64.dmg",
+      "archive": "HIDE-Z-2.2.1-complete-darwin-x64-r5.zip",
+      "archive_bytes": 1652572372,
+      "archive_sha256": "025d7acccae938c45a1bd051ee07cd6e5762af043f83eee7a760e5ae46f8e6aa",
+      "artifact_id": 15243247013,
+      "url": "https://github.com/DairoJunior/hidevideo/actions/runs/46093147536/artifacts/15243247013",
+      "expires_at": "2026-11-29T01:58:12Z",
+      "local_download_completed": false
+    },
+    {
+      "target": "win32-x64",
+      "label": "Windows x64",
+      "installer": "HIDE-Z-Preview-2.2.1-windows-x64.exe",
+      "archive": "HIDE-Z-2.2.1-complete-win32-x64-r5.zip",
+      "archive_bytes": 1408447498,
+      "archive_sha256": "7ca5d878b4552a0b6d2e4baa1e5471cb5120fab74a615c2a40c82d07a98ad876",
+      "artifact_id": 15242790779,
+      "url": "https://github.com/DairoJunior/hidevideo/actions/runs/46093147536/artifacts/15242790779",
+      "expires_at": "2026-11-29T01:43:20Z",
+      "local_download_completed": false
+    }
+  ]
+}

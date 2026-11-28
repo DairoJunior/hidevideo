@@ -1,5 +1,9 @@
 # HIDE-Z 2.2.1 com motores completos
 
+## Nova geração de 27/11/2026
+
+Os três destinos foram recompilados na [execução 46093147536](https://github.com/DairoJunior/hidevideo/actions/runs/46093147536), concluída com sucesso. Instruções e downloads: [nova entrega](docs/refresh-2026-11-27.md). Esta geração foi entregue por links do GitHub; a cópia automática dos novos binários para o Mac foi bloqueada. Os arquivos locais e resultados abaixo pertencem à geração anterior.
+
 Base escolhida: `HIDE-Z 2.2.1 - Projeto e Instaladores/Projeto`. A pasta original e o aplicativo instalado foram preservados.
 
 ## Instaladores gerados
