@@ -96,7 +96,7 @@ jobs:
       - name: Upload installers and checksums
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: HIDE-Z-2.2.1-complete-${{ matrix.target }}
+          name: HIDE-Z-2.2.1-complete-${{ matrix.target }}-r${{ github.run_number }}
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
@@ -113,7 +113,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: HIDE-Z-validation-${{ matrix.target }}
+          name: HIDE-Z-validation-${{ matrix.target }}-r${{ github.run_number }}
           retention-days: 1
           include-hidden-files: true
           if-no-files-found: warn

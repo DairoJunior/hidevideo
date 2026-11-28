@@ -1,8 +1,11 @@
 {
-  "request": "native-installers-2026-11-26-windows-asar-paths",
-  "authorizedPaidLimitUSD": 7,
+  "request": "native-installers-refresh-2026-11-27",
   "targets": [
-    "win32-x64"
+    "win32-x64",
+    "darwin-x64",
+    "darwin-arm64"
   ],
-  "reason": "Keep native ASAR paths and use Windows channel in integration fixture."
+  "sourceRevision": "0fbc3b5523017b04e1f98560c8e04e40c38da1fc",
+  "reason": "User requested regeneration of all complete installers using the latest available 2.2.1 sources.",
+  "authorizedPaidLimitUSD": 7
 }
